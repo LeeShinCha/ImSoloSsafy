@@ -1,0 +1,25 @@
+sequenceDiagram
+  autonumber
+  actor U as 교육생
+  participant API as assessments.api
+  participant AS as AssessmentService
+  participant ST as StatsService
+  participant MS as MatchingService
+  participant Q as JobQueue (job 테이블)
+  participant W as worker
+  participant E as MatchingEngine (순수 함수)
+  U->>API: POST /api/v1/assessments/values {answers[]}
+  API->>AS: submit_values(user, answers)
+  AS->>AS: value_answer upsert (트랜잭션)
+  AS->>ST: increment_participation(VALUE)
+  AS->>MS: request_recompute(user)
+  MS->>MS: recompute_request upsert (중복 요청 합침)
+  API-->>U: 200 {value_type, participants_today}
+  Note over Q,W: 5분마다 cron이 RECOMPUTE 작업 등록 (대기 최대 5분 + 처리 → 10분 안에 반영)
+  W->>Q: 작업 가져오기 (SELECT ... FOR UPDATE SKIP LOCKED)
+  W->>MS: recompute_batch(대기 중인 user_ids)
+  MS->>MS: Hard Filter 후보 조회 (visible_to + 양쪽 절대 조건)
+  MS->>E: rank_candidates(user_vec, pool)
+  E-->>MS: 양방향 조화평균 점수 목록
+  MS->>MS: match_candidate 상위 100 교체, 상대 쪽 목록도 갱신
+  W->>Q: 작업 완료 표시

@@ -1,0 +1,157 @@
+[project]
+name = "iamsolossafy-backend"
+version = "0.1.0"
+description = "Add your description here"
+requires-python = ">=3.12"
+dependencies = [
+    "django>=5.2,<5.3",
+    "django-environ>=0.14.0",
+    "django-ninja>=1.4",
+    "gunicorn>=27.0.1",
+    "psycopg[binary]>=3.2",
+    "pyjwt>=2.9",
+    "whitenoise>=6.12.0",
+]
+
+[dependency-groups]
+dev = [
+    "django-stubs>=5.2,<5.3",
+    "import-linter>=2.17",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "pytest-django>=4.14.0",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "iamsolossafy.settings"
+python_files = ["test_*.py"]
+addopts = "-q --reuse-db -p no:cacheprovider"
+testpaths = ["."]
+norecursedirs = [".venv", "staticfiles", "scripts"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["*/migrations/*"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "DJ", "S", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003", "S101", "DJ001", "DJ008", "RUF012"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/*" = ["S105", "S106", "S608"]
+"*/models.py" = ["S105"]
+"scripts/*" = ["S"]
+
+[tool.mypy]
+python_version = "3.12"
+plugins = ["mypy_django_plugin.main"]
+strict = false
+disallow_untyped_defs = true
+check_untyped_defs = true
+warn_unused_ignores = true
+ignore_missing_imports = true
+exclude = ["/migrations/", "/tests/", "^scripts/"]
+
+[tool.django-stubs]
+django_settings_module = "iamsolossafy.settings"
+
+[tool.importlinter]
+root_packages = ["core", "accounts", "profiles", "assessments", "preferences", "matching", "crush", "safety", "stats", "ai_content", "notifications", "lifecycle"]
+include_external_packages = false
+
+# ADR-006: 다른 업무 모듈의 models는 직접 import 금지 (services.py, selectors.py만). FK는 문자열 참조로 선언한다.
+# core(공통 인프라)의 models·jobs는 모든 모듈이 쓸 수 있다.
+
+[[tool.importlinter.contracts]]
+name = "core: 다른 모듈의 models import 금지"
+type = "forbidden"
+source_modules = ["core"]
+forbidden_modules = ["accounts.models", "profiles.models", "assessments.models", "preferences.models", "matching.models", "crush.models", "safety.models", "stats.models", "ai_content.models", "notifications.models", "lifecycle.models"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "accounts: 다른 모듈의 models import 금지"
+type = "forbidden"
+source_modules = ["accounts"]
+forbidden_modules = ["profiles.models", "assessments.models", "preferences.models", "matching.models", "crush.models", "safety.models", "stats.models", "ai_content.models", "notifications.models", "lifecycle.models"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "profiles: 다른 모듈의 models import 금지"
+type = "forbidden"
+source_modules = ["profiles"]
+forbidden_modules = ["accounts.models", "assessments.models", "preferences.models", "matching.models", "crush.models", "safety.models", "stats.models", "ai_content.models", "notifications.models", "lifecycle.models"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "assessments: 다른 모듈의 models import 금지"
+type = "forbidden"
+source_modules = ["assessments"]
+forbidden_modules = ["accounts.models", "profiles.models", "preferences.models", "matching.models", "crush.models", "safety.models", "stats.models", "ai_content.models", "notifications.models", "lifecycle.models"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "preferences: 다른 모듈의 models import 금지"
+type = "forbidden"
+source_modules = ["preferences"]
+forbidden_modules = ["accounts.models", "profiles.models", "assessments.models", "matching.models", "crush.models", "safety.models", "stats.models", "ai_content.models", "notifications.models", "lifecycle.models"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "matching: 다른 모듈의 models import 금지"
+type = "forbidden"
+source_modules = ["matching"]
+forbidden_modules = ["accounts.models", "profiles.models", "assessments.models", "preferences.models", "crush.models", "safety.models", "stats.models", "ai_content.models", "notifications.models", "lifecycle.models"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "crush: 다른 모듈의 models import 금지"
+type = "forbidden"
+source_modules = ["crush"]
+forbidden_modules = ["accounts.models", "profiles.models", "assessments.models", "preferences.models", "matching.models", "safety.models", "stats.models", "ai_content.models", "notifications.models", "lifecycle.models"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "safety: 다른 모듈의 models import 금지"
+type = "forbidden"
+source_modules = ["safety"]
+forbidden_modules = ["accounts.models", "profiles.models", "assessments.models", "preferences.models", "matching.models", "crush.models", "stats.models", "ai_content.models", "notifications.models", "lifecycle.models"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "stats: 다른 모듈의 models import 금지"
+type = "forbidden"
+source_modules = ["stats"]
+forbidden_modules = ["accounts.models", "profiles.models", "assessments.models", "preferences.models", "matching.models", "crush.models", "safety.models", "ai_content.models", "notifications.models", "lifecycle.models"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "ai_content: 다른 모듈의 models import 금지"
+type = "forbidden"
+source_modules = ["ai_content"]
+forbidden_modules = ["accounts.models", "profiles.models", "assessments.models", "preferences.models", "matching.models", "crush.models", "safety.models", "stats.models", "notifications.models", "lifecycle.models"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "notifications: 다른 모듈의 models import 금지"
+type = "forbidden"
+source_modules = ["notifications"]
+forbidden_modules = ["accounts.models", "profiles.models", "assessments.models", "preferences.models", "matching.models", "crush.models", "safety.models", "stats.models", "ai_content.models", "lifecycle.models"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "lifecycle: 다른 모듈의 models import 금지"
+type = "forbidden"
+source_modules = ["lifecycle"]
+forbidden_modules = ["accounts.models", "profiles.models", "assessments.models", "preferences.models", "matching.models", "crush.models", "safety.models", "stats.models", "ai_content.models", "notifications.models"]
+allow_indirect_imports = true
+
+# core는 어떤 업무 모듈에도 의존하지 않는다.
+[[tool.importlinter.contracts]]
+name = "core는 업무 모듈을 import하지 않음"
+type = "forbidden"
+source_modules = ["core"]
+forbidden_modules = ["accounts", "profiles", "assessments", "preferences", "matching", "crush", "safety", "stats", "ai_content", "notifications", "lifecycle"]

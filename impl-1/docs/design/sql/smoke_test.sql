@@ -1,0 +1,150 @@
+-- 나는 쏠로싸피 구현점 1 · 스모크 테스트 (schema.sql + seed.sql 적용 후 실행, 끝에 ROLLBACK)
+-- 실행: psql -v ON_ERROR_STOP=1 -f schema.sql -f seed.sql -f smoke_test.sql
+-- 실패하면 ERROR로 멈추고, 모두 통과하면 'SMOKE TEST PASSED'를 출력한다.
+BEGIN;
+
+-- 1) 자기 자신 대상 금지
+DO $$
+DECLARE u UUID := '00000000-0000-4000-8000-000000000001';
+BEGIN
+  BEGIN INSERT INTO reaction VALUES (u, u, 'LIKE');
+        RAISE EXCEPTION 'FAIL: self reaction allowed'; EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN INSERT INTO block VALUES (u, u);
+        RAISE EXCEPTION 'FAIL: self block allowed'; EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN INSERT INTO match_candidate (user_id, candidate_id, score) VALUES (u, u, 1);
+        RAISE EXCEPTION 'FAIL: self candidate allowed'; EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN INSERT INTO report (reporter_id, target_user_id, reason) VALUES (u, u, 'SPAM');
+        RAISE EXCEPTION 'FAIL: self report allowed'; EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN INSERT INTO ideal_priority VALUES (u, 1, 'HEIGHT');
+        RAISE EXCEPTION 'FAIL: unknown TOP5 factor allowed'; EXCEPTION WHEN check_violation OR unique_violation THEN NULL; END;
+  RAISE NOTICE 'ok 1: self-target CHECKs';
+END $$;
+
+-- 2) 짝사랑 최대 3명 (활성 지정 + 남은 쿨다운). u7: 지정 1 + 쿨다운 1 → 1자리 남음
+DO $$
+DECLARE a UUID := '00000000-0000-4000-8000-000000000007';
+BEGIN
+  INSERT INTO crush_selection (from_user, pair_hmac, target_enc)
+  VALUES (a, seed_hmac(a, '00000000-0000-4000-8000-000000000001'), seed_enc('00000000-0000-4000-8000-000000000001'));
+  BEGIN
+    INSERT INTO crush_selection (from_user, pair_hmac, target_enc)
+    VALUES (a, seed_hmac(a, '00000000-0000-4000-8000-000000000004'), seed_enc('00000000-0000-4000-8000-000000000004'));
+    RAISE EXCEPTION 'FAIL: 4th crush slot allowed';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  RAISE NOTICE 'ok 2: crush limit 3';
+END $$;
+
+-- 3) 탈퇴: u6 (신고 대상, OTP 보유, 짝사랑 대상 2건, 본인 지정 1건)
+--    앱의 AuthService.withdraw()가 하는 순서를 SQL로 흉내 낸다 (seq-09).
+DO $$
+DECLARE
+  x UUID := '00000000-0000-4000-8000-000000000006';
+  x_email TEXT;
+  n INT;
+BEGIN
+  SELECT email INTO x_email FROM app_user WHERE id = x;
+  -- (a) CrushService.purge_targeting(x): 모든 사용자 u에 대해 HMAC(u:x) 계산 후 삭제
+  DELETE FROM crush_selection
+   WHERE pair_hmac IN (SELECT seed_hmac(u.id, x) FROM app_user u WHERE u.id <> x);
+  -- (b) 재가입 제한 해시 기록
+  INSERT INTO withdrawn_email (email_hash, sanctioned)
+  VALUES (email_digest(x_email), FALSE) ON CONFLICT DO NOTHING;
+  -- (c) 물리 삭제 → CASCADE / SET NULL / 트리거
+  DELETE FROM app_user WHERE id = x;
+
+  SELECT count(*) INTO n FROM otp_code WHERE email_hash = email_digest(x_email);
+  IF n <> 0 THEN RAISE EXCEPTION 'FAIL: OTP of withdrawn user remains (%)', n; END IF;
+
+  SELECT count(*) INTO n FROM report WHERE id = 1 AND detail IS NULL AND detail_purged_at IS NOT NULL
+                                       AND target_user_id IS NULL AND status = 'DISMISSED' AND reason = 'HARASSMENT';
+  IF n <> 1 THEN RAISE EXCEPTION 'FAIL: report detail not scrubbed'; END IF;
+
+  SELECT count(*) INTO n FROM crush_selection WHERE target_enc = seed_enc(x) OR from_user = x;
+  IF n <> 0 THEN RAISE EXCEPTION 'FAIL: crush rows about withdrawn user remain (%)', n; END IF;
+
+  SELECT (SELECT count(*) FROM profile WHERE user_id = x) + (SELECT count(*) FROM block WHERE blocked_id = x)
+       + (SELECT count(*) FROM reaction WHERE to_user = x) + (SELECT count(*) FROM match_candidate WHERE candidate_id = x)
+       + (SELECT count(*) FROM device_token WHERE user_id = x) + (SELECT count(*) FROM refresh_token WHERE user_id = x)
+    INTO n;
+  IF n <> 0 THEN RAISE EXCEPTION 'FAIL: cascaded rows remain (%)', n; END IF;
+
+  -- 다른 사람의 OTP와 신고는 그대로
+  SELECT count(*) INTO n FROM otp_code WHERE email_hash = email_digest('han.notjoined@ssafy.example');
+  IF n <> 1 THEN RAISE EXCEPTION 'FAIL: unrelated OTP removed'; END IF;
+  SELECT count(*) INTO n FROM report WHERE id = 3 AND detail IS NOT NULL;
+  IF n <> 1 THEN RAISE EXCEPTION 'FAIL: unrelated report scrubbed'; END IF;
+
+  -- u4는 탈퇴자 대상 자리를 돌려받아 다시 3명까지 지정 가능 (쿨다운 없음)
+  INSERT INTO crush_selection (from_user, pair_hmac, target_enc) VALUES
+    ('00000000-0000-4000-8000-000000000004', seed_hmac('00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000002'), seed_enc('00000000-0000-4000-8000-000000000002')),
+    ('00000000-0000-4000-8000-000000000004', seed_hmac('00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000005'), seed_enc('00000000-0000-4000-8000-000000000005')),
+    ('00000000-0000-4000-8000-000000000004', seed_hmac('00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000007'), seed_enc('00000000-0000-4000-8000-000000000007'));
+  RAISE NOTICE 'ok 3: withdrawal leaves no report text, OTP, or crush slot';
+END $$;
+
+-- 4) 신고자가 탈퇴해도 원문 삭제 (u3 → u4 신고, 처리 완료)
+DO $$
+DECLARE n INT;
+BEGIN
+  DELETE FROM app_user WHERE id = '00000000-0000-4000-8000-000000000003';
+  SELECT count(*) INTO n FROM report WHERE id = 2 AND detail IS NULL AND reporter_id IS NULL
+                                       AND status = 'ACTIONED' AND action = 'WARN';
+  IF n <> 1 THEN RAISE EXCEPTION 'FAIL: reporter withdrawal did not scrub detail or lost sanction history'; END IF;
+  RAISE NOTICE 'ok 4: reporter withdrawal';
+END $$;
+
+-- 5) 정리 작업
+DO $$
+DECLARE n INT;
+BEGIN
+  UPDATE report SET handled_at = now() - INTERVAL '31 days' WHERE id = 3;
+  PERFORM run_nightly_housekeeping();
+  SELECT count(*) INTO n FROM crush_slot_cooldown WHERE available_at <= now();
+  IF n <> 0 THEN RAISE EXCEPTION 'FAIL: expired cooldown remains'; END IF;
+  SELECT count(*) INTO n FROM crush_slot_cooldown WHERE user_id = '00000000-0000-4000-8000-000000000007';
+  IF n <> 1 THEN RAISE EXCEPTION 'FAIL: active cooldown removed'; END IF;
+  SELECT count(*) INTO n FROM job WHERE status IN ('DONE','FAILED') AND created_at < now() - INTERVAL '7 days';
+  IF n <> 0 THEN RAISE EXCEPTION 'FAIL: old jobs remain'; END IF;
+  SELECT count(*) INTO n FROM job;
+  IF n <> 2 THEN RAISE EXCEPTION 'FAIL: recent jobs removed (%)', n; END IF;
+  SELECT count(*) INTO n FROM report WHERE id = 3 AND detail IS NULL;
+  IF n <> 1 THEN RAISE EXCEPTION 'FAIL: closed report detail kept after 30 days'; END IF;
+  SELECT count(*) INTO n FROM otp_code WHERE created_at < now() - INTERVAL '24 hours';
+  IF n <> 0 THEN RAISE EXCEPTION 'FAIL: old OTP remains'; END IF;
+  RAISE NOTICE 'ok 5: nightly housekeeping';
+END $$;
+
+-- 6) question.source_batch_id FK
+DO $$
+DECLARE n INT;
+BEGIN
+  BEGIN
+    INSERT INTO question (kind, body, publish_date, source_batch_id) VALUES ('DAILY', 'x', CURRENT_DATE + 1, 999);
+    RAISE EXCEPTION 'FAIL: unknown batch id allowed';
+  EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+  DELETE FROM content_batch WHERE id = 1;
+  SELECT count(*) INTO n FROM question WHERE id = 21 AND source_batch_id IS NULL;
+  IF n <> 1 THEN RAISE EXCEPTION 'FAIL: batch delete did not SET NULL'; END IF;
+  RAISE NOTICE 'ok 6: question.source_batch_id FK';
+END $$;
+
+-- 7) 기존 보장 유지: 같은 쌍 중복 매칭 방지, 같은 반 후보 없음
+DO $$
+DECLARE n INT;
+BEGIN
+  BEGIN
+    INSERT INTO match_pair (user_a, user_b, source)
+    VALUES ('00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000001','LIKE');
+    RAISE EXCEPTION 'FAIL: unordered match_pair allowed';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  SELECT count(*) INTO n
+    FROM match_candidate mc
+    JOIN app_user a ON a.id = mc.user_id      JOIN roster_entry ra ON ra.id = a.roster_id
+    JOIN app_user b ON b.id = mc.candidate_id JOIN roster_entry rb ON rb.id = b.roster_id
+   WHERE ra.campus = rb.campus AND ra.class_group = rb.class_group;
+  IF n <> 0 THEN RAISE EXCEPTION 'FAIL: same-class candidate in seed'; END IF;
+  RAISE NOTICE 'ok 7: match_pair order, same-class exclusion in seed';
+END $$;
+
+SELECT 'SMOKE TEST PASSED' AS result;
+ROLLBACK;

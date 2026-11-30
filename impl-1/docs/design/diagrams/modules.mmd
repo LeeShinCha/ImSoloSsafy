@@ -1,0 +1,26 @@
+flowchart TB
+  subgraph API["api.py (Django Ninja 라우터)"]
+  end
+  accounts["accounts<br/>명단·사용자·OTP·토큰·탈퇴"]
+  profiles["profiles<br/>프로필·캠퍼스 숨김·관심사"]
+  assessments["assessments<br/>사랑의 언어·가치관·오늘의 질문"]
+  preferences["preferences<br/>이상형·절대 조건·TOP5"]
+  matching["matching<br/>점수 엔진·추천·좋아요·매치"]
+  crush["crush<br/>짝사랑"]
+  safety["safety<br/>차단·신고·필터·visible_to"]
+  stats["stats<br/>참여 인원·가치관 통계"]
+  ai_content["ai_content<br/>사용설명서·궁합 리포트·검수"]
+  notifications["notifications<br/>FCM·SES"]
+  lifecycle["lifecycle<br/>종료·파기"]
+  core["core (모든 모듈이 사용)<br/>설정·오류·작업 큐·감사 로그"]
+
+  API --> accounts & profiles & assessments & preferences & matching & crush & safety & stats & ai_content
+  profiles --> accounts
+  assessments --> accounts
+  preferences --> accounts
+  matching --> profiles & assessments & preferences & safety & notifications
+  crush --> safety & notifications
+  stats --> assessments & safety
+  ai_content --> assessments & matching
+  safety --> accounts
+  lifecycle --> accounts & notifications

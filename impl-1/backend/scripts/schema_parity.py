@@ -1,7 +1,7 @@
 """설계 schema.sql로 만든 DB와 Django 마이그레이션으로 만든 DB를 비교한다.
 
 사용: python scripts/schema_parity.py <ref_dsn> <django_dsn>
-차이가 있으면 목록을 출력하고 1로 끝난다. Django 전용 테이블(auth_*, django_*)은 비교하지 않는다.
+차이가 있으면 목록을 출력하고 1로 끝난다. Django 전용 테이블(auth_*, django_*, staff_user)은 비교하지 않는다.
 허용하는 차이: FK 열에 Django가 추가로 만드는 인덱스, varchar unique의 *_like 인덱스, 자동 증가 방식(serial ↔ identity).
 """
 
@@ -12,7 +12,7 @@ from typing import Any
 
 import psycopg
 
-IGNORE = re.compile(r"^(auth_|django_)")
+IGNORE = re.compile(r"^(auth_|django_|staff_user)")
 
 
 def q(conn: psycopg.Connection[Any], sql: str) -> list[tuple[Any, ...]]:

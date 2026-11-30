@@ -101,6 +101,7 @@ DATABASES = {
 }
 DATABASES["default"]["ENGINE"] = "iamsolossafy.db_backend"
 DATABASES["default"].setdefault("CONN_MAX_AGE", 60)
+AUTH_USER_MODEL = "core.StaffUser"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 AUTH_PASSWORD_VALIDATORS = [

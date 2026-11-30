@@ -1,3 +1,6 @@
+import uuid
+
+from django.contrib.auth.models import AbstractUser
 from django.db import models
 from django.utils import timezone
 
@@ -46,3 +49,17 @@ class AuditLog(models.Model):
 
     def __str__(self) -> str:
         return f"{self.action} {self.target_type}:{self.target_id}"
+
+
+class StaffUser(AbstractUser):
+    """운영자 계정 (Django Admin 전용, ADR-004). 서비스 사용자(accounts.AppUser)와 분리한다.
+
+    id를 UUID로 두어 audit_log.actor_id(UUID)에 그대로 남긴다.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+
+    class Meta:
+        db_table = "staff_user"
+        verbose_name = "운영자"
+        verbose_name_plural = "운영자"

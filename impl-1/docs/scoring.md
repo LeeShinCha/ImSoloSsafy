@@ -50,5 +50,9 @@ S(a,b) = 2·s(a→b)·s(b→a) / (s(a→b) + s(b→a))   한쪽이 0이면 0
 | 항목 | 값 |
 |---|---|
 | 후보 5,000명 대상 1명 계산 (엔진만) | 0.10초 (테스트 기준 1초) |
-| 5,000명 전체 재계산 | MEASURE_ALL |
-| 1명 요청 재계산 (상대 쪽 목록 갱신 포함) | MEASURE_ONE |
+| 5,000명 전체 재계산 (밤 작업, 동시에 다른 테스트가 돌던 상태) | 378.6초 (약 6분 19초), match_candidate 500,000행 |
+| 1명 요청 재계산 (상대 쪽 목록 갱신 포함) | 0.82초 |
+
+측정: `ALLOW_FAKE_USERS=1 python scripts/seed_fake_users.py 5000` 후 `python scripts/measure_recompute.py` (2026-11-30, 클라우드 컨테이너).
+전체 재계산은 순수 Python으로 2,500만 쌍을 계산한다. 밤 cron(04:00 KST)에서 돌므로 지금은 충분하지만, 인원이 늘면
+numpy 벡터화나 캠퍼스별 분할 작업으로 줄일 수 있다. staging(Railway) 실측은 P-03에서 다시 기록한다.

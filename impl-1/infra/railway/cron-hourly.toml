@@ -1,0 +1,9 @@
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+watchPatterns = ["/backend/**"]
+
+[deploy]
+startCommand = "sh -c 'python manage.py enqueue_cron PURGE_OTP && python manage.py enqueue_cron AGGREGATE_STATS'"
+cronSchedule = "0 * * * *"
+restartPolicyType = "NEVER"

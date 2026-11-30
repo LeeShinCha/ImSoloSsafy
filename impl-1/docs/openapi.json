@@ -698,6 +698,26 @@
         ]
       }
     },
+    "/api/v1/me": {
+      "delete": {
+        "operationId": "accounts_api_withdraw_me",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "탈퇴 (모든 개인정보 즉시 삭제)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/me/profile": {
       "get": {
         "operationId": "profiles_api_get_my_profile",

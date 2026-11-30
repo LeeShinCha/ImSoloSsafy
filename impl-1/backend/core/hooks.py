@@ -32,7 +32,7 @@ def check_text(text: str) -> None:
 
 from typing import Any  # noqa: E402
 
-EventHandler = Callable[..., None]
+EventHandler = Callable[..., object]  # 반환값은 쓰지 않는다
 _events: dict[str, list[EventHandler]] = {}
 
 

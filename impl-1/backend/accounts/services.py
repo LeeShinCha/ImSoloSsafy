@@ -19,6 +19,7 @@ from accounts.models import AppUser, OtpCode, RosterEntry, WithdrawnEmail
 from accounts.tokens import TokenPair, issue_pair, revoke_family, rotate
 from core.audit import audit
 from core.errors import ApiError
+from core.hooks import emit
 from notifications.services import NotificationService
 
 ROSTER_COLUMNS = ("email", "real_name", "campus", "class_group", "generation")
@@ -277,3 +278,55 @@ class AuthService:
     @staticmethod
     def logout(raw_refresh: str) -> None:
         revoke_family(raw_refresh)
+
+    @staticmethod
+    def withdraw(user_id: UUID) -> None:
+        withdraw(user_id)
+
+
+# ---------------------------------------------------------------- T-07 탈퇴
+
+
+def withdraw(user_id: UUID) -> None:
+    """탈퇴 = 물리 삭제 (ADR-010, seq-09). 아래는 한 트랜잭션이다.
+
+    1. USER_WITHDRAWING 이벤트: 다른 모듈이 FK로 이어지지 않은 데이터를 지운다 (crush: 나를 지정한 행)
+    2. withdrawn_email(email_hash) 기록 (이미 제재로 있으면 sanctioned 유지)
+    3. app_user 삭제 → CASCADE, report는 SET NULL + 트리거로 원문 삭제, otp_code는 트리거로 삭제
+    D-7 쓰기 잠금 중에도 허용한다 (T-23).
+    """
+    with transaction.atomic():
+        user = AppUser.objects.select_for_update().filter(id=user_id).first()
+        if user is None:
+            return
+        emit("USER_WITHDRAWING", user.id)
+        WithdrawnEmail.objects.get_or_create(email_hash=email_hash(user.email), defaults={"sanctioned": False})
+        user.delete()
+
+
+def verify_for_deletion(email: str, code: str) -> UUID:
+    """웹 삭제 요청 페이지용: 코드를 확인하고 계정 id를 돌려준다. 계정을 만들지 않는다."""
+    address = normalize_email(email)
+    e_hash = email_hash(address)
+    now = timezone.now()
+    with transaction.atomic():
+        otp = (
+            OtpCode.objects.select_for_update()
+            .filter(email_hash=e_hash, consumed_at__isnull=True, expires_at__gt=now)
+            .order_by("-created_at")
+            .first()
+        )
+        ok = (
+            otp is not None
+            and otp.attempts < settings.OTP_MAX_ATTEMPTS
+            and code.isdigit()
+            and hmac.compare_digest(otp.code_hash, _code_hash(e_hash, code))
+        )
+        if otp is not None and not ok:
+            otp.attempts += 1
+            otp.save(update_fields=["attempts"])
+    user = AppUser.objects.filter(email=address).first()
+    if not ok or user is None:
+        raise OtpInvalid
+    OtpCode.objects.filter(pk=otp.pk).update(consumed_at=now)  # type: ignore[union-attr]
+    return user.id

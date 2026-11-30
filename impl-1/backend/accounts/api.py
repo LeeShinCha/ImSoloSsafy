@@ -79,3 +79,9 @@ def refresh(request: HttpRequest, data: RefreshIn) -> dict[str, object]:
 def logout(request: HttpRequest, data: RefreshIn) -> Status[None]:
     AuthService.logout(data.refresh)
     return Status(204, None)
+
+
+@router.delete("/me", response={204: None}, summary="탈퇴 (모든 개인정보 즉시 삭제)")
+def withdraw_me(request: HttpRequest) -> Status[None]:
+    AuthService.withdraw(request.auth.id)  # type: ignore[attr-defined]
+    return Status(204, None)

@@ -38,3 +38,7 @@ def filter_campuses(qs: "QuerySet[AppUser]", campuses: list[str]) -> "QuerySet[A
 
 def user_exists(user_id: UUID) -> bool:
     return AppUser.objects.filter(id=user_id).exists()
+
+
+def all_user_ids() -> "QuerySet[AppUser, UUID]":
+    return AppUser.objects.values_list("id", flat=True).iterator(chunk_size=2000)  # type: ignore[return-value]

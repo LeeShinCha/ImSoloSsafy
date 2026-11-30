@@ -1,0 +1,9 @@
+{% extends "accounts/base.html" %}
+{% block content %}
+<p>가입된 이메일이라면 인증 코드를 보냈습니다. 5분 안에 입력해 주세요.</p>
+<form method="post">{% csrf_token %}
+  <input type="hidden" name="step" value="code">
+  {{ form.as_p }}
+  <button type="submit">계정 삭제</button>
+</form>
+{% endblock %}

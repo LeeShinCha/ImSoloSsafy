@@ -13,8 +13,24 @@
 | OTP_INVALID | 400 | 코드 불일치·만료·5회 오입력·이미 사용 | T-06 |
 | SIGNUP_REQUIRED | 409 | 첫 로그인: 같은 코드로 signup(성별·출생연도·동의)을 붙여 다시 요청 | T-06 |
 | CONSENT_REQUIRED | 400 | 이용약관·개인정보 처리방침 미동의 | T-06 |
-| ACCOUNT_SUSPENDED | 403 | 정지된 계정 | T-06 |
+| ACCOUNT_SUSPENDED | 403 | 정지된 계정 (로그인·모든 API, T-18 제재) | T-06 |
 | TOKEN_INVALID | 401 | Refresh 토큰 없음·만료·재사용(재사용이면 그 사용자 토큰 전부 폐기) | T-06 |
 | PROFILE_NOT_FOUND | 404 | 프로필을 아직 만들지 않음 | T-08 |
 | NICKNAME_TAKEN | 409 | 닉네임 중복 | T-08 |
 | USER_NOT_FOUND | 404 | 없거나 보이지 않는 사용자 (차단 사실을 드러내지 않음) | T-09 |
+| ANSWERS_INCOMPLETE | 422 | 사랑의 언어: 활성 문항 전부에 한 번씩 답하지 않음 | T-10 |
+| ASSESSMENT_UNAVAILABLE | 409 | 문항이 아직 없음 | T-10 |
+| QUESTION_NOT_FOUND | 404 | 오늘의 질문이 없거나 오늘 문항이 아님 (미래 문항 포함) | T-11 |
+| DUPLICATE_FACTOR | 400 | 이상형 TOP5·조건에 같은 항목이 두 번 | T-12 |
+| INVALID_CURSOR | 422 | 추천 목록 cursor가 올바르지 않음 | T-15 |
+| ALREADY_REACTED | 409 | 이미 좋아요·패스한 사람 | T-16 |
+| LIKE_LIMIT | 429 | 하루 좋아요 한도(DAILY_LIKE_LIMIT, 기본 30) 초과 | T-16 |
+| CRUSH_LIMIT | 409 | 짝사랑 3자리(활성 + 7일 쿨다운) 모두 사용 중 | T-17 |
+| CRUSH_DUPLICATE | 409 | 이미 지정한 사람 | T-17 |
+| CRUSH_NOT_FOUND | 404 | 취소할 지정이 없음 | T-17 |
+| TEXT_REJECTED | 422 | 금칙어 포함 (어떤 단어인지 알려 주지 않음) | T-18 |
+| MATCH_NOT_FOUND | 404 | 매치가 없거나 당사자가 아니거나 ENDED | T-22 |
+| INVALID_BATCH | 422 | AI 결과 JSON 형식 오류 (관리자용) | T-21 |
+| LICENSE_REJECTED | 422 | 비상업(NC) 라이선스 모델의 결과 (관리자용) | T-21 |
+| WRITE_LOCKED | 423 | 종료 7일 전 쓰기 잠금 (탈퇴·차단·신고·로그인은 허용) | T-23 |
+| SERVICE_ENDED | 410 | 수료일 이후 모든 API | T-23 |

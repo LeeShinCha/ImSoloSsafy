@@ -69,6 +69,8 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
       - run: npm ci
+      - name: OpenAPI 생성 클라이언트 최신 여부 (T-25)
+        run: npm run gen:api && git diff --exit-code -- src/api/generated
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test -- --ci

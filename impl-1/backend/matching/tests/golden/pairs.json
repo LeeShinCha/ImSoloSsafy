@@ -1,0 +1,1534 @@
+{
+ "cases": [
+  {
+   "name": "01 identical",
+   "note": "모든 요소 1",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": true,
+    "s_ab": 1,
+    "s_ba": 1,
+    "score": 1.0,
+    "value_match_rate": 1.0
+   }
+  },
+  {
+   "name": "02 values 4of5",
+   "note": "가치관 4/5=0.8",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": false
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": true,
+    "s_ab": 0.96,
+    "s_ba": 0.96,
+    "score": 0.96,
+    "value_match_rate": 0.8
+   }
+  },
+  {
+   "name": "03 values too few common",
+   "note": "공통 2문항 <3 → 0.5",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": false,
+     "3": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": true,
+    "s_ab": 0.9,
+    "s_ba": 0.9,
+    "score": 0.9,
+    "value_match_rate": null
+   }
+  },
+  {
+   "name": "04 love opposite",
+   "note": "min합 4 / max합 16 = 0.25",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     3,
+     2,
+     1,
+     0
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": true,
+    "s_ab": 0.85,
+    "s_ba": 0.85,
+    "score": 0.85,
+    "value_match_rate": 1.0
+   }
+  },
+  {
+   "name": "05 love missing",
+   "note": "한쪽 없음 → 0.5",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": null,
+    "love_type": null,
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": true,
+    "s_ab": 0.9,
+    "s_ba": 0.9,
+    "score": 0.9,
+    "value_match_rate": 1.0
+   }
+  },
+  {
+   "name": "06 interests jaccard",
+   "note": "교집합 2 / 합집합 5",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2,
+     3
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     2,
+     3,
+     4,
+     5
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": true,
+    "s_ab": 0.88,
+    "s_ba": 0.88,
+    "score": 0.88,
+    "value_match_rate": 1.0
+   }
+  },
+  {
+   "name": "07 interests empty",
+   "note": "없음 → 0.5",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [],
+    "priorities": [],
+    "conditions": []
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": true,
+    "s_ab": 0.9,
+    "s_ba": 0.9,
+    "score": 0.9,
+    "value_match_rate": 1.0
+   }
+  },
+  {
+   "name": "08 age 3 years",
+   "note": "1-3/10",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 1997,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": true,
+    "s_ab": 0.94,
+    "s_ba": 0.94,
+    "score": 0.94,
+    "value_match_rate": 1.0
+   }
+  },
+  {
+   "name": "09 age 12 years",
+   "note": "근접도 0",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 2012,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": true,
+    "s_ab": 0.8,
+    "s_ba": 0.8,
+    "score": 0.8,
+    "value_match_rate": 1.0
+   }
+  },
+  {
+   "name": "10 ideal half",
+   "note": "a 조건 2개 중 1개 → 0.5, b는 조건 없음 → 1",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": [
+     {
+      "factor": "AGE_RANGE",
+      "target": {
+       "min": 1998,
+       "max": 2001
+      },
+      "is_dealbreaker": false
+     },
+     {
+      "factor": "INTEREST",
+      "target": {
+       "any": [
+        9
+       ]
+      },
+      "is_dealbreaker": false
+     }
+    ]
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": true,
+    "s_ab": 0.9,
+    "s_ba": 1,
+    "score": 0.9474,
+    "value_match_rate": 1.0
+   }
+  },
+  {
+   "name": "11 top5 values first",
+   "note": "가중치 5,4,3,2,1 / 15",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     3,
+     2,
+     1,
+     0
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2,
+     3
+    ],
+    "priorities": [
+     "VALUES",
+     "LOVE_LANGUAGE",
+     "INTERESTS",
+     "IDEAL_CONDITIONS",
+     "AGE"
+    ],
+    "conditions": []
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 1997,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": false
+    },
+    "interests": [
+     2,
+     3,
+     4,
+     5
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": true,
+    "s_ab": 0.5933,
+    "s_ba": 0.63,
+    "score": 0.6111,
+    "value_match_rate": 0.8
+   }
+  },
+  {
+   "name": "12 top5 reversed",
+   "note": "",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     3,
+     2,
+     1,
+     0
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2,
+     3
+    ],
+    "priorities": [
+     "AGE",
+     "IDEAL_CONDITIONS",
+     "INTERESTS",
+     "LOVE_LANGUAGE",
+     "VALUES"
+    ],
+    "conditions": []
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 1997,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": false
+    },
+    "interests": [
+     2,
+     3,
+     4,
+     5
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": true,
+    "s_ab": 0.6667,
+    "s_ba": 0.63,
+    "score": 0.6478,
+    "value_match_rate": 0.8
+   }
+  },
+  {
+   "name": "13 one side zero",
+   "note": "a→b 모든 요소 0 → 상호 0 (b→a는 이상형만 1)",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     3,
+     3,
+     0,
+     0
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1
+    ],
+    "priorities": [],
+    "conditions": [
+     {
+      "factor": "INTEREST",
+      "target": {
+       "any": [
+        5
+       ]
+      },
+      "is_dealbreaker": false
+     }
+    ]
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 2010,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     0,
+     0,
+     0,
+     4,
+     4
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": false,
+     "2": false,
+     "3": true,
+     "4": true,
+     "5": false
+    },
+    "interests": [
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": true,
+    "s_ab": 0,
+    "s_ba": 0.2,
+    "score": 0.0,
+    "value_match_rate": 0.0
+   }
+  },
+  {
+   "name": "14 dealbreaker age fails",
+   "note": "",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": [
+     {
+      "factor": "AGE_RANGE",
+      "target": {
+       "min": 1998,
+       "max": 1999
+      },
+      "is_dealbreaker": true
+     }
+    ]
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": false,
+    "s_ab": null,
+    "s_ba": null,
+    "score": null,
+    "value_match_rate": 1.0
+   }
+  },
+  {
+   "name": "15 dealbreaker reverse gender",
+   "note": "b의 절대 조건도 본다",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": [
+     {
+      "factor": "GENDER",
+      "target": {
+       "in": [
+        "FEMALE"
+       ]
+      },
+      "is_dealbreaker": true
+     }
+    ]
+   },
+   "expect": {
+    "passes": false,
+    "s_ab": null,
+    "s_ba": null,
+    "score": null,
+    "value_match_rate": 1.0
+   }
+  },
+  {
+   "name": "16 dealbreaker ok",
+   "note": "",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": [
+     {
+      "factor": "CAMPUS",
+      "target": {
+       "in": [
+        "SEOUL"
+       ]
+      },
+      "is_dealbreaker": true
+     }
+    ]
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": true,
+    "s_ab": 1,
+    "s_ba": 1,
+    "score": 1.0,
+    "value_match_rate": 1.0
+   }
+  },
+  {
+   "name": "17 love type and value condition",
+   "note": "b q3=안 괜찮다 → 1/2",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": [
+     {
+      "factor": "LOVE_LANGUAGE",
+      "target": {
+       "in": [
+        "WORDS"
+       ]
+      },
+      "is_dealbreaker": false
+     },
+     {
+      "factor": "VALUE_QUESTION",
+      "target": {
+       "question_id": 3,
+       "is_ok": true
+      },
+      "is_dealbreaker": false
+     }
+    ]
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": true,
+    "s_ab": 0.9,
+    "s_ba": 1,
+    "score": 0.9474,
+    "value_match_rate": 1.0
+   }
+  },
+  {
+   "name": "18 condition on missing data",
+   "note": "자료 없는 조건은 불일치",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": [
+     {
+      "factor": "LOVE_LANGUAGE",
+      "target": {
+       "in": [
+        "TOUCH"
+       ]
+      },
+      "is_dealbreaker": false
+     }
+    ]
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": null,
+    "love_type": null,
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": true,
+    "s_ab": 0.7,
+    "s_ba": 0.9,
+    "score": 0.7875,
+    "value_match_rate": 1.0
+   }
+  },
+  {
+   "name": "19 values all differ",
+   "note": "",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": false,
+     "2": false,
+     "3": true,
+     "4": true,
+     "5": false
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": true,
+    "s_ab": 0.8,
+    "s_ba": 0.8,
+    "score": 0.8,
+    "value_match_rate": 0.0
+   }
+  },
+  {
+   "name": "20 exactly 3 common",
+   "note": "",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": false,
+     "3": true,
+     "4": false
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": true,
+    "s_ab": 0.9333,
+    "s_ba": 0.9333,
+    "score": 0.9333,
+    "value_match_rate": 0.6667
+   }
+  },
+  {
+   "name": "21 gender condition soft",
+   "note": "양보 가능 조건은 점수만 깎음",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": [
+     {
+      "factor": "GENDER",
+      "target": {
+       "in": [
+        "FEMALE"
+       ]
+      },
+      "is_dealbreaker": false
+     }
+    ]
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": true,
+    "s_ab": 0.8,
+    "s_ba": 1,
+    "score": 0.8889,
+    "value_match_rate": 1.0
+   }
+  },
+  {
+   "name": "22 dealbreaker missing data",
+   "note": "b가 9번에 답 안 함 → 제외",
+   "a": {
+    "id": "a",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": [
+     {
+      "factor": "VALUE_QUESTION",
+      "target": {
+       "question_id": 9,
+       "is_ok": true
+      },
+      "is_dealbreaker": true
+     }
+    ]
+   },
+   "b": {
+    "id": "b",
+    "birth_year": 2000,
+    "gender": "MALE",
+    "campus": "SEOUL",
+    "love": [
+     4,
+     2,
+     1,
+     2,
+     1
+    ],
+    "love_type": "WORDS",
+    "values": {
+     "1": true,
+     "2": true,
+     "3": false,
+     "4": false,
+     "5": true
+    },
+    "interests": [
+     1,
+     2
+    ],
+    "priorities": [],
+    "conditions": []
+   },
+   "expect": {
+    "passes": false,
+    "s_ab": null,
+    "s_ba": null,
+    "score": null,
+    "value_match_rate": 1.0
+   }
+  }
+ ]
+}

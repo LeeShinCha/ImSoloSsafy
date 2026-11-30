@@ -1,0 +1,154 @@
+from django.http import HttpRequest
+from ninja import Router, Schema
+from pydantic import Field
+
+from assessments import selectors
+from assessments.constants import LOVE_TYPE_LABELS, VALUE_TYPES
+from assessments.services import AssessmentService
+from core.errors import ApiError, NotFound
+from stats.selectors import participants_today
+
+router = Router(tags=["assessments"])
+
+
+class ErrorOut(Schema):
+    code: str
+    message: str
+
+
+class OptionOut(Schema):
+    index: int
+    label: str
+
+
+class QuestionOut(Schema):
+    id: int
+    body: str
+    options: list[OptionOut] = Field(default_factory=list)
+
+
+class LoveAnswerIn(Schema):
+    question_id: int
+    choice: int = Field(ge=0)
+
+
+class LoveLanguageIn(Schema):
+    answers: list[LoveAnswerIn]
+
+
+class LoveLanguageOut(Schema):
+    primary_type: str
+    primary_label: str
+    scores: dict[str, int]
+    participants_today: int
+
+
+class ValueAnswerIn(Schema):
+    question_id: int
+    is_ok: bool
+
+
+class ValuesIn(Schema):
+    answers: list[ValueAnswerIn]
+
+
+class ValuesOut(Schema):
+    value_type: str | None = Field(description="FREE / BALANCED / PLANNER. 5문항 미만이면 null")
+    value_type_label: str | None
+    answered: int
+    participants_today: int
+
+
+class DailyQuestionOut(Schema):
+    id: int
+    body: str
+    options: list[OptionOut]
+    publish_date: str
+    my_choice: int | None
+    participants_today: int
+
+
+class DailyAnswerIn(Schema):
+    question_id: int
+    choice: int = Field(ge=0)
+
+
+class DailyAnswerOut(Schema):
+    question_id: int
+    choice: int
+    choice_counts: dict[int, int]
+    participants_today: int
+
+
+def _options(q: object) -> list[dict[str, object]]:
+    return [{"index": i, "label": o["label"]} for i, o in enumerate(q.options)]  # type: ignore[attr-defined]
+
+
+@router.get("/assessments/love-language/questions", response=list[QuestionOut], summary="사랑의 언어 문항")
+def love_questions(request: HttpRequest) -> list[dict[str, object]]:
+    return [{"id": q.id, "body": q.body, "options": _options(q)} for q in selectors.love_language_questions()]
+
+
+@router.post(
+    "/assessments/love-language",
+    response={200: LoveLanguageOut, 409: ErrorOut, 422: ErrorOut},
+    summary="사랑의 언어 제출 (다시 내면 덮어씀)",
+)
+def submit_love(request: HttpRequest, data: LoveLanguageIn) -> dict[str, object]:
+    answers = {a.question_id: a.choice for a in data.answers}
+    if len(answers) != len(data.answers):
+        raise ApiError("VALIDATION_ERROR", "같은 문항에 두 번 답했습니다", status=422)
+    result = AssessmentService.submit_love_language(request.auth.id, answers)  # type: ignore[attr-defined]
+    return {
+        "primary_type": result.primary_type,
+        "primary_label": LOVE_TYPE_LABELS[result.primary_type],
+        "scores": dict(zip(("words", "quality_time", "gifts", "service", "touch"), result.vector(), strict=True)),
+        "participants_today": participants_today("LOVE_LANGUAGE"),
+    }
+
+
+@router.get("/assessments/values/questions", response=list[QuestionOut], summary="가치관 문항 (괜찮다 / 안 괜찮다)")
+def value_questions(request: HttpRequest) -> list[dict[str, object]]:
+    return [{"id": q.id, "body": q.body, "options": []} for q in selectors.value_questions()]
+
+
+@router.post("/assessments/values", response={200: ValuesOut, 422: ErrorOut}, summary="가치관 답 제출")
+def submit_values(request: HttpRequest, data: ValuesIn) -> dict[str, object]:
+    result = AssessmentService.submit_values(
+        request.auth.id,  # type: ignore[attr-defined]
+        {a.question_id: a.is_ok for a in data.answers},
+    )
+    return {
+        "value_type": result.value_type,
+        "value_type_label": VALUE_TYPES.get(result.value_type or ""),
+        "answered": result.answered,
+        "participants_today": participants_today("VALUE"),
+    }
+
+
+@router.get("/daily-question", response={200: DailyQuestionOut, 404: ErrorOut}, summary="오늘의 질문 (Asia/Seoul 기준)")
+def get_daily(request: HttpRequest) -> dict[str, object]:
+    q = selectors.daily_question()
+    if q is None:
+        raise NotFound("QUESTION_NOT_FOUND", "오늘의 질문이 아직 없습니다")
+    return {
+        "id": q.id,
+        "body": q.body,
+        "options": _options(q),
+        "publish_date": q.publish_date.isoformat(),  # type: ignore[union-attr]
+        "my_choice": selectors.daily_choice(request.auth.id, q.id),  # type: ignore[attr-defined]
+        "participants_today": participants_today("DAILY"),
+    }
+
+
+@router.post(
+    "/daily-question/answer", response={200: DailyAnswerOut, 404: ErrorOut, 422: ErrorOut}, summary="오늘의 질문 답하기"
+)
+def answer_daily(request: HttpRequest, data: DailyAnswerIn) -> dict[str, object]:
+    AssessmentService.answer_daily(request.auth.id, data.question_id, data.choice)  # type: ignore[attr-defined]
+    return {
+        "question_id": data.question_id,
+        "choice": data.choice,
+        "choice_counts": selectors.daily_choice_counts(data.question_id),
+        "participants_today": participants_today("DAILY"),
+    }

@@ -47,6 +47,10 @@ class LoveLanguageResult(models.Model):
     class Meta:
         db_table = "love_language_result"
 
+    def vector(self) -> tuple[int, int, int, int, int]:
+        """LOVE_AXES 순서 (words, quality_time, gifts, service, touch)."""
+        return (self.words, self.quality_time, self.gifts, self.service, self.touch)
+
 
 class ValueAnswer(models.Model):
     pk = models.CompositePrimaryKey("user_id", "question_id")

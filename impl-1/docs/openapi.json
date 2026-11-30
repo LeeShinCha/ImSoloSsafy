@@ -41,6 +41,340 @@
         "title": "BlockedOut",
         "type": "object"
       },
+      "CancelOut": {
+        "properties": {
+          "slot_available_at": {
+            "format": "date-time",
+            "title": "Slot Available At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot_available_at"
+        ],
+        "title": "CancelOut",
+        "type": "object"
+      },
+      "CardOut": {
+        "description": "추천 카드. 실명·반·이메일·상대의 이상형 조건은 넣지 않는다 (T-15 스키마 테스트).",
+        "properties": {
+          "campus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "상대가 캠퍼스를 숨겼으면 null",
+            "title": "Campus"
+          },
+          "interests": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Interests",
+            "type": "array"
+          },
+          "intro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intro"
+          },
+          "love_language_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Love Language Label"
+          },
+          "love_language_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Love Language Type"
+          },
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          },
+          "value_match_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "가치관 일치율 0~1. 공통 문항이 3개 미만이면 null",
+            "title": "Value Match Rate"
+          }
+        },
+        "required": [
+          "user_id",
+          "nickname",
+          "intro",
+          "love_language_type",
+          "love_language_label",
+          "interests",
+          "value_match_rate",
+          "score",
+          "campus"
+        ],
+        "title": "CardOut",
+        "type": "object"
+      },
+      "ConditionIO": {
+        "properties": {
+          "factor": {
+            "description": "AGE_RANGE / GENDER / CAMPUS / LOVE_LANGUAGE / INTEREST / VALUE_QUESTION",
+            "title": "Factor",
+            "type": "string"
+          },
+          "is_dealbreaker": {
+            "default": false,
+            "description": "true면 조건에 안 맞는 사람은 추천에서 빠짐 (양쪽 모두)",
+            "title": "Is Dealbreaker",
+            "type": "boolean"
+          },
+          "target": {
+            "additionalProperties": true,
+            "title": "Target",
+            "type": "object"
+          }
+        },
+        "required": [
+          "factor",
+          "target"
+        ],
+        "title": "ConditionIO",
+        "type": "object"
+      },
+      "ConditionsIn": {
+        "properties": {
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/ConditionIO"
+            },
+            "title": "Conditions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "conditions"
+        ],
+        "title": "ConditionsIn",
+        "type": "object"
+      },
+      "CrushIn": {
+        "properties": {
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_id"
+        ],
+        "title": "CrushIn",
+        "type": "object"
+      },
+      "CrushItemOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          },
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "target_id",
+          "nickname",
+          "created_at"
+        ],
+        "title": "CrushItemOut",
+        "type": "object"
+      },
+      "CrushResultOut": {
+        "properties": {
+          "matched": {
+            "title": "Matched",
+            "type": "boolean"
+          },
+          "selection_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection Id"
+          }
+        },
+        "required": [
+          "matched",
+          "selection_id"
+        ],
+        "title": "CrushResultOut",
+        "type": "object"
+      },
+      "DailyAnswerIn": {
+        "properties": {
+          "choice": {
+            "minimum": 0,
+            "title": "Choice",
+            "type": "integer"
+          },
+          "question_id": {
+            "title": "Question Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "question_id",
+          "choice"
+        ],
+        "title": "DailyAnswerIn",
+        "type": "object"
+      },
+      "DailyAnswerOut": {
+        "properties": {
+          "choice": {
+            "title": "Choice",
+            "type": "integer"
+          },
+          "choice_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Choice Counts",
+            "type": "object"
+          },
+          "participants_today": {
+            "title": "Participants Today",
+            "type": "integer"
+          },
+          "question_id": {
+            "title": "Question Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "question_id",
+          "choice",
+          "choice_counts",
+          "participants_today"
+        ],
+        "title": "DailyAnswerOut",
+        "type": "object"
+      },
+      "DailyQuestionOut": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "my_choice": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "My Choice"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/OptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "participants_today": {
+            "title": "Participants Today",
+            "type": "integer"
+          },
+          "publish_date": {
+            "title": "Publish Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "body",
+          "options",
+          "publish_date",
+          "my_choice",
+          "participants_today"
+        ],
+        "title": "DailyQuestionOut",
+        "type": "object"
+      },
+      "DeviceIn": {
+        "properties": {
+          "token": {
+            "description": "FCM 등록 토큰",
+            "maxLength": 255,
+            "minLength": 10,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "DeviceIn",
+        "type": "object"
+      },
       "ErrorOut": {
         "properties": {
           "code": {
@@ -57,6 +391,47 @@
           "message"
         ],
         "title": "ErrorOut",
+        "type": "object"
+      },
+      "FeedOut": {
+        "properties": {
+          "empty_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "첫 페이지가 비었을 때: PROFILE_REQUIRED / TEST_INCOMPLETE / PREPARING / NO_CANDIDATES / ALL_SEEN",
+            "title": "Empty Reason"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CardOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "empty_reason"
+        ],
+        "title": "FeedOut",
         "type": "object"
       },
       "HealthOut": {
@@ -100,6 +475,152 @@
         "title": "InterestOut",
         "type": "object"
       },
+      "LoveAnswerIn": {
+        "properties": {
+          "choice": {
+            "minimum": 0,
+            "title": "Choice",
+            "type": "integer"
+          },
+          "question_id": {
+            "title": "Question Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "question_id",
+          "choice"
+        ],
+        "title": "LoveAnswerIn",
+        "type": "object"
+      },
+      "LoveLanguageIn": {
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/LoveAnswerIn"
+            },
+            "title": "Answers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "answers"
+        ],
+        "title": "LoveLanguageIn",
+        "type": "object"
+      },
+      "LoveLanguageOut": {
+        "properties": {
+          "participants_today": {
+            "title": "Participants Today",
+            "type": "integer"
+          },
+          "primary_label": {
+            "title": "Primary Label",
+            "type": "string"
+          },
+          "primary_type": {
+            "title": "Primary Type",
+            "type": "string"
+          },
+          "scores": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Scores",
+            "type": "object"
+          }
+        },
+        "required": [
+          "primary_type",
+          "primary_label",
+          "scores",
+          "participants_today"
+        ],
+        "title": "LoveLanguageOut",
+        "type": "object"
+      },
+      "ManualOut": {
+        "properties": {
+          "love_language_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Love Language Type"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/SectionOut"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "type_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type Key"
+          },
+          "value_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Type"
+          }
+        },
+        "required": [
+          "type_key",
+          "love_language_type",
+          "value_type",
+          "sections"
+        ],
+        "title": "ManualOut",
+        "type": "object"
+      },
+      "MatchOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "match_id": {
+            "title": "Match Id",
+            "type": "integer"
+          },
+          "partner": {
+            "$ref": "#/components/schemas/PartnerOut"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "match_id",
+          "source",
+          "created_at",
+          "partner"
+        ],
+        "title": "MatchOut",
+        "type": "object"
+      },
       "MessageOut": {
         "properties": {
           "message": {
@@ -111,6 +632,41 @@
           "message"
         ],
         "title": "MessageOut",
+        "type": "object"
+      },
+      "MyCrushesOut": {
+        "properties": {
+          "cooldown_until": {
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "title": "Cooldown Until",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CrushItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "slots_total": {
+            "title": "Slots Total",
+            "type": "integer"
+          },
+          "slots_used": {
+            "title": "Slots Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "slots_total",
+          "slots_used",
+          "cooldown_until"
+        ],
+        "title": "MyCrushesOut",
         "type": "object"
       },
       "MyProfileOut": {
@@ -173,6 +729,73 @@
         "title": "MyProfileOut",
         "type": "object"
       },
+      "NotificationOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At"
+          },
+          "ref_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref Id"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "ref_id",
+          "read_at",
+          "created_at"
+        ],
+        "title": "NotificationOut",
+        "type": "object"
+      },
+      "OptionOut": {
+        "properties": {
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "label"
+        ],
+        "title": "OptionOut",
+        "type": "object"
+      },
       "OtpIn": {
         "properties": {
           "email": {
@@ -185,6 +808,107 @@
           "email"
         ],
         "title": "OtpIn",
+        "type": "object"
+      },
+      "ParticipationOut": {
+        "properties": {
+          "daily": {
+            "title": "Daily",
+            "type": "integer"
+          },
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "love_language": {
+            "title": "Love Language",
+            "type": "integer"
+          },
+          "value": {
+            "title": "Value",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "love_language",
+          "value",
+          "daily"
+        ],
+        "title": "ParticipationOut",
+        "type": "object"
+      },
+      "PartnerOut": {
+        "properties": {
+          "love_language_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Love Language Type"
+          },
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "nickname",
+          "love_language_type"
+        ],
+        "title": "PartnerOut",
+        "type": "object"
+      },
+      "PrioritiesIO": {
+        "properties": {
+          "factors": {
+            "description": "1위부터 순서대로 5개 (VALUES, LOVE_LANGUAGE, INTERESTS, IDEAL_CONDITIONS, AGE). 빈 목록이면 균등",
+            "items": {
+              "type": "string"
+            },
+            "title": "Factors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "factors"
+        ],
+        "title": "PrioritiesIO",
+        "type": "object"
+      },
+      "PrioritiesOut": {
+        "properties": {
+          "factors": {
+            "description": "1위부터 순서대로 5개 (VALUES, LOVE_LANGUAGE, INTERESTS, IDEAL_CONDITIONS, AGE). 빈 목록이면 균등",
+            "items": {
+              "type": "string"
+            },
+            "title": "Factors",
+            "type": "array"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Weights",
+            "type": "object"
+          }
+        },
+        "required": [
+          "factors",
+          "weights"
+        ],
+        "title": "PrioritiesOut",
         "type": "object"
       },
       "ProfileIn": {
@@ -233,6 +957,96 @@
         "title": "ProfileIn",
         "type": "object"
       },
+      "QuestionOut": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/OptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "body"
+        ],
+        "title": "QuestionOut",
+        "type": "object"
+      },
+      "ReactionIn": {
+        "properties": {
+          "kind": {
+            "pattern": "^(LIKE|PASS)$",
+            "title": "Kind",
+            "type": "string"
+          },
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_id",
+          "kind"
+        ],
+        "title": "ReactionIn",
+        "type": "object"
+      },
+      "ReactionOut": {
+        "properties": {
+          "match_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Id"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "matched"
+        ],
+        "title": "ReactionOut",
+        "type": "object"
+      },
+      "ReadIn": {
+        "properties": {
+          "ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "비우면 전부 읽음",
+            "title": "Ids"
+          }
+        },
+        "title": "ReadIn",
+        "type": "object"
+      },
       "RefreshIn": {
         "properties": {
           "refresh": {
@@ -245,6 +1059,132 @@
           "refresh"
         ],
         "title": "RefreshIn",
+        "type": "object"
+      },
+      "ReportIn": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "reason": {
+            "description": "HARASSMENT / FAKE / SEXUAL / SPAM / OTHER",
+            "title": "Reason",
+            "type": "string"
+          },
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_id",
+          "reason"
+        ],
+        "title": "ReportIn",
+        "type": "object"
+      },
+      "ReportOut": {
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "match_id": {
+            "title": "Match Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "match_id",
+          "status",
+          "body"
+        ],
+        "title": "ReportOut",
+        "type": "object"
+      },
+      "SectionOut": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "section",
+          "title",
+          "body",
+          "is_default"
+        ],
+        "title": "SectionOut",
+        "type": "object"
+      },
+      "ServiceStatusOut": {
+        "properties": {
+          "banner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Banner"
+          },
+          "end_at": {
+            "format": "date-time",
+            "title": "End At",
+            "type": "string"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "write_locked": {
+            "title": "Write Locked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "phase",
+          "end_at",
+          "banner",
+          "write_locked"
+        ],
+        "title": "ServiceStatusOut",
         "type": "object"
       },
       "SignupIn": {
@@ -307,6 +1247,142 @@
         "title": "TokenOut",
         "type": "object"
       },
+      "ValueAnswerIn": {
+        "properties": {
+          "is_ok": {
+            "title": "Is Ok",
+            "type": "boolean"
+          },
+          "question_id": {
+            "title": "Question Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "question_id",
+          "is_ok"
+        ],
+        "title": "ValueAnswerIn",
+        "type": "object"
+      },
+      "ValueStatOut": {
+        "properties": {
+          "computed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Computed At"
+          },
+          "hidden": {
+            "description": "세그먼트 인원이 10명 미만이면 true, 숫자는 null",
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "ok_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ok Rate"
+          },
+          "question_id": {
+            "title": "Question Id",
+            "type": "integer"
+          },
+          "segment": {
+            "title": "Segment",
+            "type": "string"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "question_id",
+          "segment",
+          "hidden",
+          "ok_rate",
+          "total"
+        ],
+        "title": "ValueStatOut",
+        "type": "object"
+      },
+      "ValuesIn": {
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/ValueAnswerIn"
+            },
+            "title": "Answers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "answers"
+        ],
+        "title": "ValuesIn",
+        "type": "object"
+      },
+      "ValuesOut": {
+        "properties": {
+          "answered": {
+            "title": "Answered",
+            "type": "integer"
+          },
+          "participants_today": {
+            "title": "Participants Today",
+            "type": "integer"
+          },
+          "value_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "FREE / BALANCED / PLANNER. 5문항 미만이면 null",
+            "title": "Value Type"
+          },
+          "value_type_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Type Label"
+          }
+        },
+        "required": [
+          "value_type",
+          "value_type_label",
+          "answered",
+          "participants_today"
+        ],
+        "title": "ValuesOut",
+        "type": "object"
+      },
       "VerifyIn": {
         "properties": {
           "code": {
@@ -353,6 +1429,172 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/assessments/love-language": {
+      "post": {
+        "operationId": "assessments_api_submit_love",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoveLanguageIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoveLanguageOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "사랑의 언어 제출 (다시 내면 덮어씀)",
+        "tags": [
+          "assessments"
+        ]
+      }
+    },
+    "/api/v1/assessments/love-language/questions": {
+      "get": {
+        "operationId": "assessments_api_love_questions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/QuestionOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "사랑의 언어 문항",
+        "tags": [
+          "assessments"
+        ]
+      }
+    },
+    "/api/v1/assessments/values": {
+      "post": {
+        "operationId": "assessments_api_submit_values",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValuesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValuesOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "가치관 답 제출",
+        "tags": [
+          "assessments"
+        ]
+      }
+    },
+    "/api/v1/assessments/values/questions": {
+      "get": {
+        "operationId": "assessments_api_value_questions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/QuestionOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "가치관 문항 (괜찮다 / 안 괜찮다)",
+        "tags": [
+          "assessments"
+        ]
+      }
+    },
     "/api/v1/auth/logout": {
       "post": {
         "operationId": "accounts_api_logout",
@@ -645,6 +1887,229 @@
         ]
       }
     },
+    "/api/v1/crushes": {
+      "get": {
+        "operationId": "crush_api_list_crushes",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyCrushesOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "내 짝사랑 지정 목록 (본인만)",
+        "tags": [
+          "crush"
+        ]
+      },
+      "post": {
+        "operationId": "crush_api_select_crush",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrushIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrushResultOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "짝사랑 지정 (서로 지정했을 때만 알림)",
+        "tags": [
+          "crush"
+        ]
+      }
+    },
+    "/api/v1/crushes/{selection_id}": {
+      "delete": {
+        "operationId": "crush_api_cancel_crush",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "selection_id",
+            "required": true,
+            "schema": {
+              "title": "Selection Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "짝사랑 취소 (7일 쿨다운)",
+        "tags": [
+          "crush"
+        ]
+      }
+    },
+    "/api/v1/daily-question": {
+      "get": {
+        "operationId": "assessments_api_get_daily",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyQuestionOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "오늘의 질문 (Asia/Seoul 기준)",
+        "tags": [
+          "assessments"
+        ]
+      }
+    },
+    "/api/v1/daily-question/answer": {
+      "post": {
+        "operationId": "assessments_api_answer_daily",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DailyAnswerIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyAnswerOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "오늘의 질문 답하기",
+        "tags": [
+          "assessments"
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "operationId": "core_api_health",
@@ -698,6 +2163,84 @@
         ]
       }
     },
+    "/api/v1/matches": {
+      "get": {
+        "operationId": "matching_api_matches",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MatchOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "내 매치 (ACTIVE)",
+        "tags": [
+          "matching"
+        ]
+      }
+    },
+    "/api/v1/matches/{match_id}/report": {
+      "get": {
+        "operationId": "ai_content_api_match_report",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "match_id",
+            "required": true,
+            "schema": {
+              "title": "Match Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "AI 궁합 리포트 (매치 당사자만)",
+        "tags": [
+          "ai_content"
+        ]
+      }
+    },
     "/api/v1/me": {
       "delete": {
         "operationId": "accounts_api_withdraw_me",
@@ -715,6 +2258,263 @@
         "summary": "탈퇴 (모든 개인정보 즉시 삭제)",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/me/devices": {
+      "delete": {
+        "operationId": "notifications_api_remove_device",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "푸시 기기 해제 (로그아웃 시)",
+        "tags": [
+          "notifications"
+        ]
+      },
+      "post": {
+        "operationId": "notifications_api_add_device",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "푸시 기기 등록",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/me/manual": {
+      "get": {
+        "operationId": "ai_content_api_my_manual",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "AI 연애 사용설명서 (검수 완료 문단만)",
+        "tags": [
+          "ai_content"
+        ]
+      }
+    },
+    "/api/v1/me/preferences/conditions": {
+      "get": {
+        "operationId": "preferences_api_get_conditions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConditionIO"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "내 이상형 조건 (본인만)",
+        "tags": [
+          "preferences"
+        ]
+      },
+      "put": {
+        "operationId": "preferences_api_put_conditions",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConditionsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConditionIO"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "내 이상형 조건 전체 바꾸기",
+        "tags": [
+          "preferences"
+        ]
+      }
+    },
+    "/api/v1/me/preferences/priorities": {
+      "get": {
+        "operationId": "preferences_api_get_priorities",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrioritiesOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "내 이상형 우선순위 TOP5",
+        "tags": [
+          "preferences"
+        ]
+      },
+      "put": {
+        "operationId": "preferences_api_put_priorities",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrioritiesIO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrioritiesOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "TOP5 정하기 (5·4·3·2·1 가중치)",
+        "tags": [
+          "preferences"
         ]
       }
     },
@@ -807,6 +2607,361 @@
         "summary": "내 프로필 만들기·수정",
         "tags": [
           "profiles"
+        ]
+      }
+    },
+    "/api/v1/notifications": {
+      "get": {
+        "operationId": "notifications_api_list_notifications",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NotificationOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "내 알림 (최근 50개)",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/read": {
+      "post": {
+        "operationId": "notifications_api_read_notifications",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "알림 읽음 표시",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/reactions": {
+      "post": {
+        "operationId": "matching_api_react",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReactionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReactionOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "좋아요 / 패스",
+        "tags": [
+          "matching"
+        ]
+      }
+    },
+    "/api/v1/recommendations": {
+      "get": {
+        "operationId": "matching_api_recommendations",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "추천 목록 (점수순, 20명씩)",
+        "tags": [
+          "matching"
+        ]
+      }
+    },
+    "/api/v1/reports": {
+      "post": {
+        "operationId": "safety_api_report",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "신고 (즉시 차단, 운영자 검토)",
+        "tags": [
+          "safety"
+        ]
+      }
+    },
+    "/api/v1/service-status": {
+      "get": {
+        "operationId": "lifecycle_api_service_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceStatusOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "서비스 종료 단계 (앱 배너용)",
+        "tags": [
+          "lifecycle"
+        ]
+      }
+    },
+    "/api/v1/stats/participation": {
+      "get": {
+        "operationId": "stats_api_participation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParticipationOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "오늘 참여 인원 (숫자만)",
+        "tags": [
+          "stats"
+        ]
+      }
+    },
+    "/api/v1/stats/values/{question_id}": {
+      "get": {
+        "operationId": "stats_api_value_stats",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "title": "Question Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "segment",
+            "required": false,
+            "schema": {
+              "default": "ALL",
+              "title": "Segment",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValueStatOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "가치관 문항 통계",
+        "tags": [
+          "stats"
         ]
       }
     }

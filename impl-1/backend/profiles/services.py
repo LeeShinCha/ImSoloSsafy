@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from accounts import selectors as accounts
 from core.errors import ApiError, Conflict
-from core.hooks import check_text
+from core.hooks import check_text, emit
 from profiles.models import Interest, Profile, ProfileInterest
 
 MAX_INTERESTS = 10
@@ -58,7 +58,7 @@ class ProfileService:
                 ProfileInterest.objects.bulk_create(
                     [ProfileInterest(user_id=user_id, interest_id=i) for i in interest_ids if i not in existing]
                 )
-                # TODO(T-14): 추천 재계산 요청 (MatchingService.request_recompute → core.jobs)
+                emit("RECOMPUTE_NEEDED", user_id)
         except IntegrityError as exc:
             if "nickname" in str(exc):
                 raise Conflict("NICKNAME_TAKEN", "이미 쓰는 닉네임입니다") from None

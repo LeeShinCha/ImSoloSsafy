@@ -25,3 +25,37 @@ def make_user(campus: str = "SEOUL", class_group: str = "1", **kwargs: Any) -> A
 
 def client_for(user: AppUser) -> Client:
     return Client(headers={"Authorization": f"Bearer {issue_access_token(user.id)}"})
+
+
+def make_member(
+    campus: str = "SEOUL",
+    class_group: str = "1",
+    nickname: str | None = None,
+    match_campuses: list[str] | None = None,
+    **kwargs: Any,
+) -> AppUser:
+    """프로필까지 만든 사용자."""
+    from profiles.models import Profile
+
+    user = make_user(campus, class_group, **kwargs)
+    Profile.objects.create(user=user, nickname=nickname or f"닉{str(user.id)[:8]}", match_campuses=match_campuses or [])
+    return user
+
+
+def make_questions(love: int = 3, values: int = 5) -> tuple[list[Any], list[Any]]:
+    """테스트용 문항 (시드 마이그레이션 데이터는 트랜잭션 테스트에서 지워질 수 있어 따로 만든다)."""
+    from assessments.models import Question
+
+    Question.objects.all().delete()
+    axes = ["words", "quality_time", "gifts", "service", "touch"]
+    lq = [
+        Question.objects.create(
+            kind="LOVE_LANGUAGE",
+            body=f"사랑 {i}",
+            sort_order=i,
+            options=[{"label": "A", "axis": axes[i % 5]}, {"label": "B", "axis": axes[(i + 1) % 5]}],
+        )
+        for i in range(love)
+    ]
+    vq = [Question.objects.create(kind="VALUE", body=f"가치 {i}", sort_order=i) for i in range(values)]
+    return lq, vq

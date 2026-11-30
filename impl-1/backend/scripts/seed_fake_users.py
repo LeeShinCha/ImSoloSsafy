@@ -1,0 +1,121 @@
+"""staging·로컬 전용: 가짜 사용자 N명 (명단·계정·프로필·테스트 결과·TOP5)과 Access 토큰 파일을 만든다 (P-03, T-14 측정).
+
+    ALLOW_FAKE_USERS=1 uv run python scripts/seed_fake_users.py 5000 --tokens tokens.txt
+실제 교육생 데이터가 있는 DB에서는 절대 돌리지 않는다 (ALLOW_FAKE_USERS 없으면 거부).
+"""
+
+import argparse
+import os
+import random
+import sys
+import uuid
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "iamsolossafy.settings")
+
+import django
+
+django.setup()
+
+from django.db import transaction  # noqa: E402
+from django.utils import timezone  # noqa: E402
+
+from accounts.models import AppUser, RosterEntry  # noqa: E402
+from assessments.constants import LOVE_AXES, primary_love_type  # noqa: E402
+from assessments.models import LoveLanguageResult, Question, ValueAnswer  # noqa: E402
+from core.auth import issue_access_token  # noqa: E402
+from preferences.models import PRIORITY_FACTORS, IdealCondition, IdealPriority  # noqa: E402
+from profiles.models import Interest, Profile, ProfileInterest  # noqa: E402
+
+CAMPUSES = ["SEOUL", "DAEJEON", "GUMI", "GWANGJU", "BUSAN"]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("n", type=int)
+    parser.add_argument("--tokens")
+    parser.add_argument("--seed", type=int, default=42)
+    args = parser.parse_args()
+    if os.environ.get("ALLOW_FAKE_USERS") != "1":
+        sys.exit("ALLOW_FAKE_USERS=1 이 없으면 실행하지 않습니다 (staging·로컬 전용)")
+    rnd = random.Random(args.seed)
+    interests = list(Interest.objects.values_list("id", flat=True))
+    values = list(Question.objects.filter(kind="VALUE", is_active=True).values_list("id", flat=True))
+    now = timezone.now()
+    run = uuid.uuid4().hex[:6]
+    users: list[AppUser] = []
+    with transaction.atomic():
+        rosters = RosterEntry.objects.bulk_create(
+            [
+                RosterEntry(
+                    email=f"fake{run}-{i}@fake.example",
+                    real_name=f"가짜{i}",
+                    campus=rnd.choice(CAMPUSES),
+                    class_group=str(rnd.randint(1, 12)),
+                    generation=14,
+                )
+                for i in range(args.n)
+            ]
+        )
+        users = AppUser.objects.bulk_create(
+            [
+                AppUser(
+                    id=uuid.uuid4(),
+                    roster=r,
+                    email=r.email,
+                    gender=rnd.choice(["MALE", "FEMALE"]),
+                    birth_year=rnd.randint(1994, 2003),
+                    terms_agreed_at=now,
+                    privacy_agreed_at=now,
+                )
+                for r in rosters
+            ]
+        )
+        Profile.objects.bulk_create(
+            [
+                Profile(user=u, nickname=f"f{run}{i}", match_campuses=rnd.sample(CAMPUSES, rnd.choice([0, 0, 1, 2])))
+                for i, u in enumerate(users)
+            ]
+        )
+        ProfileInterest.objects.bulk_create(
+            [
+                ProfileInterest(user=u, interest_id=iid)
+                for u in users
+                for iid in rnd.sample(interests, min(5, len(interests)))
+            ]
+        )
+        loves = []
+        for u in users:
+            scores = dict(zip(LOVE_AXES, [rnd.randint(0, 4) for _ in LOVE_AXES], strict=True))
+            loves.append(LoveLanguageResult(user=u, **scores, primary_type=primary_love_type(scores), answers={}))
+        LoveLanguageResult.objects.bulk_create(loves)
+        ValueAnswer.objects.bulk_create(
+            [ValueAnswer(user=u, question_id=q, is_ok=rnd.random() < 0.5) for u in users for q in values],
+            batch_size=10000,
+        )
+        IdealPriority.objects.bulk_create(
+            [
+                IdealPriority(user=u, rank=i + 1, factor=f)
+                for u in users
+                for i, f in enumerate(rnd.sample(list(PRIORITY_FACTORS), 5))
+            ]
+        )
+        IdealCondition.objects.bulk_create(
+            [
+                IdealCondition(
+                    user=u,
+                    factor="GENDER",
+                    target={"in": ["FEMALE" if u.gender == "MALE" else "MALE"]},
+                    is_dealbreaker=True,
+                )
+                for u in users
+            ]
+        )
+    if args.tokens:
+        Path(args.tokens).write_text("\n".join(issue_access_token(u.id) for u in users) + "\n")
+    print(f"created {len(users)} fake users (run {run})")
+
+
+if __name__ == "__main__":
+    main()

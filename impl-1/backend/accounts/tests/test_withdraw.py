@@ -34,7 +34,7 @@ def test_every_model_pointing_at_app_user_is_registered() -> None:
 
 
 def fill_everything(x: AppUser, other: AppUser) -> None:
-    interest = Interest.objects.create(category="취미", name="등산")
+    interest = Interest.objects.create(category="테스트", name="테스트관심")
     Profile.objects.create(user=x, nickname="탈퇴예정")
     ProfileInterest.objects.create(user=x, interest=interest)
     RefreshToken.objects.create(user=x, token_hash="a" * 64, family_id=x.id, expires_at="2099-01-01T00:00Z")

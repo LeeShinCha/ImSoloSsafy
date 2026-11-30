@@ -22,6 +22,8 @@ DATABASE_URL="$base/$DJ_DB" python manage.py migrate --noinput -v 0
 python scripts/schema_parity.py "$base/$REF_DB" "$base/$DJ_DB"
 
 echo "== 3/3 Django DB에 seed.sql + smoke_test.sql"
+# 기본 문항·관심사 시드 마이그레이션은 seed.sql의 고정 id와 겹치므로 비우고 시작한다.
+psql -q -v ON_ERROR_STOP=1 -d "$DJ_DB" -c "TRUNCATE question, interest RESTART IDENTITY CASCADE" >/dev/null
 psql -q -v ON_ERROR_STOP=1 -d "$DJ_DB" -f "$SQL_DIR/seed.sql" -f "$SQL_DIR/smoke_test.sql" | grep -q "SMOKE TEST PASSED"
 echo "SMOKE TEST PASSED (Django 마이그레이션 DB)"
 

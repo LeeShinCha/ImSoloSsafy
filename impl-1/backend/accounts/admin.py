@@ -6,8 +6,9 @@ from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.template.response import TemplateResponse
 from django.urls import URLPattern, path, reverse
 
-from accounts.models import RosterEntry
+from accounts.models import AppUser, RosterEntry
 from accounts.services import RosterImportError, RosterService
+from core.audit import audit
 
 
 class RosterUploadForm(forms.Form):
@@ -20,6 +21,12 @@ class RosterEntryAdmin(admin.ModelAdmin):
     list_display = ("id", "campus", "class_group", "generation", "imported_at")
     list_filter = ("campus", "generation")
     change_list_template = "admin/accounts/rosterentry/change_list.html"
+
+    def change_view(
+        self, request: HttpRequest, object_id: str, form_url: str = "", extra_context: Any = None
+    ) -> HttpResponse:
+        audit(request.user.pk, "VIEW_ROSTER_PII", "roster_entry", object_id)  # 실명·이메일 열람 기록
+        return super().change_view(request, object_id, form_url, extra_context)
 
     def get_urls(self) -> list[URLPattern]:
         custom = [
@@ -48,3 +55,33 @@ class RosterEntryAdmin(admin.ModelAdmin):
             "result": result,
         }
         return TemplateResponse(request, "admin/accounts/rosterentry/upload.html", context)
+
+
+@admin.register(AppUser)
+class AppUserAdmin(admin.ModelAdmin):
+    """목록엔 이메일 없음. 상세(이메일 보임)를 열면 audit_log VIEW_USER_PII."""
+
+    list_display = ("id", "status", "gender", "birth_year", "created_at", "last_login_at")
+    list_filter = ("status", "gender")
+    readonly_fields = (
+        "id",
+        "roster",
+        "email",
+        "gender",
+        "birth_year",
+        "terms_agreed_at",
+        "privacy_agreed_at",
+        "last_login_at",
+        "created_at",
+        "is_staff",
+    )
+    fields = (*readonly_fields, "status")
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def change_view(
+        self, request: HttpRequest, object_id: str, form_url: str = "", extra_context: Any = None
+    ) -> HttpResponse:
+        audit(request.user.pk, "VIEW_USER_PII", "app_user", object_id)
+        return super().change_view(request, object_id, form_url, extra_context)

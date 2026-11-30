@@ -1,0 +1,191 @@
+{
+ "user": {
+  "id": "u",
+  "birth_year": 2000,
+  "gender": "MALE",
+  "campus": "SEOUL",
+  "love": [
+   4,
+   2,
+   1,
+   2,
+   1
+  ],
+  "love_type": "WORDS",
+  "values": {
+   "1": true,
+   "2": true,
+   "3": false,
+   "4": false,
+   "5": true
+  },
+  "interests": [
+   1,
+   2
+  ],
+  "priorities": [],
+  "conditions": []
+ },
+ "k": 3,
+ "pool": [
+  {
+   "id": "c3",
+   "birth_year": 2000,
+   "gender": "MALE",
+   "campus": "SEOUL",
+   "love": [
+    4,
+    2,
+    1,
+    2,
+    1
+   ],
+   "love_type": "WORDS",
+   "values": {
+    "1": true,
+    "2": true,
+    "3": false,
+    "4": false,
+    "5": false
+   },
+   "interests": [
+    1,
+    2
+   ],
+   "priorities": [],
+   "conditions": []
+  },
+  {
+   "id": "c1",
+   "birth_year": 2000,
+   "gender": "MALE",
+   "campus": "SEOUL",
+   "love": [
+    4,
+    2,
+    1,
+    2,
+    1
+   ],
+   "love_type": "WORDS",
+   "values": {
+    "1": true,
+    "2": true,
+    "3": false,
+    "4": false,
+    "5": true
+   },
+   "interests": [
+    1,
+    2
+   ],
+   "priorities": [],
+   "conditions": []
+  },
+  {
+   "id": "c4",
+   "birth_year": 2000,
+   "gender": "MALE",
+   "campus": "SEOUL",
+   "love": [
+    4,
+    2,
+    1,
+    2,
+    1
+   ],
+   "love_type": "WORDS",
+   "values": {
+    "1": true,
+    "2": true,
+    "3": false,
+    "4": false,
+    "5": true
+   },
+   "interests": [
+    1,
+    2
+   ],
+   "priorities": [],
+   "conditions": [
+    {
+     "factor": "GENDER",
+     "target": {
+      "in": [
+       "FEMALE"
+      ]
+     },
+     "is_dealbreaker": true
+    }
+   ]
+  },
+  {
+   "id": "c2",
+   "birth_year": 2000,
+   "gender": "MALE",
+   "campus": "SEOUL",
+   "love": [
+    4,
+    2,
+    1,
+    2,
+    1
+   ],
+   "love_type": "WORDS",
+   "values": {
+    "1": true,
+    "2": true,
+    "3": false,
+    "4": false,
+    "5": false
+   },
+   "interests": [
+    1,
+    2
+   ],
+   "priorities": [],
+   "conditions": []
+  },
+  {
+   "id": "c5",
+   "birth_year": 2012,
+   "gender": "MALE",
+   "campus": "SEOUL",
+   "love": [
+    4,
+    2,
+    1,
+    2,
+    1
+   ],
+   "love_type": "WORDS",
+   "values": {
+    "1": true,
+    "2": true,
+    "3": false,
+    "4": false,
+    "5": true
+   },
+   "interests": [
+    1,
+    2
+   ],
+   "priorities": [],
+   "conditions": []
+  }
+ ],
+ "expect": [
+  [
+   "c1",
+   1.0
+  ],
+  [
+   "c2",
+   0.96
+  ],
+  [
+   "c3",
+   0.96
+  ]
+ ]
+}

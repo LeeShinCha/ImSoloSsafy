@@ -18,7 +18,7 @@ def put(client: Any, body: dict[str, Any]) -> Any:
 
 @pytest.fixture
 def interests() -> list[Interest]:
-    return [Interest.objects.create(category="취미", name=n) for n in ("등산", "카페", "독서")]
+    return [Interest.objects.create(category="테스트", name=n) for n in ("테스트관심1", "테스트관심2", "테스트관심3")]
 
 
 def test_profile_requires_login() -> None:
@@ -95,4 +95,5 @@ def test_text_hook_can_reject_nickname() -> None:
 
 def test_interest_list_is_public_to_logged_in_users(interests: list[Interest]) -> None:
     response = client_for(make_user()).get("/api/v1/interests")
-    assert [i["name"] for i in response.json()] == ["등산", "카페", "독서"]
+    names = [i["name"] for i in response.json()]
+    assert {"테스트관심1", "테스트관심2", "테스트관심3"} <= set(names)

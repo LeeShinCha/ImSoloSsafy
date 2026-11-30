@@ -48,3 +48,44 @@ def ensure_visible(viewer_id: UUID, target_id: UUID) -> None:
 def blocked_by(viewer_id: UUID) -> list[UUID]:
     rows = Block.objects.filter(blocker_id=viewer_id).order_by("-created_at")
     return list(rows.values_list("blocked_id", flat=True))
+
+
+def block_pairs() -> set[frozenset[UUID]]:
+    """차단이 있는 두 사람 (방향 무관). 재계산 때 한 번 읽어 메모리에서 판단한다."""
+    return {frozenset(p) for p in Block.objects.values_list("blocker_id", "blocked_id").iterator(chunk_size=5000)}
+
+
+class VisibilitySnapshot:
+    """visible_to()와 같은 규칙을 메모리에서 판단한다 (재계산처럼 수천 명을 한 번에 볼 때).
+
+    rows: accounts.matching_rows() (ACTIVE만), campuses: profiles.matching_inputs()[0] (프로필 있는 사람만).
+    test_visibility_snapshot_matches_queryset 이 visible_to와 결과가 같은지 확인한다.
+    """
+
+    def __init__(
+        self,
+        rows: dict[UUID, tuple[str, int, str, str]],
+        campuses: dict[UUID, list[str]],
+        blocks: set[frozenset[UUID]],
+    ) -> None:
+        self.rows = rows
+        self.campuses = campuses
+        self.blocks = blocks
+        self.eligible = set(rows) & set(campuses)
+
+    def can_see(self, viewer: UUID, target: UUID) -> bool:
+        if viewer == target or viewer not in self.eligible or target not in self.eligible:
+            return False
+        if frozenset((viewer, target)) in self.blocks:
+            return False
+        v, t = self.rows[viewer], self.rows[target]
+        if v[2] == t[2] and v[3] == t[3]:  # 같은 캠퍼스·같은 반
+            return False
+        wanted = self.campuses[viewer]
+        return not wanted or t[2] in wanted
+
+
+def visibility_snapshot(
+    rows: dict[UUID, tuple[str, int, str, str]], campuses: dict[UUID, list[str]]
+) -> VisibilitySnapshot:
+    return VisibilitySnapshot(rows, campuses, block_pairs())

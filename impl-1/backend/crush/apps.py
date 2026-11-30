@@ -10,3 +10,4 @@ class CrushConfig(AppConfig):
         from crush.services import CrushService
 
         on("USER_WITHDRAWING", CrushService.purge_targeting)
+        on("USER_BLOCKED", CrushService.on_user_blocked)

@@ -4,10 +4,18 @@ from ninja import NinjaAPI
 
 from accounts.api import router as accounts_router
 from accounts.auth import UserAuth
+from ai_content.api import router as ai_content_router
+from assessments.api import router as assessments_router
 from core.api import router as core_router
 from core.errors import install_error_handlers
+from crush.api import router as crush_router
+from lifecycle.api import router as lifecycle_router
+from matching.api import router as matching_router
+from notifications.api import router as notifications_router
+from preferences.api import router as preferences_router
 from profiles.api import router as profiles_router
 from safety.api import router as safety_router
+from stats.api import router as stats_router
 
 api = NinjaAPI(
     title="나는 쏠로싸피 API",
@@ -21,3 +29,11 @@ api.add_router("", core_router)
 api.add_router("", accounts_router)
 api.add_router("", profiles_router)
 api.add_router("", safety_router)
+api.add_router("", assessments_router)
+api.add_router("", preferences_router)
+api.add_router("", matching_router)
+api.add_router("", crush_router)
+api.add_router("", stats_router)
+api.add_router("", ai_content_router)
+api.add_router("", notifications_router)
+api.add_router("", lifecycle_router)

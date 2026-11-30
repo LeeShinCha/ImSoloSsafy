@@ -2,10 +2,12 @@ from uuid import UUID
 
 from django.http import HttpRequest
 from ninja import Router, Schema, Status
+from pydantic import Field
 
 from profiles import selectors as profiles
 from safety import selectors
-from safety.services import SafetyService
+from safety.models import REPORT_REASONS
+from safety.services import ReportService, SafetyService
 
 router = Router(tags=["safety"])
 
@@ -41,3 +43,22 @@ def list_blocks(request: HttpRequest) -> list[dict[str, object]]:
     ids = selectors.blocked_by(request.auth.id)  # type: ignore[attr-defined]
     names = profiles.nicknames(ids)
     return [{"user_id": i, "nickname": names.get(i)} for i in ids]
+
+
+class ReportIn(Schema):
+    target_id: UUID
+    reason: str = Field(description=" / ".join(REPORT_REASONS))
+    detail: str | None = Field(default=None, max_length=1000)
+
+
+class ReportOut(Schema):
+    id: int
+    status: str
+
+
+@router.post(
+    "/reports", response={201: ReportOut, 404: ErrorOut, 422: ErrorOut}, summary="신고 (즉시 차단, 운영자 검토)"
+)
+def report(request: HttpRequest, data: ReportIn) -> Status[dict[str, object]]:
+    r = ReportService.report(request.auth.id, data.target_id, data.reason, data.detail)  # type: ignore[attr-defined]
+    return Status(201, {"id": r.id, "status": r.status})

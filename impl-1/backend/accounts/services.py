@@ -287,7 +287,7 @@ class AuthService:
 # ---------------------------------------------------------------- T-07 탈퇴
 
 
-def withdraw(user_id: UUID) -> None:
+def withdraw(user_id: UUID, sanctioned: bool = False) -> None:
     """탈퇴 = 물리 삭제 (ADR-010, seq-09). 아래는 한 트랜잭션이다.
 
     1. USER_WITHDRAWING 이벤트: 다른 모듈이 FK로 이어지지 않은 데이터를 지운다 (crush: 나를 지정한 행)
@@ -300,8 +300,22 @@ def withdraw(user_id: UUID) -> None:
         if user is None:
             return
         emit("USER_WITHDRAWING", user.id)
-        WithdrawnEmail.objects.get_or_create(email_hash=email_hash(user.email), defaults={"sanctioned": False})
+        record, _ = WithdrawnEmail.objects.get_or_create(
+            email_hash=email_hash(user.email), defaults={"sanctioned": sanctioned}
+        )
+        if sanctioned and not record.sanctioned:
+            WithdrawnEmail.objects.filter(email_hash=record.email_hash).update(sanctioned=True)
         user.delete()
+
+
+def set_status(user_id: UUID, status: str) -> None:
+    """제재(T-18): SUSPENDED면 다음 요청부터 403, 추천·피드에서도 빠진다. ACTIVE로 되돌릴 수 있다."""
+    AppUser.objects.filter(id=user_id).update(status=status)
+
+
+def ban(user_id: UUID) -> None:
+    """영구 제재: 계정을 지우고 같은 이메일로 다시 가입하지 못하게 한다 (withdrawn_email.sanctioned)."""
+    withdraw(user_id, sanctioned=True)
 
 
 def verify_for_deletion(email: str, code: str) -> UUID:

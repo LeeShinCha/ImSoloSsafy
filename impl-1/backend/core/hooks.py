@@ -29,6 +29,9 @@ def check_text(text: str) -> None:
 # 이벤트 이름과 인자
 #   USER_BLOCKED(blocker_id: UUID, blocked_id: UUID)   T-09
 #   USER_WITHDRAWING(user_id: UUID)                    T-07 (app_user 삭제 직전)
+#   RECOMPUTE_NEEDED(user_id: UUID)                    T-10~T-12 프로필·테스트·이상형 변경 → matching이 재계산 요청
+#   PARTICIPATED(kind: str, first_today: bool)         T-11 테스트·오늘의 질문 제출 → stats가 참여 인원 증가
+#   MUTUAL_CRUSH(user_x: UUID, user_y: UUID)           T-17 서로 짝사랑 → matching이 match_pair(CRUSH) 생성·알림
 
 from typing import Any  # noqa: E402
 

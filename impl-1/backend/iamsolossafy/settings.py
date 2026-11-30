@@ -41,6 +41,32 @@ JOB_BACKOFF_BASE_SECONDS = env.int("JOB_BACKOFF_BASE_SECONDS", default=30)
 JOB_LOCK_TIMEOUT_SECONDS = env.int("JOB_LOCK_TIMEOUT_SECONDS", default=600)
 JOB_POLL_INTERVAL_SECONDS = env.float("JOB_POLL_INTERVAL_SECONDS", default=2.0)
 
+# 매칭 (ADR-007, T-13~T-16)
+MATCH_TOP_K = env.int("MATCH_TOP_K", default=100)
+DAILY_LIKE_LIMIT = env.int("DAILY_LIKE_LIMIT", default=30)  # 팀 결정 전 임시값. 넘으면 429 LIKE_LIMIT
+FEED_PAGE_SIZE = 20
+
+# 짝사랑 (T-17)
+CRUSH_MAX_SLOTS = 3
+CRUSH_COOLDOWN_DAYS = 7
+
+# 통계 (T-19): 이 인원 미만 세그먼트는 숨김
+STATS_MIN_SEGMENT = env.int("STATS_MIN_SEGMENT", default=10)
+
+# 푸시 (T-20). console = 로그만 남김(로컬·테스트), fcm = FCM HTTP v1
+PUSH_BACKEND = env.str("PUSH_BACKEND", default="console")
+FCM_PROJECT_ID = env.str("FCM_PROJECT_ID", default="")
+FCM_SERVICE_ACCOUNT_JSON = env.str("FCM_SERVICE_ACCOUNT_JSON", default="")  # 서비스 계정 키 JSON 문자열
+
+# 종료·파기 (ADR-011, T-23). 백업 파기 대상 (infra/backup과 같은 값)
+R2_ENDPOINT = env.str("R2_ENDPOINT", default="")
+R2_BUCKET = env.str("R2_BUCKET", default="")
+R2_ACCESS_KEY_ID = env.str("R2_ACCESS_KEY_ID", default="")
+R2_SECRET_ACCESS_KEY = env.str("R2_SECRET_ACCESS_KEY", default="")
+
+# 관리자 2단계 인증(TOTP). 운영은 항상 켠다. 첫 기기는 `manage.py addstatictoken` 또는 Admin의 TOTP 기기 화면에서 등록
+ADMIN_REQUIRE_2FA = env.bool("ADMIN_REQUIRE_2FA", default=not DEBUG)
+
 ADMIN_URL_PATH = env.str("ADMIN_URL_PATH", default="manage-7f3a/")  # 기본 경로(/admin) 사용 안 함 (ADR-004)
 
 INSTALLED_APPS = [
@@ -51,6 +77,8 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "django.contrib.postgres",
+    "django_otp",  # 관리자 2단계 인증 (T-24)
+    "django_otp.plugins.otp_totp",
     # 모듈 (ADR-006)
     "core",
     "accounts",
@@ -73,8 +101,10 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django_otp.middleware.OTPMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "lifecycle.middleware.LifecycleMiddleware",  # 종료 단계: D-7 쓰기 잠금, D-Day 이후 410 (T-23)
 ]
 
 ROOT_URLCONF = "iamsolossafy.urls"

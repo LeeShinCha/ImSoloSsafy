@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from accounts.models import AppUser, OtpCode, RefreshToken, RosterEntry, WithdrawnEmail
 from accounts.services import email_hash
+from core.errors import ApiError
 
 EMAIL = "kim.minjun@ssafy.example"
 pytestmark = pytest.mark.django_db(transaction=True)  # 메일은 커밋 후(on_commit) 보낸다
@@ -156,4 +157,8 @@ def test_access_token_authenticates_active_users_only(roster: RosterEntry) -> No
     assert UserAuth().authenticate(HttpRequest(), tokens["access"]) == user
     user.status = AppUser.Status.SUSPENDED
     user.save()
+    with pytest.raises(ApiError) as exc:  # 정지는 403 ACCOUNT_SUSPENDED (T-18)
+        UserAuth().authenticate(HttpRequest(), tokens["access"])
+    assert exc.value.status == 403
+    user.delete()
     assert UserAuth().authenticate(HttpRequest(), tokens["access"]) is None

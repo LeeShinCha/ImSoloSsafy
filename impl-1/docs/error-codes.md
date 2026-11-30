@@ -17,3 +17,4 @@
 | TOKEN_INVALID | 401 | Refresh 토큰 없음·만료·재사용(재사용이면 그 사용자 토큰 전부 폐기) | T-06 |
 | PROFILE_NOT_FOUND | 404 | 프로필을 아직 만들지 않음 | T-08 |
 | NICKNAME_TAKEN | 409 | 닉네임 중복 | T-08 |
+| USER_NOT_FOUND | 404 | 없거나 보이지 않는 사용자 (차단 사실을 드러내지 않음) | T-09 |

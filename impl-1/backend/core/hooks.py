@@ -19,3 +19,29 @@ def register_text_checker(fn: TextChecker) -> None:
 def check_text(text: str) -> None:
     for fn in _text_checkers:
         fn(text)
+
+
+# ---------------------------------------------------------------- 이벤트 훅
+# 차단·탈퇴처럼 여러 모듈의 데이터를 같은 트랜잭션에서 정리해야 할 때 쓴다.
+# 받는 모듈이 AppConfig.ready()에서 on()으로 등록하고, 일으키는 모듈은 emit()만 부른다.
+# 처리 함수가 예외를 던지면 호출한 트랜잭션 전체가 취소된다.
+#
+# 이벤트 이름과 인자
+#   USER_BLOCKED(blocker_id: UUID, blocked_id: UUID)   T-09
+#   USER_WITHDRAWING(user_id: UUID)                    T-07 (app_user 삭제 직전)
+
+from typing import Any  # noqa: E402
+
+EventHandler = Callable[..., None]
+_events: dict[str, list[EventHandler]] = {}
+
+
+def on(event: str, fn: EventHandler) -> None:
+    handlers = _events.setdefault(event, [])
+    if fn not in handlers:
+        handlers.append(fn)
+
+
+def emit(event: str, *args: Any) -> None:
+    for fn in _events.get(event, []):
+        fn(*args)

@@ -2,6 +2,8 @@
 
 from uuid import UUID
 
+from django.db.models import QuerySet
+
 from accounts.models import AppUser, RosterEntry
 
 
@@ -15,3 +17,24 @@ def known_campuses() -> set[str]:
 
 def is_active_user(user_id: UUID) -> bool:
     return AppUser.objects.filter(id=user_id, status=AppUser.Status.ACTIVE).exists()
+
+
+def active_users() -> "QuerySet[AppUser]":
+    return AppUser.objects.filter(status=AppUser.Status.ACTIVE)
+
+
+def class_of(user_id: UUID) -> tuple[str, str] | None:
+    row = RosterEntry.objects.filter(user__id=user_id).values_list("campus", "class_group").first()
+    return (row[0], row[1]) if row else None
+
+
+def exclude_class(qs: "QuerySet[AppUser]", campus: str, class_group: str) -> "QuerySet[AppUser]":
+    return qs.exclude(roster__campus=campus, roster__class_group=class_group)
+
+
+def filter_campuses(qs: "QuerySet[AppUser]", campuses: list[str]) -> "QuerySet[AppUser]":
+    return qs.filter(roster__campus__in=campuses) if campuses else qs
+
+
+def user_exists(user_id: UUID) -> bool:
+    return AppUser.objects.filter(id=user_id).exists()

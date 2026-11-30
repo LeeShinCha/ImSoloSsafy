@@ -7,6 +7,7 @@ from accounts.auth import UserAuth
 from core.api import router as core_router
 from core.errors import install_error_handlers
 from profiles.api import router as profiles_router
+from safety.api import router as safety_router
 
 api = NinjaAPI(
     title="나는 쏠로싸피 API",
@@ -19,3 +20,4 @@ install_error_handlers(api)
 api.add_router("", core_router)
 api.add_router("", accounts_router)
 api.add_router("", profiles_router)
+api.add_router("", safety_router)

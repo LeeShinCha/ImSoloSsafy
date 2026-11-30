@@ -11,7 +11,12 @@ jest.mock('react-native-safe-area-context', () =>
 
 beforeEach(() => {
   globalThis.fetch = jest.fn(() =>
-    Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok', database: 'ok' }) }),
+    Promise.resolve(
+      new Response(JSON.stringify({ status: 'ok', database: 'ok' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    ),
   ) as jest.Mock;
 });
 

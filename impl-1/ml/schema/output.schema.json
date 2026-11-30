@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AI 생성 배치 (서버 import_batch 입력)",
+  "type": "object",
+  "required": ["kind", "model_name", "model_license", "prompt_version", "generated_at", "items"],
+  "properties": {
+    "kind": {"enum": ["MANUAL_FRAGMENT", "COMPAT_REPORT"]},
+    "model_name": {"type": "string", "maxLength": 100},
+    "model_license": {"type": "string", "maxLength": 50, "description": "NC·non-commercial·research-only는 서버가 거부"},
+    "prompt_version": {"type": "string", "maxLength": 20},
+    "generated_at": {"type": "string", "format": "date-time"},
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "oneOf": [
+          {"type": "object", "required": ["type_key", "section", "body"],
+           "properties": {"type_key": {"type": "string", "maxLength": 60},
+                          "section": {"enum": ["SUMMARY", "DO", "DONT", "DATE_TIP"]},
+                          "body": {"type": "string", "minLength": 1}}},
+          {"type": "object", "required": ["match_id", "body"],
+           "properties": {"match_id": {"type": "integer"}, "body": {"type": "string", "minLength": 1}}}
+        ]
+      }
+    }
+  }
+}

@@ -37,6 +37,29 @@
         "title": "HealthOut",
         "type": "object"
       },
+      "InterestOut": {
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "name"
+        ],
+        "title": "InterestOut",
+        "type": "object"
+      },
       "MessageOut": {
         "properties": {
           "message": {
@@ -48,6 +71,66 @@
           "message"
         ],
         "title": "MessageOut",
+        "type": "object"
+      },
+      "MyProfileOut": {
+        "description": "내 프로필. 실명·이메일·반은 넣지 않는다 (T-08).",
+        "properties": {
+          "campus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "내 캠퍼스 (명단 기준, 수정 불가)",
+            "title": "Campus"
+          },
+          "hide_campus": {
+            "title": "Hide Campus",
+            "type": "boolean"
+          },
+          "interest_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Interest Ids",
+            "type": "array"
+          },
+          "intro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intro"
+          },
+          "match_campuses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Match Campuses",
+            "type": "array"
+          },
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nickname",
+          "intro",
+          "campus",
+          "hide_campus",
+          "match_campuses",
+          "interest_ids"
+        ],
+        "title": "MyProfileOut",
         "type": "object"
       },
       "OtpIn": {
@@ -62,6 +145,52 @@
           "email"
         ],
         "title": "OtpIn",
+        "type": "object"
+      },
+      "ProfileIn": {
+        "properties": {
+          "hide_campus": {
+            "default": false,
+            "title": "Hide Campus",
+            "type": "boolean"
+          },
+          "interest_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Interest Ids",
+            "type": "array"
+          },
+          "intro": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intro"
+          },
+          "match_campuses": {
+            "description": "추천받을 캠퍼스. 비우면 전체",
+            "items": {
+              "type": "string"
+            },
+            "title": "Match Campuses",
+            "type": "array"
+          },
+          "nickname": {
+            "maxLength": 20,
+            "title": "Nickname",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nickname"
+        ],
+        "title": "ProfileIn",
         "type": "object"
       },
       "RefreshIn": {
@@ -168,6 +297,12 @@
         ],
         "title": "VerifyIn",
         "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "UserAuth": {
+        "scheme": "bearer",
+        "type": "http"
       }
     }
   },
@@ -379,6 +514,129 @@
         "summary": "상태 확인",
         "tags": [
           "core"
+        ]
+      }
+    },
+    "/api/v1/interests": {
+      "get": {
+        "operationId": "profiles_api_list_interests",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InterestOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "관심사 목록",
+        "tags": [
+          "profiles"
+        ]
+      }
+    },
+    "/api/v1/me/profile": {
+      "get": {
+        "operationId": "profiles_api_get_my_profile",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyProfileOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "내 프로필",
+        "tags": [
+          "profiles"
+        ]
+      },
+      "put": {
+        "operationId": "profiles_api_put_my_profile",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyProfileOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "내 프로필 만들기·수정",
+        "tags": [
+          "profiles"
         ]
       }
     }

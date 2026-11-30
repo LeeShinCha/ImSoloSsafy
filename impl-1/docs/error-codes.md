@@ -15,3 +15,5 @@
 | CONSENT_REQUIRED | 400 | 이용약관·개인정보 처리방침 미동의 | T-06 |
 | ACCOUNT_SUSPENDED | 403 | 정지된 계정 | T-06 |
 | TOKEN_INVALID | 401 | Refresh 토큰 없음·만료·재사용(재사용이면 그 사용자 토큰 전부 폐기) | T-06 |
+| PROFILE_NOT_FOUND | 404 | 프로필을 아직 만들지 않음 | T-08 |
+| NICKNAME_TAKEN | 409 | 닉네임 중복 | T-08 |

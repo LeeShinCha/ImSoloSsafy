@@ -29,7 +29,7 @@ DJANGO_SETTINGS_MODULE = "iamsolossafy.settings"
 python_files = ["test_*.py"]
 addopts = "-q --reuse-db -p no:cacheprovider"
 testpaths = ["."]
-norecursedirs = [".venv", "staticfiles", "scripts"]
+norecursedirs = [".venv", "staticfiles", "scripts", "tests_support"]
 
 [tool.ruff]
 line-length = 120

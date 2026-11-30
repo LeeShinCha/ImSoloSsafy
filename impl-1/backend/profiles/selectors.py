@@ -19,13 +19,9 @@ def all_interests() -> list[Interest]:
     return list(Interest.objects.order_by("category", "id"))
 
 
-def open_to_campus_user_ids(campus: str) -> "QuerySet[Profile, UUID]":
-    """프로필이 있고, 추천 캠퍼스를 비워 두었거나 campus를 고른 사용자 id."""
-    from django.db.models import Q
-
-    return Profile.objects.filter(Q(match_campuses=[]) | Q(match_campuses__contains=[campus])).values_list(
-        "user_id", flat=True
-    )
+def profile_user_ids() -> "QuerySet[Profile, UUID]":
+    """프로필을 만든 사용자 id (닉네임이 없으면 카드에 보일 수 없다)."""
+    return Profile.objects.values_list("user_id", flat=True)
 
 
 def nicknames(user_ids: list[UUID]) -> dict[UUID, str]:

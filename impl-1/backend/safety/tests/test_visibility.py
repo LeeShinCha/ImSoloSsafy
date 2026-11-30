@@ -43,14 +43,16 @@ def test_same_class_suspended_and_profileless_users_are_hidden() -> None:
     assert not visible & {same_class.id, suspended.id, no_profile.id, viewer.id}
 
 
-def test_match_campuses_are_respected_both_ways() -> None:
+def test_only_viewers_own_campus_choice_counts() -> None:
     viewer = with_profile(make_user(campus="SEOUL", class_group="1"), ["SEOUL", "DAEJEON"])
     daejeon = with_profile(make_user(campus="DAEJEON"))
     gumi = with_profile(make_user(campus="GUMI"))
-    seoul_only_gumi_lover = with_profile(make_user(campus="SEOUL", class_group="2"), ["GUMI"])
-    assert ids(viewer) == {daejeon.id}
-    assert viewer.id not in ids(seoul_only_gumi_lover)
-    assert gumi.id in ids(seoul_only_gumi_lover)
+    seoul_gumi_only = with_profile(make_user(campus="SEOUL", class_group="2"), ["GUMI"])
+    # 상대(seoul_gumi_only)가 구미만 골랐어도 viewer가 서울을 골랐으면 보인다
+    assert ids(viewer) == {daejeon.id, seoul_gumi_only.id}
+    assert gumi.id not in ids(viewer)
+    # 반대로 seoul_gumi_only에게는 구미 사람만 보인다
+    assert ids(seoul_gumi_only) == {gumi.id}
 
 
 def test_block_cleans_reactions_candidates_and_ends_match() -> None:

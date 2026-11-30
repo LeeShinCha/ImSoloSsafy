@@ -15,7 +15,8 @@ def visible_to(viewer_id: UUID) -> QuerySet[Any]:
     """viewer에게 보여도 되는 사용자.
 
     제외: 본인, 양방향 차단, 탈퇴·정지(ACTIVE 아님), 프로필 없음, 같은 캠퍼스·같은 반,
-          viewer가 고른 추천 캠퍼스 밖, 상대가 고른 추천 캠퍼스 밖(서로의 선택을 모두 존중)
+          viewer가 고른 추천 캠퍼스 밖. 상대의 추천 캠퍼스 설정은 보지 않는다 (2026-11-30 상욱 결정:
+          내가 서울을 고르면 서울 사람은 상대 설정과 무관하게 모두 보인다).
     """
     viewer_class = accounts.class_of(viewer_id)
     viewer_profile = profiles.get_profile(viewer_id)
@@ -28,7 +29,7 @@ def visible_to(viewer_id: UUID) -> QuerySet[Any]:
         accounts.active_users()
         .exclude(id=viewer_id)
         .exclude(Q(id__in=mine) | Q(id__in=theirs))
-        .filter(id__in=profiles.open_to_campus_user_ids(campus))
+        .filter(id__in=profiles.profile_user_ids())
     )
     qs = accounts.exclude_class(qs, campus, class_group)
     return accounts.filter_campuses(qs, list(viewer_profile.match_campuses))

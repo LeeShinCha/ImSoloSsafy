@@ -10,3 +10,8 @@
 | NOT_FOUND | 404 | 경로나 대상이 없음 | T-02 |
 | HTTP_ERROR | 4xx | 프레임워크가 낸 기타 HTTP 오류 | T-02 |
 | INTERNAL_ERROR | 500 | 예상하지 못한 서버 오류 (내용은 로그에만) | T-02 |
+| OTP_INVALID | 400 | 코드 불일치·만료·5회 오입력·이미 사용 | T-06 |
+| SIGNUP_REQUIRED | 409 | 첫 로그인: 같은 코드로 signup(성별·출생연도·동의)을 붙여 다시 요청 | T-06 |
+| CONSENT_REQUIRED | 400 | 이용약관·개인정보 처리방침 미동의 | T-06 |
+| ACCOUNT_SUSPENDED | 403 | 정지된 계정 | T-06 |
+| TOKEN_INVALID | 401 | Refresh 토큰 없음·만료·재사용(재사용이면 그 사용자 토큰 전부 폐기) | T-06 |

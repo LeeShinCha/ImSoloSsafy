@@ -1,16 +1,25 @@
 """accounts 쓰기 서비스. 다른 모듈은 이 파일과 selectors.py만 부른다 (ADR-006)."""
 
 import csv
+import hashlib
+import hmac
 import io
 import re
+import secrets
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import IO
 from uuid import UUID
 
+from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 
-from accounts.models import RosterEntry
+from accounts.models import AppUser, OtpCode, RosterEntry, WithdrawnEmail
+from accounts.tokens import TokenPair, issue_pair, revoke_family, rotate
 from core.audit import audit
+from core.errors import ApiError
+from notifications.services import NotificationService
 
 ROSTER_COLUMNS = ("email", "real_name", "campus", "class_group", "generation")
 CAMPUS_RE = re.compile(r"^[A-Z_]{2,20}$")  # SEOUL, DAEJEON, GUMI, GWANGJU, BUSAN ...
@@ -134,3 +143,137 @@ class RosterService:
 
         audit(actor, "IMPORT_ROSTER", "roster", f"a{result.added}u{result.updated}e{len(result.errors)}")
         return result
+
+
+# ---------------------------------------------------------------- T-06 OTP 로그인
+
+
+def email_hash(email: str) -> str:
+    """DB 함수 email_digest()와 같은 규칙: SHA-256(lower(trim(email))). 트리거가 이 값으로 OTP를 지운다."""
+    return hashlib.sha256(normalize_email(email).encode()).hexdigest()
+
+
+def _code_hash(e_hash: str, code: str) -> str:
+    return hmac.new(settings.OTP_PEPPER.encode(), f"{e_hash}:{code}".encode(), hashlib.sha256).hexdigest()
+
+
+class OtpInvalid(ApiError):
+    def __init__(self) -> None:
+        super().__init__("OTP_INVALID", "인증 코드가 맞지 않거나 만료되었습니다", status=400)
+
+
+@dataclass
+class SignupInput:
+    gender: str
+    birth_year: int
+    terms_agreed: bool
+    privacy_agreed: bool
+
+
+@dataclass
+class LoginResult:
+    tokens: TokenPair
+    is_new_user: bool
+
+
+class AuthService:
+    @staticmethod
+    def request_otp(email: str) -> None:
+        """명단에 없거나 재가입 제한이거나 발송 한도를 넘어도 호출자는 차이를 알 수 없다 (같은 응답).
+
+        한도(이메일 해시 기준): 1분 1회, 24시간 10회. 넘으면 조용히 보내지 않는다.
+        """
+        address = normalize_email(email)
+        e_hash = email_hash(address)
+        if not RosterEntry.objects.filter(email=address).exists():
+            return
+        if WithdrawnEmail.objects.filter(email_hash=e_hash, sanctioned=True).exists():
+            return
+        now = timezone.now()
+        with transaction.atomic():
+            # 같은 이메일의 동시 요청을 줄 세운다 (명단 행 잠금)
+            RosterEntry.objects.select_for_update().filter(email=address).first()
+            recent = OtpCode.objects.filter(email_hash=e_hash, created_at__gt=now - timedelta(days=1))
+            if recent.count() >= settings.OTP_DAILY_LIMIT:
+                return
+            if recent.filter(created_at__gt=now - timedelta(seconds=settings.OTP_RESEND_INTERVAL_SECONDS)).exists():
+                return
+            code = f"{secrets.randbelow(1_000_000):06d}"
+            # 새 코드를 만들면 이전 코드는 못 쓴다
+            recent.filter(consumed_at__isnull=True).update(consumed_at=now)
+            OtpCode.objects.create(
+                email_hash=e_hash,
+                code_hash=_code_hash(e_hash, code),
+                expires_at=now + timedelta(seconds=settings.OTP_TTL_SECONDS),
+                created_at=now,
+            )
+            transaction.on_commit(lambda: NotificationService.email(address, "otp", {"code": code}))
+
+    @staticmethod
+    def verify_otp(email: str, code: str, signup: SignupInput | None = None) -> LoginResult:
+        """코드가 맞으면 토큰을 준다. 처음이면 signup(성별·출생연도·약관 동의)으로 계정을 만든다.
+
+        처음인데 signup이 없으면 409 SIGNUP_REQUIRED를 주고 코드는 쓰지 않은 채로 둔다.
+        """
+        address = normalize_email(email)
+        e_hash = email_hash(address)
+        now = timezone.now()
+        with transaction.atomic():
+            otp = (
+                OtpCode.objects.select_for_update()
+                .filter(email_hash=e_hash, consumed_at__isnull=True, expires_at__gt=now)
+                .order_by("-created_at")
+                .first()
+            )
+            if otp is None or otp.attempts >= settings.OTP_MAX_ATTEMPTS:
+                raise OtpInvalid
+            if not (code.isdigit() and hmac.compare_digest(otp.code_hash, _code_hash(e_hash, code))):
+                otp.attempts += 1
+                otp.save(update_fields=["attempts"])
+                failed = True
+            else:
+                failed = False
+        if failed:
+            raise OtpInvalid  # 시도 횟수 증가는 커밋한 뒤에 오류를 낸다
+
+        with transaction.atomic():
+            roster = RosterEntry.objects.filter(email=address).first()
+            if roster is None or WithdrawnEmail.objects.filter(email_hash=e_hash, sanctioned=True).exists():
+                raise OtpInvalid
+            user = AppUser.objects.filter(roster=roster).first()
+            is_new = user is None
+            if user is None:
+                if signup is None:
+                    raise ApiError("SIGNUP_REQUIRED", "처음 오셨네요. 가입 정보를 입력해 주세요", status=409)
+                user = AuthService._create_user(roster, address, signup, now)
+            elif user.status != AppUser.Status.ACTIVE:
+                raise ApiError("ACCOUNT_SUSPENDED", "이용이 제한된 계정입니다", status=403)
+            OtpCode.objects.filter(pk=otp.pk).update(consumed_at=now)
+            user.last_login_at = now
+            user.save(update_fields=["last_login_at"])
+            return LoginResult(issue_pair(user), is_new)
+
+    @staticmethod
+    def _create_user(roster: RosterEntry, address: str, signup: SignupInput, now: datetime) -> AppUser:
+        if not (signup.terms_agreed and signup.privacy_agreed):
+            raise ApiError("CONSENT_REQUIRED", "이용약관과 개인정보 처리방침에 동의해야 합니다", status=400)
+        if signup.gender not in AppUser.Gender.values:
+            raise ApiError("VALIDATION_ERROR", "성별 값이 올바르지 않습니다", status=422)
+        if not 1950 <= signup.birth_year <= now.year - 15:
+            raise ApiError("VALIDATION_ERROR", "출생연도가 올바르지 않습니다", status=422)
+        return AppUser.objects.create(
+            roster=roster,
+            email=address,
+            gender=signup.gender,
+            birth_year=signup.birth_year,
+            terms_agreed_at=now,
+            privacy_agreed_at=now,
+        )
+
+    @staticmethod
+    def refresh(raw_refresh: str) -> TokenPair:
+        return rotate(raw_refresh)
+
+    @staticmethod
+    def logout(raw_refresh: str) -> None:
+        revoke_family(raw_refresh)

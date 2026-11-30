@@ -138,3 +138,15 @@ LOGGING = {
         "django.db.backends": {"level": "WARNING"},
     },
 }
+
+# 메일 (ADR-004: 운영은 Amazon SES). 로컬은 콘솔 출력. SES 연결은 P-01에서 EMAIL_BACKEND만 바꾼다.
+EMAIL_BACKEND = env.str("EMAIL_BACKEND", default="django.core.mail.backends.console.EmailBackend")
+DEFAULT_FROM_EMAIL = env.str("DEFAULT_FROM_EMAIL", default="나는 쏠로싸피 <no-reply@iamsolossafy.example>")
+
+# OTP (ADR-004, T-06)
+OTP_PEPPER = env.str("OTP_PEPPER", default="dev-otp-pepper" if DEBUG else environ.Env.NOTSET)
+OTP_TTL_SECONDS = 5 * 60
+OTP_MAX_ATTEMPTS = 5
+OTP_RESEND_INTERVAL_SECONDS = 60
+OTP_DAILY_LIMIT = 10
+TERMS_VERSION = env.str("TERMS_VERSION", default="2026-11")

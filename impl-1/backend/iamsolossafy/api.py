@@ -2,16 +2,18 @@
 
 from ninja import NinjaAPI
 
+from accounts.api import router as accounts_router
+from accounts.auth import UserAuth
 from core.api import router as core_router
-from core.auth import JWTAuth
 from core.errors import install_error_handlers
 
 api = NinjaAPI(
     title="나는 쏠로싸피 API",
     version="1.0.0",
     urls_namespace="api-v1",
-    auth=JWTAuth(),  # 기본은 로그인 필요. 공개 엔드포인트만 auth=None
+    auth=UserAuth(),  # 기본은 로그인 필요. 공개 엔드포인트만 auth=None
 )
 install_error_handlers(api)
 
 api.add_router("", core_router)
+api.add_router("", accounts_router)

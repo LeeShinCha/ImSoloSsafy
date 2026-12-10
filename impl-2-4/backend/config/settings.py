@@ -19,6 +19,7 @@ INSTALLED_APPS = [
     "django.contrib.postgres",
     "common",
     "friends.apps.FriendsConfig",
+    "board.apps.BoardConfig",
 ]
 
 MIDDLEWARE = [
@@ -49,4 +50,7 @@ USE_TZ = True
 DEV_TOKEN_MAX_AGE = 60 * 60 * 24
 
 # 작업 큐: True 면 커밋 직후 같은 프로세스에서 바로 처리 (개발·테스트). 운영은 False + run_worker
-JOBS_EAGER = os.environ.get("JOBS_EAGER", "1") == "1"
+JOBS_EAGER = os.environ.get("JOBS_EAGER", "commit")  # commit | now | off
+
+# 조회수 중복 제거용 HMAC 키 (원 ID 복원 불가)
+VIEW_HASH_KEY = os.environ.get("VIEW_HASH_KEY", SECRET_KEY)

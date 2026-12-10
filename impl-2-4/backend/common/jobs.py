@@ -2,7 +2,7 @@
 
 - enqueue(kind, payload): 트랜잭션 안에서 행만 넣는다.
 - run_pending(limit): 워커 한 번 돌기. `python manage.py run_worker` 가 반복 호출한다.
-- 테스트·개발에서는 settings.JOBS_EAGER = True 이면 커밋 직후 바로 처리한다.
+- settings.JOBS_EAGER: commit(개발, 커밋 직후 처리) / now(테스트, 즉시) / off(운영, 워커만)
 """
 
 from __future__ import annotations
@@ -31,7 +31,10 @@ def enqueue(kind: str, payload: dict) -> int:
     with connection.cursor() as cur:
         cur.execute("INSERT INTO job (kind, payload) VALUES (%s, %s) RETURNING id", [kind, json.dumps(payload)])
         job_id = cur.fetchone()[0]
-    if getattr(settings, "JOBS_EAGER", False):
+    mode = getattr(settings, "JOBS_EAGER", "off")
+    if mode == "now":  # 테스트: 같은 트랜잭션 안에서 바로 처리
+        run_one(job_id)
+    elif mode == "commit":  # 개발: 커밋 직후 같은 프로세스에서 처리
         transaction.on_commit(lambda: run_one(job_id))
     return job_id
 

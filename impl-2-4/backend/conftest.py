@@ -48,6 +48,11 @@ class ApiClient:
         return self.c.put(f"/api/v1{path}", data or {}, content_type="application/json", **self.h)
 
 
+@pytest.fixture(autouse=True)
+def _jobs_now(settings):
+    settings.JOBS_EAGER = "now"
+
+
 @pytest.fixture
 def api():
     return ApiClient

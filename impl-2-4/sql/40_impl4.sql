@@ -147,6 +147,7 @@ CREATE TRIGGER comment_write_guard_trg BEFORE INSERT ON comment FOR EACH ROW EXE
 CREATE FUNCTION board_content_update() RETURNS trigger
   LANGUAGE plpgsql AS $$
 DECLARE ctype TEXT := CASE TG_TABLE_NAME WHEN 'post' THEN 'POST' ELSE 'COMMENT' END;
+        changed BOOLEAN;
 BEGIN
   IF NEW.status = 'DELETED' THEN
     NEW.body := NULL;
@@ -157,8 +158,13 @@ BEGIN
   IF OLD.status = 'DELETED' THEN
     RAISE EXCEPTION 'CONTENT_NOT_FOUND' USING ERRCODE = 'no_data_found';
   END IF;
-  IF (TG_TABLE_NAME = 'post' AND (NEW.title IS DISTINCT FROM OLD.title OR NEW.body IS DISTINCT FROM OLD.body))
-     OR (TG_TABLE_NAME = 'comment' AND NEW.body IS DISTINCT FROM OLD.body) THEN
+  -- comment 에는 title 이 없어서 한 식에 NEW.title 을 쓰면 comment UPDATE 가 실패한다 → 테이블별로 나눠 계산 (2026-12-10 수정)
+  IF TG_TABLE_NAME = 'post' THEN
+    changed := NEW.title IS DISTINCT FROM OLD.title OR NEW.body IS DISTINCT FROM OLD.body;
+  ELSE
+    changed := NEW.body IS DISTINCT FROM OLD.body;
+  END IF;
+  IF changed THEN
     IF NOT user_can_use(NEW.author_id, 'BOARD') THEN
       RAISE EXCEPTION 'SANCTIONED' USING ERRCODE = 'check_violation';
     END IF;

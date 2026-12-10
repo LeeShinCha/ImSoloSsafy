@@ -18,7 +18,7 @@ INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.postgres",
     "common",
-    "friends",
+    "friends.apps.FriendsConfig",
 ]
 
 MIDDLEWARE = [
@@ -47,3 +47,6 @@ USE_TZ = True
 
 # 임시 인증 토큰 유효 시간(초). 팀 공통 기반의 JWT로 바꾼다.
 DEV_TOKEN_MAX_AGE = 60 * 60 * 24
+
+# 작업 큐: True 면 커밋 직후 같은 프로세스에서 바로 처리 (개발·테스트). 운영은 False + run_worker
+JOBS_EAGER = os.environ.get("JOBS_EAGER", "1") == "1"

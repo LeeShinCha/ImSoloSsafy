@@ -32,6 +32,28 @@ DB_ERROR_STATUS: dict[str, int] = {
     "GATHERING_FULL": 409,
     "GATHERING_NOT_FOUND": 404,
     "APPLICATION_INVALID": 422,
+    "SANCTIONED": 403,
+    "MODERATION_REQUIRED": 409,
+    "CONTENT_NOT_FOUND": 404,
+    "COMMENT_PARENT_INVALID": 422,
+    "POLL_CLOSED": 409,
+    "EMAIL_DOMAIN_NOT_ALLOWED": 422,
+}
+
+# 유니크 인덱스·제약 이름 → 오류 코드 (중복 생성 시도)
+CONSTRAINT_CODES: dict[str, tuple[str, int]] = {
+    "friend_request_one_pending_uq": ("REQUEST_PENDING", 409),
+    "intro_connection_pending_uq": ("REQUEST_PENDING", 409),
+    "friend_intro_author_id_subject_id_key": ("INTRO_EXISTS", 409),
+    "friend_intro_one_pending_uq": ("INTRO_REVISION_PENDING", 409),
+    "gathering_application_pkey": ("REQUEST_PENDING", 409),
+    "report_once_uq": ("REPORT_DUPLICATE", 409),
+    "block_pkey": ("ALREADY_BLOCKED", 409),
+    "board_like_pkey": ("ALREADY_LIKED", 409),
+    "bookmark_pkey": ("ALREADY_BOOKMARKED", 409),
+    "poll_vote_pkey": ("ALREADY_VOTED", 409),
+    "board_mute_pkey": ("ALREADY_MUTED", 409),
+    "appeal_user_id_subject_type_subject_id_key": ("APPEAL_DUPLICATE", 409),
 }
 
 _CODE_RE = re.compile(r"\b(" + "|".join(sorted(DB_ERROR_STATUS, key=len, reverse=True)) + r")\b")
@@ -57,7 +79,11 @@ def db_errors():
     try:
         yield
     except DatabaseError as e:
-        m = _CODE_RE.search(str(e))
+        msg = str(e)
+        for name, (code, status) in CONSTRAINT_CODES.items():
+            if name in msg:
+                raise ApiError(code, status=status) from None
+        m = _CODE_RE.search(msg)
         if not m:
             raise
         raise ApiError(m.group(1)) from None

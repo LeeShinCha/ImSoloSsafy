@@ -38,6 +38,12 @@ class ApiClient:
     def post(self, path, data=None):
         return self.c.post(f"/api/v1{path}", data or {}, content_type="application/json", **self.h)
 
+    def patch(self, path, data=None):
+        return self.c.patch(f"/api/v1{path}", data or {}, content_type="application/json", **self.h)
+
+    def delete(self, path):
+        return self.c.delete(f"/api/v1{path}", **self.h)
+
     def put(self, path, data=None):
         return self.c.put(f"/api/v1{path}", data or {}, content_type="application/json", **self.h)
 

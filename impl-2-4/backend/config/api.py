@@ -1,0 +1,14 @@
+from ninja import NinjaAPI
+
+from common.auth import BearerAuth
+from common.errors import ApiError, api_error_handler
+from friends.api import router as friends_router
+
+api = NinjaAPI(title="나는 쏠로싸피 — 구현점 2·4", version="0.1.0", auth=BearerAuth())
+api.add_exception_handler(ApiError, api_error_handler)
+api.add_router("/", friends_router)
+
+
+@api.get("/health", auth=None)
+def health(request):
+    return {"ok": True}

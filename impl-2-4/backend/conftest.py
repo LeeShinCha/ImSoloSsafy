@@ -1,0 +1,47 @@
+import itertools
+
+import pytest
+from django.test import Client
+
+from common.auth import issue_token
+from common.models import AppUser, MemberIdentity
+
+_seq = itertools.count(1)
+
+
+@pytest.fixture
+def make_user(db):
+    def _make(campus="SEOUL", class_group="1", generation=14, status="ACTIVE", gender="MALE", name=None):
+        n = next(_seq)
+        ident = MemberIdentity.objects.create(
+            email=f"user{n}@ssafy.example",
+            real_name=name or f"교육생{n}",
+            campus=campus,
+            class_group=class_group,
+            generation=generation,
+        )
+        return AppUser.objects.create(
+            identity=ident, email=ident.email, gender=gender, birth_year=1998, status=status
+        )
+
+    return _make
+
+
+class ApiClient:
+    def __init__(self, user):
+        self.c = Client()
+        self.h = {"HTTP_AUTHORIZATION": f"Bearer {issue_token(user.id)}"}
+
+    def get(self, path, **kw):
+        return self.c.get(f"/api/v1{path}", **self.h, **kw)
+
+    def post(self, path, data=None):
+        return self.c.post(f"/api/v1{path}", data or {}, content_type="application/json", **self.h)
+
+    def put(self, path, data=None):
+        return self.c.put(f"/api/v1{path}", data or {}, content_type="application/json", **self.h)
+
+
+@pytest.fixture
+def api():
+    return ApiClient

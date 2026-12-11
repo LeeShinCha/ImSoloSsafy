@@ -1,0 +1,5318 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "나는 쏠로싸피 — 구현점 2·4",
+  "version": "0.1.0",
+  "description": ""
+ },
+ "paths": {
+  "/api/v1/health": {
+   "get": {
+    "operationId": "config_api_health",
+    "summary": "Health",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    }
+   }
+  },
+  "/api/v1/blocks": {
+   "post": {
+    "operationId": "common_api_block",
+    "summary": "Block",
+    "parameters": [],
+    "responses": {
+     "204": {
+      "description": "No Content"
+     }
+    },
+    "tags": [
+     "common"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BlockIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/blocks/{user_id}": {
+   "delete": {
+    "operationId": "common_api_unblock",
+    "summary": "Unblock",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "user_id",
+      "schema": {
+       "format": "uuid",
+       "title": "User Id",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "No Content"
+     }
+    },
+    "tags": [
+     "common"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/reports": {
+   "post": {
+    "operationId": "common_api_report",
+    "summary": "Report",
+    "parameters": [],
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReportOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "common"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReportIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/notifications": {
+   "get": {
+    "operationId": "common_api_notifications",
+    "summary": "Notifications",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "before",
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Before"
+      },
+      "required": false
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "schema": {
+       "default": 30,
+       "title": "Limit",
+       "type": "integer"
+      },
+      "required": false
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/NotificationOut"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "common"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/activities": {
+   "get": {
+    "operationId": "friends_api_list_activities",
+    "summary": "List Activities",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/ActivityOut"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/activity-tags": {
+   "get": {
+    "operationId": "friends_api_list_tags",
+    "summary": "List Tags",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "activity",
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Activity"
+      },
+      "required": false
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/TagOut"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   },
+   "post": {
+    "operationId": "friends_api_propose_tag",
+    "summary": "Propose Tag",
+    "parameters": [],
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TagOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TagProposeIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/friends/me": {
+   "get": {
+    "operationId": "friends_api_get_my_profile",
+    "summary": "Get My Profile",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MyProfileOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   },
+   "put": {
+    "operationId": "friends_api_put_my_profile",
+    "summary": "Put My Profile",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MyProfileOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MyProfileIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/friends/me/alias": {
+   "post": {
+    "operationId": "friends_api_regenerate_alias",
+    "summary": "Regenerate Alias",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AliasOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/friends/me/participation": {
+   "post": {
+    "operationId": "friends_api_set_participation",
+    "summary": "Set Participation",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MyProfileOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ParticipationIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/friends/me/visibility": {
+   "post": {
+    "operationId": "friends_api_reduce_visibility",
+    "summary": "Reduce Visibility",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MyProfileOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/VisibilityIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/friends/search": {
+   "get": {
+    "operationId": "friends_api_friend_search",
+    "summary": "Friend Search",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "activities",
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Activities"
+      },
+      "required": false
+     },
+     {
+      "in": "query",
+      "name": "campuses",
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Campuses"
+      },
+      "required": false
+     },
+     {
+      "in": "query",
+      "name": "meet_mode",
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Meet Mode"
+      },
+      "required": false
+     },
+     {
+      "in": "query",
+      "name": "time_slots",
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Time Slots"
+      },
+      "required": false
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      },
+      "required": false
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "schema": {
+       "default": 20,
+       "title": "Limit",
+       "type": "integer"
+      },
+      "required": false
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SearchOut"
+        }
+       }
+      }
+     }
+    },
+    "description": "activities 비우면 '모두'. 쉼표로 여러 개.",
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/friends": {
+   "get": {
+    "operationId": "friends_api_my_friends",
+    "summary": "My Friends",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/FriendCard"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/friends/requests": {
+   "get": {
+    "operationId": "friends_api_list_requests",
+    "summary": "List Requests",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "box",
+      "schema": {
+       "default": "inbox",
+       "title": "Box",
+       "type": "string"
+      },
+      "required": false
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/RequestOut"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   },
+   "post": {
+    "operationId": "friends_api_send_request",
+    "summary": "Send Request",
+    "parameters": [],
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RequestOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RequestIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/friends/requests/{req_id}/{action}": {
+   "post": {
+    "operationId": "friends_api_act_request",
+    "summary": "Act Request",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "req_id",
+      "schema": {
+       "title": "Req Id",
+       "type": "integer"
+      },
+      "required": true
+     },
+     {
+      "in": "path",
+      "name": "action",
+      "schema": {
+       "title": "Action",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RequestOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/friends/{user_id}": {
+   "get": {
+    "operationId": "friends_api_friend_detail",
+    "summary": "Friend Detail",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "user_id",
+      "schema": {
+       "format": "uuid",
+       "title": "User Id",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FriendDetailOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   },
+   "delete": {
+    "operationId": "friends_api_unfriend",
+    "summary": "Unfriend",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "user_id",
+      "schema": {
+       "format": "uuid",
+       "title": "User Id",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "No Content"
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/friends/{user_id}/contact": {
+   "get": {
+    "operationId": "friends_api_friend_contact",
+    "summary": "Friend Contact",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "user_id",
+      "schema": {
+       "format": "uuid",
+       "title": "User Id",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ContactOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/friends/{user_id}/messages": {
+   "get": {
+    "operationId": "friends_api_list_messages",
+    "summary": "List Messages",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "user_id",
+      "schema": {
+       "format": "uuid",
+       "title": "User Id",
+       "type": "string"
+      },
+      "required": true
+     },
+     {
+      "in": "query",
+      "name": "before",
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Before"
+      },
+      "required": false
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "schema": {
+       "default": 30,
+       "title": "Limit",
+       "type": "integer"
+      },
+      "required": false
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/MessageOut"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   },
+   "post": {
+    "operationId": "friends_api_send_message",
+    "summary": "Send Message",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "user_id",
+      "schema": {
+       "format": "uuid",
+       "title": "User Id",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MessageOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MessageIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/friends/{user_id}/messages/read": {
+   "post": {
+    "operationId": "friends_api_read_messages",
+    "summary": "Read Messages",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "user_id",
+      "schema": {
+       "format": "uuid",
+       "title": "User Id",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReadIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/friends/{user_id}/reveal": {
+   "get": {
+    "operationId": "friends_api_reveal_state",
+    "summary": "Reveal State",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "user_id",
+      "schema": {
+       "format": "uuid",
+       "title": "User Id",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RevealOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   },
+   "post": {
+    "operationId": "friends_api_agree_reveal",
+    "summary": "Agree Reveal",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "user_id",
+      "schema": {
+       "format": "uuid",
+       "title": "User Id",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RevealOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/friends/{user_id}/intros": {
+   "post": {
+    "operationId": "friends_api_create_intro",
+    "summary": "Create Intro",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "user_id",
+      "schema": {
+       "format": "uuid",
+       "title": "User Id",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/IntroOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/IntroCreateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/intros": {
+   "get": {
+    "operationId": "friends_api_intro_feed",
+    "summary": "Intro Feed",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "purpose",
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Purpose"
+      },
+      "required": false
+     },
+     {
+      "in": "query",
+      "name": "before",
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Before"
+      },
+      "required": false
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "schema": {
+       "default": 20,
+       "title": "Limit",
+       "type": "integer"
+      },
+      "required": false
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/IntroOut"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/intros/mine": {
+   "get": {
+    "operationId": "friends_api_my_intros",
+    "summary": "My Intros",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "role",
+      "schema": {
+       "default": "author",
+       "title": "Role",
+       "type": "string"
+      },
+      "required": false
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/IntroOut"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/intros/{intro_id}": {
+   "get": {
+    "operationId": "friends_api_get_intro",
+    "summary": "Get Intro",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "intro_id",
+      "schema": {
+       "title": "Intro Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/IntroOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   },
+   "patch": {
+    "operationId": "friends_api_revise_intro",
+    "summary": "Revise Intro",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "intro_id",
+      "schema": {
+       "title": "Intro Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/IntroOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/IntroContentIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   },
+   "delete": {
+    "operationId": "friends_api_delete_intro",
+    "summary": "Delete Intro",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "intro_id",
+      "schema": {
+       "title": "Intro Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/IntroOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/intros/{intro_id}/revisions/{rev_no}/{action}": {
+   "post": {
+    "operationId": "friends_api_decide_revision",
+    "summary": "Decide Revision",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "intro_id",
+      "schema": {
+       "title": "Intro Id",
+       "type": "integer"
+      },
+      "required": true
+     },
+     {
+      "in": "path",
+      "name": "rev_no",
+      "schema": {
+       "title": "Rev No",
+       "type": "integer"
+      },
+      "required": true
+     },
+     {
+      "in": "path",
+      "name": "action",
+      "schema": {
+       "title": "Action",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/IntroOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/DecideIn"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      }
+     },
+     "required": false
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/intros/{intro_id}/hide": {
+   "post": {
+    "operationId": "friends_api_hide_intro",
+    "summary": "Hide Intro",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "intro_id",
+      "schema": {
+       "title": "Intro Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/IntroOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/intros/{intro_id}/withdraw": {
+   "post": {
+    "operationId": "friends_api_withdraw_intro",
+    "summary": "Withdraw Intro",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "intro_id",
+      "schema": {
+       "title": "Intro Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/IntroOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/intros/{intro_id}/connections": {
+   "post": {
+    "operationId": "friends_api_request_connection",
+    "summary": "Request Connection",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "intro_id",
+      "schema": {
+       "title": "Intro Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ConnectionOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ConnectionIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/connections": {
+   "get": {
+    "operationId": "friends_api_list_connections",
+    "summary": "List Connections",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "box",
+      "schema": {
+       "default": "inbox",
+       "title": "Box",
+       "type": "string"
+      },
+      "required": false
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/ConnectionOut"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/connections/{conn_id}/{action}": {
+   "post": {
+    "operationId": "friends_api_act_connection",
+    "summary": "Act Connection",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "conn_id",
+      "schema": {
+       "title": "Conn Id",
+       "type": "integer"
+      },
+      "required": true
+     },
+     {
+      "in": "path",
+      "name": "action",
+      "schema": {
+       "title": "Action",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ConnectionOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/gatherings": {
+   "post": {
+    "operationId": "friends_api_create_gathering",
+    "summary": "Create Gathering",
+    "parameters": [],
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GatheringDetailOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/GatheringIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   },
+   "get": {
+    "operationId": "friends_api_browse_gatherings",
+    "summary": "Browse Gatherings",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "activity",
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Activity"
+      },
+      "required": false
+     },
+     {
+      "in": "query",
+      "name": "campus",
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Campus"
+      },
+      "required": false
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/GatheringOut"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/gatherings/{gid}": {
+   "get": {
+    "operationId": "friends_api_gathering_detail",
+    "summary": "Gathering Detail",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "gid",
+      "schema": {
+       "title": "Gid",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GatheringDetailOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/gatherings/{gid}/apply": {
+   "post": {
+    "operationId": "friends_api_apply_gathering",
+    "summary": "Apply Gathering",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "gid",
+      "schema": {
+       "title": "Gid",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GatheringDetailOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ApplyIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/gatherings/{gid}/withdraw": {
+   "post": {
+    "operationId": "friends_api_withdraw_gathering",
+    "summary": "Withdraw Gathering",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "gid",
+      "schema": {
+       "title": "Gid",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GatheringDetailOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/gatherings/{gid}/applications/{user_id}/{action}": {
+   "post": {
+    "operationId": "friends_api_decide_application",
+    "summary": "Decide Application",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "gid",
+      "schema": {
+       "title": "Gid",
+       "type": "integer"
+      },
+      "required": true
+     },
+     {
+      "in": "path",
+      "name": "user_id",
+      "schema": {
+       "format": "uuid",
+       "title": "User Id",
+       "type": "string"
+      },
+      "required": true
+     },
+     {
+      "in": "path",
+      "name": "action",
+      "schema": {
+       "title": "Action",
+       "type": "string"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GatheringDetailOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/gatherings/{gid}/cancel": {
+   "post": {
+    "operationId": "friends_api_cancel_gathering",
+    "summary": "Cancel Gathering",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "gid",
+      "schema": {
+       "title": "Gid",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GatheringDetailOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "friends"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/boards": {
+   "get": {
+    "operationId": "board_api_boards",
+    "summary": "Boards",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/BoardOut"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/posts": {
+   "get": {
+    "operationId": "board_api_list_posts",
+    "summary": "List Posts",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "board",
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Board"
+      },
+      "required": false
+     },
+     {
+      "in": "query",
+      "name": "q",
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Q"
+      },
+      "required": false
+     },
+     {
+      "in": "query",
+      "name": "sort",
+      "schema": {
+       "default": "new",
+       "title": "Sort",
+       "type": "string"
+      },
+      "required": false
+     },
+     {
+      "in": "query",
+      "name": "before",
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Before"
+      },
+      "required": false
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "schema": {
+       "default": 20,
+       "title": "Limit",
+       "type": "integer"
+      },
+      "required": false
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/PostSummary"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   },
+   "post": {
+    "operationId": "board_api_create_post",
+    "summary": "Create Post",
+    "parameters": [],
+    "responses": {
+     "202": {
+      "description": "Accepted",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MyPostOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PostIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/posts/{post_id}": {
+   "get": {
+    "operationId": "board_api_get_post",
+    "summary": "Get Post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "post_id",
+      "schema": {
+       "title": "Post Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PostDetail"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   },
+   "patch": {
+    "operationId": "board_api_edit_post",
+    "summary": "Edit Post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "post_id",
+      "schema": {
+       "title": "Post Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "202": {
+      "description": "Accepted",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MyPostOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PostEditIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   },
+   "delete": {
+    "operationId": "board_api_delete_post",
+    "summary": "Delete Post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "post_id",
+      "schema": {
+       "title": "Post Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "No Content"
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/posts/{post_id}/comments": {
+   "post": {
+    "operationId": "board_api_create_comment",
+    "summary": "Create Comment",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "post_id",
+      "schema": {
+       "title": "Post Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "202": {
+      "description": "Accepted",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MyCommentOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CommentIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/comments/{comment_id}": {
+   "patch": {
+    "operationId": "board_api_edit_comment",
+    "summary": "Edit Comment",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "comment_id",
+      "schema": {
+       "title": "Comment Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "202": {
+      "description": "Accepted",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MyCommentOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CommentEditIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   },
+   "delete": {
+    "operationId": "board_api_delete_comment",
+    "summary": "Delete Comment",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "comment_id",
+      "schema": {
+       "title": "Comment Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "No Content"
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/posts/{post_id}/like": {
+   "post": {
+    "operationId": "board_api_like_post",
+    "summary": "Like Post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "post_id",
+      "schema": {
+       "title": "Post Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   },
+   "delete": {
+    "operationId": "board_api_unlike_post",
+    "summary": "Unlike Post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "post_id",
+      "schema": {
+       "title": "Post Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/comments/{comment_id}/like": {
+   "post": {
+    "operationId": "board_api_like_comment",
+    "summary": "Like Comment",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "comment_id",
+      "schema": {
+       "title": "Comment Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   },
+   "delete": {
+    "operationId": "board_api_unlike_comment",
+    "summary": "Unlike Comment",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "comment_id",
+      "schema": {
+       "title": "Comment Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/posts/{post_id}/bookmark": {
+   "post": {
+    "operationId": "board_api_bookmark",
+    "summary": "Bookmark",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "post_id",
+      "schema": {
+       "title": "Post Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "No Content"
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   },
+   "delete": {
+    "operationId": "board_api_unbookmark",
+    "summary": "Unbookmark",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "post_id",
+      "schema": {
+       "title": "Post Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "No Content"
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/posts/{post_id}/poll/vote": {
+   "post": {
+    "operationId": "board_api_vote",
+    "summary": "Vote",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "post_id",
+      "schema": {
+       "title": "Post Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PollOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/VoteIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/me/board/posts": {
+   "get": {
+    "operationId": "board_api_my_posts",
+    "summary": "My Posts",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/MyPostOut"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/me/board/comments": {
+   "get": {
+    "operationId": "board_api_my_comments",
+    "summary": "My Comments",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/MyCommentOut"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/me/board/bookmarks": {
+   "get": {
+    "operationId": "board_api_my_bookmarks",
+    "summary": "My Bookmarks",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/PostSummary"
+         },
+         "title": "Response",
+         "type": "array"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/board/mutes": {
+   "post": {
+    "operationId": "board_api_mute",
+    "summary": "Mute",
+    "parameters": [],
+    "responses": {
+     "204": {
+      "description": "No Content"
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MuteIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   },
+   "get": {
+    "operationId": "board_api_mute_count",
+    "summary": "Mute Count",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   },
+   "delete": {
+    "operationId": "board_api_clear_mutes",
+    "summary": "Clear Mutes",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/appeals": {
+   "post": {
+    "operationId": "board_api_appeal",
+    "summary": "Appeal",
+    "parameters": [],
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AppealOut"
+        }
+       }
+      }
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AppealIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "BlockIn": {
+    "properties": {
+     "user_id": {
+      "format": "uuid",
+      "title": "User Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "user_id"
+    ],
+    "title": "BlockIn",
+    "type": "object"
+   },
+   "ReportOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "target_type": {
+      "title": "Target Type",
+      "type": "string"
+     },
+     "target_id": {
+      "title": "Target Id",
+      "type": "string"
+     },
+     "reason": {
+      "title": "Reason",
+      "type": "string"
+     },
+     "severity": {
+      "title": "Severity",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "target_type",
+     "target_id",
+     "reason",
+     "severity",
+     "status",
+     "created_at"
+    ],
+    "title": "ReportOut",
+    "type": "object"
+   },
+   "ReportIn": {
+    "properties": {
+     "target_type": {
+      "title": "Target Type",
+      "type": "string"
+     },
+     "target_id": {
+      "title": "Target Id",
+      "type": "string"
+     },
+     "reason": {
+      "title": "Reason",
+      "type": "string"
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     }
+    },
+    "required": [
+     "target_type",
+     "target_id",
+     "reason"
+    ],
+    "title": "ReportIn",
+    "type": "object"
+   },
+   "NotificationOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "ref_type": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ref Type"
+     },
+     "ref_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ref Id"
+     },
+     "read_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Read At"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "ref_type",
+     "ref_id",
+     "read_at",
+     "created_at"
+    ],
+    "title": "NotificationOut",
+    "type": "object"
+   },
+   "ActivityOut": {
+    "properties": {
+     "code": {
+      "title": "Code",
+      "type": "string"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "first_message": {
+      "title": "First Message",
+      "type": "string"
+     }
+    },
+    "required": [
+     "code",
+     "label",
+     "first_message"
+    ],
+    "title": "ActivityOut",
+    "type": "object"
+   },
+   "TagOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "activity": {
+      "title": "Activity",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "activity",
+     "name",
+     "status"
+    ],
+    "title": "TagOut",
+    "type": "object"
+   },
+   "TagProposeIn": {
+    "properties": {
+     "activity": {
+      "title": "Activity",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 30,
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "activity",
+     "name"
+    ],
+    "title": "TagProposeIn",
+    "type": "object"
+   },
+   "MyProfileOut": {
+    "properties": {
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     },
+     "bio": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bio"
+     },
+     "activities": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Activities",
+      "type": "array"
+     },
+     "tag_ids": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Tag Ids",
+      "type": "array"
+     },
+     "want_activities": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Want Activities",
+      "type": "array"
+     },
+     "time_slots": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Time Slots",
+      "type": "array"
+     },
+     "area": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Area"
+     },
+     "meet_mode": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Meet Mode"
+     },
+     "group_size": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Group Size"
+     },
+     "life_pattern": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Life Pattern"
+     },
+     "is_open": {
+      "title": "Is Open",
+      "type": "boolean"
+     },
+     "hide_from_class": {
+      "title": "Hide From Class",
+      "type": "boolean"
+     },
+     "hide_campus": {
+      "title": "Hide Campus",
+      "type": "boolean"
+     },
+     "contact_note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Contact Note"
+     },
+     "contact_agreed_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Contact Agreed At"
+     }
+    },
+    "required": [
+     "display_name",
+     "bio",
+     "activities",
+     "tag_ids",
+     "want_activities",
+     "time_slots",
+     "area",
+     "meet_mode",
+     "group_size",
+     "life_pattern",
+     "is_open",
+     "hide_from_class",
+     "hide_campus",
+     "contact_note",
+     "contact_agreed_at"
+    ],
+    "title": "MyProfileOut",
+    "type": "object"
+   },
+   "MyProfileIn": {
+    "properties": {
+     "bio": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bio"
+     },
+     "activities": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Activities",
+      "type": "array"
+     },
+     "tag_ids": {
+      "default": [],
+      "items": {
+       "type": "integer"
+      },
+      "title": "Tag Ids",
+      "type": "array"
+     },
+     "want_activities": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Want Activities",
+      "type": "array"
+     },
+     "time_slots": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Time Slots",
+      "type": "array"
+     },
+     "area": {
+      "anyOf": [
+       {
+        "maxLength": 30,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Area"
+     },
+     "meet_mode": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Meet Mode"
+     },
+     "group_size": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Group Size"
+     },
+     "life_pattern": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Life Pattern"
+     },
+     "hide_from_class": {
+      "default": false,
+      "title": "Hide From Class",
+      "type": "boolean"
+     },
+     "hide_campus": {
+      "default": false,
+      "title": "Hide Campus",
+      "type": "boolean"
+     },
+     "contact_note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Contact Note"
+     },
+     "contact_agree": {
+      "default": false,
+      "title": "Contact Agree",
+      "type": "boolean"
+     }
+    },
+    "title": "MyProfileIn",
+    "type": "object"
+   },
+   "AliasOut": {
+    "properties": {
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "display_name"
+    ],
+    "title": "AliasOut",
+    "type": "object"
+   },
+   "ParticipationIn": {
+    "properties": {
+     "open": {
+      "title": "Open",
+      "type": "boolean"
+     },
+     "ack_reveal_notice": {
+      "default": false,
+      "title": "Ack Reveal Notice",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "open"
+    ],
+    "title": "ParticipationIn",
+    "type": "object"
+   },
+   "VisibilityIn": {
+    "properties": {
+     "close": {
+      "default": false,
+      "title": "Close",
+      "type": "boolean"
+     },
+     "hide_from_class": {
+      "default": false,
+      "title": "Hide From Class",
+      "type": "boolean"
+     },
+     "hide_campus": {
+      "default": false,
+      "title": "Hide Campus",
+      "type": "boolean"
+     },
+     "clear_contact": {
+      "default": false,
+      "title": "Clear Contact",
+      "type": "boolean"
+     }
+    },
+    "title": "VisibilityIn",
+    "type": "object"
+   },
+   "CardActivity": {
+    "properties": {
+     "code": {
+      "title": "Code",
+      "type": "string"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "code",
+     "label"
+    ],
+    "title": "CardActivity",
+    "type": "object"
+   },
+   "FriendCard": {
+    "properties": {
+     "user_id": {
+      "title": "User Id",
+      "type": "string"
+     },
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     },
+     "bio": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bio"
+     },
+     "activities": {
+      "items": {
+       "$ref": "#/components/schemas/CardActivity"
+      },
+      "title": "Activities",
+      "type": "array"
+     },
+     "tags": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+     },
+     "time_slots": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Time Slots",
+      "type": "array"
+     },
+     "area": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Area"
+     },
+     "campus": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Campus"
+     },
+     "meet_mode": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Meet Mode"
+     },
+     "group_size": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Group Size"
+     },
+     "life_pattern": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Life Pattern"
+     },
+     "common_interests": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Common Interests",
+      "type": "array"
+     },
+     "reasons": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Reasons",
+      "type": "array"
+     }
+    },
+    "required": [
+     "user_id",
+     "display_name",
+     "bio",
+     "activities",
+     "tags",
+     "time_slots",
+     "area",
+     "campus",
+     "meet_mode",
+     "group_size",
+     "life_pattern",
+     "common_interests",
+     "reasons"
+    ],
+    "title": "FriendCard",
+    "type": "object"
+   },
+   "RelaxOut": {
+    "properties": {
+     "remove": {
+      "title": "Remove",
+      "type": "string"
+     },
+     "result_count": {
+      "title": "Result Count",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "remove",
+     "result_count"
+    ],
+    "title": "RelaxOut",
+    "type": "object"
+   },
+   "SearchOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/FriendCard"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next Cursor"
+     },
+     "participation_required": {
+      "title": "Participation Required",
+      "type": "boolean"
+     },
+     "relax": {
+      "items": {
+       "$ref": "#/components/schemas/RelaxOut"
+      },
+      "title": "Relax",
+      "type": "array"
+     }
+    },
+    "required": [
+     "items",
+     "next_cursor",
+     "participation_required",
+     "relax"
+    ],
+    "title": "SearchOut",
+    "type": "object"
+   },
+   "RequestOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "from_user_id": {
+      "title": "From User Id",
+      "type": "string"
+     },
+     "to_user_id": {
+      "title": "To User Id",
+      "type": "string"
+     },
+     "activity": {
+      "title": "Activity",
+      "type": "string"
+     },
+     "message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Message"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "responded_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Responded At"
+     },
+     "other": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/FriendCard"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "from_user_id",
+     "to_user_id",
+     "activity",
+     "message",
+     "status",
+     "created_at",
+     "responded_at"
+    ],
+    "title": "RequestOut",
+    "type": "object"
+   },
+   "RequestIn": {
+    "properties": {
+     "to_user_id": {
+      "format": "uuid",
+      "title": "To User Id",
+      "type": "string"
+     },
+     "activity": {
+      "title": "Activity",
+      "type": "string"
+     },
+     "message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Message"
+     }
+    },
+    "required": [
+     "to_user_id",
+     "activity"
+    ],
+    "title": "RequestIn",
+    "type": "object"
+   },
+   "FriendDetailOut": {
+    "properties": {
+     "user_id": {
+      "title": "User Id",
+      "type": "string"
+     },
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     },
+     "bio": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bio"
+     },
+     "activities": {
+      "items": {
+       "$ref": "#/components/schemas/CardActivity"
+      },
+      "title": "Activities",
+      "type": "array"
+     },
+     "tags": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+     },
+     "time_slots": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Time Slots",
+      "type": "array"
+     },
+     "area": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Area"
+     },
+     "campus": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Campus"
+     },
+     "meet_mode": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Meet Mode"
+     },
+     "group_size": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Group Size"
+     },
+     "life_pattern": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Life Pattern"
+     },
+     "common_interests": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Common Interests",
+      "type": "array"
+     },
+     "reasons": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Reasons",
+      "type": "array"
+     },
+     "relation": {
+      "$ref": "#/components/schemas/RelationOut"
+     }
+    },
+    "required": [
+     "user_id",
+     "display_name",
+     "bio",
+     "activities",
+     "tags",
+     "time_slots",
+     "area",
+     "campus",
+     "meet_mode",
+     "group_size",
+     "life_pattern",
+     "common_interests",
+     "reasons",
+     "relation"
+    ],
+    "title": "FriendDetailOut",
+    "type": "object"
+   },
+   "RelationOut": {
+    "properties": {
+     "is_friend": {
+      "title": "Is Friend",
+      "type": "boolean"
+     },
+     "request_sent": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Request Sent"
+     },
+     "request_received": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Request Received"
+     }
+    },
+    "required": [
+     "is_friend",
+     "request_sent",
+     "request_received"
+    ],
+    "title": "RelationOut",
+    "type": "object"
+   },
+   "ContactOut": {
+    "properties": {
+     "real_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Real Name"
+     },
+     "contact_note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Contact Note"
+     }
+    },
+    "required": [
+     "real_name",
+     "contact_note"
+    ],
+    "title": "ContactOut",
+    "type": "object"
+   },
+   "MessageOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "mine": {
+      "title": "Mine",
+      "type": "boolean"
+     },
+     "body": {
+      "title": "Body",
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "read_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Read At"
+     }
+    },
+    "required": [
+     "id",
+     "mine",
+     "body",
+     "created_at",
+     "read_at"
+    ],
+    "title": "MessageOut",
+    "type": "object"
+   },
+   "MessageIn": {
+    "properties": {
+     "body": {
+      "title": "Body",
+      "type": "string"
+     }
+    },
+    "required": [
+     "body"
+    ],
+    "title": "MessageIn",
+    "type": "object"
+   },
+   "ReadIn": {
+    "properties": {
+     "up_to": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Up To"
+     }
+    },
+    "title": "ReadIn",
+    "type": "object"
+   },
+   "RevealOut": {
+    "properties": {
+     "eligible": {
+      "title": "Eligible",
+      "type": "boolean"
+     },
+     "agreed": {
+      "title": "Agreed",
+      "type": "boolean"
+     },
+     "revealed": {
+      "title": "Revealed",
+      "type": "boolean"
+     },
+     "ask": {
+      "title": "Ask",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "eligible",
+     "agreed",
+     "revealed",
+     "ask"
+    ],
+    "title": "RevealOut",
+    "type": "object"
+   },
+   "IntroOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "subject_id": {
+      "title": "Subject Id",
+      "type": "string"
+     },
+     "purpose": {
+      "title": "Purpose",
+      "type": "string"
+     },
+     "relationship": {
+      "title": "Relationship",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "published": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RevisionOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "revisions": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/RevisionOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Revisions"
+     }
+    },
+    "required": [
+     "id",
+     "subject_id",
+     "purpose",
+     "relationship",
+     "status",
+     "published",
+     "revisions"
+    ],
+    "title": "IntroOut",
+    "type": "object"
+   },
+   "RevisionOut": {
+    "properties": {
+     "rev_no": {
+      "title": "Rev No",
+      "type": "integer"
+     },
+     "personality": {
+      "title": "Personality",
+      "type": "string"
+     },
+     "hobbies": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Hobbies"
+     },
+     "reason": {
+      "title": "Reason",
+      "type": "string"
+     },
+     "good_match": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Good Match"
+     },
+     "hashtags": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Hashtags",
+      "type": "array"
+     },
+     "state": {
+      "title": "State",
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "change_note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Change Note"
+     }
+    },
+    "required": [
+     "rev_no",
+     "personality",
+     "hobbies",
+     "reason",
+     "good_match",
+     "hashtags",
+     "state",
+     "created_at"
+    ],
+    "title": "RevisionOut",
+    "type": "object"
+   },
+   "IntroCreateIn": {
+    "properties": {
+     "personality": {
+      "title": "Personality",
+      "type": "string"
+     },
+     "hobbies": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Hobbies"
+     },
+     "reason": {
+      "title": "Reason",
+      "type": "string"
+     },
+     "good_match": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Good Match"
+     },
+     "hashtags": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Hashtags",
+      "type": "array"
+     },
+     "purpose": {
+      "title": "Purpose",
+      "type": "string"
+     },
+     "relationship": {
+      "title": "Relationship",
+      "type": "string"
+     }
+    },
+    "required": [
+     "personality",
+     "reason",
+     "purpose",
+     "relationship"
+    ],
+    "title": "IntroCreateIn",
+    "type": "object"
+   },
+   "IntroContentIn": {
+    "properties": {
+     "personality": {
+      "title": "Personality",
+      "type": "string"
+     },
+     "hobbies": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Hobbies"
+     },
+     "reason": {
+      "title": "Reason",
+      "type": "string"
+     },
+     "good_match": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Good Match"
+     },
+     "hashtags": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Hashtags",
+      "type": "array"
+     }
+    },
+    "required": [
+     "personality",
+     "reason"
+    ],
+    "title": "IntroContentIn",
+    "type": "object"
+   },
+   "DecideIn": {
+    "properties": {
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     }
+    },
+    "title": "DecideIn",
+    "type": "object"
+   },
+   "ConnectionOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "intro_id": {
+      "title": "Intro Id",
+      "type": "integer"
+     },
+     "requester_id": {
+      "title": "Requester Id",
+      "type": "string"
+     },
+     "message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Message"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "intro_id",
+     "requester_id",
+     "message",
+     "status",
+     "created_at"
+    ],
+    "title": "ConnectionOut",
+    "type": "object"
+   },
+   "ConnectionIn": {
+    "properties": {
+     "message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Message"
+     }
+    },
+    "title": "ConnectionIn",
+    "type": "object"
+   },
+   "ApplicationOut": {
+    "properties": {
+     "user_id": {
+      "title": "User Id",
+      "type": "string"
+     },
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     },
+     "message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Message"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "user_id",
+     "display_name",
+     "message",
+     "status"
+    ],
+    "title": "ApplicationOut",
+    "type": "object"
+   },
+   "GatheringDetailOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "activity": {
+      "title": "Activity",
+      "type": "string"
+     },
+     "campus": {
+      "title": "Campus",
+      "type": "string"
+     },
+     "meet_mode": {
+      "title": "Meet Mode",
+      "type": "string"
+     },
+     "area": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Area"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "conditions": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Conditions"
+     },
+     "start_at": {
+      "format": "date-time",
+      "title": "Start At",
+      "type": "string"
+     },
+     "capacity": {
+      "title": "Capacity",
+      "type": "integer"
+     },
+     "confirmed_count": {
+      "title": "Confirmed Count",
+      "type": "integer"
+     },
+     "state": {
+      "title": "State",
+      "type": "string"
+     },
+     "meet_detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Meet Detail"
+     },
+     "is_host": {
+      "title": "Is Host",
+      "type": "boolean"
+     },
+     "my_application": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "My Application"
+     },
+     "applications": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/ApplicationOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Applications"
+     }
+    },
+    "required": [
+     "id",
+     "activity",
+     "campus",
+     "meet_mode",
+     "area",
+     "title",
+     "description",
+     "conditions",
+     "start_at",
+     "capacity",
+     "confirmed_count",
+     "state",
+     "meet_detail",
+     "is_host",
+     "my_application"
+    ],
+    "title": "GatheringDetailOut",
+    "type": "object"
+   },
+   "GatheringIn": {
+    "properties": {
+     "activity": {
+      "title": "Activity",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "meet_mode": {
+      "title": "Meet Mode",
+      "type": "string"
+     },
+     "area": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Area"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "conditions": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Conditions"
+     },
+     "meet_detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Meet Detail"
+     },
+     "start_at": {
+      "format": "date-time",
+      "title": "Start At",
+      "type": "string"
+     },
+     "capacity": {
+      "title": "Capacity",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "activity",
+     "title",
+     "meet_mode",
+     "start_at",
+     "capacity"
+    ],
+    "title": "GatheringIn",
+    "type": "object"
+   },
+   "GatheringOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "activity": {
+      "title": "Activity",
+      "type": "string"
+     },
+     "campus": {
+      "title": "Campus",
+      "type": "string"
+     },
+     "meet_mode": {
+      "title": "Meet Mode",
+      "type": "string"
+     },
+     "area": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Area"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "conditions": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Conditions"
+     },
+     "start_at": {
+      "format": "date-time",
+      "title": "Start At",
+      "type": "string"
+     },
+     "capacity": {
+      "title": "Capacity",
+      "type": "integer"
+     },
+     "confirmed_count": {
+      "title": "Confirmed Count",
+      "type": "integer"
+     },
+     "state": {
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "activity",
+     "campus",
+     "meet_mode",
+     "area",
+     "title",
+     "description",
+     "conditions",
+     "start_at",
+     "capacity",
+     "confirmed_count",
+     "state"
+    ],
+    "title": "GatheringOut",
+    "type": "object"
+   },
+   "ApplyIn": {
+    "properties": {
+     "message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Message"
+     }
+    },
+    "title": "ApplyIn",
+    "type": "object"
+   },
+   "BoardOut": {
+    "properties": {
+     "code": {
+      "title": "Code",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "allow_poll": {
+      "title": "Allow Poll",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "code",
+     "name",
+     "allow_poll"
+    ],
+    "title": "BoardOut",
+    "type": "object"
+   },
+   "PostSummary": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "board": {
+      "title": "Board",
+      "type": "string"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "author_label": {
+      "title": "Author Label",
+      "type": "string"
+     },
+     "is_mine": {
+      "title": "Is Mine",
+      "type": "boolean"
+     },
+     "like_count": {
+      "title": "Like Count",
+      "type": "integer"
+     },
+     "comment_count": {
+      "title": "Comment Count",
+      "type": "integer"
+     },
+     "bookmark_count": {
+      "title": "Bookmark Count",
+      "type": "integer"
+     },
+     "view_count": {
+      "title": "View Count",
+      "type": "integer"
+     },
+     "liked": {
+      "title": "Liked",
+      "type": "boolean"
+     },
+     "bookmarked": {
+      "title": "Bookmarked",
+      "type": "boolean"
+     },
+     "has_poll": {
+      "title": "Has Poll",
+      "type": "boolean"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "board",
+     "title",
+     "author_label",
+     "is_mine",
+     "like_count",
+     "comment_count",
+     "bookmark_count",
+     "view_count",
+     "liked",
+     "bookmarked",
+     "has_poll",
+     "created_at"
+    ],
+    "title": "PostSummary",
+    "type": "object"
+   },
+   "ModerationOut": {
+    "properties": {
+     "moderation_id": {
+      "title": "Moderation Id",
+      "type": "integer"
+     },
+     "decision": {
+      "title": "Decision",
+      "type": "string"
+     },
+     "reason_codes": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Reason Codes",
+      "type": "array"
+     }
+    },
+    "required": [
+     "moderation_id",
+     "decision",
+     "reason_codes"
+    ],
+    "title": "ModerationOut",
+    "type": "object"
+   },
+   "MyPostOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "board": {
+      "title": "Board",
+      "type": "string"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "version": {
+      "title": "Version",
+      "type": "integer"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "moderation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ModerationOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "board",
+     "title",
+     "status",
+     "version",
+     "created_at",
+     "moderation"
+    ],
+    "title": "MyPostOut",
+    "type": "object"
+   },
+   "PollIn": {
+    "properties": {
+     "options": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Options",
+      "type": "array"
+     },
+     "closes_at": {
+      "format": "date-time",
+      "title": "Closes At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "options",
+     "closes_at"
+    ],
+    "title": "PollIn",
+    "type": "object"
+   },
+   "PostIn": {
+    "properties": {
+     "board": {
+      "title": "Board",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "body": {
+      "title": "Body",
+      "type": "string"
+     },
+     "poll": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PollIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "board",
+     "title",
+     "body"
+    ],
+    "title": "PostIn",
+    "type": "object"
+   },
+   "CommentOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "parent_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent Id"
+     },
+     "author_label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Author Label"
+     },
+     "is_mine": {
+      "title": "Is Mine",
+      "type": "boolean"
+     },
+     "body": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Body"
+     },
+     "deleted": {
+      "title": "Deleted",
+      "type": "boolean"
+     },
+     "like_count": {
+      "title": "Like Count",
+      "type": "integer"
+     },
+     "liked": {
+      "title": "Liked",
+      "type": "boolean"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "parent_id",
+     "author_label",
+     "is_mine",
+     "body",
+     "deleted",
+     "like_count",
+     "liked",
+     "created_at"
+    ],
+    "title": "CommentOut",
+    "type": "object"
+   },
+   "PollOptionOut": {
+    "properties": {
+     "idx": {
+      "title": "Idx",
+      "type": "integer"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "votes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Votes"
+     }
+    },
+    "required": [
+     "idx",
+     "label",
+     "votes"
+    ],
+    "title": "PollOptionOut",
+    "type": "object"
+   },
+   "PollOut": {
+    "properties": {
+     "closes_at": {
+      "format": "date-time",
+      "title": "Closes At",
+      "type": "string"
+     },
+     "closed": {
+      "title": "Closed",
+      "type": "boolean"
+     },
+     "my_vote": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "My Vote"
+     },
+     "options": {
+      "items": {
+       "$ref": "#/components/schemas/PollOptionOut"
+      },
+      "title": "Options",
+      "type": "array"
+     },
+     "total": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Total"
+     }
+    },
+    "required": [
+     "closes_at",
+     "closed",
+     "my_vote",
+     "options",
+     "total"
+    ],
+    "title": "PollOut",
+    "type": "object"
+   },
+   "PostDetail": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "board": {
+      "title": "Board",
+      "type": "string"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "author_label": {
+      "title": "Author Label",
+      "type": "string"
+     },
+     "is_mine": {
+      "title": "Is Mine",
+      "type": "boolean"
+     },
+     "like_count": {
+      "title": "Like Count",
+      "type": "integer"
+     },
+     "comment_count": {
+      "title": "Comment Count",
+      "type": "integer"
+     },
+     "bookmark_count": {
+      "title": "Bookmark Count",
+      "type": "integer"
+     },
+     "view_count": {
+      "title": "View Count",
+      "type": "integer"
+     },
+     "liked": {
+      "title": "Liked",
+      "type": "boolean"
+     },
+     "bookmarked": {
+      "title": "Bookmarked",
+      "type": "boolean"
+     },
+     "has_poll": {
+      "title": "Has Poll",
+      "type": "boolean"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "body": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Body"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "edited": {
+      "title": "Edited",
+      "type": "boolean"
+     },
+     "poll": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PollOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "comments": {
+      "items": {
+       "$ref": "#/components/schemas/CommentOut"
+      },
+      "title": "Comments",
+      "type": "array"
+     },
+     "moderation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ModerationOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "board",
+     "title",
+     "author_label",
+     "is_mine",
+     "like_count",
+     "comment_count",
+     "bookmark_count",
+     "view_count",
+     "liked",
+     "bookmarked",
+     "has_poll",
+     "created_at",
+     "body",
+     "status",
+     "edited",
+     "poll",
+     "comments"
+    ],
+    "title": "PostDetail",
+    "type": "object"
+   },
+   "PostEditIn": {
+    "properties": {
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "body": {
+      "title": "Body",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title",
+     "body"
+    ],
+    "title": "PostEditIn",
+    "type": "object"
+   },
+   "MyCommentOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "post_id": {
+      "title": "Post Id",
+      "type": "integer"
+     },
+     "body": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Body"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "version": {
+      "title": "Version",
+      "type": "integer"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "moderation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ModerationOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "post_id",
+     "body",
+     "status",
+     "version",
+     "created_at",
+     "moderation"
+    ],
+    "title": "MyCommentOut",
+    "type": "object"
+   },
+   "CommentIn": {
+    "properties": {
+     "body": {
+      "title": "Body",
+      "type": "string"
+     },
+     "parent_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent Id"
+     }
+    },
+    "required": [
+     "body"
+    ],
+    "title": "CommentIn",
+    "type": "object"
+   },
+   "CommentEditIn": {
+    "properties": {
+     "body": {
+      "title": "Body",
+      "type": "string"
+     }
+    },
+    "required": [
+     "body"
+    ],
+    "title": "CommentEditIn",
+    "type": "object"
+   },
+   "VoteIn": {
+    "properties": {
+     "option": {
+      "title": "Option",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "option"
+    ],
+    "title": "VoteIn",
+    "type": "object"
+   },
+   "MuteIn": {
+    "properties": {
+     "post_id": {
+      "title": "Post Id",
+      "type": "integer"
+     },
+     "comment_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Comment Id"
+     }
+    },
+    "required": [
+     "post_id"
+    ],
+    "title": "MuteIn",
+    "type": "object"
+   },
+   "AppealOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "status",
+     "created_at"
+    ],
+    "title": "AppealOut",
+    "type": "object"
+   },
+   "AppealIn": {
+    "properties": {
+     "moderation_id": {
+      "title": "Moderation Id",
+      "type": "integer"
+     },
+     "body": {
+      "title": "Body",
+      "type": "string"
+     }
+    },
+    "required": [
+     "moderation_id",
+     "body"
+    ],
+    "title": "AppealIn",
+    "type": "object"
+   }
+  },
+  "securitySchemes": {
+   "BearerAuth": {
+    "type": "http",
+    "scheme": "bearer"
+   }
+  }
+ },
+ "servers": []
+}

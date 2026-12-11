@@ -1,0 +1,57 @@
+// 구현점 2: 친구 찾기·친구 소개·지금 친구 구함·친구 채팅
+import { call, S } from './http';
+
+export const friendsApi = {
+  activities: () => call<S['ActivityOut'][]>('GET', '/activities'),
+  tags: (activity?: string) => call<S['TagOut'][]>('GET', '/activity-tags', undefined, { activity }),
+  proposeTag: (activity: string, name: string) => call<S['TagOut']>('POST', '/activity-tags', { activity, name }),
+
+  me: () => call<S['MyProfileOut']>('GET', '/friends/me'),
+  saveMe: (body: S['MyProfileIn']) => call<S['MyProfileOut']>('PUT', '/friends/me', body),
+  rerollAlias: () => call<S['AliasOut']>('POST', '/friends/me/alias'),
+  participate: (open: boolean, ack = false) =>
+    call<S['MyProfileOut']>('POST', '/friends/me/participation', { open, ack_reveal_notice: ack }),
+  visibility: (body: S['VisibilityIn']) => call<S['MyProfileOut']>('POST', '/friends/me/visibility', body),
+
+  search: (q: { activities?: string[]; campuses?: string[]; meet_mode?: string; time_slots?: string[]; cursor?: string }) =>
+    call<S['SearchOut']>('GET', '/friends/search', undefined, q),
+  friends: () => call<S['FriendCard'][]>('GET', '/friends'),
+  detail: (userId: string) => call<S['FriendDetailOut']>('GET', `/friends/${userId}`),
+  unfriend: (userId: string) => call<void>('DELETE', `/friends/${userId}`),
+  contact: (userId: string) => call<S['ContactOut']>('GET', `/friends/${userId}/contact`),
+
+  requests: (box: 'inbox' | 'outbox') => call<S['RequestOut'][]>('GET', '/friends/requests', undefined, { box }),
+  request: (to: string, activity: string, message?: string) =>
+    call<S['RequestOut']>('POST', '/friends/requests', { to_user_id: to, activity, message }),
+  respond: (id: number, action: 'accept' | 'decline' | 'cancel') =>
+    call<S['RequestOut']>('POST', `/friends/requests/${id}/${action}`),
+
+  messages: (userId: string, before?: number) =>
+    call<S['MessageOut'][]>('GET', `/friends/${userId}/messages`, undefined, { before }),
+  send: (userId: string, body: string) => call<S['MessageOut']>('POST', `/friends/${userId}/messages`, { body }),
+  read: (userId: string) => call<unknown>('POST', `/friends/${userId}/messages/read`, {}),
+  reveal: (userId: string) => call<S['RevealOut']>('GET', `/friends/${userId}/reveal`),
+  agreeReveal: (userId: string) => call<S['RevealOut']>('POST', `/friends/${userId}/reveal`),
+
+  writeIntro: (userId: string, body: S['IntroCreateIn']) => call<S['IntroOut']>('POST', `/friends/${userId}/intros`, body),
+  intros: (purpose?: string) => call<S['IntroOut'][]>('GET', '/intros', undefined, { purpose }),
+  myIntros: (role: 'author' | 'subject') => call<S['IntroOut'][]>('GET', '/intros/mine', undefined, { role }),
+  decideRevision: (id: number, rev: number, action: 'approve' | 'request-changes' | 'reject') =>
+    call<S['IntroOut']>('POST', `/intros/${id}/revisions/${rev}/${action}`, {}),
+  connect: (introId: number, message?: string) =>
+    call<S['ConnectionOut']>('POST', `/intros/${introId}/connections`, { message }),
+
+  gatherings: (activity?: string) => call<S['GatheringOut'][]>('GET', '/gatherings', undefined, { activity }),
+  gathering: (id: number) => call<S['GatheringDetailOut']>('GET', `/gatherings/${id}`),
+  createGathering: (body: S['GatheringIn']) => call<S['GatheringDetailOut']>('POST', '/gatherings', body),
+  apply: (id: number, message?: string) => call<S['GatheringDetailOut']>('POST', `/gatherings/${id}/apply`, { message }),
+  withdraw: (id: number) => call<S['GatheringDetailOut']>('POST', `/gatherings/${id}/withdraw`),
+  decideApplicant: (id: number, userId: string, action: 'confirm' | 'decline') =>
+    call<S['GatheringDetailOut']>('POST', `/gatherings/${id}/applications/${userId}/${action}`),
+};
+
+export const safetyApi = {
+  block: (userId: string) => call<void>('POST', '/blocks', { user_id: userId }),
+  report: (target_type: string, target_id: string, reason: string, detail?: string) =>
+    call<S['ReportOut']>('POST', '/reports', { target_type, target_id, reason, detail }),
+};

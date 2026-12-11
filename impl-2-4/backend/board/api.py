@@ -1,0 +1,305 @@
+"""구현점 4 API. 응답에 user_id·프로필·캠퍼스·반·사진을 넣지 않는다 (글별 익명 번호만)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from ninja import Router, Schema, Status
+
+from board import services as svc
+from board.models import Board, Poll, Post
+
+router = Router(tags=["board"])
+
+
+class BoardOut(Schema):
+    code: str
+    name: str
+    allow_poll: bool
+
+
+class PollIn(Schema):
+    options: list[str]
+    closes_at: datetime
+
+
+class PostIn(Schema):
+    board: str
+    title: str
+    body: str
+    poll: PollIn | None = None
+
+
+class PostEditIn(Schema):
+    title: str
+    body: str
+
+
+class PollOptionOut(Schema):
+    idx: int
+    label: str
+    votes: int | None
+
+
+class PollOut(Schema):
+    closes_at: datetime
+    closed: bool
+    my_vote: int | None
+    options: list[PollOptionOut]
+    total: int | None
+
+
+class ModerationOut(Schema):
+    moderation_id: int
+    decision: str
+    reason_codes: list[str]
+
+
+class PostSummary(Schema):
+    id: int
+    board: str
+    title: str | None
+    author_label: str
+    is_mine: bool
+    like_count: int
+    comment_count: int
+    bookmark_count: int
+    view_count: int
+    liked: bool
+    bookmarked: bool
+    has_poll: bool
+    created_at: datetime
+
+
+class CommentOut(Schema):
+    id: int
+    parent_id: int | None
+    author_label: str | None
+    is_mine: bool
+    body: str | None
+    deleted: bool
+    like_count: int
+    liked: bool
+    created_at: datetime
+
+
+class PostDetail(PostSummary):
+    body: str | None
+    status: str
+    edited: bool
+    poll: PollOut | None
+    comments: list[CommentOut]
+    moderation: ModerationOut | None = None
+
+
+class MyPostOut(Schema):
+    id: int
+    board: str
+    title: str | None
+    status: str
+    version: int
+    created_at: datetime
+    moderation: ModerationOut | None
+
+
+class MyCommentOut(Schema):
+    id: int
+    post_id: int
+    body: str | None
+    status: str
+    version: int
+    created_at: datetime
+    moderation: ModerationOut | None
+
+
+class CommentIn(Schema):
+    body: str
+    parent_id: int | None = None
+
+
+class CommentEditIn(Schema):
+    body: str
+
+
+class VoteIn(Schema):
+    option: int
+
+
+class MuteIn(Schema):
+    post_id: int
+    comment_id: int | None = None
+
+
+class AppealIn(Schema):
+    moderation_id: int
+    body: str
+
+
+class AppealOut(Schema):
+    id: int
+    status: str
+    created_at: datetime
+
+
+def _summaries(viewer_id, posts: list[Post]) -> list[dict]:
+    ids = [p.id for p in posts]
+    liked, marked = svc.flags(viewer_id, ids)
+    polls = set(Poll.objects.filter(post_id__in=ids).values_list("post_id", flat=True))
+    return [{
+        "id": p.id, "board": p.board_id, "title": p.title, "author_label": "작성자",
+        "is_mine": str(p.author_id) == str(viewer_id), "like_count": p.like_count,
+        "comment_count": p.comment_count, "bookmark_count": p.bookmark_count, "view_count": p.view_count,
+        "liked": p.id in liked, "bookmarked": p.id in marked, "has_poll": p.id in polls, "created_at": p.created_at,
+    } for p in posts]
+
+
+def _detail(viewer_id, p: Post) -> dict:
+    base = _summaries(viewer_id, [p])[0]
+    base.update({
+        "body": p.body, "status": p.status, "edited": p.version > 1,
+        "poll": svc.poll_view(viewer_id, p), "comments": svc.comments_for(viewer_id, p),
+    })
+    if base["is_mine"]:
+        base["moderation"] = svc.moderation_of("POST", p.id, p.version)
+    return base
+
+
+@router.get("/boards", response=list[BoardOut])
+def boards(request):
+    return list(Board.objects.filter(is_active=True).order_by("sort_order"))
+
+
+@router.get("/posts", response=list[PostSummary])
+def list_posts(request, board: str | None = None, q: str | None = None, sort: str = "new",
+               before: int | None = None, limit: int = 20):
+    uid = request.app_user.id
+    return _summaries(uid, svc.list_posts(uid, board, q, sort, before, limit))
+
+
+@router.post("/posts", response={202: MyPostOut})
+def create_post(request, body: PostIn):
+    uid = request.app_user.id
+    p = svc.create_post(uid, body.board, body.title, body.body, body.poll.dict() if body.poll else None)
+    return Status(202, _mine(p))
+
+
+def _mine(p: Post) -> dict:
+    return {"id": p.id, "board": p.board_id, "title": p.title, "status": p.status, "version": p.version,
+            "created_at": p.created_at, "moderation": svc.moderation_of("POST", p.id, p.version)}
+
+
+@router.get("/posts/{post_id}", response=PostDetail)
+def get_post(request, post_id: int):
+    uid = request.app_user.id
+    p = svc.get_visible_post(uid, post_id)
+    svc.record_view(uid, post_id)
+    p.refresh_from_db()
+    return _detail(uid, p)
+
+
+@router.patch("/posts/{post_id}", response={202: MyPostOut})
+def edit_post(request, post_id: int, body: PostEditIn):
+    return Status(202, _mine(svc.edit_post(request.app_user.id, post_id, body.title, body.body)))
+
+
+@router.delete("/posts/{post_id}", response={204: None})
+def delete_post(request, post_id: int):
+    svc.delete_post(request.app_user.id, post_id)
+    return Status(204, None)
+
+
+@router.post("/posts/{post_id}/comments", response={202: MyCommentOut})
+def create_comment(request, post_id: int, body: CommentIn):
+    c = svc.create_comment(request.app_user.id, post_id, body.body, body.parent_id)
+    return Status(202, _my_comment(c))
+
+
+def _my_comment(c) -> dict:
+    return {"id": c.id, "post_id": c.post_id, "body": c.body, "status": c.status, "version": c.version,
+            "created_at": c.created_at, "moderation": svc.moderation_of("COMMENT", c.id, c.version)}
+
+
+@router.patch("/comments/{comment_id}", response={202: MyCommentOut})
+def edit_comment(request, comment_id: int, body: CommentEditIn):
+    return Status(202, _my_comment(svc.edit_comment(request.app_user.id, comment_id, body.body)))
+
+
+@router.delete("/comments/{comment_id}", response={204: None})
+def delete_comment(request, comment_id: int):
+    svc.delete_comment(request.app_user.id, comment_id)
+    return Status(204, None)
+
+
+@router.post("/posts/{post_id}/like")
+def like_post(request, post_id: int):
+    return {"like_count": svc.like(request.app_user.id, "POST", post_id, True)}
+
+
+@router.delete("/posts/{post_id}/like")
+def unlike_post(request, post_id: int):
+    return {"like_count": svc.like(request.app_user.id, "POST", post_id, False)}
+
+
+@router.post("/comments/{comment_id}/like")
+def like_comment(request, comment_id: int):
+    return {"like_count": svc.like(request.app_user.id, "COMMENT", comment_id, True)}
+
+
+@router.delete("/comments/{comment_id}/like")
+def unlike_comment(request, comment_id: int):
+    return {"like_count": svc.like(request.app_user.id, "COMMENT", comment_id, False)}
+
+
+@router.post("/posts/{post_id}/bookmark", response={204: None})
+def bookmark(request, post_id: int):
+    svc.bookmark(request.app_user.id, post_id, True)
+    return Status(204, None)
+
+
+@router.delete("/posts/{post_id}/bookmark", response={204: None})
+def unbookmark(request, post_id: int):
+    svc.bookmark(request.app_user.id, post_id, False)
+    return Status(204, None)
+
+
+@router.post("/posts/{post_id}/poll/vote", response=PollOut)
+def vote(request, post_id: int, body: VoteIn):
+    return svc.vote(request.app_user.id, post_id, body.option)
+
+
+@router.get("/me/board/posts", response=list[MyPostOut])
+def my_posts(request):
+    return [_mine(p) for p in svc.my_posts(request.app_user.id)]
+
+
+@router.get("/me/board/comments", response=list[MyCommentOut])
+def my_comments(request):
+    return [_my_comment(c) for c in svc.my_comments(request.app_user.id)]
+
+
+@router.get("/me/board/bookmarks", response=list[PostSummary])
+def my_bookmarks(request):
+    uid = request.app_user.id
+    return _summaries(uid, svc.my_bookmarks(uid))
+
+
+@router.post("/board/mutes", response={204: None})
+def mute(request, body: MuteIn):
+    svc.mute(request.app_user.id, body.post_id, body.comment_id)
+    return Status(204, None)
+
+
+@router.get("/board/mutes")
+def mute_count(request):
+    return {"count": svc.mute_count(request.app_user.id), "max": svc.MUTE_MAX}
+
+
+@router.delete("/board/mutes")
+def clear_mutes(request):
+    return {"cleared": svc.clear_mutes(request.app_user.id)}
+
+
+@router.post("/appeals", response={201: AppealOut})
+def appeal(request, body: AppealIn):
+    return Status(201, svc.appeal_moderation(request.app_user.id, body.moderation_id, body.body))
+

@@ -49,3 +49,19 @@ export async function call<T>(method: string, path: string, body?: unknown, quer
   }
   return data as T;
 }
+
+/** multipart 업로드 (이미지). Content-Type 은 fetch 가 boundary 와 함께 붙인다. */
+export async function callForm<T>(method: string, path: string, form: FormData): Promise<T> {
+  let res: Response;
+  try {
+    res = await authFetch(new Request(`${API_ORIGIN}/api/v1${path}`, { method, body: form }));
+  } catch {
+    throw new ApiError(0, { code: 'NETWORK_ERROR', message: '' });
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = data as ApiErrorBody & Record<string, unknown>;
+    throw new ApiError(res.status, { ...err, code: err.code ?? 'HTTP_ERROR', message: err.message ?? '' });
+  }
+  return data as T;
+}

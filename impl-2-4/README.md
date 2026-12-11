@@ -55,6 +55,20 @@ npm run android      # 에뮬레이터에서 dev_seed 토큰으로 들어간다
 | `MODERATION_TIMEOUT` | `8` | 요청 안에서 기다리는 초. 넘으면 job 으로 넘긴다 |
 | `MODERATION_SYNC` | `1` | `0` 이면 등록 요청에서는 규칙만, AI 는 워커가 판정 |
 
+### 게시글 이미지 1장 (없으면 기본 '나는 쏠로싸피' 이미지)
+
+`POST /posts/{id}/image` (multipart, 필드 `image`) · `DELETE /posts/{id}/image` · `GET /posts/{id}/image` (인증 필요)
+
+1. **1차 (서버)**: 확장자가 아니라 파일 내용으로 JPG·PNG·WEBP 만 받는다 (GIF·SVG·위장 파일 거부). 5MB·4천만 화소 제한.
+   WEBP 로 다시 인코딩해 긴 변 1600px 로 줄이고 EXIF(위치정보·기종)를 지운다. 원본은 저장하지 않는다.
+2. **2차 (OpenAI)**: Moderation API(`omni-moderation-latest`, 무료)로 선정·잔혹·폭력·자해, 비전 모델로 연락처·QR·실제 사람 얼굴·대화/개인 기록 캡처·이미지 속 욕설과 비하 글자를 본다.
+3. **정책**: 이미지는 고칠 수 없으니 공개 / 등록 제한(이의 제기 가능) / 운영자 검토 세 가지. 검증 전·차단·검토 중에는 작성자 말고는 볼 수 없고 앱은 기본 이미지를 보여 준다.
+   API 장애면 PENDING 으로 두고 job(`MODERATE_IMAGE`)이 다시 판정한다. 키가 없으면 운영자 검토로 보낸다. DB 트리거가 ALLOW 없는 공개를 막는다.
+4. **저장 위치**: `MEDIA_ROOT` (기본 `backend/media`, git 제외). 서버에서는 영구 볼륨 경로로 바꾼다.
+
+임계값은 `service_config.IMAGE_MODERATION_THRESHOLDS`, 비전 모델은 `OPENAI_VISION_MODEL`(기본: 글 판정 모델). 확인: `manage.py moderation_try --image 사진.jpg`.
+기본 이미지는 `app/src/assets/default-post.png` (임시 디자인, 같은 이름으로 바꿔 넣으면 된다).
+
 키 넣는 곳: `impl-2-4/backend/.env.example` 을 같은 폴더에 `.env` 로 복사하고 `OPENAI_API_KEY=sk-...` 를 채운다 (`.env` 는 git 에 안 올라감). 서버에서는 환경 변수로 넣는다.
 키를 넣은 뒤 확인: `.venv\Scripts\python manage.py moderation_try "확인할 문장"` (DB 에 쓰지 않음).
 요청 시 `store=False` 로 보내 OpenAI 쪽에 게시글 원문을 남기지 않는다. 임계값은 `service_config.MODERATION_THRESHOLDS` 로 바꾼다.

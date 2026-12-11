@@ -4,3 +4,4 @@ psycopg[binary]>=3.2
 pytest>=8
 pytest-django>=4.9
 openai>=3.66
+pillow>=12

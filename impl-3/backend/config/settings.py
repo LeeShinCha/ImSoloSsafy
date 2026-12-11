@@ -62,7 +62,7 @@ VIEW_HASH_KEY = os.environ.get("VIEW_HASH_KEY", SECRET_KEY)
 # LLM (T3-05). API 키는 설정 파일에 두지 않는다: anthropic SDK 가 ANTHROPIC_API_KEY 등 환경에서 직접 찾는다.
 # ---------------------------------------------------------------------------
 LLM_BACKEND = os.environ.get("LLM_BACKEND", "fake")  # fake | claude  (실제 호출은 명시적으로 켠다)
-LLM_MODEL = os.environ.get("LLM_MODEL", "claude-opus-5-5")
+LLM_MODEL = os.environ.get("LLM_MODEL", "claude-haiku-5-5")  # 비용 절감: Haiku 전용 (사용자 결정 2026-12-11)
 LLM_EFFORT = os.environ.get("LLM_EFFORT", "medium")  # low | medium | high | xhigh | max (Opus 5.5 는 thinking 을 끌 수 없어 effort 로 조절)
 LLM_TIMEOUT_SEC = float(os.environ.get("LLM_TIMEOUT_SEC", "60"))
 LLM_MAX_RETRIES = int(os.environ.get("LLM_MAX_RETRIES", "2"))  # SDK 의 HTTP 재시도 (429·5xx·연결 오류)

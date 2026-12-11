@@ -126,3 +126,5 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 - 안전 합격 판정은 운영 순서(규칙 → 안 걸리면 모델)로 센다. 자해 알림 도달을 따로 본다.
 - 근거 없는 판단률은 최종 SCORED 를 사람 2인이 모델명 가린 채 판정한다(검토표 csv).
 - 라벨은 AI 초안 — 2인 독립 라벨링 필요. 실제 실행은 평가 DB(`eval_` 접두)·`--yes`·예산 한도(`--max-usd`)로만.
+
+- 모델: 비용 절감을 위해 Claude Haiku 5.5(`claude-haiku-5-5`)만 쓴다 (사용자 결정 2026-12-11). `LLM_MODEL` 기본값도 Haiku.

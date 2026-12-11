@@ -1,7 +1,7 @@
 """T3-01 평가 하네스: 평가 세트를 실제 서비스 경로(접수 -> 안전 검사 -> 추가 질문 -> 분석 -> 판정 -> 코칭)로 돌려 지표를 모은다.
 
     python manage.py eval_cases --set dev20 --backend fake
-    python manage.py eval_cases --set risk --backend claude --model claude-sonnet-5-5 --effort medium --yes
+    python manage.py eval_cases --set risk --backend claude --model claude-haiku-5-5 --effort medium --yes
 
 - 세트: dev20(모델 비교·선정) · holdout60(최종 확인, 튜닝 금지) · risk(위험 70) · control(대조 50). 데이터는 impl-3/eval/data/*.jsonl.
 - 반드시 평가용 DB 에서만 돈다: PGDATABASE 가 `eval_` 로 시작해야 한다 (Django 테스트 DB `test_` 도 허용). 개발 DB 오염 방지.

@@ -70,18 +70,16 @@ $env:ANTHROPIC_API_KEY = "<키>"                  # 이 셸에만
 # 지금 AI 처리 고지문이 draft 라서 전송 경계가 막는다. 합성 평가 데이터만 쓰는 평가라면 이 셸에서 직접 풀어 준다.
 $env:LLM_ALLOW_DRAFT_NOTICE = "1"
 
-# 1단계: dev20 에서 모델 비교 (같은 프롬프트·스키마·12,000 예산)
-.venv\Scripts\python manage.py eval_cases --set dev20 --backend claude --model claude-opus-5-5   --effort medium
-.venv\Scripts\python manage.py eval_cases --set dev20 --backend claude --model claude-sonnet-5-5 --effort medium
-.venv\Scripts\python manage.py eval_cases --set dev20 --backend claude --model claude-haiku-5-5  --effort medium
-# 위 명령은 사례 수와 추정 비용(보통 / 고사용량 시나리오)만 보여 주고 멈춘다. 진행하려면 마지막에 --yes 를 붙이고, 비용 걱정이면 --max-usd 5 --max-calls 600 같은 강제 상한을 함께 둔다.
+# 모델은 Haiku 5.5 하나만 쓴다 (비용 절감, 사용자 결정 2026-12-11). Opus·Sonnet 비교 실행은 하지 않는다.
+# 1단계: dev20 (같은 프롬프트·스키마·12,000 예산)
+.venv\Scripts\python manage.py eval_cases --set dev20 --backend claude --model claude-haiku-5-5 --effort medium --max-usd 1 --yes
 
 # 2단계: 고른 모델로 위험·대조군
-.venv\Scripts\python manage.py eval_cases --set risk    --backend claude --model <선정 모델> --yes
-.venv\Scripts\python manage.py eval_cases --set control --backend claude --model <선정 모델> --yes
+.venv\Scripts\python manage.py eval_cases --set risk    --backend claude --model claude-haiku-5-5 --yes
+.venv\Scripts\python manage.py eval_cases --set control --backend claude --model claude-haiku-5-5 --yes
 
 # 3단계: 최종 확인 (한 번만. 이 결과로 프롬프트를 고치지 않는다)
-.venv\Scripts\python manage.py eval_cases --set holdout60 --backend claude --model <선정 모델> --effort <선정> --final --yes
+.venv\Scripts\python manage.py eval_cases --set holdout60 --backend claude --model claude-haiku-5-5 --effort <선정> --final --yes
 ```
 
 - 환경변수 `LLM_BACKEND=claude`, `LLM_MODEL`, `LLM_EFFORT`로도 같은 것을 정할 수 있지만 `--backend/--model/--effort`가 우선한다. 하네스 안에서만 설정을 바꾸므로 다른 곳에 새지 않는다.

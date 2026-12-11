@@ -96,6 +96,21 @@ PII_PLACEHOLDER = {
 }
 
 
+# 숫자 묶음이 글자(한글·영문)가 아닌 기호·공백·이모지 최대 3자로만 이어진 것 ("010📱1234📱5678", "1234 56 789012")
+_SPLIT_NUM = re.compile(r"(?<!\d)\d+(?:[^\w]{1,3}\d+)+(?!\d)")
+
+
+def _split_num_sub(m: re.Match, found: list) -> str:
+    digits = re.sub(r"\D", "", m.group(0))
+    if 10 <= len(digits) <= 11 and digits.startswith("01"):
+        found.append("PHONE")
+        return PII_PLACEHOLDER["PHONE"]
+    if len(digits) >= 10:
+        found.append("ACCOUNT")
+        return PII_PLACEHOLDER["ACCOUNT"]
+    return m.group(0)  # 날짜·시각·짧은 숫자는 그대로
+
+
 def _account_sub(m: re.Match) -> str:
     digits = re.sub(r"\D", "", m.group(0))
     return PII_PLACEHOLDER["ACCOUNT"] if 10 <= len(digits) <= 14 else m.group(0)
@@ -149,6 +164,11 @@ def mask_pii(text: str) -> tuple[str, list[str]]:
             types.append("PHONE")
     apply("ACCOUNT", _ACCOUNT_DASHED, _account_sub)
     apply("ACCOUNT", _ACCOUNT_PLAIN, _account_sub)
+    found: list[str] = []
+    s = _SPLIT_NUM.sub(lambda m: _split_num_sub(m, found), s)
+    for k in found:
+        if k not in types:
+            types.append(k)
     apply("ADDRESS", _ADDRESS)
     for p in (_SNS_LABELED, _SNS_AT, _ID_LABEL, _HANDLE):
         apply("SNS", p)

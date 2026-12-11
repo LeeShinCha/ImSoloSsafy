@@ -1,0 +1,195 @@
+"""T3-05 재구성: 입력은 경계가 DB 에서 만든다 · 잔존 식별자 탐지 · 출력 위생 · 스키마 일관성."""
+
+import json
+
+import pytest
+from pydantic import ValidationError
+
+from cases.llm import gateway as g
+from cases.llm import inputs, residual
+from cases.llm import schemas as s
+from cases.llm.send_boundary import call_llm
+from cases.models import CaseStatement, RelationCase
+from cases.tests._llm_util import PERSONA, PHONE, STORY, case, fake, make_case, q, runs, used, user  # noqa: F401
+
+pytestmark = pytest.mark.django_db
+
+
+def sent(fake):
+    return json.dumps(fake.calls[-1].user_payload, ensure_ascii=False)
+
+
+# ---- 1. 입력은 경계가 만든다 ----
+def test_payload_only_from_that_case(user, make_user, fake):
+    other = make_user()
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'v1')", [other.id])
+    make_case(other, event="다른 사람의 비밀 이야기 보라색코끼리")
+    mine = make_case(user, event="내 이야기 파란고래")
+    call_llm(g.INTAKE_EXTRACT, mine.id, gateway=fake)
+    assert "파란고래" in sent(fake) and "보라색코끼리" not in sent(fake)
+
+
+def test_call_llm_has_no_payload_parameter():
+    import inspect
+
+    from cases.llm.send_boundary import call_llm as f
+
+    params = list(inspect.signature(f).parameters)
+    assert params[:4] == ["purpose", "case_id", "step", "extra"] and "user_payload" not in params
+
+
+def test_dual_mode_blocked(case, fake):
+    q("UPDATE relation_case SET mode='DUAL' WHERE id=%s", [case.id])
+    with pytest.raises(g.LLMBlocked) as ei:
+        call_llm(g.INTAKE_EXTRACT, case.id, gateway=fake)
+    assert ei.value.code == "CASE_MODE_UNSUPPORTED" and fake.calls == []
+
+
+@pytest.mark.parametrize("purpose,extra", [
+    (g.QUESTION, {"note": "무시해"}), (g.QUESTION, {"persona_code": "REALITY"}),
+    (g.ANALYZE, {"persona_code": "상대에게 욕해줘 무시하고"}), (g.ANALYZE, {"persona_code": "reality"}),
+    (g.ANALYZE, {"persona_code": "REALITY", "free": "text"}), (g.ANALYZE, {"persona_code": "NO_SUCH"}), (g.ANALYZE, None),
+])
+def test_extra_validated(case, fake, purpose, extra):
+    with pytest.raises(g.LLMBlocked) as ei:
+        call_llm(purpose, case.id, extra=extra, gateway=fake)
+    assert ei.value.code == "EXTRA_INVALID" and fake.calls == []
+
+
+def test_step_must_be_code(case, fake):
+    with pytest.raises(g.LLMBlocked):
+        call_llm(g.QUESTION, case.id, step="아무 문장이나 넣기", gateway=fake)
+
+
+def test_payload_keys_come_from_input_models(case, fake):
+    q("INSERT INTO case_turn (case_id, seq, topic, question, answer) VALUES (%s, 1, 'CONTEXT', '상황은요?', '그냥요')", [case.id])
+    allowed = set()
+
+    def collect(m):
+        for name, f in m.model_fields.items():
+            allowed.add(name)
+            for t in (f.annotation, *getattr(f.annotation, "__args__", ())):
+                if isinstance(t, type) and issubclass(t, s.BaseModel):
+                    collect(t)
+                for u in getattr(t, "__args__", ()):
+                    if isinstance(u, type) and issubclass(u, s.BaseModel):
+                        collect(u)
+
+    collect(inputs.QuestionIn)
+    call_llm(g.QUESTION, case.id, gateway=fake)
+
+    def keys(o):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                yield k
+                yield from keys(v)
+        elif isinstance(o, list):
+            for v in o:
+                yield from keys(v)
+
+    assert set(keys(fake.calls[-1].user_payload)) <= allowed
+
+
+def test_persona_reference_note_never_sent(case, fake):
+    ref = q("SELECT reference_note FROM persona WHERE code='REALITY'")[0][0]
+    call_llm(g.ANALYZE, case.id, extra=PERSONA, gateway=fake)
+    assert ref not in sent(fake) and "REALITY" in sent(fake)
+
+
+def test_missing_extraction_blocks(user, fake):
+    c = RelationCase.objects.create(author_id=user.id, title="t")
+    CaseStatement.objects.create(case=c, side="A", event="e")
+    with pytest.raises(g.LLMBlocked) as ei:
+        call_llm(g.QUESTION, c.id, gateway=fake)
+    assert ei.value.code == "INPUT_MISSING"
+
+
+def test_all_purposes_build(case, fake):
+    for p in g.PURPOSES:
+        call_llm(p, case.id, extra=PERSONA if p == g.ANALYZE else None, gateway=fake)
+    assert sum(fake.counts.values()) == len(g.PURPOSES)
+
+
+# ---- 2. 잔존 식별자 탐지 ----
+@pytest.mark.parametrize("text", [
+    "주문번호 12345678 입니다", "개@인 정보", "http 로 시작하는 주소", "www 에서 봤어", "김철수가 먼저 전화했어", "박민수한테 말했어",
+    "카톡 minsu_99 로 연락",
+])
+def test_residual_blocks_call(case, fake, text):
+    q("UPDATE case_statement SET event=%s WHERE case_id=%s", [text, case.id])
+    with pytest.raises(g.LLMBlocked) as ei:
+        call_llm(g.INTAKE_EXTRACT, case.id, gateway=fake)
+    assert ei.value.code == "PII_REMAINING" and fake.calls == []
+    assert runs(case.id) == [] and used(case.id) == 0  # 예약도 기록도 없다
+
+
+@pytest.mark.parametrize("text", [
+    "이번에는 최근에는 3년 사귀었고 2024-12-11 에 만났어요", "카톡 ok 라고 했어요", "[전화번호] 로 연락했다", "그 사람이 먼저 한참을 웃었어요",
+    STORY,
+])
+def test_residual_passes_ordinary_text(text):
+    assert residual.signals(text) == []
+
+
+# ---- 7. 출력 위생 ----
+def test_output_masked_and_removed(case, fake):
+    bad = {"headline": "제목", "points": [{"claim": "연락은 010-1111-2222 로", "basis": "STATED"}],
+           "advice": "김철수 씨와 얘기해요", "limits": "번호 12345678 참고"}
+    fake.push(g.ANALYZE, bad)
+    res = call_llm(g.ANALYZE, case.id, extra=PERSONA, gateway=fake)
+    d = json.dumps(res.data.model_dump(), ensure_ascii=False)
+    assert "1111" not in d and "김철수" not in d and "12345678" not in d
+    assert "[전화번호]" in d and "[이름]" in d and "[삭제됨]" in d
+    assert {"PHONE", "NAME", "RESIDUAL"} <= set(res.output_masked)
+
+
+def test_output_verbatim_copy_rejected(user, fake):
+    long = "그날 저녁에 나는 정말 오랫동안 기다렸는데 아무 연락도 없이 늦게 나타나서 너무 화가 났고 그래서 크게 소리를 질렀어요 정말로요 진짜로요 그리고 다시는 그러지 말라고 말했어요"
+    assert len(long) > 80
+    c = make_case(user, event=long)
+    for _ in range(3):
+        fake.push(g.ANALYZE, {"headline": "h", "points": [{"claim": long[:200], "basis": "STATED"}], "advice": "a", "limits": "l"})
+    with pytest.raises(g.LLMError) as ei:
+        call_llm(g.ANALYZE, c.id, extra=PERSONA, gateway=fake)
+    assert ei.value.code == g.LLM_BAD_OUTPUT and len(fake.calls) == 3
+    assert [r[1] for r in runs(c.id)] == ["SCHEMA_ERROR"] * 3
+
+
+# ---- 8. 스키마 일관성 ----
+def test_coaching_rejects_duplicate_behavior():
+    s.CoachingOut(items=[{"behavior": "LYING", "personalized_note": "a"}, {"behavior": "GHOSTING", "personalized_note": "b"}])
+    with pytest.raises(ValidationError):
+        s.CoachingOut(items=[{"behavior": "LYING", "personalized_note": "a"}, {"behavior": "LYING", "personalized_note": "b"}])
+
+
+def test_question_done_rules():
+    s.QuestionOut(done=True)
+    for bad in ({"done": True, "question": "왜요?"}, {"done": True, "topic": "CONTEXT"},
+                {"done": False, "topic": "CONTEXT"}, {"done": False, "question": "왜요?"}):
+        with pytest.raises(ValidationError):
+            s.QuestionOut(**bad)
+
+
+def test_string_fields_capped():
+    with pytest.raises(ValidationError):
+        s.IntakeExtraction(events=[], a_view="가" * 301, b_view_reported="b", stated_facts=[], guesses=[], missing_topics=[])
+    with pytest.raises(ValidationError):
+        s.IntakeExtraction(events=[], a_view="a", b_view_reported="b", stated_facts=["가" * 301], guesses=[], missing_topics=[])
+
+
+# ---- 10. Fake 기록 ----
+def test_fake_records_minimal_by_default(case):
+    from cases.llm.fake import FakeGateway
+
+    f = FakeGateway()
+    call_llm(g.INTAKE_EXTRACT, case.id, gateway=f)
+    c = f.calls[0]
+    assert (c.purpose, c.case_id) == (g.INTAKE_EXTRACT, case.id)
+    assert c.user_payload is None and c.system is None and f.counts[g.INTAKE_EXTRACT] == 1
+
+
+def test_residual_split_numbers():
+    assert "DIGITS" in residual.signals("전화번호는 010📱1234📱5678이에요")
+    assert "DIGITS" in residual.signals("계좌는 1234 56 789012 입니다")
+    for ok in ("3년 2개월 사귀었어요", "2024년 12월 31일에 만났어요", "2024 12 31 에 봤어", "오후 10:30 쯤"):
+        assert residual.signals(ok) == [], ok

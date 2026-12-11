@@ -40,6 +40,10 @@ DATABASES = {
     }
 }
 
+# 원장(ledger) 연결: 같은 DB, 별도 연결. LLM 토큰 예약·llm_run 기록은 업무 트랜잭션 밖에서 짧게 커밋한다 (cases/llm/ledger.py).
+# 테스트 DB 는 MIRROR 로 default 와 같은 DB 를 쓴다.
+DATABASES["ledger"] = {**DATABASES["default"], "TEST": {"MIRROR": "default"}}
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LANGUAGE_CODE = "ko-kr"
 TIME_ZONE = "Asia/Seoul"
@@ -53,3 +57,17 @@ JOBS_EAGER = os.environ.get("JOBS_EAGER", "commit")  # commit | now | off
 
 # 조회수 중복 제거용 HMAC 키 (원 ID 복원 불가)
 VIEW_HASH_KEY = os.environ.get("VIEW_HASH_KEY", SECRET_KEY)
+
+# ---------------------------------------------------------------------------
+# LLM (T3-05). API 키는 설정 파일에 두지 않는다: anthropic SDK 가 ANTHROPIC_API_KEY 등 환경에서 직접 찾는다.
+# ---------------------------------------------------------------------------
+LLM_BACKEND = os.environ.get("LLM_BACKEND", "fake")  # fake | claude  (실제 호출은 명시적으로 켠다)
+LLM_MODEL = os.environ.get("LLM_MODEL", "claude-opus-5-5")
+LLM_EFFORT = os.environ.get("LLM_EFFORT", "medium")  # low | medium | high | xhigh | max (Opus 5.5 는 thinking 을 끌 수 없어 effort 로 조절)
+LLM_TIMEOUT_SEC = float(os.environ.get("LLM_TIMEOUT_SEC", "60"))
+LLM_MAX_RETRIES = int(os.environ.get("LLM_MAX_RETRIES", "2"))  # SDK 의 HTTP 재시도 (429·5xx·연결 오류)
+LLM_SCHEMA_RETRIES = int(os.environ.get("LLM_SCHEMA_RETRIES", "2"))  # 스키마 검증 실패 시 재호출 횟수 (F3-03: 2회 재시도)
+LLM_REFUSAL_FALLBACK = os.environ.get("LLM_REFUSAL_FALLBACK", "0") == "1"  # 서버측 refusal fallback (beta server-side-fallback-2026-07-01)
+LLM_OUTPUT_ESTIMATE_RATIO = float(os.environ.get("LLM_OUTPUT_ESTIMATE_RATIO", "0.5"))  # 호출 전 예산 추정: 출력 = max_tokens x 비율
+LLM_LEDGER_ALIAS = os.environ.get("LLM_LEDGER_ALIAS", "ledger")  # 원장 연결 별칭 (테스트는 default 로 바꿔 쓴다)
+LLM_LEDGER_LOCK_TIMEOUT_MS = int(os.environ.get("LLM_LEDGER_LOCK_TIMEOUT_MS", "3000"))  # 업무 트랜잭션이 사연 행을 잡고 있으면 빨리 포기

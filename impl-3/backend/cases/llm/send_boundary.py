@@ -1,0 +1,218 @@
+"""전송 경계 (send boundary): 사연 텍스트가 외부 LLM 으로 나가는 유일한 길. 서비스 코드는 call_llm() 만 부른다.
+
+    call_llm(purpose, case_id, step=None, extra=None) -> LLMResult
+
+payload 는 호출자가 주지 않는다. 경계가 inputs.build_payload() 로 그 사연의 행만 DB 에서 읽어 만든다 (자세한 규칙은 inputs.py).
+`extra` 는 목적별 입력 모델이 받는 비(非)자유문장 제어값(예: ANALYZE 의 persona_code)뿐. `step` 은 로그용 짧은 코드.
+
+호출 순서 (시도마다 처음부터 다시 — 스키마 재시도도 마찬가지)
+  1) 입력 빌드(inputs) → mask_pii + 실명 휴리스틱으로 마스킹 → 마스킹이 멱등이 아니면 PII_REMAINING
+  2) 독립 탐지기(residual.py): 마스킹 뒤에도 강한 식별 신호가 있으면 LLMBlocked("PII_REMAINING"). 이때는 예약도 llm_run 도 만들지 않는다
+     (모델 호출이 없었으므로. 막힌 횟수는 WARNING 로그에 유형만 남는다).
+  3) ledger.reserve(): 사연 존재·안전 전환 아님·동의·예산을 원자적 조건부 UPDATE 로 확인하며 추정 토큰을 예약
+  4) 게이트웨이 호출 → 출력 위생(마스킹·잔존 탐지·원문 통째 복사 거부)
+  5) ledger.settle(): 실제 토큰으로 보정 + llm_run 메타. 정산 때 안전 전환·동의 철회가 보이면 결과를 버리고 LLMBlocked.
+  스키마 오류(LLM_BAD_OUTPUT)만 settings.LLM_SCHEMA_RETRIES(2)회 다시. 타임아웃·거절·한도는 재시도하지 않는다 (HTTP 재시도는 SDK 몫).
+
+토큰 추정(예약): 글자 수 / 2 (한국어는 토큰당 1~2자 안팎이라 보수적) + max_tokens x LLM_OUTPUT_ESTIMATE_RATIO(기본 0.5).
+
+실명 휴리스틱의 한계: '김민수 씨', '민수님' 처럼 이름 뒤에 씨/님이 붙은 꼴만 [이름] 으로 바꾼다. 호칭 없는 이름·별명·영문 이름은 못 잡고,
+  일반 명사+님은 오탐할 수 있다(선생님·사장님 등은 제외 목록). residual.NAME 이 '성+이름+조사' 꼴 일부를 막지만 역시 불완전하다.
+
+로그 규칙: 사연 글·프롬프트·응답은 어디에도 남기지 않는다. 로그에는 목적·사연 id·코드·토큰 수·마스킹 유형만.
+처리기 예외 위생은 cases/handlers.case_job 이 맡는다.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import re
+
+from django.conf import settings
+from pydantic import BaseModel, ValidationError
+
+from cases import safety_gate
+from cases.llm import _get_gateway, inputs, ledger, residual
+from cases.llm import gateway as g
+from cases.llm.prompts import SPECS
+
+log = logging.getLogger(__name__)
+
+_NAME = re.compile(
+    r"(?<![가-힣])([가-힣]{2,4})\s?(씨|님)(?=(?:은|는|이|가|을|를|께서|께|에게|한테|도|의|과|와|랑|하고|만|들)?(?![가-힣]))"
+)
+_NOT_NAME = frozenset(
+    "선생님 사장님 부모님 어머님 아버님 할머님 할아버님 형님 누님 교수님 팀장님 대표님 고객님 사모님 목사님 신부님 스님 "
+    "하느님 하나님 부처님 아저씨 아가씨 마음씨 말씨 솜씨 글씨 날씨 "
+    "조교님 간호사님 의사님 기사님 매니저님 점장님 실장님 과장님 부장님 차장님 대리님 사원님 원장님 관리자님".split()
+)
+NAME_PLACEHOLDER = "[이름]"
+REMOVED = "[삭제됨]"
+VERBATIM_LEN = 80
+_STEP = re.compile(r"^[A-Z0-9_]{1,20}$")
+
+
+def mask_names(text: str) -> tuple[str, int]:
+    n = 0
+
+    def sub(m: re.Match) -> str:
+        nonlocal n
+        if m.group(1) + m.group(2) in _NOT_NAME:
+            return m.group(0)
+        n += 1
+        return NAME_PLACEHOLDER
+
+    return _NAME.sub(sub, text), n
+
+
+def _mask_text(s: str) -> tuple[str, list[str]]:
+    out, types = safety_gate.mask_pii(s)
+    out, n = mask_names(out)
+    return out, ([*types, "NAME"] if n else types)
+
+
+def _walk(obj, types: list[str], fn=_mask_text):
+    if isinstance(obj, str):
+        out, t = fn(obj)
+        types.extend(x for x in t if x not in types)
+        return out
+    if isinstance(obj, dict):
+        return {k: _walk(v, types, fn) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_walk(v, types, fn) for v in obj]
+    return obj
+
+
+def sanitize_payload(payload: dict) -> tuple[dict, list[str]]:
+    """(마스킹된 payload, 이번에 새로 마스킹한 유형). 멱등이 아니거나 독립 탐지기에 걸리면 LLMBlocked('PII_REMAINING')."""
+    types: list[str] = []
+    out = _walk(payload, types)
+    if _walk(out, []) != out:
+        raise g.LLMBlocked("PII_REMAINING")
+    found = residual.find_residual(out)
+    if found:
+        log.warning("llm send boundary blocked residual=%s", ",".join(found))  # 유형만
+        raise g.LLMBlocked("PII_REMAINING")
+    return out, types
+
+
+def estimate_tokens(system: str, payload: dict, max_tokens: int) -> int:
+    import json
+
+    chars = len(system) + len(json.dumps(payload, ensure_ascii=False))
+    ratio = float(getattr(settings, "LLM_OUTPUT_ESTIMATE_RATIO", 0.5))
+    return math.ceil(chars / 2) + math.ceil(max_tokens * ratio)
+
+
+def can_send(case_id: int) -> bool:
+    """처리기가 '조용히 끝낼지' 판단하는 사전 조건 검사 (사연 있음 + 안전 전환 아님 + 동의). 잠금·예약 없음."""
+    from django.db import connection
+
+    with connection.cursor() as cur:
+        cur.execute(
+            "SELECT status <> 'SAFETY_REDIRECT' AND has_consent(author_id, 'CASE_AI_PROCESSING') FROM relation_case WHERE id = %s",
+            [case_id],
+        )
+        row = cur.fetchone()
+    return bool(row and row[0])
+
+
+# ---------------------------------------------------------------- 출력 위생
+def _grams(texts: list[str]) -> set[str]:
+    grams: set[str] = set()
+    for t in texts:
+        t = " ".join(t.split())
+        for i in range(0, max(0, len(t) - VERBATIM_LEN + 1)):
+            grams.add(t[i : i + VERBATIM_LEN])
+    return grams
+
+
+def _copies_input(out_strings: list[str], grams: set[str]) -> bool:
+    for t in out_strings:
+        t = " ".join(t.split())
+        for i in range(0, max(0, len(t) - VERBATIM_LEN + 1)):
+            if t[i : i + VERBATIM_LEN] in grams:
+                return True
+    return False
+
+
+def _clean_text(s: str) -> tuple[str, list[str]]:
+    out, types = _mask_text(s)
+    if residual.signals(out):
+        return REMOVED, [*types, "RESIDUAL"]
+    return out, types
+
+
+def clean_output(res: g.LLMResult, input_strings: list[str]) -> g.LLMResult:
+    """출력 문자열을 마스킹하고(잔존 신호가 있으면 [삭제됨]) 입력 원문 80자 이상 통째 복사는 LLM_BAD_OUTPUT 으로 거른다."""
+    def bad():
+        return g.LLMError(g.LLM_BAD_OUTPUT, res.input_tokens, res.output_tokens, res.model)
+
+    raw = res.data.model_dump() if isinstance(res.data, BaseModel) else res.data
+    if _copies_input(list(residual.strings_of(raw)), _grams(input_strings)):
+        raise bad() from None
+    types: list[str] = []
+    cleaned = _walk(raw, types, _clean_text)
+    if isinstance(res.data, BaseModel):
+        try:
+            res.data = type(res.data).model_validate(cleaned)
+        except ValidationError:
+            raise bad() from None
+    else:
+        res.data = cleaned
+    res.output_masked = types
+    return res
+
+
+# ---------------------------------------------------------------- 진입점
+_STATUS = {g.LLM_BAD_OUTPUT: "SCHEMA_ERROR", g.LLM_TIMEOUT: "TIMEOUT"}
+
+
+def call_llm(
+    purpose: str,
+    case_id: int,
+    step: str | None = None,
+    extra: dict | None = None,
+    *,
+    gateway: g.LLMGateway | None = None,
+    max_tokens: int | None = None,
+) -> g.LLMResult:
+    """외부(또는 가짜) LLM 호출. 오류는 LLMBlocked / LLMError(코드만) / ApiError(CASE_BUDGET_EXCEEDED).
+    gateway·max_tokens 는 테스트용 주입 지점이다."""
+    spec = SPECS[purpose]
+    if step is not None and not _STEP.match(step):
+        raise g.LLMBlocked("EXTRA_INVALID")
+    gateway = gateway or _get_gateway()
+    max_tokens = max_tokens or spec.max_tokens
+    attempts = 1 + max(0, int(getattr(settings, "LLM_SCHEMA_RETRIES", 2)))
+
+    for attempt in range(1, attempts + 1):
+        payload, masked = sanitize_payload(inputs.build_payload(purpose, case_id, extra))
+        if masked:  # 접수 단계 마스킹을 빠져나온 것이 있었다는 신호. 유형만 남긴다
+            log.warning("llm send boundary re-masked purpose=%s case=%s types=%s", purpose, case_id, ",".join(masked))
+        est = estimate_tokens(spec.system, payload, max_tokens)
+        ledger.reserve(case_id, est)  # 매 시도마다 사연·동의·예산을 다시 본다
+        in_strings = list(residual.strings_of(payload))
+        try:
+            res = clean_output(gateway.run(purpose, case_id, spec.system, payload, spec.schema, max_tokens), in_strings)
+        except g.LLMError as e:
+            known = (e.input_tokens + e.output_tokens) > 0
+            ledger.settle(case_id, purpose, e.model or getattr(settings, "LLM_MODEL", ""), spec.version, est,
+                          e.input_tokens, e.output_tokens, known, _STATUS.get(e.code, "ERROR"), None)
+            log.warning("llm failed purpose=%s case=%s code=%s attempt=%s", purpose, case_id, e.code, attempt)
+            if e.code == g.LLM_BAD_OUTPUT and attempt < attempts:
+                continue
+            raise g.LLMError(e.code, e.input_tokens, e.output_tokens, e.model) from None
+        except Exception:  # noqa: BLE001  게이트웨이 구현이 규칙을 어겨도 원문이 새지 않게 코드로만
+            ledger.settle(case_id, purpose, "", spec.version, est, 0, 0, False, "ERROR", None)
+            log.warning("llm failed purpose=%s case=%s code=%s attempt=%s", purpose, case_id, g.LLM_UNAVAILABLE, attempt)
+            raise g.LLMError(g.LLM_UNAVAILABLE) from None
+        blocked = ledger.settle(case_id, purpose, res.model, spec.version, est, res.input_tokens, res.output_tokens,
+                                True, "OK", res.latency_ms)
+        log.info("llm ok purpose=%s case=%s in=%s out=%s ms=%s", purpose, case_id, res.input_tokens, res.output_tokens, res.latency_ms)
+        if blocked:  # 호출 중 안전 전환·동의 철회·삭제: 결과를 쓰지 않는다 (토큰은 이미 정산)
+            raise g.LLMBlocked(blocked)
+        res.masked = masked
+        return res
+    raise g.LLMError(g.LLM_BAD_OUTPUT)  # 도달하지 않음

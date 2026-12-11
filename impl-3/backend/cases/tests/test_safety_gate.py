@@ -187,3 +187,20 @@ def test_review_pii_false_positives():
 
 def test_fullwidth_keeps_korean_jamo():
     assert mask_pii("ㅋㅋㅋ 웃겨")[0] == "ㅋㅋㅋ 웃겨"
+
+
+# ---- 기호·공백으로 쪼갠 번호 (Terra red-team) ----
+def test_split_number_phone_and_account():
+    from cases.safety_gate import mask_pii
+
+    t, types = mask_pii("전화번호는 010📱1234📱5678이에요")
+    assert "[전화번호]" in t and "1234" not in t and "PHONE" in types
+    t, types = mask_pii("계좌는 1234 56 789012 입니다")
+    assert "[계좌번호]" in t and "789012" not in t and "ACCOUNT" in types
+
+
+def test_split_number_negatives_untouched():
+    from cases.safety_gate import mask_pii
+
+    for ok in ("3년 2개월 사귀었어요", "2024년 12월 31일에 만났어요", "2024 12 31 에 봤어", "오후 10:30 쯤", "1234 5678 은 8자리"):
+        assert mask_pii(ok) == (ok, [])

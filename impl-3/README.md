@@ -50,7 +50,7 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 | U2 | T3-02 `30_impl3.sql` 19개 테이블(설계 18 + 하루 한도 카운터)·트리거 + 스키마 테스트 103개 | 완료 (검수·레드팀 2회 반영) |
 | U3 | T3-03 상태 머신 · T3-04 사연 접수 API(`/cases`) + SafetyGate 1차(개인정보 가림·위험 규칙) | 완료 (검수·레드팀 1회 반영) |
 | U4 | T3-05 LLMGateway (Claude API + Fake, 전송 경계·잔존 탐지·원장 분리) | 완료 (검수 1회·레드팀 2회 반영) |
-| U5 | T3-06 추가 질문 · T3-07 분석·판정 · T3-09 코칭 | 예정 |
+| U5 | T3-06 추가 질문 · T3-07 4관점 분석·판정 · T3-09 코칭 (+ 0003 마이그레이션) | 완료 (검수·레드팀 1회 반영) |
 | U6 | T3-08 안전 전환 2차 · T3-10 공개·투표 | 예정 |
 | U7 | T3-01 평가 세트·API 모델 비교 | 예정 |
 | U8 | T3-11 앱 화면 | 예정 |
@@ -87,3 +87,12 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 - 기본 백엔드는 가짜 응답(`LLM_BACKEND=fake`). 실제 API는 환경변수 `LLM_BACKEND=claude` + API 키(`ANTHROPIC_API_KEY` 또는 `ant auth login`). 키는 파일에 두지 않는다.
 - 거절(refusal) 시 다른 모델로 넘기는 기능은 기본 꺼짐(`LLM_REFUSAL_FALLBACK=0`).
 - 사연당 토큰 예산 12000(설계값)은 U7에서 실제 사용량을 재 본 뒤 조정 여부를 정한다.
+
+### 질문·분석·판정·코칭 (U5) 정해 둔 것
+
+- 흐름: 접수 → 추출 → 추가 질문(최대 7개, 사용자 건너뛰기 가능) → 4관점 분석(REALITY·MIND·RESPONSIBILITY·COACH) → 판정 → 코칭. job 하나는 AI를 최대 1번 부르고, 같은 작업은 `case_step_claim`으로 한 번만 실행한다(`run_gen` 세대).
+- 판정 근거: STATED 근거는 출처(`S:event` 등 진술 칸 또는 `T:<순번>` 답변)와 원문 그대로의 인용(`quote`)이 있어야 하고 서버가 원문에 있는지 확인한다. 하나라도 틀리면 1번 다시 묻고, 그래도 틀리면 판단 보류(DEFERRED).
+- 질문이 상한·건너뛰기로 끝났는데 필요한 정보가 남아 있으면 판단 보류.
+- 작성자 결과에는 상대방 개인 지수(`trash_b`)를 내보내지 않는다. 응답은 허용 목록 스키마로만.
+- 평가 영역 9개: 설계서에 이름이 없어 임시안(`RUBRIC_VERSION=r0-draft`). 확정 필요.
+- 답변 경로는 설계대로 `POST /cases/{id}/turns/{seq}` (`/questions/{seq}/answer`는 별칭).

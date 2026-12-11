@@ -40,6 +40,12 @@ class RelationCase(models.Model):
     question_count = models.SmallIntegerField(default=0)  # 트리거가 유지
     token_budget = models.IntegerField(default=12000)
     tokens_used = models.IntegerField(default=0)
+    run_gen = models.IntegerField(default=0)  # U5: 재시도마다 +1 (낡은 job 거르기)
+    question_end_reason = models.CharField(max_length=20, null=True)  # DONE_BY_MODEL | LIMIT | SKIPPED | DUPLICATE_TOPIC
+    fail_step = models.CharField(max_length=12, null=True)
+    fail_code = models.CharField(max_length=40, null=True)
+    coaching_state = models.CharField(max_length=15, null=True)  # PENDING | READY | NONE_APPROVED | FAILED
+    coaching_code = models.CharField(max_length=40, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -152,6 +158,8 @@ class CaseVerdict(models.Model):
     trash_b = models.SmallIntegerField(null=True)
     grounds = models.JSONField(default=list)
     limits = models.TextField()
+    areas = models.JSONField(default=list)  # U5: 평가 영역별 판단 가능 여부
+    rubric_version = models.CharField(max_length=20, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -285,3 +293,16 @@ class CoupleAnswer(models.Model):
     class Meta:
         managed = False
         db_table = "couple_answer"
+
+
+class CaseStepClaim(models.Model):  # U5: 모델 호출 단위를 한 번만 맡기 (원장 연결에서 쓴다)
+    pk = models.CompositePrimaryKey("case", "gen", "step", "unit")
+    case = models.ForeignKey(RelationCase, on_delete=models.DO_NOTHING, related_name="+")
+    gen = models.IntegerField()
+    step = models.CharField(max_length=12)
+    unit = models.CharField(max_length=20)
+    claimed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "case_step_claim"

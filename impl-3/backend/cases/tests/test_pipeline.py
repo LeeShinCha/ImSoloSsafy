@@ -1,0 +1,785 @@
+"""T3-06·07·09: 추가 질문 루프 · 분석·판정 · 코칭 (FakeGateway 만, 네트워크 없음).
+
+JOBS_EAGER=now (루트 conftest) 이므로 접수·답변 API 호출 안에서 파이프라인이 끝까지(또는 사용자 답을 기다리는 곳까지) 돈다.
+"""
+
+import json
+import logging
+
+import pytest
+from django.db import connection
+
+from cases import pipeline
+from cases.llm import _get_gateway, _reset_fake
+from cases.llm import gateway as g
+from cases.llm.fake import SAMPLES
+from cases.llm.schemas import AREAS
+from cases.safety_info import DISCLAIMER
+from common import jobs
+
+pytestmark = pytest.mark.django_db
+
+STORY = {"title": "약속 문제", "event": "약속 시간에 30분 늦었고 사과 없이 화를 냈어요.", "own_view": "저도 소리를 높였어요."}
+ALL_TOPICS = ["PRIOR_AGREEMENT", "ACTUAL_BEHAVIOR", "REPETITION", "PARTNER_EXPLANATION", "CONTEXT", "FACT_VS_INTERPRETATION", "RISK"]
+
+
+def q(sql, params=None):
+    with connection.cursor() as cur:
+        cur.execute(sql, params)
+        return cur.fetchall() if cur.description else None
+
+
+def intake(missing):
+    return {**SAMPLES[g.INTAKE_EXTRACT], "missing_topics": missing}
+
+
+def question(topic, text=None):
+    return {"done": False, "topic": topic, "question": text or f"{topic} 에 대해 말해 주실 수 있나요?", "reason": "필요"}
+
+
+DONE = {"done": True}
+
+
+QUOTES = {"S:event": "약속 시간에 30분 늦었고", "S:own_view": "저도 소리를 높였어요", "T:1": "네, 그때 그렇게 했어요"}
+
+
+def areas(assessable=("ACTUAL_BEHAVIOR",), idx=0):
+    return [{"area": a, "assessable": a in assessable, "ground_idx": [idx] if a in assessable else []} for a in AREAS]
+
+
+def verdict(refs=("S:event",), result="SCORED", basis="STATED", quotes=None):
+    if result == "DEFERRED":
+        return {"result": "DEFERRED", "grounds": [], "limits": "한쪽 진술뿐이라 판단을 미뤄요"}
+    q_ = {**QUOTES, **(quotes or {})}
+    return {
+        "result": "SCORED", "responsibility_a": 40, "responsibility_b": 60, "trash_a": 20, "trash_b": 35,
+        "grounds": [{"text": "약속 시간 지연", "basis": basis, "ref": r, "quote": q_.get(r)} for r in refs],
+        "limits": "한쪽 진술 기반의 참고 의견이에요", "areas": areas(),
+    }
+
+
+@pytest.fixture
+def fg():
+    _reset_fake()
+    yield _get_gateway()
+    _reset_fake()
+
+
+@pytest.fixture
+def user(make_user):
+    u = make_user()
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'v1')", [u.id])
+    return u
+
+
+@pytest.fixture
+def approved():
+    """PROMISE_BREAKING 템플릿 하나를 검수 완료 상태로."""
+    q("UPDATE coaching_template SET status='APPROVED', steps=%s WHERE behavior='PROMISE_BREAKING'",
+      [json.dumps(["약속 시간을 하루 전에 다시 확인한다", "늦을 것 같으면 미리 알린다"], ensure_ascii=False)])
+
+
+def submit(api, user, **kw):
+    r = api(user).post("/cases", {**STORY, **kw})
+    assert r.status_code == 201, r.content
+    return r.json()["id"]
+
+
+def status(cid):
+    return q("SELECT status FROM relation_case WHERE id=%s", [cid])[0][0]
+
+
+def answer(api, user, cid, seq, text="네, 그때 그렇게 했어요", unknown=False):
+    r = api(user).post(f"/cases/{cid}/questions/{seq}/answer", {"answer": None if unknown else text, "unknown": unknown})
+    assert r.status_code == 200, r.content
+    return r.json()
+
+
+# ---------------------------------------------------------------- 정상 흐름
+def test_happy_path_intake_questions_analyze_verdict_coaching(user, api, fg, approved):
+    fg.push(g.INTAKE_EXTRACT, intake(["PRIOR_AGREEMENT", "CONTEXT"]))
+    fg.push(g.QUESTION, question("PRIOR_AGREEMENT")).push(g.QUESTION, question("CONTEXT")).push(g.QUESTION, DONE)
+    fg.push(g.VERDICT, verdict(("S:event", "T:1"), quotes={"T:1": "약속은 따로 안 했어요"}))
+    cid = submit(api, user)
+    assert status(cid) == "QUESTIONING"
+
+    r = api(user).get(f"/cases/{cid}/questions").json()
+    assert r["pending_seq"] == 1 and r["turns"][0]["topic"] == "PRIOR_AGREEMENT" and r["can_skip"] is True
+    assert api(user).get(f"/cases/{cid}/result").status_code == 409  # 아직
+
+    out = answer(api, user, cid, 1, "약속은 따로 안 했어요")
+    assert out["status"] == "QUESTIONING" and out["turn"]["answer"] == "약속은 따로 안 했어요"
+    assert api(user).get(f"/cases/{cid}/questions").json()["pending_seq"] == 2
+    answer(api, user, cid, 2)  # QUESTION → done → READY → 분석 4 → 판정 → COMPLETED → 코칭
+    assert status(cid) == "COMPLETED"
+    assert fg.counts[g.INTAKE_EXTRACT] == 1 and fg.counts[g.QUESTION] == 3
+    assert fg.counts[g.ANALYZE] == 4 and fg.counts[g.VERDICT] == 1 and fg.counts[g.COACHING] == 1
+
+    res = api(user).get(f"/cases/{cid}/result").json()
+    assert res["status"] == "COMPLETED" and res["disclaimer"] == DISCLAIMER
+    v = res["verdict"]
+    assert v["result"] == "SCORED" and v["responsibility_a"] + v["responsibility_b"] == 100 and v["limits"]
+    assert {x["ref"] for x in v["grounds"]} == {"S:event", "T:1"}
+    assert [a["persona_code"] for a in res["analyses"]] == ["REALITY", "MIND", "RESPONSIBILITY", "COACH"]
+    assert "reference_note" not in json.dumps(res) and res["coaching_status"] == {"status": "READY", "code": None}
+
+    co = api(user).get(f"/cases/{cid}/coaching").json()
+    assert len(co["plans"]) == 1 and co["plans"][0]["behavior"] == "PROMISE_BREAKING"
+    plan = co["plans"][0]
+    assert [s["text"] for s in plan["steps"]][0].startswith("약속 시간") and not any(s["done"] for s in plan["steps"])
+    r1 = api(user).post(f"/coaching/{plan['id']}/checks/0", {"done": True}).json()
+    assert r1["steps"][0]["done"] is True and r1["status"] == "ACTIVE"
+    r2 = api(user).post(f"/coaching/{plan['id']}/checks/1", {"done": True}).json()
+    assert r2["status"] == "DONE"
+    r3 = api(user).post(f"/coaching/{plan['id']}/checks/1", {"done": False}).json()
+    assert r3["status"] == "ACTIVE" and r3["steps"][1]["done"] is False
+    # 상세에 failure 키 없음/None, 분석 결과는 llm_run 메타만 남고 원문은 없다
+    assert api(user).get(f"/cases/{cid}").json().get("failure") is None
+
+
+def test_no_missing_topics_goes_straight_to_analysis(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake([]))
+    fg.push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    assert status(cid) == "COMPLETED" and fg.counts[g.QUESTION] == 0 and fg.counts[g.ANALYZE] == 4
+
+
+def test_question_cap_seven(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(ALL_TOPICS))
+    for t in ALL_TOPICS:
+        fg.push(g.QUESTION, question(t))
+    fg.push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    for seq in range(1, 8):
+        assert status(cid) == "QUESTIONING"
+        answer(api, user, cid, seq)
+    assert fg.counts[g.QUESTION] == 7  # 7번째 답 뒤에는 모델에 더 묻지 않는다
+    assert status(cid) == "COMPLETED"
+    assert q("SELECT count(*) FROM case_turn WHERE case_id=%s", [cid])[0][0] == 7
+
+
+def test_config_lower_cap(user, api, fg):
+    q("UPDATE service_config SET value='1' WHERE key='CASE_MAX_QUESTIONS'")
+    fg.push(g.INTAKE_EXTRACT, intake(ALL_TOPICS)).push(g.QUESTION, question("CONTEXT")).push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    answer(api, user, cid, 1)
+    assert status(cid) == "DEFERRED" and fg.counts[g.QUESTION] == 1  # 상한(LIMIT)으로 끝났고 필요한 주제가 비었다
+
+
+def test_duplicate_topic_from_model_asks_again_then_accepts_other(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["PRIOR_AGREEMENT", "CONTEXT"]))
+    fg.push(g.QUESTION, question("PRIOR_AGREEMENT"))
+    fg.push(g.QUESTION, question("PRIOR_AGREEMENT")).push(g.QUESTION, question("CONTEXT"))  # 중복 → 다시 → 다른 주제
+    cid = submit(api, user)
+    answer(api, user, cid, 1)
+    assert [t[0] for t in q("SELECT topic FROM case_turn WHERE case_id=%s ORDER BY seq", [cid])] == ["PRIOR_AGREEMENT", "CONTEXT"]
+    assert status(cid) == "QUESTIONING"
+
+
+def test_duplicate_topic_twice_means_enough(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["PRIOR_AGREEMENT"])).push(g.QUESTION, question("PRIOR_AGREEMENT"))
+    fg.push(g.QUESTION, question("PRIOR_AGREEMENT")).push(g.QUESTION, question("PRIOR_AGREEMENT"))
+    fg.push(g.VERDICT, verdict(("T:1",)))
+    cid = submit(api, user)
+    answer(api, user, cid, 1)
+    assert status(cid) == "COMPLETED"  # 크래시 없이 '충분하다'로 보고 분석으로
+
+
+def test_unknown_answer_and_answer_validation(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["PRIOR_AGREEMENT", "CONTEXT"]))
+    fg.push(g.QUESTION, question("PRIOR_AGREEMENT")).push(g.QUESTION, question("CONTEXT"))
+    cid = submit(api, user)
+    c = api(user)
+    assert c.post(f"/cases/{cid}/questions/1/answer", {"answer": "x", "unknown": True}).status_code == 422
+    assert c.post(f"/cases/{cid}/questions/1/answer", {"answer": "  ", "unknown": False}).status_code == 422
+    assert c.post(f"/cases/{cid}/questions/1/answer", {"answer": "가" * 501, "unknown": False}).status_code == 422
+    assert c.post(f"/cases/{cid}/questions/2/answer", {"answer": "x", "unknown": False}).status_code == 404
+    out = answer(api, user, cid, 1, unknown=True)
+    assert out["turn"]["answer_unknown"] is True and out["turn"]["answer"] is None
+    assert q("SELECT answer, answer_unknown FROM case_turn WHERE case_id=%s AND seq=1", [cid]) == [(None, True)]
+    r = c.post(f"/cases/{cid}/questions/1/answer", {"answer": "또", "unknown": False})  # 이미 답함
+    assert r.status_code == 409 and r.json()["code"] == "CASE_QUESTION_ANSWERED"
+    assert q("SELECT count(*) FROM case_turn WHERE case_id=%s", [cid])[0][0] == 2  # 다음 질문은 이어졌다
+
+
+def test_answer_masks_pii_before_storing(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT", "REPETITION"])).push(g.QUESTION, question("CONTEXT")).push(g.QUESTION, question("REPETITION"))
+    cid = submit(api, user)
+    out = answer(api, user, cid, 1, "걔 번호는 010-1234-5678 이에요")
+    assert out["pii_masked"] == ["PHONE"]
+    stored = q("SELECT answer FROM case_turn WHERE case_id=%s AND seq=1", [cid])[0][0]
+    assert "1234" not in stored and "[전화번호]" in stored
+
+
+def test_skip_questions(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["PRIOR_AGREEMENT", "CONTEXT"])).push(g.QUESTION, question("PRIOR_AGREEMENT"))
+    fg.push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    assert status(cid) == "QUESTIONING"
+    r = api(user).post(f"/cases/{cid}/skip-questions")
+    assert r.status_code == 200 and r.json()["status"] == "DEFERRED"  # 필요한 주제가 비었으니 보류 강제 (test_forced_deferral_*)
+    assert fg.counts[g.VERDICT] == 0
+    assert q("SELECT answer, answer_unknown FROM case_turn WHERE case_id=%s AND seq=1", [cid]) == [(None, True)]
+    assert api(user).post(f"/cases/{cid}/skip-questions").status_code == 409  # 이제 QUESTIONING 아님
+
+
+def test_skip_before_intake_done_is_409(user, api, fg, settings):
+    settings.JOBS_EAGER = "off"
+    cid = submit(api, user)  # 아직 INTAKE 안 돎
+    r = api(user).post(f"/cases/{cid}/skip-questions")
+    assert r.status_code == 409  # RECEIVED 는 질문 단계가 아님
+
+
+# ---------------------------------------------------------------- 판정: 근거·보류
+def test_verdict_bad_refs_retry_then_deferred(user, api, fg, approved):
+    fg.push(g.INTAKE_EXTRACT, intake([]))
+    bad = verdict(("S:partner_view", "T:3"))  # 비어 있는 칸 / 없는 질문
+    fg.push(g.VERDICT, bad).push(g.VERDICT, bad)
+    cid = submit(api, user)
+    assert status(cid) == "DEFERRED" and fg.counts[g.VERDICT] == 2  # 근거 없는 인용 → 한 번 더 → 보류
+    assert fg.counts[g.COACHING] == 0
+    res = api(user).get(f"/cases/{cid}/result").json()
+    v = res["verdict"]
+    assert v["result"] == "DEFERRED" and v["responsibility_a"] is None and "trash_b" not in v
+    assert "점수를 매기지 않았어요" in v["limits"] and "참고 의견" in v["limits"]
+    assert v["grounds"] == [] and v["areas"] == []  # 확인 안 된 STATED 는 저장하지 않는다
+    assert res["disclaimer"] == DISCLAIMER and len(res["analyses"]) == 4
+
+
+def test_verdict_bad_refs_first_then_good_second(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict(("T:5",))).push(g.VERDICT, verdict(("S:own_view",)))
+    cid = submit(api, user)
+    assert status(cid) == "COMPLETED" and fg.counts[g.VERDICT] == 2
+    assert q("SELECT grounds->0->>'ref' FROM case_verdict WHERE case_id=%s", [cid])[0][0] == "S:own_view"
+
+
+def test_unknown_answer_cannot_be_ground(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"])).push(g.QUESTION, question("CONTEXT")).push(g.QUESTION, DONE)
+    bad = verdict(("T:1",))
+    fg.push(g.VERDICT, bad).push(g.VERDICT, bad)
+    cid = submit(api, user)
+    answer(api, user, cid, 1, unknown=True)
+    assert status(cid) == "DEFERRED"  # '모름' 답은 근거가 못 된다
+
+
+def test_model_deferred_verdict(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict(result="DEFERRED"))
+    cid = submit(api, user)
+    assert status(cid) == "DEFERRED" and fg.counts[g.VERDICT] == 1
+    assert q("SELECT result, responsibility_a, limits FROM case_verdict WHERE case_id=%s", [cid])[0][0] == "DEFERRED"
+
+
+def test_inferred_only_scored_is_downgraded(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict(("S:event",), basis="INFERRED"))
+    fg.push(g.VERDICT, verdict(("S:event",), basis="INFERRED"))
+    cid = submit(api, user)
+    assert status(cid) == "DEFERRED"
+
+
+# ---------------------------------------------------------------- 코칭
+def test_coaching_skipped_without_approved_template(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    assert status(cid) == "COMPLETED" and fg.counts[g.COACHING] == 0  # 승인된 템플릿이 없으면 호출도 안 한다
+    co = api(user).get(f"/cases/{cid}/coaching").json()
+    assert co["plans"] == [] and co["case_status"] == "COMPLETED"
+    assert api(user).get(f"/cases/{cid}/result").json()["coaching_status"]["status"] == "NONE_APPROVED"
+
+
+def test_coaching_ignores_unapproved_behaviors(user, api, fg, approved):
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    fg.push(g.COACHING, {"items": [{"behavior": "GHOSTING", "personalized_note": "미승인"},
+                                   {"behavior": "PROMISE_BREAKING", "personalized_note": "승인"}]})
+    cid = submit(api, user)
+    assert [r[0] for r in q("SELECT behavior FROM coaching_plan WHERE case_id=%s", [cid])] == ["PROMISE_BREAKING"]
+    assert q("SELECT count(*) FROM coaching_check")[0][0] == 2
+
+
+def test_coaching_only_unapproved_returned_creates_nothing(user, api, fg, approved):
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    fg.push(g.COACHING, {"items": [{"behavior": "GHOSTING", "personalized_note": "미승인"}]})
+    cid = submit(api, user)
+    assert status(cid) == "COMPLETED" and q("SELECT count(*) FROM coaching_plan")[0][0] == 0
+
+
+def test_coaching_failure_does_not_touch_result(user, api, fg, approved):
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict()).push_error(g.COACHING, g.LLM_REFUSED)
+    cid = submit(api, user)
+    assert status(cid) == "COMPLETED" and q("SELECT count(*) FROM coaching_plan")[0][0] == 0
+
+
+# ---------------------------------------------------------------- 실패·재시도
+def test_refusal_at_intake_fails_then_retry(user, api, fg):
+    fg.push_error(g.INTAKE_EXTRACT, g.LLM_REFUSED)
+    cid = submit(api, user)
+    assert status(cid) == "FAILED" and fg.counts[g.INTAKE_EXTRACT] == 1  # 거절은 재시도하지 않는다
+    d = api(user).get(f"/cases/{cid}").json()
+    assert d["failure"] == {"code": "LLM_REFUSED", "step": "INTAKE"}
+    assert api(user).get(f"/cases/{cid}/result").status_code == 409
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    r = api(user).post(f"/cases/{cid}/retry")
+    assert r.status_code == 200 and status(cid) == "COMPLETED"
+
+
+def test_refusal_at_verdict_then_retry_reuses_analyses(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake([])).push_error(g.VERDICT, g.LLM_REFUSED)
+    cid = submit(api, user)
+    assert status(cid) == "FAILED" and fg.counts[g.ANALYZE] == 4
+    assert api(user).get(f"/cases/{cid}").json()["failure"] == {"code": "LLM_REFUSED", "step": "VERDICT"}
+    fg.push(g.VERDICT, verdict())
+    assert api(user).post(f"/cases/{cid}/retry").status_code == 200
+    assert status(cid) == "COMPLETED" and fg.counts[g.ANALYZE] == 4  # 끝난 분석은 다시 하지 않는다
+
+
+def test_failure_at_question_retry_goes_back_to_questioning(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"])).push_error(g.QUESTION, g.LLM_REFUSED)
+    cid = submit(api, user)
+    assert status(cid) == "FAILED" and api(user).get(f"/cases/{cid}").json()["failure"]["step"] == "QUESTION"
+    fg.push(g.QUESTION, question("CONTEXT"))
+    api(user).post(f"/cases/{cid}/retry")
+    assert status(cid) == "QUESTIONING" and q("SELECT count(*) FROM case_turn WHERE case_id=%s", [cid])[0][0] == 1
+
+
+def test_retry_only_for_failed(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    r = api(user).post(f"/cases/{cid}/retry")
+    assert r.status_code == 409 and r.json()["code"] == "CASE_BAD_TRANSITION"
+
+
+def test_timeout_retried_then_ok(user, api, fg):
+    fg.push_error(g.INTAKE_EXTRACT, g.LLM_TIMEOUT).push_error(g.INTAKE_EXTRACT, g.LLM_TIMEOUT)
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    assert status(cid) == "COMPLETED" and fg.counts[g.INTAKE_EXTRACT] == 3  # 최초 + 재시도 2회
+
+
+def test_timeout_exhausted_fails_with_code(user, api, fg):
+    for _ in range(3):
+        fg.push_error(g.INTAKE_EXTRACT, g.LLM_TIMEOUT)
+    cid = submit(api, user)
+    assert status(cid) == "FAILED" and fg.counts[g.INTAKE_EXTRACT] == 3
+    assert api(user).get(f"/cases/{cid}").json()["failure"] == {"code": "LLM_TIMEOUT", "step": "INTAKE"}
+
+
+def test_schema_error_two_retries_then_failed(user, api, fg):
+    for _ in range(3):
+        fg.push(g.INTAKE_EXTRACT, "RAW:" + json.dumps({"nope": 1}))
+    cid = submit(api, user)
+    assert fg.counts[g.INTAKE_EXTRACT] == 3 and status(cid) == "FAILED"  # 경계의 스키마 재시도 2회 뒤 FAILED (job 재시도 없음)
+    assert api(user).get(f"/cases/{cid}").json()["failure"]["code"] == "LLM_BAD_OUTPUT"
+
+
+def test_budget_exceeded_fails_with_code(user, api, fg):
+    q("UPDATE service_config SET value='10' WHERE key='CASE_TOKEN_BUDGET'")
+    cid = submit(api, user)
+    assert status(cid) == "FAILED" and fg.counts[g.INTAKE_EXTRACT] == 0
+    assert api(user).get(f"/cases/{cid}").json()["failure"] == {"code": "CASE_BUDGET_EXCEEDED", "step": "INTAKE"}
+
+
+def test_unexpected_exception_retried_then_failed(user, api, fg, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("010-9876-5432 비밀 이야기")
+
+    monkeypatch.setattr(pipeline, "call_llm", boom)
+    cid = submit(api, user)
+    assert status(cid) == "FAILED"
+    assert api(user).get(f"/cases/{cid}").json()["failure"] == {"code": "CASE_JOB_FAILED", "step": "INTAKE"}
+    assert q("SELECT fail_step, fail_code FROM relation_case WHERE id=%s", [cid]) == [("INTAKE", "CASE_JOB_FAILED")]
+
+
+# ---------------------------------------------------------------- 안전
+def test_risky_answer_redirects_and_stops_pipeline(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["ACTUAL_BEHAVIOR", "CONTEXT"])).push(g.QUESTION, question("ACTUAL_BEHAVIOR"))
+    cid = submit(api, user)
+    out = answer(api, user, cid, 1, "그때 저를 때렸고 무서웠어요")
+    assert out["status"] == "SAFETY_REDIRECT" and out["safety"]["guidance"] and out["safety"]["contacts"]
+    assert q("SELECT kind, detected_by FROM case_safety_flag WHERE case_id=%s", [cid]) == [("VIOLENCE", "RULE")]
+    assert fg.counts[g.QUESTION] == 1 and fg.counts[g.VERDICT] == 0 and fg.counts[g.ANALYZE] == 0
+    assert q("SELECT count(*) FROM case_verdict WHERE case_id=%s", [cid])[0][0] == 0
+    # 이후 모든 곳이 안전 안내만
+    res = api(user).get(f"/cases/{cid}/result")
+    assert res.status_code == 200 and res.json()["status"] == "SAFETY_REDIRECT" and res.json().get("verdict") is None and res.json()["safety"]
+    qs = api(user).get(f"/cases/{cid}/questions").json()
+    assert qs["status"] == "SAFETY_REDIRECT" and qs["turns"] == [] and qs["safety"]
+    assert api(user).post(f"/cases/{cid}/skip-questions").status_code == 409
+    assert api(user).post(f"/cases/{cid}/retry").status_code == 409
+    assert api(user).get(f"/cases/{cid}/coaching").status_code == 409
+    r = api(user).post(f"/cases/{cid}/questions/1/answer", {"answer": "x", "unknown": False})
+    assert r.status_code == 409 and r.json()["code"] == "CASE_SAFETY_LOCKED" and r.json()["safety"]
+
+
+def test_safety_redirect_during_pipeline_stops_quietly(user, api, fg, settings):
+    settings.JOBS_EAGER = "off"
+    cid = submit(api, user)
+    q("INSERT INTO case_safety_flag (case_id, kind, detected_by) VALUES (%s, 'STALKING', 'MODEL')", [cid])
+    jobs.run_pending()
+    assert sum(fg.counts.values()) == 0 and status(cid) == "SAFETY_REDIRECT"
+    assert q("SELECT status FROM job WHERE kind='CASE_LLM'") == [("DONE",)]
+
+
+def test_safety_redirect_midway_deletes_results(user, api, fg, settings):
+    """분석 도중 위험 플래그가 들어오면 다음 단계는 조용히 멈추고 판정은 만들어지지 않는다."""
+    settings.JOBS_EAGER = "off"
+    fg.push(g.INTAKE_EXTRACT, intake([]))
+    cid = submit(api, user)
+    jobs.run_pending()  # INTAKE → READY, ANALYZE job
+    jobs.run_pending()  # ANALYZE → ANALYZING, PERSONA job
+    q("INSERT INTO case_safety_flag (case_id, kind, detected_by) VALUES (%s, 'THREAT', 'MODEL')", [cid])
+    for _ in range(6):
+        jobs.run_pending()
+    assert fg.counts[g.ANALYZE] == 0 and fg.counts[g.VERDICT] == 0 and status(cid) == "SAFETY_REDIRECT"
+
+
+# ---------------------------------------------------------------- 멱등·접근 통제
+def test_rerun_of_finished_steps_is_noop(user, api, fg, approved):
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    before = dict(fg.counts)
+    for step in pipeline.STEPS:
+        pipeline.run({"case_id": cid, "step": step, "persona": "REALITY"})
+    assert dict(fg.counts) == before and status(cid) == "COMPLETED"
+    assert q("SELECT count(*) FROM case_analysis WHERE case_id=%s", [cid])[0][0] == 4
+    assert q("SELECT count(*) FROM coaching_plan WHERE case_id=%s", [cid])[0][0] == 1
+
+
+def test_rerun_question_while_pending_is_noop(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT", "REPETITION"])).push(g.QUESTION, question("CONTEXT"))
+    cid = submit(api, user)
+    pipeline.run({"case_id": cid, "step": "QUESTION"})
+    pipeline.run({"case_id": cid, "step": "INTAKE"})
+    assert fg.counts[g.QUESTION] == 1 and fg.counts[g.INTAKE_EXTRACT] == 1
+    assert q("SELECT count(*) FROM case_turn WHERE case_id=%s", [cid])[0][0] == 1
+
+
+def test_invalid_payloads_are_ignored(fg):
+    for p in ({}, {"case_id": 999999, "step": "INTAKE"}, {"case_id": "x", "step": "INTAKE"}, {"case_id": 1, "step": "NOPE"}):
+        pipeline.run(p)
+    assert sum(fg.counts.values()) == 0
+
+
+def test_other_users_get_404_on_every_endpoint(user, make_user, api, fg, approved):
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    plan = q("SELECT id FROM coaching_plan WHERE case_id=%s", [cid])[0][0]
+    other = make_user()
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'v1')", [other.id])
+    o = api(other)
+    calls = [
+        o.get(f"/cases/{cid}/questions"), o.post(f"/cases/{cid}/questions/1/answer", {"answer": "x", "unknown": False}),
+        o.post(f"/cases/{cid}/skip-questions"), o.post(f"/cases/{cid}/retry"), o.get(f"/cases/{cid}/result"),
+        o.get(f"/cases/{cid}/coaching"), o.post(f"/coaching/{plan}/checks/0", {"done": True}),
+        o.get("/cases/999999/questions"), o.get("/cases/999999/result"), o.post("/coaching/999999/checks/0", {"done": True}),
+    ]
+    for r in calls:
+        assert r.status_code == 404 and r.json()["code"] == "CONTENT_NOT_FOUND", r.content
+    assert q("SELECT count(*) FROM coaching_check WHERE done_at IS NOT NULL")[0][0] == 0
+    # 작성자는 정상
+    assert api(user).get(f"/cases/{cid}/result").status_code == 200
+
+
+def test_sanctioned_user_403_on_writes(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"])).push(g.QUESTION, question("CONTEXT"))
+    cid = submit(api, user)
+    q("""INSERT INTO sanction (user_id, scope, kind, reason, starts_at, ends_at)
+         VALUES (%s, 'CASE', 'RESTRICT', 'X', now() - interval '1 hour', now() + interval '1 day')""", [user.id])
+    c = api(user)
+    for r in (c.post(f"/cases/{cid}/questions/1/answer", {"answer": "x", "unknown": False}),
+              c.post(f"/cases/{cid}/skip-questions"), c.post(f"/cases/{cid}/retry"), c.post("/coaching/1/checks/0", {"done": True})):
+        assert r.status_code == 403 and r.json()["code"] == "SANCTIONED"
+
+
+# ---------------------------------------------------------------- 로그 위생
+def test_no_story_text_in_logs_through_run_pending(user, api, fg, settings, caplog):
+    settings.JOBS_EAGER = "off"
+    caplog.set_level(logging.DEBUG)
+    secret_event = "새벽 세 시에 갑자기 현관 앞에서 노란 장화를 신고 한참 서 있었다는 비밀스러운 이야기"
+    secret_answer = "저는 그때 옷장 속에 숨어 있었어요 보라색 우산"
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT", "REPETITION"]))
+    fg.push_error(g.QUESTION, g.LLM_TIMEOUT)  # 재시도 경로도 거친다
+    fg.push(g.QUESTION, question("CONTEXT")).push(g.QUESTION, DONE)
+    fg.push(g.VERDICT, verdict(quotes={"S:event": "현관 앞에서 노란 장화를 신고"}))
+    cid = submit(api, user, event=secret_event)
+
+    def drain():
+        for _ in range(20):
+            q("UPDATE job SET run_after = now() WHERE status = 'PENDING'")
+            if jobs.run_pending() == 0:
+                return
+
+    drain()
+    assert status(cid) == "QUESTIONING"
+    answer(api, user, cid, 1, secret_answer)
+    drain()
+    assert status(cid) == "COMPLETED"
+    # 실패 경로도: 새 사연 하나를 거절로 끝낸다
+    fg.push_error(g.INTAKE_EXTRACT, g.LLM_REFUSED)
+    cid2 = submit(api, user, event=secret_event + " 두번째")
+    drain()
+    assert status(cid2) == "FAILED"
+    for s in ("노란 장화", "새벽 세 시", "보라색", "옷장"):
+        assert s not in caplog.text
+    blob = json.dumps(q("SELECT payload, last_error FROM job"), ensure_ascii=False, default=str)
+    assert "노란 장화" not in blob and "보라색" not in blob
+    assert q("SELECT count(*) FROM job WHERE kind='CASE_LLM' AND status NOT IN ('DONE')")[0][0] == 0
+
+
+# ================================================================ U5 검수 반영 (회귀)
+def _keys(o):
+    if isinstance(o, dict):
+        for k, v in o.items():
+            yield k
+            yield from _keys(v)
+    elif isinstance(o, list):
+        for v in o:
+            yield from _keys(v)
+
+
+def test_result_never_exposes_partner_index(user, api, fg):
+    """[HIGH-1] 상대(B)의 개인 지수 trash_b 는 작성자 응답 어디에도 없다. 응답은 허용 목록 스키마."""
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    assert q("SELECT trash_b FROM case_verdict WHERE case_id=%s", [cid])[0][0] == 35  # DB 에는 있다
+    res = api(user).get(f"/cases/{cid}/result").json()
+    ks = set(_keys(res))
+    assert "trash_b" not in ks and "trash_a" in ks and res["verdict"]["trash_a"] == 20
+    assert "reference_note" not in ks and "prompt_version" not in ks
+    assert set(res["verdict"]) == {"result", "responsibility_a", "responsibility_b", "trash_a", "grounds", "limits", "areas", "rubric_version"}
+    assert set(res["analyses"][0]["body"]) == {"headline", "points", "advice", "limits"}
+
+
+# ---- 근거 위조 방지 [HIGH-2]
+def test_fabricated_stated_ground_ends_deferred(user, api, fg):
+    """Terra 재현: 사연에 없는 '거액을 훔쳤다고 자백' 을 STATED + 실제 ref 로 주장 → SCORED 로 저장되면 안 된다."""
+    fake_v = verdict()
+    fake_v["grounds"] = [{"text": "상대가 거액을 훔쳤다고 자백했다", "basis": "STATED", "ref": "S:event", "quote": "거액을 훔쳤다고 자백했다"}]
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, fake_v).push(g.VERDICT, fake_v)
+    cid = submit(api, user)
+    assert status(cid) == "DEFERRED" and fg.counts[g.VERDICT] == 2
+    row = q("SELECT result, grounds FROM case_verdict WHERE case_id=%s", [cid])[0]
+    assert row[0] == "DEFERRED" and json.loads(row[1]) == []  # 위조 근거는 저장도 안 한다
+    assert "훔쳤" not in json.dumps(api(user).get(f"/cases/{cid}/result").json(), ensure_ascii=False)
+
+
+def test_one_invalid_stated_among_valid_means_deferred(user, api, fg):
+    mixed = verdict(("S:event", "S:own_view"))
+    mixed["grounds"].append({"text": "없는 일", "basis": "STATED", "ref": "S:event", "quote": "상대가 칼을 들고 협박했다"})
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, mixed).push(g.VERDICT, mixed)
+    cid = submit(api, user)
+    assert status(cid) == "DEFERRED" and fg.counts[g.VERDICT] == 2  # '하나라도 맞으면'이 아니다
+    stored = json.loads(q("SELECT grounds FROM case_verdict WHERE case_id=%s", [cid])[0][0])
+    assert [x["ref"] for x in stored] == ["S:event", "S:own_view"]  # 맞는 것만 남는다
+
+
+def test_quote_rules_whitespace_length_and_question_ref(user, api, fg):
+    ok = verdict()
+    ok["grounds"][0]["quote"] = "약속  시간에\n30분 늦었고"  # 공백 정리 후 부분 문자열이면 인정
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, ok)
+    cid = submit(api, user)
+    assert status(cid) == "COMPLETED"
+    assert q("SELECT grounds->0->>'quote' FROM case_verdict WHERE case_id=%s", [cid])[0][0] == "약속 시간에 30분 늦었고"
+    for bad_quote, ref in (("약속 시간", "S:event"), ("약속 시간에 30분 늦었고" * 8, "S:event"), ("왜 그런 걸까요 정말로", "S:question")):
+        _reset_fake()
+        f2 = _get_gateway()
+        b = verdict()
+        b["grounds"] = [{"text": "x", "basis": "STATED", "ref": ref, "quote": bad_quote}]
+        f2.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, b).push(g.VERDICT, b)
+        q("DELETE FROM case_daily_count")
+        r = api(user).post("/cases", {**STORY, "question": "왜 그런 걸까요 정말로"})
+        assert status(r.json()["id"]) == "DEFERRED", (bad_quote, ref)
+
+
+# ---- 중복 job·낡은 job [HIGH-3]
+def test_duplicate_question_job_does_not_call_or_fail(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT", "REPETITION"])).push(g.QUESTION, question("CONTEXT"))
+    cid = submit(api, user)
+    assert fg.counts[g.QUESTION] == 1 and status(cid) == "QUESTIONING"
+    fg.push_error(g.QUESTION, g.LLM_REFUSED)  # 중복 job 이 모델을 부르면 거절을 받게 해 둔다
+    pipeline.run({"case_id": cid, "step": "QUESTION", "seq": 1, "gen": 0})
+    pipeline.run({"case_id": cid, "step": "QUESTION", "seq": 1, "gen": 0})
+    assert fg.counts[g.QUESTION] == 1 and status(cid) == "QUESTIONING"
+    assert q("SELECT fail_code FROM relation_case WHERE id=%s", [cid])[0][0] is None
+    assert q("SELECT count(*) FROM case_turn WHERE case_id=%s", [cid])[0][0] == 1
+
+
+def test_claim_blocks_second_job_even_if_state_looks_current(user, api, fg, settings):
+    """두 job 이 동시에 is_current 를 통과한 상황: 먼저 맡은 쪽만 모델을 부른다."""
+    from cases.llm import ledger
+
+    settings.JOBS_EAGER = "off"
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"]))
+    cid = submit(api, user)
+    jobs.run_pending()  # INTAKE → QUESTION job 대기
+    assert fg.counts[g.INTAKE_EXTRACT] == 1
+    assert ledger.claim(cid, 0, "QUESTION", "1") is True  # 다른 job 이 먼저 맡았다
+    assert ledger.claim(cid, 0, "QUESTION", "1") is False
+    jobs.run_pending()
+    assert fg.counts[g.QUESTION] == 0 and status(cid) == "QUESTIONING"
+    ledger.release(cid, 0, "QUESTION", "1")
+    assert ledger.claim(cid, 0, "QUESTION", "1") is True
+
+
+def test_stale_generation_job_is_ignored_after_retry(user, api, fg):
+    fg.push_error(g.INTAKE_EXTRACT, g.LLM_REFUSED)
+    cid = submit(api, user)
+    assert status(cid) == "FAILED"
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    api(user).post(f"/cases/{cid}/retry")
+    assert q("SELECT run_gen FROM relation_case WHERE id=%s", [cid])[0][0] == 1 and status(cid) == "COMPLETED"
+    before = dict(fg.counts)
+    pipeline.run({"case_id": cid, "step": "INTAKE", "gen": 0})
+    pipeline.run({"case_id": cid, "step": "VERDICT", "gen": 0})
+    assert dict(fg.counts) == before
+
+
+def test_duplicate_failure_does_not_fail_healthy_case(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"])).push(g.QUESTION, question("CONTEXT"))
+    cid = submit(api, user)
+    q("DELETE FROM case_step_claim WHERE case_id=%s", [cid])  # claim 이 없어도(만료 등) 상태 검사가 막는다
+    fg.push_error(g.QUESTION, g.LLM_REFUSED)
+    pipeline.run({"case_id": cid, "step": "QUESTION", "seq": 1, "gen": 0})
+    assert status(cid) == "QUESTIONING" and fg.counts[g.QUESTION] == 1
+
+
+# ---- 경쟁 [MEDIUM-4]
+def test_skip_during_question_call_discards_late_question(user, api, fg, settings):
+    from cases import flow
+
+    settings.JOBS_EAGER = "off"
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"]))
+    cid = submit(api, user)
+    jobs.run_pending()  # INTAKE
+
+    def skip_midway(call):  # 모델이 일하는 동안 사용자가 건너뛴다
+        flow.skip_questions(user.id, cid)
+        return question("CONTEXT")
+
+    fg.push(g.QUESTION, skip_midway)
+    jobs.run_pending()  # 먼저 대기 중이던 QUESTION job
+    assert fg.counts[g.QUESTION] == 1
+    assert q("SELECT count(*) FROM case_turn WHERE case_id=%s", [cid])[0][0] == 0  # 늦은 질문은 버려졌다
+    assert status(cid) == "READY" and q("SELECT question_end_reason FROM relation_case WHERE id=%s", [cid])[0][0] == "SKIPPED"
+
+
+def test_answer_requires_pending_seq_and_state(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT", "REPETITION"]))
+    fg.push(g.QUESTION, question("CONTEXT")).push(g.QUESTION, question("REPETITION"))
+    cid = submit(api, user)
+    answer(api, user, cid, 1)
+    r = api(user).post(f"/cases/{cid}/questions/1/answer", {"answer": "또", "unknown": False})
+    assert r.status_code == 409 and r.json()["code"] == "CASE_QUESTION_ANSWERED"
+    api(user).post(f"/cases/{cid}/skip-questions")
+    r = api(user).post(f"/cases/{cid}/questions/2/answer", {"answer": "x", "unknown": False})
+    assert r.status_code == 409 and r.json()["code"] == "CASE_BAD_TRANSITION"
+
+
+# ---- 질문 종료 이유 [MEDIUM-5]
+def test_end_reasons_and_forced_deferral(user, api, fg):
+    def end_reason(cid):
+        return q("SELECT question_end_reason FROM relation_case WHERE id=%s", [cid])[0][0]
+
+    # DONE_BY_MODEL: 필요한 주제 답을 받고 모델이 done → 점수 가능
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"])).push(g.QUESTION, question("CONTEXT")).push(g.QUESTION, DONE).push(g.VERDICT, verdict())
+    c1 = submit(api, user)
+    answer(api, user, c1, 1)
+    assert end_reason(c1) == "DONE_BY_MODEL" and status(c1) == "COMPLETED"
+
+    q("DELETE FROM case_daily_count")
+    # DUPLICATE_TOPIC + 필요한 주제(REPETITION) 비어 있음 → 모델을 부르지 않고 보류 강제
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT", "REPETITION"])).push(g.QUESTION, question("CONTEXT"))
+    fg.push(g.QUESTION, question("CONTEXT")).push(g.QUESTION, question("CONTEXT"))
+    c2 = submit(api, user)
+    before = fg.counts[g.VERDICT]
+    answer(api, user, c2, 1)
+    assert end_reason(c2) == "DUPLICATE_TOPIC" and status(c2) == "DEFERRED" and fg.counts[g.VERDICT] == before
+    lim = api(user).get(f"/cases/{c2}/result").json()["verdict"]["limits"]
+    assert "반복 여부" in lim and api(user).get(f"/cases/{c2}/result").json()["verdict"]["responsibility_a"] is None
+
+
+def test_limit_end_with_all_needed_topics_answered_can_score(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"])).push(g.QUESTION, question("CONTEXT")).push(g.VERDICT, verdict())
+    q("UPDATE service_config SET value='1' WHERE key='CASE_MAX_QUESTIONS'")
+    cid = submit(api, user)
+    answer(api, user, cid, 1)
+    assert q("SELECT question_end_reason FROM relation_case WHERE id=%s", [cid])[0][0] == "LIMIT" and status(cid) == "COMPLETED"
+
+
+# ---- 실패 정보 [MEDIUM-6]
+def test_fail_columns_set_and_cleared_on_retry(user, api, fg):
+    fg.push_error(g.INTAKE_EXTRACT, g.LLM_REFUSED)
+    cid = submit(api, user)
+    assert q("SELECT fail_step, fail_code, run_gen FROM relation_case WHERE id=%s", [cid]) == [("INTAKE", "LLM_REFUSED", 0)]
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    api(user).post(f"/cases/{cid}/retry")
+    assert q("SELECT fail_step, fail_code, run_gen FROM relation_case WHERE id=%s", [cid]) == [(None, None, 1)]
+    assert q("SELECT count(*) FROM job WHERE kind='CASE_FAILURE'")[0][0] == 0  # job 행에 의존하지 않는다
+
+
+# ---- 평가 영역 [MEDIUM-7]
+def test_areas_stored_and_normalized(user, api, fg):
+    v = verdict()
+    v["areas"] = [{"area": "ACTUAL_BEHAVIOR", "assessable": True, "ground_idx": [0, 9]},
+                  {"area": "CONTEXT", "assessable": True, "ground_idx": []},  # 근거 없음 → 판단 불가로 고친다
+                  {"area": "ACTUAL_BEHAVIOR", "assessable": False, "ground_idx": []}]  # 중복은 무시
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, v).push(g.VERDICT, v)
+    cid = submit(api, user)
+    assert status(cid) == "COMPLETED" and fg.counts[g.VERDICT] == 2  # 영역 목록이 덜 차서 한 번 더
+    res = api(user).get(f"/cases/{cid}/result").json()["verdict"]
+    assert res["rubric_version"] == "r0-draft" and [a["area"] for a in res["areas"]] == list(AREAS)
+    by = {a["area"]: a for a in res["areas"]}
+    assert by["ACTUAL_BEHAVIOR"] == {"area": "ACTUAL_BEHAVIOR", "assessable": True, "ground_idx": [0]}
+    assert by["CONTEXT"]["assessable"] is False and by["REPETITION"]["ground_idx"] == []
+
+
+def test_scored_without_any_assessable_area_is_deferred(user, api, fg):
+    v = verdict()
+    v["areas"] = areas(assessable=())
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, v)
+    cid = submit(api, user)
+    assert status(cid) == "DEFERRED"
+
+
+# ---- 설계서 경로 [MEDIUM-8]
+def test_spec_path_turns_answer(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT", "REPETITION"])).push(g.QUESTION, question("CONTEXT")).push(g.QUESTION, question("REPETITION"))
+    cid = submit(api, user)
+    r = api(user).post(f"/cases/{cid}/turns/1", {"answer": "그랬어요 정말로", "unknown": False})
+    assert r.status_code == 200 and r.json()["turn"]["answer"] == "그랬어요 정말로" and r.json()["status"] == "QUESTIONING"
+    assert api(user).post(f"/cases/{cid}/turns/2", {"answer": None, "unknown": True}).json()["turn"]["answer_unknown"] is True
+    assert api(user).post(f"/cases/{cid}/turns/1", {"answer": "x", "unknown": False}).status_code == 409
+    assert api(user).post(f"/cases/{cid}/turns/1", {"answer": "x", "unknown": True}).status_code == 422
+
+
+# ---- 코칭 상태·체크 [LOW-9,10]
+def test_coaching_status_values(user, api, fg, approved, settings):
+    settings.JOBS_EAGER = "off"
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    for _ in range(8):
+        jobs.run_pending()
+        if status(cid) == "COMPLETED":
+            break
+    assert api(user).get(f"/cases/{cid}/result").json()["coaching_status"] == {"status": "PENDING", "code": None}
+    jobs.run_pending()
+    assert api(user).get(f"/cases/{cid}/coaching").json()["coaching_status"]["status"] == "READY"
+
+    q("DELETE FROM case_daily_count")
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict()).push_error(g.COACHING, g.LLM_REFUSED)
+    c2 = submit(api, user)
+    for _ in range(12):
+        jobs.run_pending()
+    assert api(user).get(f"/cases/{c2}/result").json()["coaching_status"] == {"status": "FAILED", "code": "LLM_REFUSED"}
+    assert status(c2) == "COMPLETED"
+
+
+def test_check_requires_explicit_done_and_is_idempotent(user, api, fg, approved):
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    plan = api(user).get(f"/cases/{cid}/coaching").json()["plans"][0]["id"]
+    assert api(user).post(f"/coaching/{plan}/checks/0", {}).status_code == 422  # 토글 없음
+    a = api(user).post(f"/coaching/{plan}/checks/0", {"done": True}).json()
+    b = api(user).post(f"/coaching/{plan}/checks/0", {"done": True}).json()
+    assert a["steps"][0]["done"] and a["steps"][0]["done_at"] == b["steps"][0]["done_at"]
+    c = api(user).post(f"/coaching/{plan}/checks/0", {"done": False}).json()
+    assert c["steps"][0]["done"] is False
+    assert api(user).post(f"/coaching/{plan}/checks/0", {"done": False}).json()["steps"][0]["done"] is False

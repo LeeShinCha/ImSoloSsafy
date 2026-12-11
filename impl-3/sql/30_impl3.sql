@@ -9,7 +9,7 @@
 --   5) 사연은 작성자가 지우지 않는 한 영구 보관 (정리 함수가 사연을 지우지 않는다). llm_run 메타만 30일.
 --      프롬프트·응답 원문은 어떤 테이블에도 두지 않는다
 --   6) 개인정보 테이블은 모두 app_user(또는 그 하위 relation_case) CASCADE → 탈퇴·삭제 = 물리 삭제
---   7) 테이블은 19개: ERD 18개 + case_daily_count (하루 접수 한도 카운터. 원자적 UPSERT 로 동시 접수·삭제·시각 조작을 막는다)
+--   7) 테이블은 20개: ERD 18개 + case_daily_count (하루 접수 한도 카운터) + case_step_claim (U5: 모델 호출 단위 한 번만 맡기)
 --   8) 자식 쓰기 가드는 부모 사연 행을 먼저 잠근다(case_row_lock). 안전 전환과 인터리브되지 않는다
 --   9) 자식 테이블의 부모 키는 UPDATE 로 못 바꾼다 (CASE_IMMUTABLE_FIELD)
 -- 다이어그램과 다른 점(의도적): QUESTIONING→FAILED, FAILED→QUESTIONING 추가 (질문 생성 실패 → FAILED, 재시도 시 질문 단계 복귀)
@@ -710,3 +710,36 @@ BEGIN
   DELETE FROM case_daily_count WHERE day < (p_now AT TIME ZONE 'Asia/Seoul')::DATE - 2;   -- 한도 카운터는 당일만 의미가 있다
   GET DIAGNOSTICS n = ROW_COUNT; item := 'case_daily_count'; affected := n; RETURN NEXT;
 END $$;
+
+-- ========== U5 추가 (T3-06·07·09 검수 반영) ==========
+-- 이 구역은 마이그레이션 0003 이 따로 적용한다 (0001 은 이 표식 앞까지만 읽는다). 맨 끝에 둔다.
+--  * relation_case.run_gen: 재시도(FAILED→READY|QUESTIONING)마다 +1. job payload 의 gen 과 다르면 낡은 job 이라 아무것도 안 한다
+--  * case_step_claim: 모델을 부르기 전에 '이 일(사연·gen·단계·단위)'을 한 번만 맡는다. 중복 job 은 모델을 다시 부르지 않는다.
+--    원장(별도 연결)에서 바로 커밋한다. 10분 넘게 남은 claim 은 죽은 job 으로 보고 다시 맡을 수 있다
+--  * question_end_reason: 추가 질문이 어떻게 끝났나. LIMIT/SKIPPED/DUPLICATE_TOPIC 인데 필요한 주제가 비면 서비스가 판정을 보류로 강제한다
+--  * fail_step/fail_code: FAILED 의 단계·이유 코드 (재시도 때 지운다). 사연 내용 없음
+--  * coaching_state/coaching_code: 코칭 진행 상태 (COMPLETED 가 될 때 PENDING)
+--  * case_verdict.areas/rubric_version: 평가 영역별 판단 가능 여부와 근거 번호 (영역 9개는 임시안, 확정 대기)
+ALTER TABLE relation_case
+  ADD COLUMN run_gen INT NOT NULL DEFAULT 0,
+  ADD COLUMN question_end_reason VARCHAR(20)
+    CHECK (question_end_reason IN ('DONE_BY_MODEL','LIMIT','SKIPPED','DUPLICATE_TOPIC')),
+  ADD COLUMN fail_step VARCHAR(12),
+  ADD COLUMN fail_code VARCHAR(40),
+  ADD COLUMN coaching_state VARCHAR(15)
+    CHECK (coaching_state IN ('PENDING','READY','NONE_APPROVED','FAILED')),
+  ADD COLUMN coaching_code VARCHAR(40),
+  ADD CONSTRAINT relation_case_fail_pair_check CHECK ((fail_step IS NULL) = (fail_code IS NULL));
+
+ALTER TABLE case_verdict
+  ADD COLUMN areas JSONB NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(areas) = 'array'),
+  ADD COLUMN rubric_version VARCHAR(20);
+
+CREATE TABLE case_step_claim (
+  case_id    BIGINT      NOT NULL REFERENCES relation_case(id) ON DELETE CASCADE,
+  gen        INT         NOT NULL,
+  step       VARCHAR(12) NOT NULL,
+  unit       VARCHAR(20) NOT NULL,          -- QUESTION 은 순번, PERSONA 는 캐릭터 코드, 나머지는 '0'
+  claimed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (case_id, gen, step, unit)
+);

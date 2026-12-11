@@ -20,6 +20,12 @@ def consent(user):
     q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'v1') ON CONFLICT DO NOTHING", [user.id])
 
 
+@pytest.fixture(autouse=True)
+def _no_pipeline(settings):
+    """접수 API 테스트는 접수까지만 본다: job 은 큐에만 쌓고 파이프라인은 돌리지 않는다 (파이프라인은 test_pipeline.py)."""
+    settings.JOBS_EAGER = "off"
+
+
 @pytest.fixture
 def user(make_user):
     u = make_user()

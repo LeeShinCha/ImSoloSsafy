@@ -99,3 +99,27 @@ def settle(
     if not row[1]:
         return "CONSENT_REQUIRED"
     return None
+
+
+# ---------------------------------------------------------------- 단계 claim (U5)
+CLAIM_STALE_MINUTES = 10
+
+
+def claim(case_id: int, gen: int, step: str, unit: str) -> bool:
+    """모델을 부르기 전에 '이 일'을 한 번만 맡는다. 원장 연결에서 바로 커밋하므로 업무 트랜잭션이 롤백돼도 남는다
+    (실패해서 다시 시도할 때는 release() 로 풀어 준다). 이미 맡은 사람이 있으면 False. 10분 넘게 남은 claim 은 죽은 job 으로 보고 다시 맡는다."""
+    with _Txn() as cur:
+        cur.execute(
+            """INSERT INTO case_step_claim (case_id, gen, step, unit) VALUES (%s, %s, %s, %s)
+               ON CONFLICT (case_id, gen, step, unit) DO UPDATE SET claimed_at = now()
+                 WHERE case_step_claim.claimed_at < now() - make_interval(mins => %s)
+               RETURNING 1""",
+            [case_id, gen, step, unit, CLAIM_STALE_MINUTES],
+        )
+        return cur.fetchone() is not None
+
+
+def release(case_id: int, gen: int, step: str, unit: str) -> None:
+    with _Txn() as cur:
+        cur.execute("DELETE FROM case_step_claim WHERE case_id = %s AND gen = %s AND step = %s AND unit = %s",
+                    [case_id, gen, step, unit])

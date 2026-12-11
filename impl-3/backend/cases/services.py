@@ -69,6 +69,10 @@ def case_detail(c: RelationCase) -> dict:
         disclaimer=DISCLAIMER,
         safety=None,
     )
+    if c.status == "FAILED":  # 실패 이유 코드·단계 (T3-06: job 테이블에 남긴 기록. 없으면 None)
+        from cases import pipeline
+
+        d["failure"] = pipeline.failure_info(c.id)
     return d
 
 

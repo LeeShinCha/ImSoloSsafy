@@ -1,9 +1,5 @@
-"""작업 큐 처리기 자리표시자.
-
-CASE_LLM 처리기는 U4/U5(LLMGateway·질문 루프)가 채운다. 그 전까지는 아무것도 하지 않고 끝낸다
-(common/jobs.py 는 처리기 없는 job 도 DONE 으로 닫지만, 여기서 이름을 먼저 잡아 두어 교체 지점을 분명히 한다).
-교체 방법: `common.jobs.HANDLERS["CASE_LLM"] = 새 함수` 또는 같은 kind 로 `@handler("CASE_LLM")` 재등록.
-payload 규약: {"case_id": int, "step": "INTAKE" | ...}
+"""작업 큐 처리기 등록. CASE_LLM 은 cases/pipeline.py 의 파이프라인 단계를 돈다 (T3-06·07·09).
+payload 규약: {"case_id": int, "step": "INTAKE" | "QUESTION" | "ANALYZE" | "PERSONA" | "VERDICT" | "COACHING", ...}
 """
 
 import functools
@@ -45,21 +41,20 @@ def case_job(kind: str):
 
 
 @case_job("CASE_LLM")
-def _case_llm_placeholder(payload: dict) -> None:
-    """아직 LLM 을 부르지 않는다 (INTAKE→QUESTION 루프는 U5). 다만 전송 경계의 사전 조건만 확인하고,
-    사연이 없거나 안전 전환됐거나 동의가 없으면 조용히 끝낸다. U5 처리기는 call_llm() 이 던지는
-    LLMError/ApiError 를 잡아 상태를 정리하는 편이 좋다 (밖으로 던져도 원장은 남지만 job 이 재시도되어 다시 호출·과금된다).
-    call_llm() 은 DB 쓰기보다 먼저 부른다 (llm/ledger.py 의 교착 방지 규칙)."""
-    from cases.llm.send_boundary import can_send
+def _case_llm(payload: dict) -> None:
+    """사연 처리 파이프라인의 한 단계 (cases/pipeline.py). payload: {"case_id", "step", ...}.
+    사연이 없거나 안전 전환됐거나 동의가 없으면 조용히 끝낸다. 모델 호출 실패는 pipeline 이 정리하고(재시도 job / FAILED) 정상 종료한다.
+    call_llm() 은 DB 쓰기보다 먼저 부른다 (llm/ledger.py 의 교착 방지 규칙) — 단계마다 지킨다."""
+    from cases import pipeline
 
-    case_id = payload.get("case_id")
-    if not isinstance(case_id, int) or not can_send(case_id):
-        return None
-    return None  # TODO(U5): call_llm(INTAKE_EXTRACT ...) → QUESTION 루프
+    return pipeline.run(payload)
+
+
+_case_llm_placeholder = _case_llm  # 옛 이름 (테스트 호환)
 
 
 def ensure_registered() -> None:
-    HANDLERS.setdefault("CASE_LLM", _wrap(_case_llm_placeholder))
+    HANDLERS.setdefault("CASE_LLM", _wrap(_case_llm))
 
 
 @case_job("CASE_SAFETY_ALERT")

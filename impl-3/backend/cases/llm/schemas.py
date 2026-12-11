@@ -1,7 +1,7 @@
 """LLM 출력 스키마 (pydantic). 모델 출력은 모두 이 스키마로 검증하고, 맞지 않으면 LLM_BAD_OUTPUT 이다.
 
 DB CHECK 와 맞춘 부분: topic 7종(case_turn), 위험 7종(case_safety_flag), 판정(case_verdict), 코칭 문제 행동 9종(coaching_template).
-분석·판정·코칭 스키마는 1차 초안이다 (U5 에서 다듬는다).
+판정 근거(Ground)의 ref 형식은 U5 에서 정했다.
 """
 
 from __future__ import annotations
@@ -86,9 +86,39 @@ class AnalysisOut(BaseModel):
     limits: str = Field(min_length=1, max_length=300)
 
 
+# 근거 참조 형식: 사연 진술 칸 `S:<칸>` (event|own_view|partner_view|background) 또는 추가 질문 답 `T:<seq>` (1~7).
+# `S:question`(글쓴이가 AI 에게 한 질문)은 사실 근거가 아니라서 STATED 의 ref 로 못 쓴다.
+# STATED 근거는 ref 가 가리키는 (마스킹된) 글에서 그대로 따온 인용문 `quote`(공백 정리 후 8~79자)를 달아야 한다.
+# 서버가 ref 가 실제 있는 칸·답인지, quote 가 그 글의 부분 문자열인지 확인한다 (cases/verdict_rules.py).
+# 인용 상한이 79자인 이유: 전송 경계가 입력을 80자 이상 통째로 베끼는 출력을 거르기 때문이다.
+REF_PATTERN = r"^(?:S:(?:event|own_view|partner_view|background)|T:[1-7])$"
+QUOTE_MIN, QUOTE_MAX = 8, 79
+
+# 평가 영역 9개 (F3-04). 영역 이름은 설계서에 없어 임시안이다 — 확정 대기. 바꾸면 RUBRIC_VERSION 을 올린다.
+AREAS = (
+    "PRIOR_AGREEMENT", "ACTUAL_BEHAVIOR", "REPETITION", "PARTNER_RESPONSE", "CONTEXT",
+    "COMMUNICATION", "EMOTIONAL_IMPACT", "ACCOUNTABILITY", "SAFETY_SIGNAL",
+)
+AreaCode = Literal[
+    "PRIOR_AGREEMENT", "ACTUAL_BEHAVIOR", "REPETITION", "PARTNER_RESPONSE", "CONTEXT",
+    "COMMUNICATION", "EMOTIONAL_IMPACT", "ACCOUNTABILITY", "SAFETY_SIGNAL",
+]
+RUBRIC_VERSION = "r0-draft"  # VARCHAR(20)
+
+
 class Ground(BaseModel):
     text: str = Field(max_length=300)
     basis: Basis
+    ref: str | None = Field(default=None, max_length=20)  # REF_PATTERN. 형식이 틀려도 스키마 오류로 보지 않고 서버가 걸러 낸다
+    quote: str | None = Field(default=None, max_length=QUOTE_MAX)  # STATED 에 필수 (서버 검증)
+
+
+class AreaAssessment(BaseModel):
+    """평가 영역 하나: 판단할 수 있었나, 근거는 grounds 의 몇 번째들인가. 근거가 없으면 판단 불가."""
+
+    area: AreaCode
+    assessable: bool
+    ground_idx: list[int] = Field(default_factory=list, max_length=8)
 
 
 class VerdictOut(BaseModel):
@@ -101,10 +131,12 @@ class VerdictOut(BaseModel):
     trash_b: int | None = Field(default=None, ge=0, le=100)
     grounds: list[Ground] = Field(max_length=8)
     limits: str = Field(max_length=300)
+    areas: list[AreaAssessment] = Field(default_factory=list, max_length=9)  # SCORED 면 9개 영역 모두 (서버가 확인)
 
     @model_validator(mode="after")
     def _check(self):
-        # TODO(U5): SCORED 일 때 grounds 최소 1개를 요구할지 U5 에서 결정한다 (지금은 DB 규칙대로 비어 있어도 통과)
+        # SCORED 의 근거 최소 요건(유효한 ref 를 가진 STATED 1개 이상)은 스키마가 아니라 서버(verdict_rules)가 판단한다:
+        # 못 채우면 오류로 버리지 않고 DEFERRED 로 내린다.
         if not self.limits.strip():
             raise ValueError("limits_required")
         nums = (self.responsibility_a, self.responsibility_b, self.trash_a, self.trash_b)

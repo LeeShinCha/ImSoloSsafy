@@ -23,7 +23,7 @@ def fg():
 
 
 def consent(user, kind):
-    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, %s, 'v1')", [user.id, kind])
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, %s, 'draft-1')", [user.id, kind])
 
 
 @pytest.fixture

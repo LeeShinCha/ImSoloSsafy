@@ -53,7 +53,7 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 | U5 | T3-06 추가 질문 · T3-07 4관점 분석·판정 · T3-09 코칭 (+ 0003 마이그레이션) | 완료 (검수·레드팀 1회 반영) |
 | U6 | T3-08 AI 2차 안전 검사 · T3-10 사연 공개(미리보기·제출·운영자 검수)·투표 (+ 0004 마이그레이션) | 완료 (검수·레드팀 1회 반영) |
 | U7 | T3-01 평가 세트·API 모델 비교 | 예정 |
-| U8 | T3-11 앱 화면 | 예정 |
+| U8 | T3-11 앱 화면(`impl-3/app`) + 동의 API(`/cases/consents`, 서버 고지문·버전)·내 공개 사연 조회 | 완료 (검수·레드팀 1회 반영) |
 
 ### 설계와 다르게 정한 것 (30_impl3.sql 헤더에도 기록)
 
@@ -111,3 +111,11 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
   운영자 검수는 `expected_content_version` 필수 (불일치 409 CASE_REVIEW_STALE). 노출 조건은 `public._VISIBLE` 한 곳 (동의 철회는 읽을 때 걸러 내고 WITHDRAWN 으로 내림).
   공개 AI 결과는 투표한 사람에게만, 한계 문구는 서버 고정. 투표 결과는 정수 비율만·5표 단위 스냅샷(마감되면 전체). 비식별 규칙(날짜·장소·반·캠퍼스): 모델 요약은 가리고 작성자 글은 422.
   U4 잔존 탐지의 NAME 은 전송을 막지 않고 [이름] 으로 가림(흔한 낱말 제외).
+
+### 앱·동의 (U8) 정해 둔 것
+
+- 앱은 `impl-3/app` (impl-2-4/app 구조 복제). 합칠 때 `src/screens/cases/`, `src/api/cases.ts`, `src/ui/{poll,Disclaimer,...}` 와 errors 문구를 옮긴다. 체크리스트는 `impl-3/app/README.md`.
+- 동의: 서버가 고지문과 현재 버전(`cases/consent_notice.py`, 지금 `draft-1`)을 정하고, 현재 버전 동의가 있어야 접수·공개·AI 전송이 된다. 철회·재동의 이력을 남긴다.
+- 고지문이 `draft` 인 동안 실제 Claude API 전송은 막힌다(`NOTICE_NOT_FINAL`). 가상 데이터 내부 평가만 `LLM_ALLOW_DRAFT_NOTICE=1` 로 연다.
+- 고지문의 이전 국가·시기·보관 기간·제공자 조건은 `<확정 필요>` — 팀 확정 필요.
+- 사연 접수 서버 멱등 키는 공통 기능이 없어 보류, 앱 쪽 중복 잠금만 적용.

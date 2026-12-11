@@ -1,0 +1,64 @@
+import { useState } from 'react';
+import { ScrollView, Text, View } from 'react-native';
+
+import { casesApi } from '../../api/cases';
+import { useNav } from '../../nav/Stack';
+import { Button, Card, Empty, ErrorText, Loading, s } from '../../ui/kit';
+import { useLoad } from '../../ui/useLoad';
+import { NoticeText, useConsents } from './Consent';
+import { routeFor, STATUS_LABEL } from './labels';
+
+/** 동의 관리: 두 동의의 상태·고지문·철회. 동의 자체는 사연을 쓰거나 공개 신청할 때 고지문을 읽고 직접 한다. */
+function ConsentManager() {
+  const { list, error, withdraw } = useConsents();
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <View testID="consent-manager" style={{ gap: 8 }}>
+      <Text style={s.h2}>동의 관리</Text>
+      <ErrorText message={error} />
+      {list?.map(c => (
+        <Card key={c.kind} testID={`cm-${c.kind}`}>
+          <Text style={s.body}>{c.notice.title}</Text>
+          <Text style={s.sub} testID={`cm-state-${c.kind}`}>
+            {c.agreed ? `동의함 · ${c.agreed_at?.slice(0, 10)}` : c.agreed_version ? '고지문이 바뀌어 다시 동의가 필요해요' : '동의하지 않았어요'}
+          </Text>
+          <Button title={open === c.kind ? '고지문 닫기' : '고지문 보기'} kind="ghost" testID={`cm-notice-${c.kind}`}
+            onPress={() => setOpen(open === c.kind ? null : c.kind)} />
+          {open === c.kind ? <NoticeText st={c} /> : null}
+          {c.agreed || c.agreed_version ? (
+            <Button title={c.kind === 'CASE_PUBLIC' ? '공개 동의 철회 (공개된 내 사연이 모두 내려가요)' : '동의 철회'} kind="danger"
+              testID={`cm-withdraw-${c.kind}`} onPress={() => withdraw(c.kind)} />
+          ) : null}
+        </Card>
+      ))}
+    </View>
+  );
+}
+
+export function CaseHome() {
+  const nav = useNav();
+  const { data, error, loading, reload } = useLoad(() => casesApi.list(), []);
+  const [manage, setManage] = useState(false);
+  return (
+    <ScrollView contentContainerStyle={s.pad}>
+      <Text style={s.h1}>내 사연</Text>
+      <Text style={s.sub}>AI가 네 가지 관점으로 관계를 살펴 줘요. 실명 대신 A/B로 써 주세요.</Text>
+      <Button title="새 사연 쓰기" testID="case-new" onPress={() => nav.push('CaseWrite')} />
+      <ErrorText message={error} />
+      {loading && !data ? <Loading /> : null}
+      {data && data.length === 0 ? <Empty text="아직 쓴 사연이 없어요." /> : null}
+      {data?.map(c => (
+        <Card key={c.id} testID={`case-${c.id}`} onPress={() => nav.push(routeFor(c.status), { caseId: c.id })}>
+          <Text style={s.h2}>{c.title ?? '안전 안내가 필요한 사연'}</Text>
+          <View style={s.row}>
+            <Text style={s.sub}>{STATUS_LABEL[c.status] ?? c.status}</Text>
+            <Text style={s.sub}>· {c.created_at.slice(0, 10)}</Text>
+          </View>
+        </Card>
+      ))}
+      <Button title="새로고침" kind="ghost" testID="case-reload" onPress={reload} />
+      <Button title={manage ? '동의 관리 닫기' : '동의 관리'} kind="ghost" testID="consent-manage" onPress={() => setManage(v => !v)} />
+      {manage ? <ConsentManager /> : null}
+    </ScrollView>
+  );
+}

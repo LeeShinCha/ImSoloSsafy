@@ -26,7 +26,7 @@ def fg():
 @pytest.fixture
 def user(make_user):
     u = make_user()
-    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'v1')", [u.id])
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'draft-1')", [u.id])
     return u
 
 

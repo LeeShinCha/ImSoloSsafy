@@ -59,6 +59,7 @@ def list_questions(user_id, case_id: int) -> dict:
         "turns": [_turn_out(t) for t in turns],
         "pending_seq": pend["seq"] if pend else None,
         "can_skip": c.status == "QUESTIONING" and pipeline.has_extraction(case_id),
+        "failure": pipeline.failure_info(case_id) if c.status == "FAILED" else None,  # {"code", "step"}: 앱이 사연 상세를 따로 읽지 않게
         "disclaimer": DISCLAIMER,
     }
 

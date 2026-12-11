@@ -1,0 +1,157 @@
+import { useCallback, useState } from 'react';
+import { ScrollView, Text, View } from 'react-native';
+
+import { ApiError } from '../../api/client';
+import { casesApi, CaseStatus, LIMITS, Questions } from '../../api/cases';
+import { useNav } from '../../nav/Stack';
+import { Button, Card, ErrorText, Field, Loading, s, color } from '../../ui/kit';
+import { shouldPoll, usePolling } from '../../ui/poll';
+import { useLock } from '../../ui/useLock';
+import { errMsg, useLoad } from '../../ui/useLoad';
+import { STATUS_LABEL } from './labels';
+
+const WAIT_TEXT: Partial<Record<CaseStatus, string>> = {
+  RECEIVED: '사연을 정리하고 있어요…',
+  QUESTIONING: 'AI가 다음 질문을 준비하고 있어요…',
+  READY: '분석을 준비하고 있어요…',
+  ANALYZING: '네 가지 관점으로 분석하고 있어요. 잠시만 기다려 주세요…',
+};
+
+function Bubble({ mine, text, testID }: { mine?: boolean; text: string; testID?: string }) {
+  return (
+    <View testID={testID} style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '85%', padding: 10, borderRadius: 12,
+      backgroundColor: mine ? color.primary : color.chip }}>
+      <Text style={{ color: mine ? '#fff' : color.text, fontSize: 15, lineHeight: 21 }}>{text}</Text>
+    </View>
+  );
+}
+
+export function CaseQuestions({ params }: { params: { caseId: number } }) {
+  const nav = useNav();
+  const id = params.caseId;
+  const [q, setQ] = useState<Questions | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const { busy, run: lock } = useLock();
+  const [note, setNote] = useState<string | null>(null);
+
+  const route = useCallback(
+    (status: CaseStatus) => {
+      if (status === 'COMPLETED' || status === 'DEFERRED') {
+        nav.replace('CaseResult', { caseId: id });
+      } else if (status === 'SAFETY_REDIRECT') {
+        nav.replace('CaseSafety', { caseId: id });
+      }
+    },
+    [nav, id],
+  );
+
+  const refresh = useCallback(async () => {
+    const next = await casesApi.questions(id);
+    setQ(next);
+    setError(null);
+    route(next.status);
+  }, [id, route]);
+
+  const { loading } = useLoad(async () => {
+    try {
+      await refresh();
+    } catch (e) {
+      setError(errMsg(e));
+    }
+    return null;
+  }, [id]);
+
+  // 서버가 일하는 동안만 묻는다. 상태가 바뀌어 shouldPoll 이 false 가 되면 멈춘다.
+  const waiting = !!q && shouldPoll(q.status, q.pending_seq);
+  const { timedOut, restart } = usePolling(refresh, waiting, q?.turns.length);
+
+  const run = (fn: () => Promise<unknown>) => lock(async () => {
+    try {
+      await fn();
+      setError(null);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'CASE_SAFETY_LOCKED') {
+        setQ(null); // 낡은 질문·답은 지운다
+        nav.replace('CaseSafety', { caseId: id });
+        return;
+      }
+      if (e instanceof ApiError && e.code === 'CASE_QUESTION_ANSWERED') {
+        await refresh().catch(() => {}); // 이미 답한 질문: 서버 상태를 다시 읽는다
+      }
+      setError(errMsg(e));
+    }
+  });
+
+  const send = (unknown: boolean) =>
+    run(async () => {
+      if (q?.pending_seq == null) return;
+      const seq = q.pending_seq;
+      const r = await casesApi.answer(id, seq, text.trim() || null, unknown);
+      if (r.status === 'SAFETY_REDIRECT') {
+        nav.replace('CaseSafety', { caseId: id, safety: r.safety });
+        return;
+      }
+      setNote(r.pii_masked?.length ? '이름·연락처처럼 보이는 부분은 가려서 전달했어요.' : null);
+      setText('');
+      await refresh();
+    });
+
+  if (!q) {
+    return (
+      <View style={s.pad}>
+        {loading ? <Loading /> : null}
+        <ErrorText message={error} />
+        <Button title="다시 불러오기" kind="ghost" onPress={() => refresh().catch(e => setError(errMsg(e)))} />
+      </View>
+    );
+  }
+
+  const pending = q.pending_seq != null ? q.turns.find(t => t.seq === q.pending_seq) : undefined;
+
+  return (
+    <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
+      <Text style={s.sub} testID="q-status">{STATUS_LABEL[q.status]}</Text>
+      {q.turns.map(t => (
+        <View key={t.seq} style={{ gap: 6 }}>
+          <Bubble text={t.question} testID={`q-${t.seq}`} />
+          {t.answered ? <Bubble mine text={t.answer_unknown ? '모르겠어요' : t.answer ?? ''} testID={`a-${t.seq}`} /> : null}
+        </View>
+      ))}
+      {waiting ? (
+        <View testID="q-waiting" accessibilityLiveRegion="polite" style={{ gap: 6 }}>
+          <Loading />
+          <Text style={s.sub}>{WAIT_TEXT[q.status]}</Text>
+        </View>
+      ) : null}
+      {waiting && timedOut ? (
+        <Card testID="q-timeout">
+          <Text style={s.body}>시간이 오래 걸리고 있어요. 다시 확인해 볼까요?</Text>
+          <Button title="다시 확인" testID="q-recheck" onPress={() => { restart(); refresh().catch(e => setError(errMsg(e))); }} />
+        </Card>
+      ) : null}
+      {q.status === 'FAILED' ? (
+        <Card testID="q-failed">
+          <Text style={s.h2}>처리하지 못했어요</Text>
+          <Text style={s.body}>잠시 문제가 생겼어요. 다시 시도하면 이어서 진행해요.{q.failure?.code ? ` (코드 ${q.failure.code})` : ''}</Text>
+          <Button title="다시 시도" testID="q-retry" onPress={() => run(async () => { await casesApi.retry(id); await refresh(); })} />
+        </Card>
+      ) : null}
+      {pending && q.status === 'QUESTIONING' ? (
+        <View style={{ gap: 8 }}>
+          <Field label="답하기" value={text} onChangeText={setText} multiline maxLength={LIMITS.answer} testID="q-input"
+            accessibilityLabel="질문에 대한 답" hint={`${text.length}/${LIMITS.answer}자 · 모르면 '모르겠어요'를 눌러도 돼요`} />
+          <Button title="보내기" disabled={busy || !text.trim()} testID="q-send" onPress={() => send(false)} />
+          <Button title="모르겠어요" kind="ghost" disabled={busy} testID="q-unknown" onPress={() => send(true)} />
+        </View>
+      ) : null}
+      {note ? <Text style={s.sub}>{note}</Text> : null}
+      {q.can_skip && q.status === 'QUESTIONING' ? (
+        <Button title="질문 그만 받고 분석하기" kind="ghost" disabled={busy} testID="q-skip"
+          onPress={() => run(async () => { await casesApi.skip(id); await refresh(); })} />
+      ) : null}
+      <ErrorText message={error} />
+      <Text style={s.sub}>{q.disclaimer}</Text>
+    </ScrollView>
+  );
+}

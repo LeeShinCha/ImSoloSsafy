@@ -29,7 +29,7 @@ from datetime import datetime
 
 from django.db import connection, transaction
 
-from cases import pipeline, safety_gate
+from cases import consent_notice, pipeline, safety_gate
 from cases.flow import _locked, _writable
 from cases.llm import gateway as g
 from cases.llm import ledger, residual
@@ -194,7 +194,8 @@ def _visible_to(viewer_id, row: dict | None) -> dict:
 
 
 def _has_consent(user_id, kind: str) -> bool:
-    return bool(_q("SELECT has_consent(%s, %s)", [str(user_id), kind])[0][0])
+    """현재 고지문 버전의 살아 있는 동의 (공개 노출 조건 _VISIBLE 과 DB 트리거는 종류만 본다)."""
+    return consent_notice.has_current_consent(user_id, kind)
 
 
 def _closed(row: dict) -> bool:
@@ -205,6 +206,22 @@ def _author_out(row: dict) -> dict:
     return {"id": row["id"], "case_id": row["case_id"], "status": row["status"], "summary": row["summary"],
             "content_version": row["content_version"], "vote_closes_at": row["vote_closes_at"],
             "published_at": row["published_at"], "updated_at": row["updated_at"]}
+
+
+def get_mine_for_case(user_id, case_id: int) -> dict:
+    """작성자 본인의 공개 사연(초안 포함). 사연이 없거나 남의 것이거나 공개 신청한 적이 없으면 404."""
+    from cases.models import RelationCase
+
+    c = RelationCase.objects.filter(id=case_id, author_id=user_id).first()
+    if c is None:
+        raise _not_found()
+    if c.status == "SAFETY_REDIRECT":  # 안전 전환 사연은 요약도 내보내지 않는다
+        raise _locked(c)
+    _sweep()
+    row = _case_public_row(case_id)
+    if row is None:
+        raise _not_found()
+    return _author_out(row)
 
 
 def _ready_for_public(case_id: int, case_status: str) -> None:

@@ -68,7 +68,7 @@ def fg():
 @pytest.fixture
 def user(make_user):
     u = make_user()
-    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'v1')", [u.id])
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'draft-1')", [u.id])
     return u
 
 
@@ -467,7 +467,7 @@ def test_other_users_get_404_on_every_endpoint(user, make_user, api, fg, approve
     cid = submit(api, user)
     plan = q("SELECT id FROM coaching_plan WHERE case_id=%s", [cid])[0][0]
     other = make_user()
-    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'v1')", [other.id])
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'draft-1')", [other.id])
     o = api(other)
     calls = [
         o.get(f"/cases/{cid}/questions"), o.post(f"/cases/{cid}/questions/1/answer", {"answer": "x", "unknown": False}),

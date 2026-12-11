@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from django.db import connection, transaction
 
-from cases import safety_gate
+from cases import consent_notice, safety_gate
 from cases.handlers import ensure_registered
 from cases.models import CaseStatement, RelationCase
 from cases.safety_info import DISCLAIMER, safety_payload
@@ -83,6 +83,9 @@ def submit_case(user_id, data: dict) -> dict:
     if not _can_use(user_id):
         raise ApiError("SANCTIONED", "사연 기능을 쓸 수 없는 상태예요", status=403, scope="CASE")
 
+    if not consent_notice.has_current_consent(user_id, "CASE_AI_PROCESSING"):  # DB 는 종류만 보므로 버전은 여기서
+        raise ApiError("CONSENT_REQUIRED", "AI 분석 동의가 필요해요", status=403, kind="CASE_AI_PROCESSING")
+
     data = dict(data)
     data["title"] = (data.get("title") or "").strip()
     data["event"] = (data.get("event") or "").strip()
@@ -144,3 +147,51 @@ def delete_case(user_id, case_id: int) -> None:
         cur.execute("DELETE FROM relation_case WHERE id = %s AND author_id = %s", [case_id, user_id])
         if cur.rowcount == 0:
             raise _not_found()
+
+
+# ---------------------------------------------------------------- 동의 (CASE_AI_PROCESSING · CASE_PUBLIC)
+CONSENT_KINDS = consent_notice.KINDS
+
+
+def _check_kind(kind: str) -> None:
+    if kind not in CONSENT_KINDS:
+        raise ApiError("VALIDATION_ERROR", "동의 종류가 올바르지 않아요", status=422, field="kind")
+
+
+def get_consents(user_id) -> list[dict]:
+    """종류별 현재 고지문·버전과 내 동의 상태. agreed 는 '현재 버전의 살아 있는 동의'가 있을 때만 true."""
+    with connection.cursor() as cur:
+        cur.execute("SELECT kind, version, agreed_at FROM consent WHERE user_id = %s AND kind = ANY(%s) AND withdrawn_at IS NULL",
+                    [str(user_id), list(CONSENT_KINDS)])
+        have = {r[0]: (r[1], r[2]) for r in cur.fetchall()}
+    out = []
+    for k in CONSENT_KINDS:
+        cur_v = consent_notice.current_version(k)
+        v = have.get(k)
+        agreed = v is not None and v[0] == cur_v
+        out.append({"kind": k, "current_version": cur_v, "notice": consent_notice.NOTICE[k], "agreed": agreed,
+                    "agreed_version": v[0] if v else None, "agreed_at": v[1] if agreed else None})
+    return out
+
+
+def grant_consent(user_id, kind: str, version: str) -> dict:
+    """동의 기록. version 은 서버가 정한 현재 버전이어야 한다. 현재 버전 동의가 이미 있으면 그대로(멱등).
+    옛 버전 동의가 살아 있으면 철회로 닫아 이력을 남기고 새 행을 넣는다."""
+    _check_kind(kind)
+    if (version or "").strip() != consent_notice.current_version(kind):
+        raise ApiError("CONSENT_VERSION_INVALID", "현재 고지문 버전에 동의해 주세요", status=422,
+                       current_version=consent_notice.current_version(kind))
+    with transaction.atomic(), connection.cursor() as cur:
+        cur.execute("UPDATE consent SET withdrawn_at = now() WHERE user_id = %s AND kind = %s AND withdrawn_at IS NULL AND version <> %s",
+                    [str(user_id), kind, version])
+        cur.execute("INSERT INTO consent (user_id, kind, version) VALUES (%s, %s, %s) "
+                    "ON CONFLICT (user_id, kind) WHERE withdrawn_at IS NULL DO NOTHING", [str(user_id), kind, version])
+    return next(c for c in get_consents(user_id) if c["kind"] == kind)
+
+
+def withdraw_consent(user_id, kind: str) -> None:
+    """동의 철회(withdrawn_at 기록). 살아 있는 동의가 없어도 오류 없이 끝난다(멱등)."""
+    _check_kind(kind)
+    with connection.cursor() as cur:
+        cur.execute("UPDATE consent SET withdrawn_at = now() WHERE user_id = %s AND kind = %s AND withdrawn_at IS NULL",
+                    [str(user_id), kind])

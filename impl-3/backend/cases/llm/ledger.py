@@ -23,6 +23,7 @@ from __future__ import annotations
 from django.conf import settings
 from django.db import DatabaseError, connections, transaction
 
+from cases import consent_notice as cn
 from cases.llm import gateway as g
 from common.errors import ApiError
 
@@ -56,13 +57,13 @@ def reserve(case_id: int, estimate: int) -> None:
             """UPDATE relation_case SET tokens_used = tokens_used + %s
                 WHERE id = %s AND status <> 'SAFETY_REDIRECT'
                   AND tokens_used + %s <= token_budget
-                  AND has_consent(author_id, 'CASE_AI_PROCESSING')""",
+                  AND {CONSENT}""".replace("{CONSENT}", cn.live_consent_sql("CASE_AI_PROCESSING", "author_id")),
             [estimate, case_id, estimate],
         )
         if cur.rowcount == 1:
             return
         cur.execute(
-            "SELECT status, has_consent(author_id, 'CASE_AI_PROCESSING') FROM relation_case WHERE id = %s", [case_id]
+            "SELECT status, " + cn.live_consent_sql("CASE_AI_PROCESSING", "author_id") + " FROM relation_case WHERE id = %s", [case_id]
         )
         row = cur.fetchone()
     if row is None:
@@ -83,7 +84,7 @@ def settle(
     with _Txn() as cur:
         cur.execute(
             """UPDATE relation_case SET tokens_used = GREATEST(0, tokens_used + %s) WHERE id = %s
-               RETURNING status, has_consent(author_id, 'CASE_AI_PROCESSING')""",
+               RETURNING status, {CONSENT}""".replace("{CONSENT}", cn.live_consent_sql("CASE_AI_PROCESSING", "author_id")),
             [delta, case_id],
         )
         row = cur.fetchone()

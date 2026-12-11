@@ -22,7 +22,7 @@ def sent(fake):
 # ---- 1. 입력은 경계가 만든다 ----
 def test_payload_only_from_that_case(user, make_user, fake):
     other = make_user()
-    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'v1')", [other.id])
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'draft-1')", [other.id])
     make_case(other, event="다른 사람의 비밀 이야기 보라색코끼리")
     mine = make_case(user, event="내 이야기 파란고래")
     call_llm(g.INTAKE_EXTRACT, mine.id, gateway=fake)

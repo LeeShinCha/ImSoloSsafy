@@ -32,6 +32,7 @@ import re
 from django.conf import settings
 from pydantic import BaseModel, ValidationError
 
+from cases import consent_notice as cn
 from cases import safety_gate
 from cases.llm import _get_gateway, inputs, ledger, residual
 from cases.llm import gateway as g
@@ -117,7 +118,7 @@ def can_send(case_id: int) -> bool:
 
     with connection.cursor() as cur:
         cur.execute(
-            "SELECT status <> 'SAFETY_REDIRECT' AND has_consent(author_id, 'CASE_AI_PROCESSING') FROM relation_case WHERE id = %s",
+            "SELECT status <> 'SAFETY_REDIRECT' AND " + cn.live_consent_sql("CASE_AI_PROCESSING", "author_id") + " FROM relation_case WHERE id = %s",
             [case_id],
         )
         row = cur.fetchone()
@@ -192,6 +193,8 @@ def call_llm(
     spec = SPECS[purpose]
     if step is not None and not _STEP.match(step):
         raise g.LLMBlocked("EXTRA_INVALID")
+    if getattr(settings, "LLM_BACKEND", "fake") == "claude" and cn.is_draft() and not cn.draft_send_allowed():
+        raise g.LLMBlocked("NOTICE_NOT_FINAL")  # 고지문이 확정되기 전에는 실제 외부 AI 로 보내지 않는다
     gateway = gateway or _get_gateway()
     max_tokens = max_tokens or spec.max_tokens
     attempts = 1 + max(0, int(getattr(settings, "LLM_SCHEMA_RETRIES", 2)))

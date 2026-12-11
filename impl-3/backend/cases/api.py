@@ -55,6 +55,36 @@ class CaseOut(CaseSummaryOut):
     failure: dict | None = None  # FAILED 일 때만: {"code", "step"} (기록이 없으면 None)
 
 
+class ConsentIn(Schema):
+    kind: str  # CASE_AI_PROCESSING | CASE_PUBLIC (그 밖의 값은 422)
+    version: str = Field(..., min_length=1, max_length=20)  # 서버가 정한 현재 고지문 버전이어야 한다 (아니면 422 CONSENT_VERSION_INVALID)
+
+
+class ConsentOut(Schema):
+    kind: str
+    current_version: str
+    notice: dict
+    agreed: bool  # 현재 버전의 살아 있는 동의가 있을 때만 true
+    agreed_version: str | None = None  # 살아 있는 동의의 버전 (옛 버전이면 current_version 과 다르다)
+    agreed_at: datetime | None = None
+
+
+@router.get("/cases/consents", response=list[ConsentOut])
+def my_consents(request):
+    return services.get_consents(request.app_user.id)
+
+
+@router.post("/cases/consents", response=ConsentOut)
+def grant_consent(request, body: ConsentIn):
+    return services.grant_consent(request.app_user.id, body.kind, body.version)
+
+
+@router.delete("/cases/consents/{kind}", response={204: None})
+def withdraw_consent(request, kind: str):
+    services.withdraw_consent(request.app_user.id, kind)
+    return Status(204, None)
+
+
 @router.post("/cases", response={201: CaseOut})
 def create_case(request, body: CaseIn):
     return Status(201, services.submit_case(request.app_user.id, body.dict()))
@@ -330,6 +360,11 @@ class ReportBody(Schema):
 @router.post("/cases/{case_id}/publish", response={201: PublicCaseMineOut})
 def publish_case(request, case_id: int):
     return Status(201, public.publish_case(request.app_user.id, case_id))
+
+
+@router.get("/cases/{case_id}/public", response=PublicCaseMineOut)
+def my_public_case(request, case_id: int):
+    return public.get_mine_for_case(request.app_user.id, case_id)
 
 
 @router.patch("/public-cases/{pc_id}", response=PublicCaseMineOut)

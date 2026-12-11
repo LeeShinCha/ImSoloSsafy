@@ -38,7 +38,7 @@ def fails(code, sql, params=None):
 
 
 def consent(user, kind="CASE_AI_PROCESSING"):
-    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, %s, 'v1') ON CONFLICT DO NOTHING", [user.id, kind])
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, %s, 'draft-1') ON CONFLICT DO NOTHING", [user.id, kind])
 
 
 @pytest.fixture
@@ -192,7 +192,7 @@ def test_trigger_rejects_bad_transitions(author, start, bad):
 def test_case_requires_ai_consent(make_user):
     u = make_user()
     fails("CONSENT_REQUIRED", "INSERT INTO relation_case (author_id, title) VALUES (%s, 't')", [u.id])
-    q("INSERT INTO consent (user_id, kind, version, withdrawn_at) VALUES (%s, 'CASE_AI_PROCESSING', 'v1', now())", [u.id])
+    q("INSERT INTO consent (user_id, kind, version, withdrawn_at) VALUES (%s, 'CASE_AI_PROCESSING', 'draft-1', now())", [u.id])
     fails("CONSENT_REQUIRED", "INSERT INTO relation_case (author_id, title) VALUES (%s, 't')", [u.id])  # 철회한 동의
 
 
@@ -606,7 +606,7 @@ def committed_case(db):
                          VALUES ('lock@ssafy.example', '잠금', 'SEOUL', '1', 14) RETURNING id""").fetchone()[0]
     uid = a.execute("""INSERT INTO app_user (identity_id, email, gender, birth_year)
                        VALUES (%s, 'lock@ssafy.example', 'MALE', 1998) RETURNING id""", [ident]).fetchone()[0]
-    a.execute("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'v1')", [uid])
+    a.execute("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'draft-1')", [uid])
     cid = a.execute("INSERT INTO relation_case (author_id, title) VALUES (%s, 't') RETURNING id", [uid]).fetchone()[0]
     yield kw, cid
     a.execute("DELETE FROM app_user WHERE id = %s", [uid])

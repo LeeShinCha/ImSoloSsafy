@@ -1,0 +1,11 @@
+stateDiagram-v2
+  [*] --> PENDING : 작성 (revision 1)
+  PENDING --> PUBLISHED : 당사자 승인
+  PENDING --> PENDING : 수정 요청 → 작성자 재작성 (새 revision)
+  PENDING --> REJECTED : 당사자 거절
+  PUBLISHED --> PUBLISHED : 수정안 승인 (공개 버전 교체) / 수정안 대기 중에도 기존 버전 공개
+  PUBLISHED --> HIDDEN : 당사자 내리기
+  PUBLISHED --> WITHDRAWN : 작성자 공개 철회
+  REJECTED --> [*] : 30일 후 삭제
+  HIDDEN --> [*] : 30일 후 삭제
+  WITHDRAWN --> [*] : 30일 후 삭제

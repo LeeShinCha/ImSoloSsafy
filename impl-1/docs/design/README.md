@@ -1,5 +1,10 @@
 # 나는 쏠로싸피 구현점 1 설계 v2.1 (Django·PostgreSQL)
 
+> **v3 개정 진행 중 (2026-12-11).** 목표 설계는 `v3/`(구현점 1~4 통합: 기능명세서·작업명세서·SQL 89개 테이블·다이어그램)이다.
+> 다이어그램 PNG와 전체 PDF는 용량 때문에 저장소에 넣지 않았다(팀 공유 드라이브의 `나는쏠로싸피-설계v3-전체.pdf`).
+> schema-check의 기준은 계속 이 폴더의 `sql/schema.sql`이다. T1 작업이 v3로 바꾼 테이블만 `sql/schema.sql`에 v3 정의로 옮긴다
+> (열 순서는 Django 마이그레이션이 만드는 순서를 따른다). 작업별 진행은 `v3/작업명세서-v3.md` 2장(T1)을 본다.
+
 - 설계 문서: https://claude.ai/artifact/PC1kxeBxeiDqqj8QUaKZTz
 - 작업 지시서: https://claude.ai/artifact/WrW66mvsn22v5NTrzXvu2o
 - ADR 모음: https://claude.ai/artifact/WJQAtkdny9m6EL9qNovFsC

@@ -1,0 +1,27 @@
+sequenceDiagram
+  autonumber
+  participant Cron as cron (매일)
+  participant L as LifecycleService
+  participant N as NotificationService
+  participant DB as PostgreSQL
+  participant ST as 사진·백업 저장소
+  actor Ops as 운영 담당자
+  Cron->>L: run_daily()
+  L->>DB: service_config.SERVICE_END_AT (공식 수료일 기준)
+  alt D-30
+    L->>N: 앱 배너 + 메일 사전 안내
+  else D-7
+    L->>DB: 신규 가입·새 글/신청/사연 쓰기 잠금
+    Note over L,DB: 예외: 탈퇴, 차단, 신고, 공개 줄이기(참여 끄기·숨기기·내리기·공개 철회), 로그인·조회
+  else D-1
+    L->>N: 최종 공지
+  else 종료 시각
+    L->>DB: app_user.status = CLOSED, 모든 refresh_token 폐기 → API 410
+    L->>ST: 서명 URL 발급 중지 (사진 접근 무효화)
+  else D+1
+    L->>DB: 개인정보 테이블 삭제 (계정·프로필·사진 키·성향·매칭·친구·사연·투표·게시글·댓글·로그)
+    L->>ST: 사진·백업 삭제, 백업 키 파기 (재유입 방지)
+    L->>DB: purge_record 단계별 기록, 실패는 RETRY로 재시도
+  end
+  Ops->>DB: purge_record 확인, 익명화 통계만 보관
+  Ops->>Ops: Play 게시 중단, 호스팅·도메인·메일·외부 결제 해지

@@ -1,0 +1,26 @@
+sequenceDiagram
+  autonumber
+  actor W as 작성자 (친구)
+  participant API as friends.api
+  participant IS as IntroService
+  participant DB as PostgreSQL
+  actor S as 소개 당사자
+  actor V as 관심 있는 교육생
+  W->>API: POST /api/v1/friends/{S}/intros {purpose, relationship, personality, hobbies, reason, good_match, hashtags}
+  IS->>IS: 콘텐츠 검증 (사진·연락처·SNS·사생활 폭로 패턴 차단)
+  IS->>DB: friend_intro(PENDING) + revision 1 (트리거: 앱 친구만)
+  IS->>S: "친구가 소개글을 썼어요. 확인해 주세요" (비공개 승인 요청)
+  alt 승인
+    S->>API: POST /intros/{id}/revisions/1/approve → PUBLISHED, 공개 버전 1
+  else 수정 요청
+    S->>API: .../request-changes {note} → 작성자에게만 전달
+    W->>API: PATCH /intros/{id} → revision 2 (PENDING), 이전 대기본 SUPERSEDED
+  else 거절
+    S->>API: .../reject → 공개 안 함, 거절 사실은 작성자에게 "게시되지 않았어요"로만
+  end
+  Note over W,S: 공개 중 수정 → 새 버전 재승인 전까지 기존 버전 유지. 당사자는 언제든 내리기, 작성자는 언제든 철회
+  V->>API: GET /api/v1/friends/{S} → 승인된 소개글 (V가 S를 볼 수 있을 때만)
+  V->>API: POST /intros/{id}/connections {message}
+  IS->>S: "소개글을 보고 연결을 원해요"
+  S->>API: POST /connections/{id}/accept
+  API->>DB: friend_pair(source=INTRO) → 서로 연락 정보 확인 가능

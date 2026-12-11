@@ -1,0 +1,18 @@
+sequenceDiagram
+  autonumber
+  actor A as 글 작성자 (익명)
+  actor X as 교육생 X
+  actor Y as 교육생 Y
+  participant API as board.api
+  participant DB as PostgreSQL
+  A->>API: 글 작성 → post_alias(A, 0) "작성자"
+  X->>API: POST /posts/{id}/comments {body}
+  API->>DB: INSERT comment (트리거: 글 행 잠금 → X 번호 없으면 다음 번호 1)
+  Y->>API: 댓글 → 익명 2
+  X->>API: 대댓글 (parent = Y 댓글, 1단계까지) → 같은 글이라 다시 익명 1
+  A->>API: 댓글 → "작성자"
+  API-->>X: 목록 {alias: "익명1"|"작성자", body, like_count} — user_id·프로필·캠퍼스 없음
+  Note over X,DB: 다른 글에서는 X가 새 번호를 받는다
+  X->>API: POST /comments/{id}/mute (게시판 차단)
+  API->>DB: board_mute(X, 작성자) — 이후 새 글·댓글과 이 글 안의 댓글만 숨김, 과거 다른 글은 그대로 (역추적 방지)
+  API->>DB: 댓글·답글 알림 (잠금화면 문구: "새 댓글이 달렸어요")

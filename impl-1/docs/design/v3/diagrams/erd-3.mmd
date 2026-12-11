@@ -1,0 +1,114 @@
+---
+title: 구현점 3 · 연인 관계 분석 및 개선 — 18개 테이블 (coaching_check, couple_share, couple_answer 생략)
+---
+erDiagram
+  app_user ||--o{ relation_case : writes
+  relation_case ||--|{ case_statement : "A / B 진술"
+  relation_case ||--o{ case_participant : "양측 진술 (P1)"
+  relation_case ||--o{ case_turn : "추가 질문 <=7"
+  relation_case ||--o{ case_extraction : "구조화 JSON"
+  relation_case ||--o{ case_safety_flag : "위험 감지"
+  relation_case ||--o{ llm_run : "호출 메타"
+  persona ||--o{ case_analysis : ""
+  relation_case ||--o{ case_analysis : "캐릭터별"
+  relation_case ||--o| case_verdict : "점수 또는 보류"
+  relation_case ||--o{ coaching_plan : "짐승 솔루션"
+  coaching_template |o--o{ coaching_plan : ""
+  relation_case ||--o| public_case : "비식별 요약"
+  public_case ||--o{ case_vote : "1인 1회"
+  app_user ||--o{ case_vote : votes
+  app_user ||--o{ couple_link : "user_a / user_b (P1)"
+
+  relation_case {
+    bigint id PK
+    uuid author_id FK
+    varchar mode "SOLO|DUAL"
+    varchar title
+    varchar status "상태 머신 8개"
+    smallint question_count "<=7"
+    int token_budget
+    int tokens_used
+  }
+  case_statement {
+    bigint case_id PK,FK
+    char side PK
+    varchar event
+    varchar own_view
+    varchar partner_view
+    varchar background
+    varchar question
+  }
+  case_turn {
+    bigint case_id PK,FK
+    smallint seq PK
+    char side
+    varchar topic "주제당 1회"
+    varchar question
+    varchar answer
+    boolean answer_unknown "모름"
+  }
+  case_safety_flag {
+    bigint id PK
+    bigint case_id FK
+    varchar kind "VIOLENCE|THREAT|STALKING..."
+    varchar detected_by
+  }
+  persona {
+    varchar code PK
+    varchar display_name "자체 IP"
+    varchar reference_note "내부용"
+    jsonb rubric
+    varchar prompt_version
+  }
+  llm_run {
+    bigint id PK
+    bigint case_id FK
+    varchar purpose
+    varchar model_name
+    varchar prompt_version
+    int input_tokens
+    int output_tokens
+    varchar status
+  }
+  case_analysis {
+    bigint case_id PK,FK
+    varchar persona_code PK,FK
+    jsonb body
+  }
+  case_verdict {
+    bigint case_id PK,FK
+    varchar result "SCORED|DEFERRED"
+    smallint responsibility_a "A+B=100"
+    smallint responsibility_b
+    smallint trash_a "0~100"
+    smallint trash_b
+    jsonb grounds
+    varchar limits "항상"
+  }
+  coaching_plan {
+    bigint id PK
+    bigint case_id FK
+    uuid user_id FK
+    varchar behavior
+    varchar status
+  }
+  public_case {
+    bigint id PK
+    bigint case_id FK,UK
+    varchar summary "재식별 정보 없음"
+    timestamptz consented_at
+    varchar status
+    uuid reviewed_by "필수"
+    timestamptz vote_closes_at
+  }
+  case_vote {
+    bigint public_case_id PK,FK
+    uuid voter_id PK,FK
+    varchar choice "A_MORE|B_MORE|BOTH|UNSURE"
+  }
+  couple_link {
+    bigint id PK
+    uuid user_a FK
+    uuid user_b FK
+    varchar status
+  }

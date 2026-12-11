@@ -1,0 +1,20 @@
+stateDiagram-v2
+  [*] --> RECEIVED : 사연 접수
+  RECEIVED --> QUESTIONING : 정보 부족
+  RECEIVED --> READY : 정보 충분
+  QUESTIONING --> QUESTIONING : 질문·답변 (최대 7)
+  QUESTIONING --> READY
+  QUESTIONING --> DEFERRED : 7개 후에도 부족
+  READY --> ANALYZING
+  ANALYZING --> COMPLETED : 점수 또는 판단 보류
+  ANALYZING --> DEFERRED
+  ANALYZING --> FAILED : 스키마 오류 3회·시간 초과
+  RECEIVED --> FAILED
+  FAILED --> READY : 재시도
+  RECEIVED --> SAFETY_REDIRECT : 위험 감지 (어느 상태에서든)
+  QUESTIONING --> SAFETY_REDIRECT
+  ANALYZING --> SAFETY_REDIRECT
+  COMPLETED --> SAFETY_REDIRECT
+  COMPLETED --> [*]
+  DEFERRED --> [*]
+  SAFETY_REDIRECT --> [*]

@@ -38,6 +38,22 @@ DB_ERROR_STATUS: dict[str, int] = {
     "COMMENT_PARENT_INVALID": 422,
     "POLL_CLOSED": 409,
     "EMAIL_DOMAIN_NOT_ALLOWED": 422,
+    # 구현점 3 (impl-3에서 추가)
+    "CONSENT_REQUIRED": 403,
+    "CASE_BAD_TRANSITION": 409,
+    "CASE_SAFETY_LOCKED": 409,
+    "CASE_NOT_READY": 409,
+    "CASE_REVIEW_REQUIRED": 409,
+    "CASE_VOTE_CLOSED": 409,
+    "CASE_VOTE_SELF": 409,
+    "CASE_VOTE_LOCKED": 409,
+    "CASE_QUESTION_LIMIT": 409,
+    "CASE_VERDICT_INVALID": 422,
+    "CASE_LIMIT": 429,
+    "CASE_BUDGET_EXCEEDED": 429,
+    "CASE_IMMUTABLE_FIELD": 409,
+    "CASE_QUESTION_PENDING": 409,
+    "COACHING_TEMPLATE_NOT_READY": 409,
 }
 
 # 유니크 인덱스·제약 이름 → 오류 코드 (중복 생성 시도)
@@ -54,6 +70,12 @@ CONSTRAINT_CODES: dict[str, tuple[str, int]] = {
     "poll_vote_pkey": ("ALREADY_VOTED", 409),
     "board_mute_pkey": ("ALREADY_MUTED", 409),
     "appeal_user_id_subject_type_subject_id_key": ("APPEAL_DUPLICATE", 409),
+    # 구현점 3 (impl-3에서 추가)
+    "case_vote_pkey": ("ALREADY_VOTED", 409),
+    "case_turn_case_id_topic_key": ("CASE_TOPIC_REPEATED", 409),
+    "coaching_plan_case_id_behavior_key": ("COACHING_EXISTS", 409),
+    "public_case_case_id_key": ("CASE_ALREADY_PUBLISHED", 409),
+    "couple_link_live_uq": ("REQUEST_PENDING", 409),
 }
 
 _CODE_RE = re.compile(r"\b(" + "|".join(sorted(DB_ERROR_STATUS, key=len, reverse=True)) + r")\b")

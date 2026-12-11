@@ -9,7 +9,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **kw):
         with connection.cursor() as cur:
-            for fn in ("run_common_housekeeping",)  # TODO(U2): run_cases_housekeeping 추가:
+            for fn in ("run_common_housekeeping", "run_cases_housekeeping"):
                 cur.execute(f"SELECT item, affected FROM {fn}()")
                 for item, n in cur.fetchall():
                     self.stdout.write(f"{fn}: {item} {n}")

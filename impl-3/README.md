@@ -5,7 +5,7 @@
 
 ```
 impl-3/
-  sql/                 00_common.sql (impl-2-4 사본, 수정 금지) · 30_impl3.sql (구현점 3, U2에서 작성)
+  sql/                 00_common.sql (impl-2-4 사본, 수정 금지) · 30_impl3.sql (구현점 3)
   backend/             Django 5.2 + django-ninja + PostgreSQL 16
     common/            impl-2-4의 임시 공통 모듈 사본 (계정·차단·제재·신고·검증·임시 인증)
     cases/             구현점 3
@@ -47,10 +47,25 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 | 단위 | 내용 | 상태 |
 |---|---|---|
 | U1 | 뼈대 (impl-2-4 구조 복제, 공통 모듈, 빈 cases 앱) | 완료 |
-| U2 | T3-02 `30_impl3.sql` 18개 테이블·트리거 + smoke 테스트 | 예정 |
+| U2 | T3-02 `30_impl3.sql` 19개 테이블(설계 18 + 하루 한도 카운터)·트리거 + 스키마 테스트 103개 | 완료 (검수·레드팀 2회 반영) |
 | U3 | T3-03 상태 머신 · T3-04 사연 접수 + SafetyGate 1차 | 예정 |
 | U4 | T3-05 LLMGateway (Claude API + Fake) | 예정 |
 | U5 | T3-06 추가 질문 · T3-07 분석·판정 · T3-09 코칭 | 예정 |
 | U6 | T3-08 안전 전환 2차 · T3-10 공개·투표 | 예정 |
 | U7 | T3-01 평가 세트·API 모델 비교 | 예정 |
 | U8 | T3-11 앱 화면 | 예정 |
+
+### 설계와 다르게 정한 것 (30_impl3.sql 헤더에도 기록)
+
+- 상태 전이에 `QUESTIONING→FAILED`, `FAILED→QUESTIONING` 추가 (질문 생성 실패도 FAILED로 가야 해서, F3-03).
+- 테이블 `case_daily_count` 추가 (하루 사연 2건 한도를 지워도·동시에 접수해도 우회 못 하게).
+- 공개 사연 흐름: DRAFT → PENDING(작성자 공개 신청, `consented_at`) → PUBLISHED(운영자 검수, `reviewed_version` = 현재 요약 버전) / REJECTED / WITHDRAWN. 투표가 생기면 요약 수정 불가.
+- 코칭은 운영자가 승인(APPROVED)한 템플릿만 쓸 수 있다. 시드 템플릿은 DRAFT.
+- 투표 기간 기본 7일(`CASE_VOTE_DAYS`) — 설계에 없는 값.
+- 문제 행동: 설계는 "8종"이라 쓰고 9개를 나열 → 9개 모두 시드(결정 대기).
+- 자해 위험 플래그는 job `CASE_SAFETY_ALERT`(사연 내용 없이 id만)로 운영자 알림. 처리기는 T3-08에서.
+
+### 합칠 때 같이 옮길 것
+
+- `common/errors.py`에 구현점 3 오류 코드·제약 이름 매핑을 추가했다 (`# 구현점 3` 주석).
+- `common/management/commands/run_housekeeping.py`에 `run_cases_housekeeping` 호출을 추가했다.

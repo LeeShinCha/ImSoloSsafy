@@ -49,7 +49,8 @@ class ValueDealbreaker(models.Model):
 
     pk = models.CompositePrimaryKey("user_id", "question_id")
     user = models.ForeignKey("accounts.AppUser", on_delete=models.CASCADE, related_name="+", db_index=False)
-    question = models.ForeignKey("assessments.Question", on_delete=models.PROTECT, related_name="+")
+    # 문항으로 찾는 조회가 없어 설계 SQL처럼 별도 인덱스를 두지 않는다 (PK가 user_id 조회를 맡는다)
+    question = models.ForeignKey("assessments.Question", on_delete=models.PROTECT, related_name="+", db_index=False)
 
     class Meta:
         db_table = "value_dealbreaker"

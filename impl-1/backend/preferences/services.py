@@ -127,23 +127,26 @@ class PreferenceService:
             raise _bad("같은 문항을 두 번 넣었습니다")
         if len(question_ids) > MAX_VALUE_DEALBREAKERS:
             raise Conflict("DEALBREAKER_LIMIT", f"절대 양보 불가는 {MAX_VALUE_DEALBREAKERS}개까지 고를 수 있어요")
-        answered = set(assessments.my_value_answers(user_id)) & set(assessments.value_question_ids())
-        if set(question_ids) - answered:
-            raise ApiError("DEALBREAKER_NOT_ANSWERED", "답한 가치관 문항만 고를 수 있어요", status=422)
+        wanted = sorted(question_ids)
         try:
             with transaction.atomic():
+                accounts.lock_user(user_id)  # 같은 사용자의 동시 요청을 줄 세운 뒤 검사한다
+                answered = set(assessments.my_value_answers(user_id)) & set(assessments.value_question_ids())
+                if set(wanted) - answered:
+                    raise ApiError("DEALBREAKER_NOT_ANSWERED", "답한 가치관 문항만 고를 수 있어요", status=422)
+                current = sorted(ValueDealbreaker.objects.filter(user_id=user_id).values_list("question_id", flat=True))
+                if current == wanted:
+                    return wanted  # 바뀐 것이 없으면 재계산도 요청하지 않는다
                 ValueDealbreaker.objects.filter(user_id=user_id).delete()
-                ValueDealbreaker.objects.bulk_create(
-                    [ValueDealbreaker(user_id=user_id, question_id=q) for q in sorted(question_ids)]
-                )
+                ValueDealbreaker.objects.bulk_create([ValueDealbreaker(user_id=user_id, question_id=q) for q in wanted])
                 emit("RECOMPUTE_NEEDED", user_id)
-        except IntegrityError as exc:  # DB 트리거가 막은 경우 (동시 요청 등)
+        except IntegrityError as exc:  # 마지막 안전장치: DB 트리거가 막은 경우
             if "DEALBREAKER_LIMIT" in str(exc):
                 raise Conflict("DEALBREAKER_LIMIT", "절대 양보 불가는 5개까지 고를 수 있어요") from None
             if "DEALBREAKER_NOT_ANSWERED" in str(exc):
                 raise ApiError("DEALBREAKER_NOT_ANSWERED", "답한 가치관 문항만 고를 수 있어요", status=422) from None
             raise
-        return sorted(question_ids)
+        return wanted
 
     @staticmethod
     def get_weights(user_id: UUID) -> dict[str, float]:

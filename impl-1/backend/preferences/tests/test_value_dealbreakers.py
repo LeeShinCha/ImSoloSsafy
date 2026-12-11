@@ -34,6 +34,10 @@ def test_set_and_replace_dealbreakers() -> None:
     assert r.json()["question_ids"] == sorted([vq[0].id, vq[2].id])
     assert RecomputeRequest.objects.filter(user_id=user.id).exists()
 
+    RecomputeRequest.objects.all().delete()
+    assert put(c, [vq[0].id, vq[2].id]).status_code == 200  # 같은 목록 (순서만 다름)
+    assert not RecomputeRequest.objects.exists()  # 바뀐 것이 없으면 재계산 요청 없음
+
     assert put(c, [vq[1].id]).json()["question_ids"] == [vq[1].id]  # 전체 교체
     assert c.get(URL).json()["question_ids"] == [vq[1].id]
     assert put(c, []).json()["question_ids"] == []  # 모두 해제

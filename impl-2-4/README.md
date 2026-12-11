@@ -67,7 +67,8 @@ npm run android      # 에뮬레이터에서 dev_seed 토큰으로 들어간다
 4. **저장 위치**: `MEDIA_ROOT` (기본 `backend/media`, git 제외). 서버에서는 영구 볼륨 경로로 바꾼다.
 
 임계값은 `service_config.IMAGE_MODERATION_THRESHOLDS`, 비전 모델은 `OPENAI_VISION_MODEL`(기본: 글 판정 모델). 확인: `manage.py moderation_try --image 사진.jpg`.
-기본 이미지는 `app/src/assets/default-post.png` (임시 디자인, 같은 이름으로 바꿔 넣으면 된다).
+기본 이미지는 `app/src/assets/default-post.png` (팀 "나는 SOLO SSAFY" 이미지).
+사람 얼굴이 보이는 사진은 허용하지 않는다 (2026-12-11 결정, 이의 제기로만 풀린다).
 
 키 넣는 곳: `impl-2-4/backend/.env.example` 을 같은 폴더에 `.env` 로 복사하고 `OPENAI_API_KEY=sk-...` 를 채운다 (`.env` 는 git 에 안 올라감). 서버에서는 환경 변수로 넣는다.
 키를 넣은 뒤 확인: `.venv\Scripts\python manage.py moderation_try "확인할 문장"` (DB 에 쓰지 않음).

@@ -52,26 +52,34 @@ def _own_post(user_id, post_id) -> Post:
 
 # ---------- 검증 ----------
 def _precheck(ctype: str, cid: int, version: int, text: str) -> None:
-    """1차 규칙은 바로 돌려 결과를 알려 준다. 통과하면 2차(모델)는 워커가 한다.
+    """올리는 순간 판정한다: 1차 규칙 → 통과하면 AI(OpenAI) 판정.
 
+    AI 호출은 DB 트랜잭션 밖에서 한다. API 가 안 되면 글은 공개하지 않고(PENDING) job 이 다시 판정한다.
     막히면 결과를 커밋한 뒤 422 를 던진다(글은 BLOCKED/PENDING 으로 남아 이의 제기·수정 가능)."""
-    err = None
+    scores, refused, ai_failed = None, False, False
+    _, rule_decision = moderation.rule_check(text)
+    if rule_decision == "ALLOW" and settings.MODERATION_SYNC and moderation.get_classifier().enabled:
+        try:
+            scores, refused = moderation.classify(text)
+        except moderation.ClassifierUnavailable:
+            ai_failed = True
     with transaction.atomic():
-        err = _precheck_tx(ctype, cid, version, text)
+        err = _precheck_tx(ctype, cid, version, text, rule_decision, scores, refused, ai_failed)
     if err:
         raise err
 
 
-def _precheck_tx(ctype: str, cid: int, version: int, text: str) -> ApiError | None:
-    hits, decision = moderation.rule_check(text)
-    if decision == "ALLOW":
+def _precheck_tx(ctype, cid, version, text, rule_decision, scores, refused, ai_failed) -> ApiError | None:
+    from board import moderation_jobs
+
+    if rule_decision == "ALLOW" and (ai_failed or (scores is None and not refused)):
+        # 비동기: AI 를 끈 동기 모드가 아니거나 API 장애 → 워커가 판정
         jobs.enqueue("MODERATE_CONTENT", {"content_type": ctype, "content_id": cid, "version": version})
         return None
-    res = moderation.check(ctype, cid, version, text, use_model=False)
-    table = "post" if ctype == "POST" else "comment"
+    res = moderation_jobs.apply(ctype, cid, version, scores=scores or {}, refused=refused, notify_author=False)
+    if res is None or res.decision in ("ALLOW", "REVIEW"):
+        return None  # 공개됐거나 운영자 검토 대기(응답 status 로 안내)
     if res.decision == "BLOCK":
-        with connection.cursor() as cur:
-            cur.execute(f"UPDATE {table} SET status = 'BLOCKED' WHERE id = %s", [cid])
         return ApiError("MODERATION_BLOCKED", "등록할 수 없는 표현이 있어요. 이의 제기할 수 있어요", status=422,
                         moderation_id=res.id, reason_codes=res.reason_codes, content_id=cid)
     return ApiError("MODERATION_SUGGEST_EDIT", "표현을 다듬으면 올릴 수 있어요", status=422,

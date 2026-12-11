@@ -13,7 +13,7 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture(autouse=True)
 def banned():
     with connection.cursor() as cur:
-        cur.execute("INSERT INTO banned_word (word, severity) VALUES ('씨발', 'BLOCK'), ('병신', 'BLOCK'), ('꺼져', 'SUGGEST')")
+        cur.execute("INSERT INTO banned_word (word, severity) VALUES ('씨발', 'BLOCK'), ('병신', 'BLOCK'), ('꺼져', 'SUGGEST') ON CONFLICT (word) DO NOTHING")
 
 
 @pytest.mark.parametrize("text", [
@@ -61,3 +61,12 @@ def test_thresholds_from_service_config():
                     [json.dumps({"INSULT": {"suggest": 0.9, "block": 0.99}})])
     assert moderation.decide([], "ALLOW", {"INSULT": 0.8}) == ("ALLOW", [])
     assert moderation.decide([], "ALLOW", {"INSULT": 0.95})[0] == "SUGGEST_EDIT"
+
+
+def test_default_banned_words_and_allow_phrases():
+    # 기본 금칙어는 마이그레이션이 넣는다 (fixture 와 겹치는 단어는 무시)
+    assert moderation.rule_check("ㅅ ㅂ 진짜 짜증나")[1] == "BLOCK"
+    assert moderation.rule_check("존1나 웃기네")[1] == "BLOCK"
+    assert moderation.rule_check("이 새끼 뭐야")[1] == "SUGGEST_EDIT"
+    for ok in ["오늘이 내 연애의 시발점이다", "새끼손가락 걸고 약속", "애자일 회의 보지 마세요", "바닥 청소 자지 말고 해"]:
+        assert moderation.rule_check(ok)[1] == "ALLOW", ok

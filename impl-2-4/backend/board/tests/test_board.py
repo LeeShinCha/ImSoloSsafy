@@ -13,7 +13,7 @@ pytestmark = pytest.mark.django_db
 
 
 class FakeClassifier(moderation.ToxicityClassifier):
-    name, version = "fake", "1"
+    name, version, enabled = "fake", "1", True
 
     def predict(self, text):
         s = {lbl: 0.01 for lbl in moderation.LABELS}
@@ -23,6 +23,10 @@ class FakeClassifier(moderation.ToxicityClassifier):
             s["THREAT"] = 0.9
         if "별로" in text:
             s["INSULT"] = 0.6
+        if "API장애" in text:
+            raise moderation.ClassifierUnavailable("APITimeoutError")
+        if "거부" in text:
+            raise moderation.ClassifierRefused()
         return s
 
 
@@ -89,16 +93,19 @@ def test_rule_block_and_suggest(users, api):
 
 def test_model_decisions(users, api):
     a, *_ = users
-    assert _post(api, a, body="그 사람 진짜 못생겼다").json()["status"] == "BLOCKED"
+    r = _post(api, a, body="그 사람 진짜 못생겼다")  # 올리는 순간 AI 판정으로 막힌다
+    assert r.status_code == 422 and r.json()["code"] == "MODERATION_BLOCKED"
+    assert Post.objects.get(id=r.json()["content_id"]).status == "BLOCKED"
     assert _post(api, a, body="죽여버린다").json()["status"] == "REVIEW"  # 위협은 사람 검토
     r = _post(api, a, body="좀 별로인 듯")
-    assert r.json()["status"] == "PENDING" and r.json()["moderation"]["decision"] == "SUGGEST_EDIT"
+    assert r.status_code == 422 and r.json()["code"] == "MODERATION_SUGGEST_EDIT"
+    assert Post.objects.get(id=r.json()["content_id"]).status == "PENDING"
 
 
 def test_appeal_blocked(users, api):
     a, b, _ = users
     r = _post(api, a, body="그 사람 진짜 못생겼다")
-    mid = r.json()["moderation"]["moderation_id"]
+    mid = r.json()["moderation_id"]
     assert api(b).post("/appeals", {"moderation_id": mid, "body": "오탐이에요"}).status_code == 404
     r = api(a).post("/appeals", {"moderation_id": mid, "body": "오탐이에요"})
     assert r.status_code == 201 and r.json()["status"] == "OPEN"
@@ -249,3 +256,49 @@ def test_comment_notification_without_content(users, api):
     with connection.cursor() as cur:
         cur.execute("SELECT kind, ref_type, ref_id FROM notification WHERE user_id = %s", [str(a.id)])
         assert cur.fetchall() == [("POST_COMMENT", "POST", str(pid))]
+
+
+# ---------- AI 판정 (OpenAI) 장애·거부 ----------
+def test_ai_outage_retry_publishes_same_version(users, api, settings, monkeypatch):
+    from common import jobs
+
+    a, b, _ = users
+    settings.JOBS_EAGER = "off"
+    calls = {"n": 0}
+
+    def flaky(text):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise moderation.ClassifierUnavailable("APITimeoutError")
+        return {lbl: 0.01 for lbl in moderation.LABELS}
+
+    monkeypatch.setattr(moderation.get_classifier(), "predict", flaky)
+    pid = _post(api, a, body="평범한 글").json()["id"]
+    assert Post.objects.get(id=pid).status == "PENDING"
+    jobs.run_pending()
+    assert Post.objects.get(id=pid).status == "PUBLISHED"
+    assert api(b).get(f"/posts/{pid}").status_code == 200
+
+
+def test_ai_refusal_goes_to_review(users, api):
+    a, b, _ = users
+    r = _post(api, a, body="판정 거부될 글")
+    assert r.status_code == 202 and r.json()["status"] == "REVIEW"
+    assert "NEEDS_REVIEW" in r.json()["moderation"]["reason_codes"]
+    assert api(b).get(f"/posts/{r.json()['id']}").status_code == 404
+
+
+def test_ai_blocks_comment_immediately(users, api):
+    a, b, _ = users
+    pid = _post(api, a).json()["id"]
+    r = api(b).post(f"/posts/{pid}/comments", {"body": "글쓴이 진짜 못생겼다"})
+    assert r.status_code == 422 and r.json()["code"] == "MODERATION_BLOCKED"
+    assert "APPEARANCE_ABUSE" in r.json()["reason_codes"]
+    assert Comment.objects.get(id=r.json()["content_id"]).status == "BLOCKED"
+    assert api(a).get(f"/posts/{pid}").json()["comments"] == []
+
+
+def test_ai_off_without_key_publishes_by_rules(users, api):
+    moderation.set_classifier(moderation.ToxicityClassifier())
+    a, *_ = users
+    assert _post(api, a, body="그 사람 진짜 못생겼다").json()["status"] == "PUBLISHED"

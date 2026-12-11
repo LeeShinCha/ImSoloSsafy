@@ -39,6 +39,7 @@ def load_world() -> World:
     campuses, interests = profiles.matching_inputs()
     vecs = assessments.vectors()
     weights, conditions = preferences.matching_inputs()
+    dealbreakers = preferences.matching_dealbreakers()
     vis = safety.visibility_snapshot(rows, campuses)
     people: dict[UUID, engine.Person] = {}
     for uid in vis.eligible:
@@ -55,6 +56,7 @@ def load_world() -> World:
             interests=interests.get(uid, frozenset()),
             weights=weights.get(uid, engine.UNIFORM_WEIGHTS),
             conditions=tuple(engine.Condition(f, t, d) for f, t, d in conditions.get(uid, [])),
+            value_dealbreakers=dealbreakers.get(uid, frozenset()),
         )
     return World(people, vis)
 

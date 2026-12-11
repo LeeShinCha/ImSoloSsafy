@@ -27,6 +27,8 @@
 | ALREADY_REACTED | 409 | 이미 좋아요·패스한 사람 | T-16 |
 | LIKE_LIMIT | 429 | 하루 좋아요 한도(DAILY_LIKE_LIMIT, 기본 30) 초과 | T-16 |
 | CRUSH_LIMIT | 409 | 짝사랑 3자리(활성 + 7일 쿨다운) 모두 사용 중 | T-17 |
+| DEALBREAKER_LIMIT | 409 | 절대 양보 불가 가치관 문항 5개 초과 | T1-07 |
+| DEALBREAKER_NOT_ANSWERED | 422 | 절대 양보 불가: 답하지 않았거나 꺼진 가치관 문항 | T1-07 |
 | CRUSH_DUPLICATE | 409 | 이미 지정한 사람 | T-17 |
 | CRUSH_NOT_FOUND | 404 | 취소할 지정이 없음 | T-17 |
 | TEXT_REJECTED | 422 | 금칙어 포함 (어떤 단어인지 알려 주지 않음) | T-18 |

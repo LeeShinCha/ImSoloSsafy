@@ -5,7 +5,7 @@ from ninja import Router, Schema
 from pydantic import Field
 
 from preferences import selectors
-from preferences.models import PRIORITY_FACTORS
+from preferences.models import MAX_VALUE_DEALBREAKERS, PRIORITY_FACTORS
 from preferences.services import CONDITION_FACTORS, ConditionInput, PreferenceService
 
 router = Router(tags=["preferences"])
@@ -32,6 +32,16 @@ class PrioritiesIO(Schema):
 
 class PrioritiesOut(PrioritiesIO):
     weights: dict[str, float]
+
+
+class DealbreakersIO(Schema):
+    question_ids: list[int] = Field(
+        description=f"절대 양보 불가 가치관 문항 id (최대 {MAX_VALUE_DEALBREAKERS}개, 답한 문항만). 빈 목록=해제"
+    )
+
+
+class DealbreakersOut(DealbreakersIO):
+    max_count: int = MAX_VALUE_DEALBREAKERS
 
 
 def _conditions(user_id: Any) -> list[dict[str, Any]]:
@@ -72,3 +82,18 @@ def put_priorities(request: HttpRequest, data: PrioritiesIO) -> dict[str, Any]:
     user_id = request.auth.id  # type: ignore[attr-defined]
     PreferenceService.set_priorities(user_id, data.factors)
     return {"factors": selectors.my_priorities(user_id), "weights": PreferenceService.get_weights(user_id)}
+
+
+@router.get("/me/dealbreakers", response=DealbreakersOut, summary="내 절대 양보 불가 가치관 문항 (본인만)")
+def get_dealbreakers(request: HttpRequest) -> dict[str, Any]:
+    return {"question_ids": selectors.my_dealbreakers(request.auth.id)}  # type: ignore[attr-defined]
+
+
+@router.put(
+    "/me/dealbreakers",
+    response={200: DealbreakersOut, 409: ErrorOut, 422: ErrorOut},
+    summary="절대 양보 불가 문항 전체 바꾸기 (두 사람 모두 답했는데 답이 다르면 서로 추천에서 빠짐)",
+)
+def put_dealbreakers(request: HttpRequest, data: DealbreakersIO) -> dict[str, Any]:
+    ids = PreferenceService.set_dealbreakers(request.auth.id, data.question_ids)  # type: ignore[attr-defined]
+    return {"question_ids": ids}

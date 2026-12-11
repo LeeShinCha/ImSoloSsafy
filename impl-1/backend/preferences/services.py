@@ -1,17 +1,26 @@
-"""이상형 조건·절대 조건·TOP5 (T-12). 이 데이터는 본인 API와 점수 엔진 말고는 아무도 읽지 않는다."""
+"""이상형 조건·절대 조건·TOP5 (T-12), 절대 양보 불가 가치관 문항 (T1-07).
+
+이 데이터는 본인 API와 점수 엔진 말고는 아무도 읽지 않는다.
+"""
 
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
 from accounts import selectors as accounts
 from assessments import selectors as assessments
 from assessments.constants import LOVE_TYPES
-from core.errors import ApiError
+from core.errors import ApiError, Conflict
 from core.hooks import emit
-from preferences.models import PRIORITY_FACTORS, IdealCondition, IdealPriority
+from preferences.models import (
+    MAX_VALUE_DEALBREAKERS,
+    PRIORITY_FACTORS,
+    IdealCondition,
+    IdealPriority,
+    ValueDealbreaker,
+)
 from profiles import selectors as profiles
 
 # 조건 종류와 target 형식
@@ -110,6 +119,31 @@ class PreferenceService:
                 [IdealPriority(user_id=user_id, rank=i, factor=f) for i, f in enumerate(factors, start=1)]
             )
             emit("RECOMPUTE_NEEDED", user_id)
+
+    @staticmethod
+    def set_dealbreakers(user_id: UUID, question_ids: list[int]) -> list[int]:
+        """절대 양보 불가 문항 전체를 바꾼다 (빈 목록이면 모두 해제). 최대 5개, 지금 답해 둔 활성 문항만."""
+        if len(question_ids) != len(set(question_ids)):
+            raise _bad("같은 문항을 두 번 넣었습니다")
+        if len(question_ids) > MAX_VALUE_DEALBREAKERS:
+            raise Conflict("DEALBREAKER_LIMIT", f"절대 양보 불가는 {MAX_VALUE_DEALBREAKERS}개까지 고를 수 있어요")
+        answered = set(assessments.my_value_answers(user_id)) & set(assessments.value_question_ids())
+        if set(question_ids) - answered:
+            raise ApiError("DEALBREAKER_NOT_ANSWERED", "답한 가치관 문항만 고를 수 있어요", status=422)
+        try:
+            with transaction.atomic():
+                ValueDealbreaker.objects.filter(user_id=user_id).delete()
+                ValueDealbreaker.objects.bulk_create(
+                    [ValueDealbreaker(user_id=user_id, question_id=q) for q in sorted(question_ids)]
+                )
+                emit("RECOMPUTE_NEEDED", user_id)
+        except IntegrityError as exc:  # DB 트리거가 막은 경우 (동시 요청 등)
+            if "DEALBREAKER_LIMIT" in str(exc):
+                raise Conflict("DEALBREAKER_LIMIT", "절대 양보 불가는 5개까지 고를 수 있어요") from None
+            if "DEALBREAKER_NOT_ANSWERED" in str(exc):
+                raise ApiError("DEALBREAKER_NOT_ANSWERED", "답한 가치관 문항만 고를 수 있어요", status=422) from None
+            raise
+        return sorted(question_ids)
 
     @staticmethod
     def get_weights(user_id: UUID) -> dict[str, float]:

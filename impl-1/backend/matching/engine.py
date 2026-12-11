@@ -12,6 +12,8 @@
   AGE              나이 근접도 max(0, 1 − |출생연도 차| / AGE_SPAN)
 
 절대 조건(is_dealbreaker)은 점수 전에 양쪽 모두 확인해 하나라도 안 맞으면 후보에서 뺀다 (하드 필터).
+절대 양보 불가 가치관 문항(value_dealbreakers, T1-07)도 하드 필터다: 두 사람 모두 그 문항(같은 버전)에 답했는데
+답이 다르면 뺀다. 상대가 안 답했으면 빼지 않는다.
 자세한 규칙과 예시는 docs/scoring.md, 사람이 손으로 계산한 사례는 matching/tests/golden/*.json.
 """
 
@@ -46,6 +48,7 @@ class Person:
     interests: frozenset[int] = frozenset()
     weights: Mapping[str, float] = field(default_factory=lambda: UNIFORM_WEIGHTS)
     conditions: tuple[Condition, ...] = ()
+    value_dealbreakers: frozenset[int] = frozenset()  # 절대 양보 불가 가치관 문항 id
 
 
 @dataclass(frozen=True)
@@ -113,9 +116,14 @@ def ideal_fit(a: Person, b: Person) -> float:
     return sum(1 for c in a.conditions if satisfies(c, b)) / len(a.conditions)
 
 
+def value_dealbreaker_conflict(a: Person, b: Person) -> bool:
+    """a의 절대 양보 불가 문항 중 두 사람 모두 답했는데 답이 다른 것이 있는가."""
+    return any(q in a.values and q in b.values and a.values[q] != b.values[q] for q in a.value_dealbreakers)
+
+
 def passes_dealbreakers(a: Person, b: Person) -> bool:
-    """a의 절대 조건을 b가 모두 만족하는가 (한 방향)."""
-    return all(satisfies(c, b) for c in a.conditions if c.is_dealbreaker)
+    """a의 절대 조건과 절대 양보 불가 문항을 b가 모두 통과하는가 (한 방향)."""
+    return all(satisfies(c, b) for c in a.conditions if c.is_dealbreaker) and not value_dealbreaker_conflict(a, b)
 
 
 def mutually_allowed(a: Person, b: Person) -> bool:

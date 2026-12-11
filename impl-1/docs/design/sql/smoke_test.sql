@@ -179,6 +179,24 @@ BEGIN
   RAISE NOTICE 'ok 9: love_language_result perspective/primary_types';
 END $$;
 
+-- 10) 절대 양보 불가 (T1-07): 최대 5개, 답한 문항만. u3은 가치관 미응답
+DO $$
+DECLARE u UUID := '00000000-0000-4000-8000-000000000001';
+BEGIN
+  INSERT INTO value_dealbreaker (user_id, question_id) VALUES (u, 12), (u, 13), (u, 14), (u, 15);  -- 11 포함 5개
+  BEGIN
+    INSERT INTO question (id, kind, code, category, body) VALUES (9016, 'VALUE', 'VX6', 'TRUST_FRIENDS', '여섯 번째');
+    INSERT INTO value_answer (user_id, question_id, is_ok) VALUES (u, 9016, TRUE);
+    INSERT INTO value_dealbreaker (user_id, question_id) VALUES (u, 9016);
+    RAISE EXCEPTION 'FAIL: 6th dealbreaker allowed';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN
+    INSERT INTO value_dealbreaker (user_id, question_id) VALUES ('00000000-0000-4000-8000-000000000003', 11);
+    RAISE EXCEPTION 'FAIL: dealbreaker on unanswered question allowed';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  RAISE NOTICE 'ok 10: value_dealbreaker limit 5, answered only';
+END $$;
+
 -- 7) 기존 보장 유지: 같은 쌍 중복 매칭 방지, 같은 반 후보 없음
 DO $$
 DECLARE n INT;

@@ -18,6 +18,7 @@ PII_MODELS: list[tuple[str, tuple[str, ...], str]] = [
     ("assessments.DailyAnswer", ("user",), "DELETE"),
     ("preferences.IdealCondition", ("user",), "DELETE"),
     ("preferences.IdealPriority", ("user",), "DELETE"),
+    ("preferences.ValueDealbreaker", ("user",), "DELETE"),
     ("matching.MatchCandidate", ("user", "candidate"), "DELETE"),
     ("matching.RecomputeRequest", ("user",), "DELETE"),
     ("matching.Reaction", ("from_user", "to_user"), "DELETE"),

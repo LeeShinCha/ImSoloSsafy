@@ -3,7 +3,7 @@
 from typing import Any
 from uuid import UUID
 
-from preferences.models import IdealCondition, IdealPriority
+from preferences.models import IdealCondition, IdealPriority, ValueDealbreaker
 from preferences.services import weights_from
 
 
@@ -31,3 +31,18 @@ def matching_inputs(
     for uid, factor, target, deal in cond.values_list("user_id", "factor", "target", "is_dealbreaker"):
         conditions.setdefault(uid, []).append((factor, target, deal))
     return {uid: weights_from(r) for uid, r in ranked.items()}, conditions
+
+
+def my_dealbreakers(user_id: UUID) -> list[int]:
+    return sorted(ValueDealbreaker.objects.filter(user_id=user_id).values_list("question_id", flat=True))
+
+
+def matching_dealbreakers(user_ids: list[UUID] | None = None) -> dict[UUID, frozenset[int]]:
+    """{user_id: 절대 양보 불가 문항 id}. 점수 엔진의 하드 필터 전용."""
+    qs = ValueDealbreaker.objects.all()
+    if user_ids is not None:
+        qs = qs.filter(user_id__in=user_ids)
+    out: dict[UUID, set[int]] = {}
+    for uid, qid in qs.values_list("user_id", "question_id"):
+        out.setdefault(uid, set()).add(qid)
+    return {uid: frozenset(q) for uid, q in out.items()}

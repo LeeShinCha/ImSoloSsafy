@@ -188,6 +188,14 @@ CREATE TABLE ideal_priority (                 -- 이상형 우선순위 TOP 5 �
   UNIQUE (user_id, factor)
 );
 
+-- T1-07 (설계 v3): 절대 양보 불가 가치관 문항, 최대 5개·내가 답한 문항만 (트리거 [3b]).
+-- 두 사람 모두 같은 문항 버전에 답했는데 답이 다르면 서로 추천에서 빠진다. 미응답은 빠지지 않는다.
+CREATE TABLE value_dealbreaker (
+  user_id       UUID NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  question_id   INT  NOT NULL REFERENCES question(id),
+  PRIMARY KEY (user_id, question_id)
+);
+
 -- ========== matching ==========
 CREATE TABLE match_candidate (               -- 사용자별 상위 K(기본 100)만 저장 (ADR-007)
   user_id       UUID NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
@@ -417,6 +425,23 @@ END $$;
 CREATE TRIGGER crush_slot_limit_trg
   BEFORE INSERT ON crush_selection
   FOR EACH ROW EXECUTE FUNCTION crush_slot_limit();
+
+-- [3b] 절대 양보 불가 문항 (T1-07): 최대 5개, value_answer에 답이 있는 문항만. app_user 행 잠금으로 줄 세운다.
+CREATE FUNCTION value_dealbreaker_limit() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM 1 FROM app_user WHERE id = NEW.user_id FOR UPDATE;
+  IF (SELECT count(*) FROM value_dealbreaker WHERE user_id = NEW.user_id) >= 5 THEN
+    RAISE EXCEPTION 'DEALBREAKER_LIMIT' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM value_answer WHERE user_id = NEW.user_id AND question_id = NEW.question_id) THEN
+    RAISE EXCEPTION 'DEALBREAKER_NOT_ANSWERED' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER value_dealbreaker_limit_trg
+  BEFORE INSERT ON value_dealbreaker
+  FOR EACH ROW EXECUTE FUNCTION value_dealbreaker_limit();
 
 -- [4] 1시간마다 (job kind = PURGE_OTP): 24시간 지난 OTP 삭제
 CREATE FUNCTION purge_otp(p_now TIMESTAMPTZ DEFAULT now()) RETURNS INT

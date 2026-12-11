@@ -34,3 +34,22 @@ class IdealPriority(models.Model):
             models.CheckConstraint(condition=Q(factor__in=PRIORITY_FACTORS), name="ideal_priority_factor_check"),
             models.UniqueConstraint(fields=["user", "factor"], name="ideal_priority_user_factor_uq"),
         ]
+
+
+MAX_VALUE_DEALBREAKERS = 5
+
+
+class ValueDealbreaker(models.Model):
+    """절대 양보 불가 가치관 문항 (T1-07, 설계 v3 F1-03). 최대 5개, 내가 답한 문항만.
+
+    두 사람 모두 같은 문항 버전에 답했는데 답이 다르면 서로 추천에서 빠진다(하드 필터).
+    상대가 안 답했으면 빠지지 않는다.
+    개수·응답 여부는 DB 트리거(value_dealbreaker_limit)도 한 번 더 막는다.
+    """
+
+    pk = models.CompositePrimaryKey("user_id", "question_id")
+    user = models.ForeignKey("accounts.AppUser", on_delete=models.CASCADE, related_name="+", db_index=False)
+    question = models.ForeignKey("assessments.Question", on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        db_table = "value_dealbreaker"

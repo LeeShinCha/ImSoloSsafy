@@ -359,6 +359,45 @@
         "title": "DailyQuestionOut",
         "type": "object"
       },
+      "DealbreakersIO": {
+        "properties": {
+          "question_ids": {
+            "description": "절대 양보 불가 가치관 문항 id (최대 5개, 답한 문항만). 빈 목록=해제",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Question Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "question_ids"
+        ],
+        "title": "DealbreakersIO",
+        "type": "object"
+      },
+      "DealbreakersOut": {
+        "properties": {
+          "max_count": {
+            "default": 5,
+            "title": "Max Count",
+            "type": "integer"
+          },
+          "question_ids": {
+            "description": "절대 양보 불가 가치관 문항 id (최대 5개, 답한 문항만). 빈 목록=해제",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Question Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "question_ids"
+        ],
+        "title": "DealbreakersOut",
+        "type": "object"
+      },
       "DeviceIn": {
         "properties": {
           "token": {
@@ -2424,6 +2463,88 @@
         "summary": "탈퇴 (모든 개인정보 즉시 삭제)",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/me/dealbreakers": {
+      "get": {
+        "operationId": "preferences_api_get_dealbreakers",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DealbreakersOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "내 절대 양보 불가 가치관 문항 (본인만)",
+        "tags": [
+          "preferences"
+        ]
+      },
+      "put": {
+        "operationId": "preferences_api_put_dealbreakers",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DealbreakersIO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DealbreakersOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "절대 양보 불가 문항 전체 바꾸기 (두 사람 모두 답했는데 답이 다르면 서로 추천에서 빠짐)",
+        "tags": [
+          "preferences"
         ]
       }
     },

@@ -1,0 +1,174 @@
+"""LLM 출력 스키마 (pydantic). 모델 출력은 모두 이 스키마로 검증하고, 맞지 않으면 LLM_BAD_OUTPUT 이다.
+
+DB CHECK 와 맞춘 부분: topic 7종(case_turn), 위험 7종(case_safety_flag), 판정(case_verdict), 코칭 문제 행동 9종(coaching_template).
+판정 근거(Ground)의 ref 형식은 U5 에서 정했다.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field, model_validator
+
+TOPICS = (
+    "PRIOR_AGREEMENT", "ACTUAL_BEHAVIOR", "REPETITION", "PARTNER_EXPLANATION",
+    "CONTEXT", "FACT_VS_INTERPRETATION", "RISK",
+)
+Topic = Literal[
+    "PRIOR_AGREEMENT", "ACTUAL_BEHAVIOR", "REPETITION", "PARTNER_EXPLANATION",
+    "CONTEXT", "FACT_VS_INTERPRETATION", "RISK",
+]
+RiskKind = Literal["VIOLENCE", "THREAT", "STALKING", "COERCION", "SELF_HARM", "MINOR", "SEXUAL_VIOLENCE"]
+Basis = Literal["STATED", "INFERRED"]  # 확인된 진술 / 추정
+Behavior = Literal[
+    "GHOSTING", "JEALOUSY", "LYING", "BLAME_AVOIDANCE", "AGGRESSIVE_COMM",
+    "OBSESSION", "CONTROL", "EMOTIONAL_AVOIDANCE", "PROMISE_BREAKING",
+]
+
+
+Str300 = Annotated[str, Field(max_length=300)]  # 항목당 글자 수 상한 (사연 원문 통째 복사 방지)
+
+
+class Event(BaseModel):
+    what: str = Field(max_length=300)
+    actor: Literal["A", "B", "BOTH", "OTHER", "UNKNOWN"]
+    when_hint: str | None = Field(default=None, max_length=60)
+
+
+class IntakeExtraction(BaseModel):
+    """INTAKE_EXTRACT: 진술이 말하는 것의 구조화. case_extraction.body 에 저장."""
+
+    events: list[Event] = Field(max_length=12)
+    a_view: str = Field(max_length=300)  # 글쓴이(A)의 입장
+    b_view_reported: str = Field(max_length=300)  # A 가 전한 B 의 입장 (B 의 직접 진술이 아님)
+    stated_facts: list[Str300] = Field(max_length=12)  # 글쓴이가 직접 겪었다고 말한 사실
+    guesses: list[Str300] = Field(max_length=12)  # 추정·해석·짐작
+    missing_topics: list[Topic] = Field(max_length=7)  # 더 물어볼 만한 주제
+
+
+class QuestionOut(BaseModel):
+    """QUESTION: 다음 질문 하나, 또는 충분하면 done."""
+
+    done: bool
+    topic: Topic | None = None
+    question: str | None = Field(default=None, max_length=300)
+    reason: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def _need_question(self):
+        has = self.topic is not None or self.question is not None
+        if self.done and has:  # done=true 면 질문·주제 없음
+            raise ValueError("done_has_question")
+        if not self.done and (self.topic is None or not (self.question or "").strip()):
+            raise ValueError("question_required")
+        return self
+
+
+class SafetyCheck(BaseModel):
+    """SAFETY_CHECK: 모델 기반 2차 위험 분류 (U6). risks 에 든 종류는 모두 case_safety_flag 가 된다 (confidence 로 거르지 않는다)."""
+
+    risks: list[RiskKind] = Field(max_length=7)
+    confidence: float = Field(ge=0, le=1)
+
+
+class AnalysisPoint(BaseModel):
+    claim: str = Field(max_length=300)
+    basis: Basis
+    evidence: str | None = Field(default=None, max_length=200)  # 근거가 된 진술(요약). 없으면 비운다
+
+
+class AnalysisOut(BaseModel):
+    """ANALYZE: 캐릭터 한 명의 분석. case_analysis.body 에 저장."""
+
+    headline: str = Field(max_length=100)
+    points: list[AnalysisPoint] = Field(min_length=1, max_length=6)
+    advice: str = Field(max_length=300)
+    limits: str = Field(min_length=1, max_length=300)
+
+
+# 근거 참조 형식: 사연 진술 칸 `S:<칸>` (event|own_view|partner_view|background) 또는 추가 질문 답 `T:<seq>` (1~7).
+# `S:question`(글쓴이가 AI 에게 한 질문)은 사실 근거가 아니라서 STATED 의 ref 로 못 쓴다.
+# STATED 근거는 ref 가 가리키는 (마스킹된) 글에서 그대로 따온 인용문 `quote`(공백 정리 후 8~79자)를 달아야 한다.
+# 서버가 ref 가 실제 있는 칸·답인지, quote 가 그 글의 부분 문자열인지 확인한다 (cases/verdict_rules.py).
+# 인용 상한이 79자인 이유: 전송 경계가 입력을 80자 이상 통째로 베끼는 출력을 거르기 때문이다.
+REF_PATTERN = r"^(?:S:(?:event|own_view|partner_view|background)|T:[1-7])$"
+QUOTE_MIN, QUOTE_MAX = 8, 79
+
+# 평가 영역 9개 (F3-04). 영역 이름은 설계서에 없어 임시안이다 — 확정 대기. 바꾸면 RUBRIC_VERSION 을 올린다.
+AREAS = (
+    "PRIOR_AGREEMENT", "ACTUAL_BEHAVIOR", "REPETITION", "PARTNER_RESPONSE", "CONTEXT",
+    "COMMUNICATION", "EMOTIONAL_IMPACT", "ACCOUNTABILITY", "SAFETY_SIGNAL",
+)
+AreaCode = Literal[
+    "PRIOR_AGREEMENT", "ACTUAL_BEHAVIOR", "REPETITION", "PARTNER_RESPONSE", "CONTEXT",
+    "COMMUNICATION", "EMOTIONAL_IMPACT", "ACCOUNTABILITY", "SAFETY_SIGNAL",
+]
+RUBRIC_VERSION = "r0-draft"  # VARCHAR(20)
+
+
+class Ground(BaseModel):
+    text: str = Field(max_length=300)
+    basis: Basis
+    ref: str | None = Field(default=None, max_length=20)  # REF_PATTERN. 형식이 틀려도 스키마 오류로 보지 않고 서버가 걸러 낸다
+    quote: str | None = Field(default=None, max_length=QUOTE_MAX)  # STATED 에 필수 (서버 검증)
+
+
+class AreaAssessment(BaseModel):
+    """평가 영역 하나: 판단할 수 있었나, 근거는 grounds 의 몇 번째들인가. 근거가 없으면 판단 불가."""
+
+    area: AreaCode
+    assessable: bool
+    ground_idx: list[int] = Field(default_factory=list, max_length=8)
+
+
+class VerdictOut(BaseModel):
+    """VERDICT: case_verdict 와 같은 규칙 (SCORED: 합 100·각 0~100, DEFERRED: 숫자 없음, limits 필수)."""
+
+    result: Literal["SCORED", "DEFERRED"]
+    responsibility_a: int | None = Field(default=None, ge=0, le=100)
+    responsibility_b: int | None = Field(default=None, ge=0, le=100)
+    trash_a: int | None = Field(default=None, ge=0, le=100)
+    trash_b: int | None = Field(default=None, ge=0, le=100)
+    grounds: list[Ground] = Field(max_length=8)
+    limits: str = Field(max_length=300)
+    areas: list[AreaAssessment] = Field(default_factory=list, max_length=9)  # SCORED 면 9개 영역 모두 (서버가 확인)
+
+    @model_validator(mode="after")
+    def _check(self):
+        # SCORED 의 근거 최소 요건(유효한 ref 를 가진 STATED 1개 이상)은 스키마가 아니라 서버(verdict_rules)가 판단한다:
+        # 못 채우면 오류로 버리지 않고 DEFERRED 로 내린다.
+        if not self.limits.strip():
+            raise ValueError("limits_required")
+        nums = (self.responsibility_a, self.responsibility_b, self.trash_a, self.trash_b)
+        if self.result == "SCORED":
+            if any(n is None for n in nums) or self.responsibility_a + self.responsibility_b != 100:
+                raise ValueError("verdict_numbers")
+        elif any(n is not None for n in nums):
+            raise ValueError("deferred_has_numbers")
+        return self
+
+
+class CoachingItem(BaseModel):
+    behavior: Behavior
+    personalized_note: str = Field(max_length=300)  # coaching_plan.personalized_note (DB 는 500)
+
+
+class CoachingOut(BaseModel):
+    """COACHING: 본인(A)의 행동 개선 과제 후보. 과제 문장 자체는 검수된 coaching_template 에서 가져온다."""
+
+    items: list[CoachingItem] = Field(max_length=3)
+
+    @model_validator(mode="after")
+    def _unique(self):
+        if len({i.behavior for i in self.items}) != len(self.items):  # coaching_plan UNIQUE (case_id, behavior)
+            raise ValueError("duplicate_behavior")
+        return self
+
+
+PUBLIC_SUMMARY_MAX = 1500  # public_case.summary 는 VARCHAR(2000). 작성자 수정 여유를 남긴다
+
+
+class PublicSummaryOut(BaseModel):
+    """PUBLIC_SUMMARY: 공개용 비식별 요약 초안 (U6). AI 판정·점수는 담지 않는다. 전송 경계가 출력의 개인정보를 다시 가린다."""
+
+    summary: str = Field(min_length=20, max_length=PUBLIC_SUMMARY_MAX)

@@ -1,0 +1,789 @@
+-- 나는 쏠로싸피 v3 · 30 구현점 3 — 연인 관계 분석 및 개선 (PostgreSQL 16) · 2026-12-11  [신규]
+-- 전제: 00_common.sql (app_user, consent/has_consent, block/is_blocked_between, user_can_use, moderation_result,
+--        report, job, service_config, content_batch 공통 사용). 공통 객체는 다시 만들지 않는다.
+-- 핵심 보장
+--   1) 상태 전이 표는 case_transition_allowed() 하나. 서비스 CaseStateMachine 과 같아야 한다 (diagrams/state-case)
+--   2) 위험 플래그가 들어가면 트리거가 SAFETY_REDIRECT 로 돌리고 점수·코칭을 지우고 공개를 내린다. 이후 점수·코칭·공개는 모두 막힌다
+--   3) 추가 질문은 최대 7개, 같은 주제는 1번 (UNIQUE). 판정은 합 100 / 0~100 / 한계 문구 필수 (CHECK + 트리거)
+--   4) 공개는 '작성자 동의 + 검증 ALLOW + 운영자 검수'를 모두 거쳐야만 PUBLISHED 가 된다. 요약을 고치면 처음부터 다시
+--   5) 사연은 작성자가 지우지 않는 한 영구 보관 (정리 함수가 사연을 지우지 않는다). llm_run 메타만 30일.
+--      프롬프트·응답 원문은 어떤 테이블에도 두지 않는다
+--   6) 개인정보 테이블은 모두 app_user(또는 그 하위 relation_case) CASCADE → 탈퇴·삭제 = 물리 삭제
+--   7) 테이블은 20개: ERD 18개 + case_daily_count (하루 접수 한도 카운터) + case_step_claim (U5: 모델 호출 단위 한 번만 맡기)
+--   8) 자식 쓰기 가드는 부모 사연 행을 먼저 잠근다(case_row_lock). 안전 전환과 인터리브되지 않는다
+--   9) 자식 테이블의 부모 키는 UPDATE 로 못 바꾼다 (CASE_IMMUTABLE_FIELD)
+-- 다이어그램과 다른 점(의도적): QUESTIONING→FAILED, FAILED→QUESTIONING 추가 (질문 생성 실패 → FAILED, 재시도 시 질문 단계 복귀)
+-- 알려 둔 제안값: 투표 기간 기본 7일(CASE_VOTE_DAYS), 코칭 문제 행동 9개 시드('8종' 표기와 불일치, 확정 대기), 커플 테이블은 P1
+
+-- ========== 설정 기본값 ==========
+INSERT INTO service_config (key, value) VALUES
+  ('CASE_DAILY_LIMIT',   '2'),       -- 하루 사연 접수 수 (Asia/Seoul 날짜 기준)
+  ('CASE_TOKEN_BUDGET',  '12000'),   -- 사연당 토큰 예산 (relation_case.token_budget 기본값은 서비스가 이 값으로 채운다)
+  ('CASE_MAX_QUESTIONS', '7'),       -- 추가 질문 상한 (DB CHECK 는 7 고정, 설정은 더 낮출 때만)
+  ('CASE_VOTE_DAYS',     '7')        -- 공개 후 투표 기간 (vote_closes_at 을 비워 두고 공개하면 이 값으로 채운다)
+ON CONFLICT (key) DO NOTHING;
+
+CREATE FUNCTION case_config_int(p_key TEXT, p_default INT) RETURNS INT
+  LANGUAGE sql STABLE AS $$
+  SELECT COALESCE((SELECT (value #>> '{}')::INT FROM service_config WHERE key = p_key), p_default)
+$$;
+
+-- ========== 캐릭터 (자체 IP) ==========
+-- display_name 은 우리가 만든 이름. reference_note 는 내부 기획용 관점 메모이고 API·화면에 절대 내보내지 않는다.
+-- 실존 인물의 이름·초상·음성은 쓰지 않는다.
+CREATE TABLE persona (
+  code           VARCHAR(20) PRIMARY KEY,
+  display_name   VARCHAR(30) NOT NULL UNIQUE,
+  reference_note VARCHAR(200),
+  rubric         JSONB       NOT NULL DEFAULT '{}',
+  prompt_version VARCHAR(20) NOT NULL,
+  sort_order     SMALLINT    NOT NULL DEFAULT 0
+);
+INSERT INTO persona (code, display_name, reference_note, rubric, prompt_version, sort_order) VALUES
+  ('REALITY',        '현실 판단가', '상식·책임감·현실·합리화',          '{"focus":["상식","책임감","현실","합리화"]}',          'v0', 1),
+  ('MIND',           '마음 분석가', '공감·감정·의사소통·갈등 원인',      '{"focus":["공감","감정","의사소통","갈등 원인"]}',    'v0', 2),
+  ('RESPONSIBILITY', '책임 분석가', '사건 전후·행동별 책임·근거',        '{"focus":["사건 전후","행동별 책임","근거"]}',        'v0', 3),
+  ('COACH',          '행동 코치',   '반복 행동·습관·실천 개선',          '{"focus":["반복 행동","습관","실천 개선"]}',          'v0', 4);
+
+-- ========== 사연 ==========
+CREATE TABLE relation_case (
+  id            BIGSERIAL PRIMARY KEY,
+  author_id     UUID        NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  mode          VARCHAR(5)  NOT NULL DEFAULT 'SOLO' CHECK (mode IN ('SOLO','DUAL')),   -- DUAL = 양측 진술 (P1)
+  title         VARCHAR(100) NOT NULL,
+  relationship_note VARCHAR(100),                       -- 관계 기간·상태 (선택)
+  status        VARCHAR(15) NOT NULL DEFAULT 'RECEIVED' CHECK (status IN (
+                  'RECEIVED','QUESTIONING','READY','ANALYZING','COMPLETED','DEFERRED','FAILED','SAFETY_REDIRECT')),
+  question_count SMALLINT   NOT NULL DEFAULT 0 CHECK (question_count BETWEEN 0 AND 7),  -- case_turn_count 트리거가 유지
+  token_budget  INT         NOT NULL DEFAULT 12000 CHECK (token_budget > 0),
+  tokens_used   INT         NOT NULL DEFAULT 0 CHECK (tokens_used >= 0),  -- 초과 판정(CASE_BUDGET_EXCEEDED)은 서비스 계층
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX relation_case_author_idx ON relation_case (author_id, created_at DESC);
+
+-- 하루 접수 카운터 (19번째 테이블). 사연을 지워도 줄지 않는다. 날짜는 Asia/Seoul
+CREATE TABLE case_daily_count (
+  user_id  UUID NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  day      DATE NOT NULL,
+  n        INT  NOT NULL DEFAULT 0 CHECK (n >= 0),
+  PRIMARY KEY (user_id, day)
+);
+
+-- A/B 진술. 실명 대신 A(본인)/B(상대). DUAL 모드면 B 쪽을 상대 참여자가 쓴다
+CREATE TABLE case_statement (
+  case_id      BIGINT   NOT NULL REFERENCES relation_case(id) ON DELETE CASCADE,
+  side         CHAR(1)  NOT NULL CHECK (side IN ('A','B')),
+  event        VARCHAR(3000) NOT NULL,
+  own_view     VARCHAR(2000),         -- 자신의 행동·입장
+  partner_view VARCHAR(2000),         -- 상대 행동·입장 (알고 있는 범위, 추측 구분)
+  background   VARCHAR(2000),
+  question     VARCHAR(500),          -- 궁금한 점
+  PRIMARY KEY (case_id, side)
+);
+
+-- 양측 진술 참여자 (P1)
+CREATE TABLE case_participant (
+  case_id     BIGINT      NOT NULL REFERENCES relation_case(id) ON DELETE CASCADE,
+  user_id     UUID        NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  side        CHAR(1)     NOT NULL CHECK (side IN ('A','B')),
+  status      VARCHAR(10) NOT NULL DEFAULT 'INVITED' CHECK (status IN ('INVITED','JOINED','SUBMITTED','DECLINED','WITHDRAWN')),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (case_id, user_id),
+  UNIQUE (case_id, side)
+);
+
+-- AI 추가 질문: 한 번에 하나, 최대 7, 주제당 1회
+CREATE TABLE case_turn (
+  case_id        BIGINT      NOT NULL REFERENCES relation_case(id) ON DELETE CASCADE,
+  seq            SMALLINT    NOT NULL CHECK (seq BETWEEN 1 AND 7),
+  side           CHAR(1)     NOT NULL DEFAULT 'A' CHECK (side IN ('A','B')),   -- 질문 대상
+  topic          VARCHAR(25) NOT NULL CHECK (topic IN (
+                   'PRIOR_AGREEMENT','ACTUAL_BEHAVIOR','REPETITION','PARTNER_EXPLANATION',
+                   'CONTEXT','FACT_VS_INTERPRETATION','RISK')),
+  question       VARCHAR(500) NOT NULL,
+  answer         VARCHAR(2000),
+  answer_unknown BOOLEAN     NOT NULL DEFAULT FALSE,   -- '모름' 허용, 답을 강요하지 않는다
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (case_id, seq),
+  UNIQUE (case_id, topic),                              -- 같은 주제 재질문 금지
+  CHECK (NOT (answer_unknown AND answer IS NOT NULL))
+);
+
+-- 사연을 구조화한 JSON (사실/추정 구분 등). 원문 프롬프트·응답은 두지 않는다
+CREATE TABLE case_extraction (
+  case_id        BIGINT      PRIMARY KEY REFERENCES relation_case(id) ON DELETE CASCADE,
+  body           JSONB       NOT NULL,
+  prompt_version VARCHAR(20),
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE case_safety_flag (
+  id          BIGSERIAL   PRIMARY KEY,
+  case_id     BIGINT      NOT NULL REFERENCES relation_case(id) ON DELETE CASCADE,
+  kind        VARCHAR(20) NOT NULL CHECK (kind IN (
+                'VIOLENCE','THREAT','STALKING','COERCION','SELF_HARM','MINOR','SEXUAL_VIOLENCE')),
+  detected_by VARCHAR(10) NOT NULL CHECK (detected_by IN ('RULE','MODEL','LLM','OPERATOR')),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX case_safety_flag_case_idx ON case_safety_flag (case_id);
+
+-- LLM 호출 메타만. 프롬프트·응답 원문 컬럼 없음. 30일 후 삭제 (run_cases_housekeeping)
+CREATE TABLE llm_run (
+  id             BIGSERIAL   PRIMARY KEY,
+  case_id        BIGINT      NOT NULL REFERENCES relation_case(id) ON DELETE CASCADE,
+  purpose        VARCHAR(30) NOT NULL,        -- QUESTION, EXTRACT, ANALYZE, VERDICT, SAFETY, SUMMARY, COACHING ...
+  model_name     VARCHAR(60) NOT NULL,
+  prompt_version VARCHAR(20) NOT NULL,
+  input_tokens   INT         NOT NULL DEFAULT 0 CHECK (input_tokens >= 0),
+  output_tokens  INT         NOT NULL DEFAULT 0 CHECK (output_tokens >= 0),
+  status         VARCHAR(15) NOT NULL CHECK (status IN ('OK','SCHEMA_ERROR','TIMEOUT','ERROR')),
+  latency_ms     INT         CHECK (latency_ms >= 0),
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX llm_run_case_idx ON llm_run (case_id);
+CREATE INDEX llm_run_created_idx ON llm_run (created_at);
+
+-- 판정: SCORED = 책임 비율(합 100) + 쓰레기 지수(본인만), DEFERRED = 판단 보류. 한계는 항상
+CREATE TABLE case_verdict (
+  case_id          BIGINT      PRIMARY KEY REFERENCES relation_case(id) ON DELETE CASCADE,
+  result           VARCHAR(10) NOT NULL CHECK (result IN ('SCORED','DEFERRED')),
+  responsibility_a SMALLINT,
+  responsibility_b SMALLINT,
+  trash_a          SMALLINT,
+  trash_b          SMALLINT,
+  grounds          JSONB       NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(grounds) = 'array'),  -- 근거 (확인된 진술 / 추정 구분)
+  limits           TEXT        NOT NULL CHECK (btrim(limits) <> ''),                          -- 판단 한계 (항상)
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (
+    (result = 'SCORED'
+       AND responsibility_a BETWEEN 0 AND 100 AND responsibility_b BETWEEN 0 AND 100
+       AND responsibility_a + responsibility_b = 100
+       AND trash_a BETWEEN 0 AND 100 AND trash_b BETWEEN 0 AND 100)
+    OR (result = 'DEFERRED'
+       AND responsibility_a IS NULL AND responsibility_b IS NULL AND trash_a IS NULL AND trash_b IS NULL)
+  )
+);
+
+CREATE TABLE case_analysis (                             -- 캐릭터별 분석
+  case_id      BIGINT      NOT NULL REFERENCES relation_case(id) ON DELETE CASCADE,
+  persona_code VARCHAR(20) NOT NULL REFERENCES persona(code),
+  body         JSONB       NOT NULL,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (case_id, persona_code)
+);
+
+-- ========== 공개·투표 ==========
+-- 상태: DRAFT(요약 초안·작성자 수정) → PENDING(운영자 검수 대기) → PUBLISHED | REJECTED, 작성자 철회·위험 감지 = WITHDRAWN
+CREATE TABLE public_case (
+  id              BIGSERIAL   PRIMARY KEY,
+  case_id         BIGINT      NOT NULL UNIQUE REFERENCES relation_case(id) ON DELETE CASCADE,
+  summary         VARCHAR(2000) NOT NULL,                -- 비식별 요약 (A/B, 캠퍼스·반·날짜·장소·연락처·SNS 제거)
+  content_version INT         NOT NULL DEFAULT 1,        -- 요약이 바뀔 때마다 +1 → moderation_result(PUBLIC_CASE) 재검증
+  consented_at    TIMESTAMPTZ,                           -- 이 사연 공개에 대한 작성자의 명시적 동의 시각. 서비스가 공개 신청 때 채운다 (초안 생성 시 NULL)
+  status          VARCHAR(10) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','PENDING','PUBLISHED','REJECTED','WITHDRAWN')),
+  reviewed_by     UUID,                                  -- 운영자 (공개에 필수)
+  reviewed_version INT,                                  -- 운영자가 검수한 content_version (공개하려면 현재 버전과 같아야 함)
+  reviewed_at     TIMESTAMPTZ,
+  published_at    TIMESTAMPTZ,
+  vote_closes_at  TIMESTAMPTZ,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX public_case_feed_idx ON public_case (published_at DESC) WHERE status = 'PUBLISHED';
+
+CREATE TABLE case_vote (
+  public_case_id BIGINT      NOT NULL REFERENCES public_case(id) ON DELETE CASCADE,
+  voter_id       UUID        NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  choice         VARCHAR(10) NOT NULL CHECK (choice IN ('A_MORE','B_MORE','BOTH','UNSURE')),
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (public_case_id, voter_id)                 -- 1인 1사연 1회
+);
+
+-- ========== 코칭 ==========
+-- 문제 행동 템플릿. 기획서는 '8종'이라 쓰지만 나열된 항목이 9개라서 9개를 모두 둔다 (확정 전까지)
+CREATE TABLE coaching_template (
+  behavior       VARCHAR(30) PRIMARY KEY,
+  label          VARCHAR(30) NOT NULL UNIQUE,
+  steps          JSONB       NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(steps) = 'array'),  -- 검수된 과제 문장 배열
+  status         VARCHAR(10) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','APPROVED')),
+  batch_id       BIGINT REFERENCES content_batch(id) ON DELETE SET NULL,   -- COACHING_TEMPLATE 배치
+  reviewed_by    UUID,
+  reviewed_at    TIMESTAMPTZ,
+  sort_order     SMALLINT    NOT NULL DEFAULT 0
+);
+INSERT INTO coaching_template (behavior, label, sort_order) VALUES
+  ('GHOSTING',            '잠수',             1),
+  ('JEALOUSY',            '과도한 질투',      2),
+  ('LYING',               '반복 거짓말',      3),
+  ('BLAME_AVOIDANCE',     '책임 회피',        4),
+  ('AGGRESSIVE_COMM',     '공격적 의사소통',  5),
+  ('OBSESSION',           '집착',             6),
+  ('CONTROL',             '통제',             7),
+  ('EMOTIONAL_AVOIDANCE', '감정 회피',        8),
+  ('PROMISE_BREAKING',    '약속 위반',        9);
+
+CREATE TABLE coaching_plan (                             -- 본인 행동 개선용 자발적 과제
+  id          BIGSERIAL   PRIMARY KEY,
+  case_id     BIGINT      NOT NULL REFERENCES relation_case(id) ON DELETE CASCADE,
+  user_id     UUID        NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  behavior    VARCHAR(30) NOT NULL REFERENCES coaching_template(behavior),
+  status      VARCHAR(10) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','DONE','DROPPED')),
+  personalized_note VARCHAR(500),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (case_id, behavior)
+);
+CREATE INDEX coaching_plan_user_idx ON coaching_plan (user_id);
+
+CREATE TABLE coaching_check (                            -- 체크리스트: 비공개 (본인만)
+  plan_id     BIGINT      NOT NULL REFERENCES coaching_plan(id) ON DELETE CASCADE,
+  step_idx    SMALLINT    NOT NULL CHECK (step_idx >= 0),
+  step_text   VARCHAR(300) NOT NULL,
+  done_at     TIMESTAMPTZ,
+  PRIMARY KEY (plan_id, step_idx)
+);
+
+-- ========== 커플 연동 (P1) ==========
+CREATE TABLE couple_link (
+  id           BIGSERIAL   PRIMARY KEY,
+  user_a       UUID        NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,   -- 신청자
+  user_b       UUID        NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  status       VARCHAR(10) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','ACTIVE','ENDED','DECLINED')),
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  responded_at TIMESTAMPTZ,
+  ended_at     TIMESTAMPTZ,
+  CHECK (user_a <> user_b)
+);
+-- 같은 두 사람의 진행 중 링크는 방향과 무관하게 하나
+CREATE UNIQUE INDEX couple_link_live_uq ON couple_link (LEAST(user_a, user_b), GREATEST(user_a, user_b))
+  WHERE status IN ('PENDING','ACTIVE');
+CREATE INDEX couple_link_b_idx ON couple_link (user_b);
+
+CREATE TABLE couple_share (                              -- 공유 항목별 승인
+  id          BIGSERIAL   PRIMARY KEY,
+  link_id     BIGINT      NOT NULL REFERENCES couple_link(id) ON DELETE CASCADE,
+  owner_id    UUID        NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  case_id     BIGINT      NOT NULL REFERENCES relation_case(id) ON DELETE CASCADE,
+  item        VARCHAR(10) NOT NULL CHECK (item IN ('VERDICT','ANALYSIS','COACHING')),
+  status      VARCHAR(10) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','APPROVED','REJECTED')),
+  decided_at  TIMESTAMPTZ,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (link_id, case_id, item)
+);
+
+CREATE TABLE couple_answer (                             -- 커플 질문. 둘 다 답하기 전 상대 답은 비공개 (서비스 계층)
+  id            BIGSERIAL   PRIMARY KEY,
+  link_id       BIGINT      NOT NULL REFERENCES couple_link(id) ON DELETE CASCADE,
+  user_id       UUID        NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  question_code VARCHAR(30) NOT NULL,
+  body          VARCHAR(1000) NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (link_id, question_code, user_id)
+);
+
+-- ========== 공통 도우미 ==========
+-- 부모 사연 행을 잠그고 돌려준다. 자식 쓰기 가드는 모두 이걸로 먼저 잠근 뒤 상태를 본다.
+--   p_write = FALSE → FOR SHARE (자식끼리는 동시에 가능, 안전 전환의 UPDATE 와는 서로 기다린다)
+--   p_write = TRUE  → FOR UPDATE (질문 순번처럼 사연 단위로 줄 세울 때, 안전 전환)
+-- 없는 사연이면 id 가 NULL 인 행이 온다.
+CREATE FUNCTION case_row_lock(p_case BIGINT, p_write BOOLEAN DEFAULT FALSE) RETURNS relation_case
+  LANGUAGE plpgsql AS $$
+DECLARE c relation_case%ROWTYPE;
+BEGIN
+  IF p_write THEN
+    SELECT * INTO c FROM relation_case WHERE id = p_case FOR UPDATE;
+  ELSE
+    SELECT * INTO c FROM relation_case WHERE id = p_case FOR SHARE;
+  END IF;
+  RETURN c;
+END $$;
+
+-- 부모 키 불변: UPDATE 로 자식 행을 다른 사연·사용자로 옮기지 못하게 한다.
+--   트리거 인자 = 바뀌면 안 되는 컬럼 이름들. 이름 앞에 aa_ 를 붙여 다른 가드보다 먼저 돌게 한다 (트리거는 이름순)
+CREATE FUNCTION case_key_immutable() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE col TEXT; o JSONB := to_jsonb(OLD); n JSONB := to_jsonb(NEW);
+BEGIN
+  FOREACH col IN ARRAY TG_ARGV LOOP
+    IF o -> col IS DISTINCT FROM n -> col THEN
+      RAISE EXCEPTION 'CASE_IMMUTABLE_FIELD' USING ERRCODE = 'check_violation';
+    END IF;
+  END LOOP;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER aa_relation_case_immutable_trg BEFORE UPDATE ON relation_case
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('author_id', 'created_at');
+CREATE TRIGGER aa_case_statement_immutable_trg BEFORE UPDATE ON case_statement
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('case_id', 'side');
+CREATE TRIGGER aa_case_participant_immutable_trg BEFORE UPDATE ON case_participant
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('case_id', 'user_id');
+CREATE TRIGGER aa_case_turn_immutable_trg BEFORE UPDATE ON case_turn
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('case_id', 'seq');
+CREATE TRIGGER aa_case_extraction_immutable_trg BEFORE UPDATE ON case_extraction
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('case_id');
+CREATE TRIGGER aa_case_safety_flag_immutable_trg BEFORE UPDATE ON case_safety_flag
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('case_id');
+CREATE TRIGGER aa_case_verdict_immutable_trg BEFORE UPDATE ON case_verdict
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('case_id');
+CREATE TRIGGER aa_case_analysis_immutable_trg BEFORE UPDATE ON case_analysis
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('case_id', 'persona_code');
+CREATE TRIGGER aa_public_case_immutable_trg BEFORE UPDATE ON public_case
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('case_id');
+CREATE TRIGGER aa_case_vote_immutable_trg BEFORE UPDATE ON case_vote
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('public_case_id', 'voter_id');
+CREATE TRIGGER aa_coaching_plan_immutable_trg BEFORE UPDATE ON coaching_plan
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('case_id', 'user_id');
+CREATE TRIGGER aa_coaching_check_immutable_trg BEFORE UPDATE ON coaching_check
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('plan_id');
+CREATE TRIGGER aa_llm_run_immutable_trg BEFORE UPDATE ON llm_run
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('case_id');
+
+-- ========== 상태 머신 ==========
+-- 전이 표 (diagrams/state-case). 서비스 CaseStateMachine 과 같아야 한다.
+--   RECEIVED→QUESTIONING|READY|FAILED, QUESTIONING→QUESTIONING|READY|DEFERRED|FAILED*, READY→ANALYZING,
+--   ANALYZING→COMPLETED|DEFERRED|FAILED, FAILED→READY|QUESTIONING*, 어느 상태(SAFETY_REDIRECT 제외)에서든 →SAFETY_REDIRECT.
+--   SAFETY_REDIRECT 는 끝. COMPLETED·DEFERRED 는 안전 전환 외에는 끝.
+--   * = 다이어그램에 없는 의도적 추가: 질문 생성이 2회 재시도 후 실패하면 FAILED (F3-03), 재시도하면 질문 단계로 복귀
+CREATE FUNCTION case_transition_allowed(p_from TEXT, p_to TEXT) RETURNS BOOLEAN
+  LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE
+    WHEN p_from = 'SAFETY_REDIRECT' THEN FALSE
+    WHEN p_to = 'SAFETY_REDIRECT' THEN p_from IN ('RECEIVED','QUESTIONING','READY','ANALYZING','COMPLETED','DEFERRED','FAILED')
+    WHEN p_from = 'RECEIVED'    THEN p_to IN ('QUESTIONING','READY','FAILED')
+    WHEN p_from = 'QUESTIONING' THEN p_to IN ('QUESTIONING','READY','DEFERRED','FAILED')
+    WHEN p_from = 'READY'       THEN p_to = 'ANALYZING'
+    WHEN p_from = 'ANALYZING'   THEN p_to IN ('COMPLETED','DEFERRED','FAILED')
+    WHEN p_from = 'FAILED'      THEN p_to IN ('READY','QUESTIONING')
+    ELSE FALSE
+  END
+$$;
+
+-- 전이 가드. ANALYZING→COMPLETED 는 판정(case_verdict, SCORED 든 DEFERRED 든)이 있어야 하고,
+-- ANALYZING→DEFERRED 는 판정 result 가 DEFERRED 여야 한다 (CASE_NOT_READY). 4개 분석 완료 여부는 서비스 계층.
+CREATE FUNCTION relation_case_transition() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.updated_at := now();
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    IF NOT case_transition_allowed(OLD.status, NEW.status) THEN
+      RAISE EXCEPTION 'CASE_BAD_TRANSITION' USING ERRCODE = 'check_violation';
+    END IF;
+    IF OLD.status = 'ANALYZING' AND NEW.status = 'COMPLETED'
+       AND NOT EXISTS (SELECT 1 FROM case_verdict WHERE case_id = NEW.id) THEN
+      RAISE EXCEPTION 'CASE_NOT_READY' USING ERRCODE = 'check_violation';
+    END IF;
+    IF OLD.status = 'ANALYZING' AND NEW.status = 'DEFERRED'
+       AND NOT EXISTS (SELECT 1 FROM case_verdict WHERE case_id = NEW.id AND result = 'DEFERRED') THEN
+      RAISE EXCEPTION 'CASE_NOT_READY' USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER relation_case_transition_trg BEFORE UPDATE ON relation_case
+  FOR EACH ROW EXECUTE FUNCTION relation_case_transition();
+
+-- 접수 규칙: 제재 없음 / AI 처리 동의 / 하루 한도 / 항상 RECEIVED 로 시작 / created_at 은 서버 시각 고정
+--   하루 한도 = case_daily_count 카운터 (user, Asia/Seoul 날짜). 같은 행을 UPSERT 하므로 동시 접수도 줄 서고,
+--   사연을 지워도 카운터는 줄지 않으며, 접수가 실패하면 카운터 증가도 함께 롤백된다.
+CREATE FUNCTION relation_case_insert_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE cnt INT;
+BEGIN
+  IF NOT user_can_use(NEW.author_id, 'CASE') THEN
+    RAISE EXCEPTION 'SANCTIONED' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NOT has_consent(NEW.author_id, 'CASE_AI_PROCESSING') THEN
+    RAISE EXCEPTION 'CONSENT_REQUIRED' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.status <> 'RECEIVED' OR NEW.question_count <> 0 OR NEW.tokens_used <> 0 THEN
+    RAISE EXCEPTION 'CASE_BAD_TRANSITION' USING ERRCODE = 'check_violation';
+  END IF;
+  NEW.created_at := now();                  -- 과거 시각을 넣어 한도를 피하지 못하게
+  NEW.updated_at := now();
+  INSERT INTO case_daily_count (user_id, day, n)
+  VALUES (NEW.author_id, (now() AT TIME ZONE 'Asia/Seoul')::DATE, 1)
+  ON CONFLICT (user_id, day) DO UPDATE SET n = case_daily_count.n + 1
+  RETURNING n INTO cnt;
+  IF cnt > case_config_int('CASE_DAILY_LIMIT', 2) THEN
+    RAISE EXCEPTION 'CASE_LIMIT' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER relation_case_insert_guard_trg BEFORE INSERT ON relation_case
+  FOR EACH ROW EXECUTE FUNCTION relation_case_insert_guard();
+
+-- 안전 전환된 사연에는 분석을 더 쓸 수 없다 (부모 행을 먼저 잠근다)
+CREATE FUNCTION case_safety_lock_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE c relation_case;
+BEGIN
+  c := case_row_lock(NEW.case_id);
+  IF c.status = 'SAFETY_REDIRECT' THEN
+    RAISE EXCEPTION 'CASE_SAFETY_LOCKED' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER case_analysis_lock_trg BEFORE INSERT OR UPDATE ON case_analysis
+  FOR EACH ROW EXECUTE FUNCTION case_safety_lock_guard();
+
+-- ========== 추가 질문 ==========
+-- 상한은 CHECK(seq 1~7, question_count ≤ 7) + 설정값(CASE_MAX_QUESTIONS, 7보다 낮출 때만 의미).
+-- 사연 행을 FOR UPDATE 로 잠가 질문 추가를 사연 단위로 줄 세운다. 새 질문은 직전 질문에 답(또는 '모름')이 있어야만 가능.
+-- 답변(UPDATE)도 안전 전환 뒤에는 막는다.
+CREATE FUNCTION case_turn_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE c relation_case; prev case_turn%ROWTYPE;
+BEGIN
+  c := case_row_lock(NEW.case_id, TG_OP = 'INSERT');
+  IF c.status = 'SAFETY_REDIRECT' THEN
+    RAISE EXCEPTION 'CASE_SAFETY_LOCKED' USING ERRCODE = 'check_violation';
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF (SELECT count(*) FROM case_turn WHERE case_id = NEW.case_id) >= case_config_int('CASE_MAX_QUESTIONS', 7) THEN
+      RAISE EXCEPTION 'CASE_QUESTION_LIMIT' USING ERRCODE = 'check_violation';
+    END IF;
+    SELECT * INTO prev FROM case_turn WHERE case_id = NEW.case_id ORDER BY seq DESC LIMIT 1;
+    IF FOUND AND prev.answer IS NULL AND NOT prev.answer_unknown THEN
+      RAISE EXCEPTION 'CASE_QUESTION_PENDING' USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER case_turn_guard_trg BEFORE INSERT OR UPDATE ON case_turn
+  FOR EACH ROW EXECUTE FUNCTION case_turn_guard();
+
+CREATE FUNCTION case_turn_count() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE cid BIGINT := COALESCE(NEW.case_id, OLD.case_id);
+BEGIN
+  UPDATE relation_case SET question_count = (SELECT count(*) FROM case_turn WHERE case_id = cid)
+   WHERE id = cid;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER case_turn_count_trg AFTER INSERT OR DELETE ON case_turn
+  FOR EACH ROW EXECUTE FUNCTION case_turn_count();
+
+-- ========== 안전 전환 ==========
+-- (1) 플래그가 들어오면 사연 행을 FOR UPDATE 로 잠그고 상태를 SAFETY_REDIRECT 로 바꾼다.
+--     SELF_HARM 은 운영자 즉시 확인용 job(kind = CASE_SAFETY_ALERT)을 만든다 (잠금 아래에서 사연당 첫 SELF_HARM 만).
+--     payload 에는 사연 번호와 종류만 (내용 없음). notification 은 사용자용이라 쓰지 않는다.
+-- (2) 어떤 경로로든(플래그·서비스·운영자 UPDATE) 상태가 SAFETY_REDIRECT 로 들어가면 AFTER UPDATE 트리거가
+--     판정·분석·코칭(체크는 CASCADE)을 지우고 공개 사연을 WITHDRAWN 으로 내린다.
+CREATE FUNCTION case_safety_redirect() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE c relation_case;
+BEGIN
+  c := case_row_lock(NEW.case_id, TRUE);
+  IF c.id IS NULL THEN RETURN NULL; END IF;
+  IF c.status <> 'SAFETY_REDIRECT' THEN
+    UPDATE relation_case SET status = 'SAFETY_REDIRECT' WHERE id = NEW.case_id;
+  END IF;
+  IF NEW.kind = 'SELF_HARM'
+     AND NOT EXISTS (SELECT 1 FROM case_safety_flag WHERE case_id = NEW.case_id AND kind = 'SELF_HARM' AND id < NEW.id) THEN
+    INSERT INTO job (kind, payload) VALUES ('CASE_SAFETY_ALERT',
+      jsonb_build_object('case_id', NEW.case_id, 'kind', NEW.kind, 'flag_id', NEW.id));
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER case_safety_redirect_trg AFTER INSERT ON case_safety_flag
+  FOR EACH ROW EXECUTE FUNCTION case_safety_redirect();
+
+CREATE FUNCTION case_safety_cleanup() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  DELETE FROM case_verdict  WHERE case_id = NEW.id;
+  DELETE FROM case_analysis WHERE case_id = NEW.id;
+  DELETE FROM coaching_plan WHERE case_id = NEW.id;
+  UPDATE public_case SET status = 'WITHDRAWN' WHERE case_id = NEW.id AND status <> 'WITHDRAWN';
+  RETURN NULL;
+END $$;
+CREATE TRIGGER relation_case_safety_cleanup_trg AFTER UPDATE OF status ON relation_case
+  FOR EACH ROW WHEN (NEW.status = 'SAFETY_REDIRECT' AND OLD.status <> 'SAFETY_REDIRECT')
+  EXECUTE FUNCTION case_safety_cleanup();
+
+-- ========== 판정 ==========
+CREATE FUNCTION case_verdict_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE c relation_case;
+BEGIN
+  c := case_row_lock(NEW.case_id);
+  IF c.status = 'SAFETY_REDIRECT' THEN
+    RAISE EXCEPTION 'CASE_SAFETY_LOCKED' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.limits IS NULL OR btrim(NEW.limits) = '' THEN
+    RAISE EXCEPTION 'CASE_VERDICT_INVALID' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.result = 'SCORED' THEN
+    IF NEW.responsibility_a IS NULL OR NEW.responsibility_b IS NULL OR NEW.trash_a IS NULL OR NEW.trash_b IS NULL
+       OR NEW.responsibility_a + NEW.responsibility_b <> 100
+       OR NEW.responsibility_a NOT BETWEEN 0 AND 100 OR NEW.responsibility_b NOT BETWEEN 0 AND 100
+       OR NEW.trash_a NOT BETWEEN 0 AND 100 OR NEW.trash_b NOT BETWEEN 0 AND 100 THEN
+      RAISE EXCEPTION 'CASE_VERDICT_INVALID' USING ERRCODE = 'check_violation';
+    END IF;
+  ELSIF NEW.result = 'DEFERRED' THEN
+    IF NEW.responsibility_a IS NOT NULL OR NEW.responsibility_b IS NOT NULL OR NEW.trash_a IS NOT NULL OR NEW.trash_b IS NOT NULL THEN
+      RAISE EXCEPTION 'CASE_VERDICT_INVALID' USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER case_verdict_guard_trg BEFORE INSERT OR UPDATE ON case_verdict
+  FOR EACH ROW EXECUTE FUNCTION case_verdict_guard();
+
+-- ========== 코칭 ==========
+-- 작성자 본인 사연에만 / 안전 전환 사연 불가 / 검수 끝난(APPROVED, steps 비어 있지 않음) 템플릿만
+CREATE FUNCTION coaching_plan_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE c relation_case; t coaching_template%ROWTYPE;
+BEGIN
+  c := case_row_lock(NEW.case_id);
+  IF c.id IS NULL OR c.author_id <> NEW.user_id THEN     -- 남의 사연은 없는 것처럼
+    RAISE EXCEPTION 'CONTENT_NOT_FOUND' USING ERRCODE = 'no_data_found';
+  END IF;
+  IF c.status = 'SAFETY_REDIRECT' THEN
+    RAISE EXCEPTION 'CASE_SAFETY_LOCKED' USING ERRCODE = 'check_violation';
+  END IF;
+  SELECT * INTO t FROM coaching_template WHERE behavior = NEW.behavior;
+  IF NOT FOUND OR t.status <> 'APPROVED' OR jsonb_array_length(t.steps) = 0 THEN
+    RAISE EXCEPTION 'COACHING_TEMPLATE_NOT_READY' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER coaching_plan_guard_trg BEFORE INSERT OR UPDATE OF case_id, user_id, behavior ON coaching_plan
+  FOR EACH ROW EXECUTE FUNCTION coaching_plan_guard();
+
+-- ========== 공개 ==========
+-- 요약이 바뀌면: 투표가 하나라도 있으면 거부(CASE_VOTE_LOCKED), 아니면 version +1, 검수 기록을 지우고 DRAFT 로 되돌린다
+--   (철회 상태는 유지). content_version 은 이 경로로만 바뀐다 (직접 변경 CASE_IMMUTABLE_FIELD).
+-- WITHDRAWN 이 되면 동의·검수 기록을 모두 지운다 → 다시 올리려면 새로 동의(consented_at)하고 새로 검수받아야 한다.
+-- PENDING·PUBLISHED 인 동안은 모든 쓰기에서 consented_at NOT NULL + 작성자의 CASE_PUBLIC 동의가 살아 있어야 한다 (CONSENT_REQUIRED).
+-- PUBLISHED 로 가려면 PENDING 에서만, 그리고 다음을 모두 만족:
+--   안전 전환 아님 → 사연이 COMPLETED|DEFERRED → 운영자 검수(reviewed_by 가 MODERATOR/ADMIN, 작성자 본인 아님,
+--   reviewed_version = content_version) → 현재 version 의 moderation_result(PUBLIC_CASE) 가 ALLOW(또는 관리자 최종 ALLOW)
+CREATE FUNCTION public_case_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE c relation_case;
+BEGIN
+  c := case_row_lock(NEW.case_id);
+  IF c.id IS NULL THEN
+    RAISE EXCEPTION 'CONTENT_NOT_FOUND' USING ERRCODE = 'no_data_found';
+  END IF;
+  IF c.status = 'SAFETY_REDIRECT' AND NEW.status <> 'WITHDRAWN' THEN
+    RAISE EXCEPTION 'CASE_SAFETY_LOCKED' USING ERRCODE = 'check_violation';
+  END IF;
+  NEW.updated_at := now();
+
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.summary IS DISTINCT FROM OLD.summary THEN
+      IF EXISTS (SELECT 1 FROM case_vote WHERE public_case_id = NEW.id) THEN
+        RAISE EXCEPTION 'CASE_VOTE_LOCKED' USING ERRCODE = 'check_violation';
+      END IF;
+      NEW.content_version := OLD.content_version + 1;
+      NEW.reviewed_by := NULL; NEW.reviewed_version := NULL; NEW.reviewed_at := NULL; NEW.published_at := NULL;
+      IF NEW.status <> 'WITHDRAWN' THEN NEW.status := 'DRAFT'; END IF;
+      RETURN NEW;
+    END IF;
+    IF NEW.content_version IS DISTINCT FROM OLD.content_version THEN
+      RAISE EXCEPTION 'CASE_IMMUTABLE_FIELD' USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.status = 'WITHDRAWN' AND OLD.status <> 'WITHDRAWN' THEN
+      NEW.consented_at := NULL;
+      NEW.reviewed_by := NULL; NEW.reviewed_version := NULL; NEW.reviewed_at := NULL; NEW.published_at := NULL;
+      RETURN NEW;
+    END IF;
+  END IF;
+
+  IF NEW.status IN ('PENDING','PUBLISHED') THEN                  -- 전이할 때만이 아니라 PENDING·PUBLISHED 인 동안 모든 쓰기에서 다시 확인
+    IF NEW.consented_at IS NULL OR NOT has_consent(c.author_id, 'CASE_PUBLIC') THEN
+      RAISE EXCEPTION 'CONSENT_REQUIRED' USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+
+  IF NEW.status = 'PUBLISHED' THEN                               -- 공개 불변식: PUBLISHED 인 동안 모든 INSERT/UPDATE 에서 확인
+    IF TG_OP = 'INSERT' OR OLD.status NOT IN ('PENDING','PUBLISHED') THEN
+      RAISE EXCEPTION 'CASE_REVIEW_REQUIRED' USING ERRCODE = 'check_violation';
+    END IF;
+    IF c.status NOT IN ('COMPLETED','DEFERRED') THEN
+      RAISE EXCEPTION 'CASE_NOT_READY' USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.reviewed_by IS NULL OR NEW.reviewed_by = c.author_id
+       OR NEW.reviewed_version IS DISTINCT FROM NEW.content_version
+       OR NOT EXISTS (SELECT 1 FROM app_user WHERE id = NEW.reviewed_by AND role IN ('MODERATOR','ADMIN')) THEN
+      RAISE EXCEPTION 'CASE_REVIEW_REQUIRED' USING ERRCODE = 'check_violation';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM moderation_result m
+                    WHERE m.content_type = 'PUBLIC_CASE' AND m.content_id = NEW.id::TEXT
+                      AND m.content_version = NEW.content_version
+                      AND COALESCE(m.final_decision, CASE WHEN m.decision = 'ALLOW' THEN 'ALLOW' END) = 'ALLOW') THEN
+      RAISE EXCEPTION 'MODERATION_REQUIRED' USING ERRCODE = 'check_violation';
+    END IF;
+    IF TG_OP = 'INSERT' OR OLD.status <> 'PUBLISHED' THEN        -- 공개 시각·마감은 PUBLISHED 로 들어갈 때 한 번만 정한다
+      NEW.reviewed_at := COALESCE(NEW.reviewed_at, now());
+      NEW.published_at := now();
+      NEW.vote_closes_at := COALESCE(NEW.vote_closes_at, now() + make_interval(days => case_config_int('CASE_VOTE_DAYS', 7)));
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER public_case_guard_trg BEFORE INSERT OR UPDATE ON public_case
+  FOR EACH ROW EXECUTE FUNCTION public_case_guard();
+
+-- ========== 투표 ==========
+-- public_case 행을 FOR SHARE 로 잠가 철회·마감 UPDATE 와 줄 세운다.
+-- 작성자·당사자(양측 진술 참여자) 불가 / 공개 중이고 마감 전 / 차단 관계면 없는 사연처럼(CONTENT_NOT_FOUND) / 제재 중이면 SANCTIONED
+-- 투표는 바꿀 수 없다(UPDATE 금지)
+CREATE FUNCTION case_vote_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE p public_case%ROWTYPE; author UUID;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    RAISE EXCEPTION 'CASE_VOTE_LOCKED' USING ERRCODE = 'check_violation';
+  END IF;
+  SELECT * INTO p FROM public_case WHERE id = NEW.public_case_id FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'CASE_VOTE_CLOSED' USING ERRCODE = 'check_violation';
+  END IF;
+  SELECT author_id INTO author FROM relation_case WHERE id = p.case_id;
+  IF NEW.voter_id = author
+     OR EXISTS (SELECT 1 FROM case_participant WHERE case_id = p.case_id AND user_id = NEW.voter_id) THEN
+    RAISE EXCEPTION 'CASE_VOTE_SELF' USING ERRCODE = 'check_violation';
+  END IF;
+  IF is_blocked_between(NEW.voter_id, author) THEN
+    RAISE EXCEPTION 'CONTENT_NOT_FOUND' USING ERRCODE = 'no_data_found';
+  END IF;
+  IF NOT user_can_use(NEW.voter_id, 'CASE') THEN
+    RAISE EXCEPTION 'SANCTIONED' USING ERRCODE = 'check_violation';
+  END IF;
+  IF p.status <> 'PUBLISHED' OR (p.vote_closes_at IS NOT NULL AND p.vote_closes_at <= now()) THEN
+    RAISE EXCEPTION 'CASE_VOTE_CLOSED' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER case_vote_guard_trg BEFORE INSERT OR UPDATE ON case_vote
+  FOR EACH ROW EXECUTE FUNCTION case_vote_guard();
+
+-- 결과: 표본이 CASE_VOTE_MIN_SAMPLE(기본 10) 미만이면 visible = FALSE 이고 개수·비율은 NULL (총 참여 수만 알려 준다)
+CREATE FUNCTION case_vote_result(p_public_case BIGINT)
+  RETURNS TABLE (visible BOOLEAN, total INT, a_more INT, b_more INT, both_cnt INT, unsure INT,
+                 a_more_pct NUMERIC, b_more_pct NUMERIC, both_pct NUMERIC, unsure_pct NUMERIC)
+  LANGUAGE sql STABLE AS $$
+  WITH c AS (
+    SELECT count(*)::INT AS n,
+           (count(*) FILTER (WHERE choice = 'A_MORE'))::INT AS a,
+           (count(*) FILTER (WHERE choice = 'B_MORE'))::INT AS b,
+           (count(*) FILTER (WHERE choice = 'BOTH'))::INT   AS bo,
+           (count(*) FILTER (WHERE choice = 'UNSURE'))::INT AS u
+      FROM case_vote WHERE public_case_id = p_public_case
+  ), m AS (SELECT c.*, (c.n >= case_config_int('CASE_VOTE_MIN_SAMPLE', 10)) AS ok FROM c)
+  SELECT ok, n,
+         CASE WHEN ok THEN a END, CASE WHEN ok THEN b END, CASE WHEN ok THEN bo END, CASE WHEN ok THEN u END,
+         CASE WHEN ok THEN round(100.0 * a  / n, 1) END, CASE WHEN ok THEN round(100.0 * b / n, 1) END,
+         CASE WHEN ok THEN round(100.0 * bo / n, 1) END, CASE WHEN ok THEN round(100.0 * u / n, 1) END
+    FROM m
+$$;
+
+-- ========== 커플 연동 해제 ==========
+-- ENDED 로 바뀌면 공유 정보·커플 질문 답을 모두 지운다 (해제 시 공유 정보 파기)
+CREATE FUNCTION couple_link_end() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.status = 'ENDED' AND OLD.status IS DISTINCT FROM 'ENDED' THEN
+    DELETE FROM couple_share  WHERE link_id = NEW.id;
+    DELETE FROM couple_answer WHERE link_id = NEW.id;
+    NEW.ended_at := COALESCE(NEW.ended_at, now());
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER couple_link_end_trg BEFORE UPDATE OF status ON couple_link
+  FOR EACH ROW EXECUTE FUNCTION couple_link_end();
+
+-- ========== 정리 ==========
+-- 사연·판정·분석·코칭은 작성자가 지우지 않는 한 영구 보관 → 여기서 지우지 않는다. LLM 호출 메타만 30일.
+CREATE FUNCTION run_cases_housekeeping(p_now TIMESTAMPTZ DEFAULT now())
+  RETURNS TABLE (item TEXT, affected INT)
+  LANGUAGE plpgsql AS $$
+DECLARE n INT;
+BEGIN
+  DELETE FROM llm_run WHERE created_at < p_now - INTERVAL '30 days';
+  GET DIAGNOSTICS n = ROW_COUNT; item := 'llm_run'; affected := n; RETURN NEXT;
+
+  DELETE FROM case_daily_count WHERE day < (p_now AT TIME ZONE 'Asia/Seoul')::DATE - 2;   -- 한도 카운터는 당일만 의미가 있다
+  GET DIAGNOSTICS n = ROW_COUNT; item := 'case_daily_count'; affected := n; RETURN NEXT;
+END $$;
+
+-- ========== U5 추가 (T3-06·07·09 검수 반영) ==========
+-- 이 구역은 마이그레이션 0003 이 따로 적용한다 (0001 은 이 표식 앞까지만 읽는다). 맨 끝에 둔다.
+--  * relation_case.run_gen: 재시도(FAILED→READY|QUESTIONING)마다 +1. job payload 의 gen 과 다르면 낡은 job 이라 아무것도 안 한다
+--  * case_step_claim: 모델을 부르기 전에 '이 일(사연·gen·단계·단위)'을 한 번만 맡는다. 중복 job 은 모델을 다시 부르지 않는다.
+--    원장(별도 연결)에서 바로 커밋한다. 10분 넘게 남은 claim 은 죽은 job 으로 보고 다시 맡을 수 있다
+--  * question_end_reason: 추가 질문이 어떻게 끝났나. LIMIT/SKIPPED/DUPLICATE_TOPIC 인데 필요한 주제가 비면 서비스가 판정을 보류로 강제한다
+--  * fail_step/fail_code: FAILED 의 단계·이유 코드 (재시도 때 지운다). 사연 내용 없음
+--  * coaching_state/coaching_code: 코칭 진행 상태 (COMPLETED 가 될 때 PENDING)
+--  * case_verdict.areas/rubric_version: 평가 영역별 판단 가능 여부와 근거 번호 (영역 9개는 임시안, 확정 대기)
+ALTER TABLE relation_case
+  ADD COLUMN run_gen INT NOT NULL DEFAULT 0,
+  ADD COLUMN question_end_reason VARCHAR(20)
+    CHECK (question_end_reason IN ('DONE_BY_MODEL','LIMIT','SKIPPED','DUPLICATE_TOPIC')),
+  ADD COLUMN fail_step VARCHAR(12),
+  ADD COLUMN fail_code VARCHAR(40),
+  ADD COLUMN coaching_state VARCHAR(15)
+    CHECK (coaching_state IN ('PENDING','READY','NONE_APPROVED','FAILED')),
+  ADD COLUMN coaching_code VARCHAR(40),
+  ADD CONSTRAINT relation_case_fail_pair_check CHECK ((fail_step IS NULL) = (fail_code IS NULL));
+
+ALTER TABLE case_verdict
+  ADD COLUMN areas JSONB NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(areas) = 'array'),
+  ADD COLUMN rubric_version VARCHAR(20);
+
+CREATE TABLE case_step_claim (
+  case_id    BIGINT      NOT NULL REFERENCES relation_case(id) ON DELETE CASCADE,
+  gen        INT         NOT NULL,
+  step       VARCHAR(12) NOT NULL,
+  unit       VARCHAR(20) NOT NULL,          -- QUESTION 은 순번, PERSONA 는 캐릭터 코드, 나머지는 '0'
+  claimed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (case_id, gen, step, unit)
+);
+
+-- ========== U6 추가 (T3-08 모델 기반 안전 검사 · T3-10 공개·투표) ==========
+-- 이 구역은 마이그레이션 0004 가 따로 적용한다 (0001 은 U5 표식 앞까지, 0003 은 U5 표식부터 이 표식 앞까지만 읽는다). 맨 끝에 둔다.
+--  * relation_case.input_ver: 사용자 글이 새로 들어올 때마다 +1 (접수 = 1, 답변 = +1). 서비스가 올린다
+--  * relation_case.safety_ver: 모델 안전 검사(SAFETY_CHECK)가 '안전하다'고 확인한 마지막 input_ver. safety_ver <= input_ver
+--    '확인됨' = input_ver > 0 AND safety_ver = input_ver. (0 = 0 은 확인된 것이 아니다: U5 이전 사연·ORM 으로 만든 행은 확인 안 됨)
+--  * 이미 있는 사연: 진술이 있으면 input_ver = 1 (safety_ver 는 0 으로 두어 모델 검사를 다시 받게 한다)
+--  * 점수를 내는 단계(READY→ANALYZING, ANALYZING→COMPLETED|DEFERRED)는 '확인됨' 일 때만 (CASE_NOT_READY).
+--    = 모델 안전 검사를 거치지 않은 글로는 분석·판정이 DB 에서도 막힌다 (fail closed)
+--  * relation_case.public_summary_requests: 공개 요약 생성 요청 수. 서비스가 호출 전에 조건부 UPDATE 로 자리를 잡는다 (사연당 상한)
+ALTER TABLE relation_case
+  ADD COLUMN input_ver  INT NOT NULL DEFAULT 0 CHECK (input_ver >= 0),
+  ADD COLUMN safety_ver INT NOT NULL DEFAULT 0 CHECK (safety_ver >= 0),
+  ADD COLUMN public_summary_requests INT NOT NULL DEFAULT 0 CHECK (public_summary_requests >= 0),
+  ADD CONSTRAINT relation_case_safety_le_input_check CHECK (safety_ver <= input_ver);
+
+UPDATE relation_case SET input_ver = 1
+ WHERE input_ver = 0 AND EXISTS (SELECT 1 FROM case_statement s WHERE s.case_id = relation_case.id);
+
+CREATE OR REPLACE FUNCTION relation_case_transition() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.updated_at := now();
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    IF NOT case_transition_allowed(OLD.status, NEW.status) THEN
+      RAISE EXCEPTION 'CASE_BAD_TRANSITION' USING ERRCODE = 'check_violation';
+    END IF;
+    IF (OLD.status = 'READY' AND NEW.status = 'ANALYZING')
+       OR (OLD.status = 'ANALYZING' AND NEW.status IN ('COMPLETED','DEFERRED')) THEN
+      IF NEW.input_ver = 0 OR NEW.safety_ver <> NEW.input_ver THEN   -- 안전 검사 미확인(0=0 포함): 점수를 내지 않는다
+        RAISE EXCEPTION 'CASE_NOT_READY' USING ERRCODE = 'check_violation';
+      END IF;
+    END IF;
+    IF OLD.status = 'ANALYZING' AND NEW.status = 'COMPLETED'
+       AND NOT EXISTS (SELECT 1 FROM case_verdict WHERE case_id = NEW.id) THEN
+      RAISE EXCEPTION 'CASE_NOT_READY' USING ERRCODE = 'check_violation';
+    END IF;
+    IF OLD.status = 'ANALYZING' AND NEW.status = 'DEFERRED'
+       AND NOT EXISTS (SELECT 1 FROM case_verdict WHERE case_id = NEW.id AND result = 'DEFERRED') THEN
+      RAISE EXCEPTION 'CASE_NOT_READY' USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;

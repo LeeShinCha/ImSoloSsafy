@@ -1,0 +1,311 @@
+"""구현점 3 테이블 (sql/30_impl3.sql). 테이블·트리거·함수는 RunSQL이 만든다 → managed = False.
+
+다른 모듈의 models를 import하지 않는다는 팀 규칙에 따라 common.models 의 AppUser만 FK 대상으로 쓴다.
+"""
+
+from django.db import models
+
+from common.models import AppUser
+
+CASE_STATUSES = ("RECEIVED", "QUESTIONING", "READY", "ANALYZING", "COMPLETED", "DEFERRED", "FAILED", "SAFETY_REDIRECT")
+TOPICS = (
+    "PRIOR_AGREEMENT", "ACTUAL_BEHAVIOR", "REPETITION", "PARTNER_EXPLANATION",
+    "CONTEXT", "FACT_VS_INTERPRETATION", "RISK",
+)
+SAFETY_KINDS = ("VIOLENCE", "THREAT", "STALKING", "COERCION", "SELF_HARM", "MINOR", "SEXUAL_VIOLENCE")
+VOTE_CHOICES = ("A_MORE", "B_MORE", "BOTH", "UNSURE")
+
+
+class Persona(models.Model):
+    code = models.CharField(max_length=20, primary_key=True)
+    display_name = models.CharField(max_length=30, unique=True)
+    reference_note = models.CharField(max_length=200, null=True)  # 내부용. API에 내보내지 않는다
+    rubric = models.JSONField(default=dict)
+    prompt_version = models.CharField(max_length=20)
+    sort_order = models.SmallIntegerField(default=0)
+
+    class Meta:
+        managed = False
+        db_table = "persona"
+        ordering = ["sort_order"]
+
+
+class RelationCase(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    author = models.ForeignKey(AppUser, on_delete=models.DO_NOTHING, related_name="+")
+    mode = models.CharField(max_length=5, default="SOLO")
+    title = models.CharField(max_length=100)
+    relationship_note = models.CharField(max_length=100, null=True)
+    status = models.CharField(max_length=15, default="RECEIVED")
+    question_count = models.SmallIntegerField(default=0)  # 트리거가 유지
+    token_budget = models.IntegerField(default=12000)
+    tokens_used = models.IntegerField(default=0)
+    run_gen = models.IntegerField(default=0)  # U5: 재시도마다 +1 (낡은 job 거르기)
+    question_end_reason = models.CharField(max_length=20, null=True)  # DONE_BY_MODEL | LIMIT | SKIPPED | DUPLICATE_TOPIC
+    fail_step = models.CharField(max_length=12, null=True)
+    fail_code = models.CharField(max_length=40, null=True)
+    coaching_state = models.CharField(max_length=15, null=True)  # PENDING | READY | NONE_APPROVED | FAILED
+    coaching_code = models.CharField(max_length=40, null=True)
+    input_ver = models.IntegerField(default=0)  # U6: 사용자 글이 새로 들어올 때마다 +1 (접수 1, 답변 +1)
+    public_summary_requests = models.IntegerField(default=0)  # U6: 공개 요약 생성 요청 수 (호출 전에 자리를 잡는다)
+    safety_ver = models.IntegerField(default=0)  # U6: 모델 안전 검사가 확인한 마지막 input_ver (<= input_ver)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = "relation_case"
+
+
+class CaseDailyCount(models.Model):  # 하루 접수 카운터. 트리거만 쓴다
+    pk = models.CompositePrimaryKey("user", "day")
+    user = models.ForeignKey(AppUser, on_delete=models.DO_NOTHING, related_name="+")
+    day = models.DateField()
+    n = models.IntegerField(default=0)
+
+    class Meta:
+        managed = False
+        db_table = "case_daily_count"
+
+
+class CaseStatement(models.Model):
+    pk = models.CompositePrimaryKey("case", "side")
+    case = models.ForeignKey(RelationCase, on_delete=models.DO_NOTHING, related_name="statements")
+    side = models.CharField(max_length=1)
+    event = models.CharField(max_length=3000)
+    own_view = models.CharField(max_length=2000, null=True)
+    partner_view = models.CharField(max_length=2000, null=True)
+    background = models.CharField(max_length=2000, null=True)
+    question = models.CharField(max_length=500, null=True)
+
+    class Meta:
+        managed = False
+        db_table = "case_statement"
+
+
+class CaseParticipant(models.Model):
+    pk = models.CompositePrimaryKey("case", "user")
+    case = models.ForeignKey(RelationCase, on_delete=models.DO_NOTHING, related_name="+")
+    user = models.ForeignKey(AppUser, on_delete=models.DO_NOTHING, related_name="+")
+    side = models.CharField(max_length=1)
+    status = models.CharField(max_length=10, default="INVITED")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "case_participant"
+
+
+class CaseTurn(models.Model):
+    pk = models.CompositePrimaryKey("case", "seq")
+    case = models.ForeignKey(RelationCase, on_delete=models.DO_NOTHING, related_name="turns")
+    seq = models.SmallIntegerField()
+    side = models.CharField(max_length=1, default="A")
+    topic = models.CharField(max_length=25)
+    question = models.CharField(max_length=500)
+    answer = models.CharField(max_length=2000, null=True)
+    answer_unknown = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "case_turn"
+
+
+class CaseExtraction(models.Model):
+    case = models.OneToOneField(RelationCase, primary_key=True, on_delete=models.DO_NOTHING, related_name="+")
+    body = models.JSONField()
+    prompt_version = models.CharField(max_length=20, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "case_extraction"
+
+
+class CaseSafetyFlag(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    case = models.ForeignKey(RelationCase, on_delete=models.DO_NOTHING, related_name="safety_flags")
+    kind = models.CharField(max_length=20)
+    detected_by = models.CharField(max_length=10)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "case_safety_flag"
+
+
+class LlmRun(models.Model):  # 메타만. 프롬프트·응답 원문 필드를 만들지 않는다
+    id = models.BigAutoField(primary_key=True)
+    case = models.ForeignKey(RelationCase, on_delete=models.DO_NOTHING, related_name="+")
+    purpose = models.CharField(max_length=30)
+    model_name = models.CharField(max_length=60)
+    prompt_version = models.CharField(max_length=20)
+    input_tokens = models.IntegerField(default=0)
+    output_tokens = models.IntegerField(default=0)
+    status = models.CharField(max_length=15)
+    latency_ms = models.IntegerField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "llm_run"
+
+
+class CaseVerdict(models.Model):
+    case = models.OneToOneField(RelationCase, primary_key=True, on_delete=models.DO_NOTHING, related_name="verdict")
+    result = models.CharField(max_length=10)
+    responsibility_a = models.SmallIntegerField(null=True)
+    responsibility_b = models.SmallIntegerField(null=True)
+    trash_a = models.SmallIntegerField(null=True)
+    trash_b = models.SmallIntegerField(null=True)
+    grounds = models.JSONField(default=list)
+    limits = models.TextField()
+    areas = models.JSONField(default=list)  # U5: 평가 영역별 판단 가능 여부
+    rubric_version = models.CharField(max_length=20, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "case_verdict"
+
+
+class CaseAnalysis(models.Model):
+    pk = models.CompositePrimaryKey("case", "persona")
+    case = models.ForeignKey(RelationCase, on_delete=models.DO_NOTHING, related_name="analyses")
+    persona = models.ForeignKey(Persona, on_delete=models.DO_NOTHING, db_column="persona_code", related_name="+")
+    body = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "case_analysis"
+
+
+class PublicCase(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    case = models.OneToOneField(RelationCase, on_delete=models.DO_NOTHING, related_name="public")
+    summary = models.CharField(max_length=2000)
+    content_version = models.IntegerField(default=1)
+    consented_at = models.DateTimeField(null=True)  # 작성자의 명시적 공개 동의. 서비스가 공개 신청 때 채운다
+    status = models.CharField(max_length=10, default="DRAFT")
+    reviewed_by = models.UUIDField(null=True)
+    reviewed_version = models.IntegerField(null=True)
+    reviewed_at = models.DateTimeField(null=True)
+    published_at = models.DateTimeField(null=True)
+    vote_closes_at = models.DateTimeField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = "public_case"
+
+
+class CaseVote(models.Model):
+    pk = models.CompositePrimaryKey("public_case", "voter")
+    public_case = models.ForeignKey(PublicCase, on_delete=models.DO_NOTHING, related_name="votes")
+    voter = models.ForeignKey(AppUser, on_delete=models.DO_NOTHING, related_name="+")
+    choice = models.CharField(max_length=10)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "case_vote"
+
+
+class CoachingTemplate(models.Model):
+    behavior = models.CharField(max_length=30, primary_key=True)
+    label = models.CharField(max_length=30, unique=True)
+    steps = models.JSONField(default=list)
+    status = models.CharField(max_length=10, default="DRAFT")
+    batch_id = models.BigIntegerField(null=True)
+    reviewed_by = models.UUIDField(null=True)
+    reviewed_at = models.DateTimeField(null=True)
+    sort_order = models.SmallIntegerField(default=0)
+
+    class Meta:
+        managed = False
+        db_table = "coaching_template"
+        ordering = ["sort_order"]
+
+
+class CoachingPlan(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    case = models.ForeignKey(RelationCase, on_delete=models.DO_NOTHING, related_name="+")
+    user = models.ForeignKey(AppUser, on_delete=models.DO_NOTHING, related_name="+")
+    behavior = models.ForeignKey(CoachingTemplate, on_delete=models.DO_NOTHING, db_column="behavior", related_name="+")
+    status = models.CharField(max_length=10, default="ACTIVE")
+    personalized_note = models.CharField(max_length=500, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "coaching_plan"
+
+
+class CoachingCheck(models.Model):
+    pk = models.CompositePrimaryKey("plan", "step_idx")
+    plan = models.ForeignKey(CoachingPlan, on_delete=models.DO_NOTHING, related_name="checks")
+    step_idx = models.SmallIntegerField()
+    step_text = models.CharField(max_length=300)
+    done_at = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "coaching_check"
+
+
+class CoupleLink(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    user_a = models.ForeignKey(AppUser, on_delete=models.DO_NOTHING, db_column="user_a", related_name="+")
+    user_b = models.ForeignKey(AppUser, on_delete=models.DO_NOTHING, db_column="user_b", related_name="+")
+    status = models.CharField(max_length=10, default="PENDING")
+    created_at = models.DateTimeField(auto_now_add=True)
+    responded_at = models.DateTimeField(null=True)
+    ended_at = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "couple_link"
+
+
+class CoupleShare(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    link = models.ForeignKey(CoupleLink, on_delete=models.DO_NOTHING, related_name="+")
+    owner = models.ForeignKey(AppUser, on_delete=models.DO_NOTHING, related_name="+")
+    case = models.ForeignKey(RelationCase, on_delete=models.DO_NOTHING, related_name="+")
+    item = models.CharField(max_length=10)
+    status = models.CharField(max_length=10, default="PENDING")
+    decided_at = models.DateTimeField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "couple_share"
+
+
+class CoupleAnswer(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    link = models.ForeignKey(CoupleLink, on_delete=models.DO_NOTHING, related_name="+")
+    user = models.ForeignKey(AppUser, on_delete=models.DO_NOTHING, related_name="+")
+    question_code = models.CharField(max_length=30)
+    body = models.CharField(max_length=1000)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "couple_answer"
+
+
+class CaseStepClaim(models.Model):  # U5: 모델 호출 단위를 한 번만 맡기 (원장 연결에서 쓴다)
+    pk = models.CompositePrimaryKey("case", "gen", "step", "unit")
+    case = models.ForeignKey(RelationCase, on_delete=models.DO_NOTHING, related_name="+")
+    gen = models.IntegerField()
+    step = models.CharField(max_length=12)
+    unit = models.CharField(max_length=20)
+    claimed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "case_step_claim"

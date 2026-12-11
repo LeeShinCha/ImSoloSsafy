@@ -1,0 +1,482 @@
+"""사연 처리 파이프라인 (T3-06 추가 질문 · T3-07 분석·판정 · T3-09 코칭). CASE_LLM job 하나가 단계 하나를 처리한다.
+
+job payload: {"case_id", "step", "gen"(재시도 세대), "seq"(QUESTION: 이 질문의 순번), "persona"(PERSONA), "ver"(SAFETY: 검사할 input_ver), "try"(일시 오류 재시도 횟수)}
+
+상태 흐름
+  RECEIVED --INTAKE--> QUESTIONING --QUESTION(답 대기, 사용자가 답할 때마다 다시)--> READY --ANALYZE--> ANALYZING
+     (추출 결과 부족한 주제 없음 → READY)          (done · 7개 · 설정 상한 · 중복 주제 · 건너뛰기 → READY, 이유는 question_end_reason)
+  ANALYZING --PERSONA x4 (REALITY, MIND, RESPONSIBILITY, COACH)--> VERDICT --> COMPLETED(SCORED) | DEFERRED --> COACHING
+  실패: RECEIVED|QUESTIONING|ANALYZING → FAILED (재시도 API 가 run_gen 을 올리고 QUESTIONING 또는 READY 로 되돌린다)
+  안전: 어느 때든 SAFETY_REDIRECT 가 되면 다음 job 은 조용히 끝난다 (can_send 가 거른다).
+
+중복·낡은 job 막기 (U5)
+  1) is_current(): job 이 '지금 해야 할 일'인지 본다 (gen 일치, 상태·순번·캐릭터가 맞는지). 아니면 모델을 부르지 않고 조용히 끝낸다.
+  2) claim: 모델을 부르는 단계는 호출 전에 case_step_claim 에 (사연, gen, 단계, 단위)를 원장 연결로 바로 커밋해 한 번만 맡는다.
+     두 job 이 동시에 is_current 를 통과해도 하나만 모델을 부른다. 일시 오류로 다시 시도할 때는 claim 을 풀고 다시 넣는다.
+  3) 호출 뒤 저장 직전에 사연 행을 잠그고(FOR UPDATE) is_current 를 다시 본다. 어긋났으면 결과를 버린다 (호출 중에는 잠금을 쥐지 않는다).
+  4) FAILED 전이도 is_current 일 때만 한다: 다른 job 이 이미 성공시킨 단계의 중복 job 이 실패해도 건강한 사연을 FAILED 로 만들지 않는다.
+
+한 job = 모델 호출 최대 1번(질문 중복 주제 재시도·판정 근거 재시도는 예외). 호출은 사연 행 잠금보다 먼저 한다 (llm/ledger.py 교착 규칙).
+
+모델 안전 검사 (U6, T3-08): 사용자 글이 들어올 때마다(접수 = input_ver 1, 답변마다 +1) SAFETY 단계가 먼저 돈다.
+  순서: 접수 → SAFETY → INTAKE → 질문 → (답변 → SAFETY → 다음 질문)* → ANALYZE … 즉 새 글은 '다음 단계로 넘어가기 전에' 검사한다 (병렬 아님).
+  모델이 위험을 하나라도 말하면 종류마다 case_safety_flag(LLM) → 트리거가 SAFETY_REDIRECT·정리·(자해면) 운영자 알림 job. 없으면 safety_ver = input_ver.
+  fail closed: INTAKE·QUESTION·ANALYZE·PERSONA·VERDICT 는 safety_ver = input_ver 가 아니면 모델을 부르지 않고 SAFETY job 을 먼저 넣고 끝낸다
+  (검사가 끝나면 상태에 맞는 다음 단계를 resume() 이 다시 넣는다). 점수 단계는 DB 트리거도 막는다 (0004).
+  '확인됨' = input_ver > 0 and safety_ver = input_ver (0 = 0 은 확인 아님). 끝난(COMPLETED·DEFERRED) 사연도 SAFETY 로 재검사할 수 있다 (상태 불변, 위험이면 리다이렉트).
+  검사 자체가 실패(거절·타임아웃 3회·전송 차단·예산 초과)하면 사연은 FAILED(fail_step=SAFETY). 재시도 API 로만 다시 돈다. 검사 없이 점수를 내는 길은 없다.
+
+실패 처리 (handlers.case_job 으로 밖에 나가는 예외는 코드만 담긴다)
+  - LLM_REFUSED · 예산 초과 · 전송 차단(PII_REMAINING 등) · 스키마 오류(경계가 이미 2회 재시도함) → 바로 FAILED. 재시도 불가.
+  - 타임아웃·한도·일시 오류·예상 못한 오류 → 같은 단계 job 을 다시 넣는다 (최대 MAX_TRIES=3번 시도 = 최초 + 2회 재시도). 다 쓰면 FAILED.
+  - FAILED 의 단계·이유 코드는 relation_case.fail_step / fail_code 에 둔다 (재시도하면 지운다). 사연 내용 없음.
+  - COACHING 은 사연이 이미 COMPLETED 라 FAILED 로 갈 수 없다: 실패하면 coaching_state=FAILED(+coaching_code) 로 두고 결과는 그대로 둔다.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+
+from django.db import connection, transaction
+
+from cases import verdict_rules
+from cases.llm import gateway as g
+from cases.llm import ledger
+from cases.llm.prompts import PROMPT_VERSION
+from cases.llm.schemas import RUBRIC_VERSION
+from cases.llm.send_boundary import call_llm, can_send
+from cases.state_machine import CaseStateMachine as SM
+from common import jobs
+from common.errors import ApiError, db_errors
+
+log = logging.getLogger(__name__)
+
+INTAKE, QUESTION, ANALYZE, PERSONA, VERDICT, COACHING = "INTAKE", "QUESTION", "ANALYZE", "PERSONA", "VERDICT", "COACHING"
+SAFETY = "SAFETY"
+STEPS = (SAFETY, INTAKE, QUESTION, ANALYZE, PERSONA, VERDICT, COACHING)
+MODEL_STEPS = frozenset({SAFETY, INTAKE, QUESTION, PERSONA, VERDICT, COACHING})  # claim 을 잡는 단계
+GATED_STEPS = frozenset({INTAKE, QUESTION, ANALYZE, PERSONA, VERDICT})  # 안전 검사가 확인된 글로만 돌 수 있는 단계
+MAX_TRIES = 3  # 최초 1번 + 재시도 2번 (F3-03)
+LOW_CONFIDENCE = 0.5  # 위험 없음 판정의 확신이 이보다 낮으면 한 번 더 묻는다 (임시값)
+VERDICT_ATTEMPTS = 2  # 근거 검증에 실패하면 한 번 더 (T3-07)
+RETRY_DELAY_SEC = 5
+INCOMPLETE_ENDS = frozenset({"LIMIT", "SKIPPED", "DUPLICATE_TOPIC"})  # 이렇게 끝났는데 필요한 주제가 비면 판정 보류 강제
+
+# 조용히 끝내는 사유: 안전 전환·사연 삭제, 그리고 다른 경로가 이미 상태를 바꾼 경우 (경쟁 상태)
+_QUIET = frozenset({
+    "CASE_SAFETY_LOCKED", "CONTENT_NOT_FOUND", "CASE_BAD_TRANSITION", "CASE_QUESTION_LIMIT",
+    "CASE_QUESTION_PENDING", "CASE_TOPIC_REPEATED", "COACHING_EXISTS",
+})
+_NO_RETRY = frozenset({g.LLM_REFUSED, g.LLM_BAD_OUTPUT, "CASE_BUDGET_EXCEEDED"})
+_RETRYABLE = frozenset({g.LLM_TIMEOUT, g.LLM_RATE_LIMIT, g.LLM_UNAVAILABLE})
+
+
+# ---------------------------------------------------------------- 도우미
+def _q(sql: str, params: list | None = None) -> list[tuple]:
+    with connection.cursor() as cur:
+        cur.execute(sql, params or [])
+        return cur.fetchall() if cur.description else []
+
+
+def _j(v):
+    return json.loads(v) if isinstance(v, (str, bytes)) else v
+
+
+def case_row(case_id: int) -> dict | None:
+    rows = _q("SELECT status, run_gen, question_end_reason, coaching_state, input_ver, safety_ver FROM relation_case WHERE id = %s", [case_id])
+    if not rows:
+        return None
+    return dict(zip(("status", "run_gen", "end_reason", "coaching_state", "input_ver", "safety_ver"), rows[0]))
+
+
+def safety_confirmed(case_id: int) -> bool:
+    """모델 안전 검사가 현재 글(input_ver)까지 확인했나."""
+    c = case_row(case_id)
+    return bool(c) and is_confirmed(c)
+
+
+def is_confirmed(c: dict) -> bool:
+    """input_ver > 0 이고 safety_ver 가 거기까지 따라왔다. 0 = 0 은 '확인됨'이 아니다 (검사한 적이 없다)."""
+    return c["input_ver"] > 0 and c["safety_ver"] == c["input_ver"]
+
+
+def ensure_safety_check(case_id: int) -> None:
+    """이미 끝난(COMPLETED·DEFERRED) 사연인데 안전 확인이 없으면 SAFETY job 을 넣는다 (U6 이전 사연의 재검사).
+    상태는 바꾸지 않는다. 위험이 나오면 플래그 → SAFETY_REDIRECT. 같은 일은 claim 이 한 번만 맡긴다."""
+    c = case_row(case_id)
+    if c and c["status"] in ("COMPLETED", "DEFERRED") and c["input_ver"] > 0 and c["safety_ver"] < c["input_ver"]:
+        ledger.release(case_id, c["run_gen"], SAFETY, str(c["input_ver"]))  # 같은 버전의 옛 claim 이 새 재검사를 막지 않게
+        enqueue_step(case_id, SAFETY, ver=c["input_ver"])
+
+
+def case_status(case_id: int) -> str | None:
+    c = case_row(case_id)
+    return c["status"] if c else None
+
+
+def max_questions() -> int:
+    return max(0, min(7, _q("SELECT case_config_int('CASE_MAX_QUESTIONS', 7)")[0][0]))
+
+
+def get_turns(case_id: int) -> list[dict]:
+    rows = _q("SELECT seq, topic, question, answer, answer_unknown FROM case_turn WHERE case_id = %s ORDER BY seq", [case_id])
+    return [{"seq": r[0], "topic": r[1], "question": r[2], "answer": r[3], "answer_unknown": r[4]} for r in rows]
+
+
+def pending_turn(turns: list[dict]) -> dict | None:
+    """답도 '모름'도 없는 마지막 질문 (한 번에 하나뿐이다)."""
+    if turns and turns[-1]["answer"] is None and not turns[-1]["answer_unknown"]:
+        return turns[-1]
+    return None
+
+
+def has_extraction(case_id: int) -> bool:
+    return bool(_q("SELECT 1 FROM case_extraction WHERE case_id = %s", [case_id]))
+
+
+def get_extraction(case_id: int) -> dict:
+    rows = _q("SELECT body FROM case_extraction WHERE case_id = %s", [case_id])
+    return _j(rows[0][0]) if rows else {}
+
+
+def persona_codes() -> list[str]:
+    return [r[0] for r in _q("SELECT code FROM persona ORDER BY sort_order, code")]
+
+
+def enqueue_step(case_id: int, step: str, delay: int = 0, **extra) -> int:
+    """다음 단계 job. gen(재시도 세대)은 지금 값으로 채운다. QUESTION 은 seq(이 질문의 순번), PERSONA 는 persona 를 함께 넣는다."""
+    if "gen" not in extra:
+        extra["gen"] = (case_row(case_id) or {}).get("run_gen", 0)
+    payload = {"case_id": case_id, "step": step, **extra}
+    job_id = jobs.enqueue("CASE_LLM", payload)
+    if delay:  # 워커(JOBS_EAGER=off)만 지연을 지킨다. now/commit 모드는 바로 처리한다
+        _q("UPDATE job SET run_after = now() + make_interval(secs => %s) WHERE id = %s AND status = 'PENDING'", [delay, job_id])
+    return job_id
+
+
+def failure_info(case_id: int) -> dict | None:
+    """FAILED 의 단계·이유 코드 (relation_case.fail_step/fail_code)."""
+    rows = _q("SELECT fail_step, fail_code FROM relation_case WHERE id = %s", [case_id])
+    if not rows or rows[0][1] is None:
+        return None
+    return {"code": rows[0][1], "step": rows[0][0]}
+
+
+def is_current(case_id: int, step: str, payload: dict) -> bool:
+    """이 job 이 지금 해야 할 일인가. gen 이 다르거나(낡은 job), 상태·순번·캐릭터가 이미 지나갔으면(중복 job) False."""
+    c = case_row(case_id)
+    if c is None:
+        return False
+    gen = payload.get("gen")
+    if gen is not None and gen != c["run_gen"]:
+        return False
+    st = c["status"]
+    if step == SAFETY:  # 아직 확인 안 된 가장 새 글(ver)만. 그 사이 글이 더 들어왔으면(ver 가 낡음) 새 SAFETY job 이 한다
+        return (st in ("RECEIVED", "QUESTIONING", "READY", "ANALYZING", "COMPLETED", "DEFERRED") and c["safety_ver"] < c["input_ver"]
+                and payload.get("ver") in (None, c["input_ver"]))
+    if step == INTAKE:
+        return st in ("RECEIVED", "QUESTIONING") and not has_extraction(case_id)
+    if step == QUESTION:
+        if st != "QUESTIONING" or not has_extraction(case_id):
+            return False
+        turns = get_turns(case_id)
+        seq = payload.get("seq")
+        return pending_turn(turns) is None and (seq is None or seq == len(turns) + 1)
+    if step == ANALYZE:
+        return st == "READY"
+    if step == PERSONA:
+        code = payload.get("persona")
+        return (st == "ANALYZING" and code in persona_codes()
+                and not _q("SELECT 1 FROM case_analysis WHERE case_id = %s AND persona_code = %s", [case_id, code]))
+    if step == VERDICT:
+        return st == "ANALYZING" and not _q("SELECT 1 FROM case_verdict WHERE case_id = %s", [case_id])
+    if step == COACHING:
+        return (st == "COMPLETED" and c["coaching_state"] in (None, "PENDING")
+                and not _q("SELECT 1 FROM coaching_plan WHERE case_id = %s", [case_id]))
+    return False
+
+
+def lock_current(case_id: int, step: str, payload: dict) -> bool:
+    """모델 호출 뒤 저장 직전: 사연 행을 잠그고 아직 이 job 의 차례인지 다시 본다. False 면 결과를 버린다."""
+    _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [case_id])
+    return is_current(case_id, step, payload)
+
+
+def _unit(case_id: int, step: str, payload: dict) -> str:
+    if step == SAFETY:
+        return str(payload.get("ver", 0))
+    if step == QUESTION:
+        return str(payload.get("seq") or len(get_turns(case_id)) + 1)
+    if step == PERSONA:
+        return str(payload.get("persona"))[:20]
+    return "0"
+
+
+def fail_case(case_id: int, step: str, code: str) -> None:
+    """사연을 FAILED 로 옮기고 단계·이유를 relation_case 에 남긴다. 이미 안전 전환·종료 상태이거나 FAILED 로 갈 수 없으면 아무것도 하지 않는다."""
+    status = case_status(case_id)
+    if status is None or not SM.can(status, "FAILED"):
+        return
+    SM.transition(case_id, "FAILED")
+    _q("UPDATE relation_case SET fail_step = %s, fail_code = %s WHERE id = %s", [step, code[:40], case_id])
+    log.warning("case failed case=%s step=%s code=%s", case_id, step, code)
+
+
+def _to_ready(case_id: int, reason: str) -> None:
+    SM.transition(case_id, "READY")
+    _q("UPDATE relation_case SET question_end_reason = %s WHERE id = %s", [reason, case_id])
+    enqueue_step(case_id, ANALYZE)
+
+
+# ---------------------------------------------------------------- 단계: SAFETY (모델 기반 2차 안전 검사, T3-08)
+def resume(case_id: int) -> None:
+    """안전 검사가 통과한 뒤 '그 사연이 지금 기다리는 다음 단계'를 넣는다 (접수 직후·답변 직후·재시도·낡은 job 모두 같은 규칙)."""
+    st = case_status(case_id)
+    if st in ("RECEIVED", "QUESTIONING") and not has_extraction(case_id):
+        enqueue_step(case_id, INTAKE)
+    elif st == "QUESTIONING":
+        turns = get_turns(case_id)
+        if pending_turn(turns) is None:  # 답을 기다리는 질문이 있으면 답이 올 때 이어진다
+            enqueue_step(case_id, QUESTION, seq=len(turns) + 1)
+    elif st == "READY":
+        enqueue_step(case_id, ANALYZE)
+    elif st == "ANALYZING":
+        _next_analysis(case_id)
+
+
+def step_safety(case_id: int, payload: dict) -> None:
+    ver = payload["ver"]
+    res = call_llm(g.SAFETY_CHECK, case_id, SAFETY)  # 호출이 먼저, 쓰기는 호출 뒤 (원장 교착 규칙)
+    risks = list(res.data.risks)
+    if not risks and res.data.confidence < LOW_CONFIDENCE:
+        # 위험은 없다는데 확신이 낮다: 한 번만 다시 묻는다. 그래도 위험이 없으면 안전으로 본다 (임계값은 U7 위험 평가 세트로 정한다)
+        log.warning("case safety low confidence case=%s code=SAFETY_LOW_CONFIDENCE", case_id)
+        res2 = call_llm(g.SAFETY_CHECK, case_id, SAFETY)
+        risks = list(res2.data.risks)
+        if not risks and res2.data.confidence < LOW_CONFIDENCE:
+            log.warning("case safety still low confidence case=%s code=SAFETY_LOW_CONFIDENCE", case_id)
+    risks = list(dict.fromkeys(risks))
+    if not lock_current(case_id, SAFETY, payload):
+        return
+    if risks:  # 신뢰도로 거르지 않는다: 모델이 말한 위험은 모두 플래그. 트리거가 SAFETY_REDIRECT 로 돌리고 정리·알림한다
+        with db_errors():
+            for kind in risks:
+                _q("INSERT INTO case_safety_flag (case_id, kind, detected_by) VALUES (%s, %s, 'LLM')", [case_id, kind])
+        log.warning("case safety flagged by model case=%s kinds=%s", case_id, ",".join(risks))
+        return
+    _q("UPDATE relation_case SET safety_ver = %s WHERE id = %s AND input_ver = %s", [ver, case_id, ver])
+    resume(case_id)
+
+
+# ---------------------------------------------------------------- 단계: INTAKE
+def step_intake(case_id: int, payload: dict) -> None:
+    res = call_llm(g.INTAKE_EXTRACT, case_id, INTAKE)
+    body = res.data.model_dump(mode="json")
+    if not lock_current(case_id, INTAKE, payload):
+        return
+    with db_errors():
+        _q("INSERT INTO case_extraction (case_id, body, prompt_version) VALUES (%s, %s, %s)",
+           [case_id, json.dumps(body, ensure_ascii=False), PROMPT_VERSION])
+    if body["missing_topics"] and max_questions() > 0:
+        SM.transition(case_id, "QUESTIONING")
+        enqueue_step(case_id, QUESTION, seq=1)
+    else:
+        _to_ready(case_id, "LIMIT" if body["missing_topics"] else "DONE_BY_MODEL")
+
+
+# ---------------------------------------------------------------- 단계: QUESTION
+def step_question(case_id: int, payload: dict) -> None:
+    turns = get_turns(case_id)
+    if len(turns) >= max_questions():
+        if lock_current(case_id, QUESTION, payload):
+            _to_ready(case_id, "LIMIT")
+        return
+    asked = {t["topic"] for t in turns}
+    for _ in range(2):  # 모델이 이미 물은 주제를 또 고르면 한 번 더 시도, 그래도 같으면 '충분하다'로 본다
+        out = call_llm(g.QUESTION, case_id, QUESTION).data
+        if out.done:
+            if lock_current(case_id, QUESTION, payload):
+                _to_ready(case_id, "DONE_BY_MODEL")
+            return
+        if out.topic in asked:
+            continue
+        if not lock_current(case_id, QUESTION, payload):  # 호출 중에 사용자가 건너뛰었거나 다른 job 이 먼저 저장했다
+            return
+        with db_errors():
+            _q("INSERT INTO case_turn (case_id, seq, side, topic, question) VALUES (%s, %s, 'A', %s, %s)",
+               [case_id, len(turns) + 1, out.topic, out.question.strip()])
+        return
+    if lock_current(case_id, QUESTION, payload):
+        _to_ready(case_id, "DUPLICATE_TOPIC")
+
+
+# ---------------------------------------------------------------- 단계: ANALYZE (전환만) / PERSONA
+def _next_analysis(case_id: int) -> None:
+    done = {r[0] for r in _q("SELECT persona_code FROM case_analysis WHERE case_id = %s", [case_id])}
+    for code in persona_codes():
+        if code not in done:
+            enqueue_step(case_id, PERSONA, persona=code)
+            return
+    enqueue_step(case_id, VERDICT)
+
+
+def step_analyze(case_id: int, payload: dict) -> None:
+    _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [case_id])
+    if case_status(case_id) != "READY":
+        return
+    SM.transition(case_id, "ANALYZING")
+    _next_analysis(case_id)
+
+
+def step_persona(case_id: int, payload: dict) -> None:
+    code = payload["persona"]
+    res = call_llm(g.ANALYZE, case_id, PERSONA, {"persona_code": code})
+    if not lock_current(case_id, PERSONA, payload):
+        return
+    with db_errors():
+        _q("INSERT INTO case_analysis (case_id, persona_code, body) VALUES (%s, %s, %s)",
+           [case_id, code, json.dumps(res.data.model_dump(mode="json"), ensure_ascii=False)])
+    _next_analysis(case_id)
+
+
+# ---------------------------------------------------------------- 단계: VERDICT
+def _statement(case_id: int) -> dict:
+    rows = _q("SELECT event, own_view, partner_view, background, question FROM case_statement WHERE case_id = %s AND side = 'A'", [case_id])
+    return dict(zip(verdict_rules.STATEMENT_FIELDS, rows[0])) if rows else {}
+
+
+def _insert_verdict(case_id: int, row: dict) -> None:
+    with db_errors():
+        _q(
+            """INSERT INTO case_verdict (case_id, result, responsibility_a, responsibility_b, trash_a, trash_b, grounds, limits, areas, rubric_version)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            [case_id, row["result"], row["responsibility_a"], row["responsibility_b"], row["trash_a"], row["trash_b"],
+             json.dumps(row["grounds"], ensure_ascii=False), row["limits"], json.dumps(row["areas"], ensure_ascii=False), row["rubric_version"]],
+        )
+    if row["result"] == "SCORED":
+        SM.transition(case_id, "COMPLETED")
+        _q("UPDATE relation_case SET coaching_state = 'PENDING' WHERE id = %s", [case_id])
+        enqueue_step(case_id, COACHING)
+    else:
+        SM.transition(case_id, "DEFERRED")
+
+
+def step_verdict(case_id: int, payload: dict) -> None:
+    done = {r[0] for r in _q("SELECT persona_code FROM case_analysis WHERE case_id = %s", [case_id])}
+    if not set(persona_codes()) <= done:  # 분석이 덜 끝났다 (재시도 뒤 등): 모자란 것부터
+        ledger.release(case_id, payload["gen"], VERDICT, "0")  # 나중에 VERDICT job 이 다시 맡을 수 있게
+        return _next_analysis(case_id)
+    turns = get_turns(case_id)
+    c = case_row(case_id)
+    missing = verdict_rules.uncovered_topics(get_extraction(case_id).get("missing_topics", []), turns)
+    if c["end_reason"] in INCOMPLETE_ENDS and missing:
+        # 질문이 다 끝나기 전에 마무리됐는데 필요한 주제가 비었다: 모델에게 점수를 맡기지 않고 보류로 고정한다
+        if lock_current(case_id, VERDICT, payload):
+            _insert_verdict(case_id, {
+                "result": "DEFERRED", "responsibility_a": None, "responsibility_b": None, "trash_a": None, "trash_b": None,
+                "grounds": [], "areas": [], "rubric_version": RUBRIC_VERSION, "limits": verdict_rules.forced_deferral_limits(missing)})
+        return
+    src = verdict_rules.sources(_statement(case_id), turns)
+    for _ in range(VERDICT_ATTEMPTS):
+        checked = verdict_rules.check(call_llm(g.VERDICT, case_id, VERDICT).data, src)
+        if not checked.needs_retry:
+            break
+    if lock_current(case_id, VERDICT, payload):
+        _insert_verdict(case_id, checked.row)
+
+
+# ---------------------------------------------------------------- 단계: COACHING
+def approved_templates() -> dict[str, list[str]]:
+    rows = _q("SELECT behavior, steps FROM coaching_template WHERE status = 'APPROVED' AND jsonb_array_length(steps) > 0")
+    return {r[0]: [s for s in _j(r[1]) if isinstance(s, str) and s.strip()] for r in rows}
+
+
+def _set_coaching(case_id: int, state: str, code: str | None = None) -> None:
+    _q("UPDATE relation_case SET coaching_state = %s, coaching_code = %s WHERE id = %s", [state, code, case_id])
+
+
+def step_coaching(case_id: int, payload: dict) -> None:
+    templates = {b: s for b, s in approved_templates().items() if s}
+    if not templates:  # 검수된 과제가 하나도 없으면 모델을 부르지 않는다
+        return _set_coaching(case_id, "NONE_APPROVED")
+    res = call_llm(g.COACHING, case_id, COACHING)
+    if not lock_current(case_id, COACHING, payload):
+        return
+    items = [i for i in res.data.items if i.behavior in templates]  # 검수 안 된 행동은 무시
+    if not items:
+        return _set_coaching(case_id, "NONE_APPROVED")
+    author = _q("SELECT author_id FROM relation_case WHERE id = %s", [case_id])[0][0]
+    with db_errors():
+        for it in items:
+            plan_id = _q(
+                "INSERT INTO coaching_plan (case_id, user_id, behavior, personalized_note) VALUES (%s, %s, %s, %s) RETURNING id",
+                [case_id, author, it.behavior, it.personalized_note[:500]],
+            )[0][0]
+            for idx, text in enumerate(templates[it.behavior]):
+                _q("INSERT INTO coaching_check (plan_id, step_idx, step_text) VALUES (%s, %s, %s)", [plan_id, idx, text[:300]])
+    _set_coaching(case_id, "READY")
+
+
+_STEP_FN = {SAFETY: step_safety, INTAKE: step_intake, QUESTION: step_question, ANALYZE: step_analyze, PERSONA: step_persona,
+            VERDICT: step_verdict, COACHING: step_coaching}
+
+
+# ---------------------------------------------------------------- 진입점
+def _code_of(e: Exception) -> str:
+    return e.code if isinstance(e, (g.LLMError, ApiError)) else "CASE_JOB_FAILED"
+
+
+def _carry(payload: dict) -> dict:
+    return {k: payload[k] for k in ("gen", "seq", "persona", "ver") if payload.get(k) is not None}
+
+
+def run(payload: dict) -> None:
+    """CASE_LLM job 처리기 본체. 실패는 여기서 정리하고 정상 종료한다 (밖으로 예외를 던지지 않는다)."""
+    case_id, step = payload.get("case_id"), payload.get("step")
+    if not isinstance(case_id, int) or step not in _STEP_FN or not can_send(case_id):
+        return None
+    c = case_row(case_id)
+    if c is None:
+        return None
+    gen = payload.get("gen", c["run_gen"])
+    payload = {**payload, "gen": gen}
+    if not is_current(case_id, step, payload):  # 이미 끝났거나 낡은 job: 모델을 부르지 않는다
+        return None
+    if step in GATED_STEPS and not is_confirmed(c):
+        # 확인 안 된 글: 모델을 부르지 않는다 (fail closed). 검사 job 을 먼저 넣고, 통과하면 resume() 이 이 단계를 다시 넣는다
+        enqueue_step(case_id, SAFETY, ver=c["input_ver"], gen=gen)
+        return None
+    unit = _unit(case_id, step, payload)
+    claimed = False
+    try:
+        if step in MODEL_STEPS:
+            if not ledger.claim(case_id, gen, step, unit):  # 같은 일을 다른 job 이 맡았다
+                log.info("case step already claimed case=%s step=%s", case_id, step)
+                return None
+            claimed = True
+        with transaction.atomic():  # 세이브포인트: 실패한 단계의 부분 쓰기를 되돌린 뒤 정리한다
+            _STEP_FN[step](case_id, payload)
+        return None
+    except Exception as e:  # noqa: BLE001  메시지·원인 체인은 쓰지 않는다 (코드만)
+        exc = e
+        code = _code_of(e)
+        if not isinstance(e, (g.LLMError, ApiError)):
+            log.warning("case step crashed case=%s step=%s type=%s", case_id, step, type(e).__name__)
+    if code in _QUIET:
+        log.info("case step stopped case=%s step=%s code=%s", case_id, step, code)
+        return None
+    tries = int(payload.get("try", 0)) + 1
+    retryable = code not in _NO_RETRY and not isinstance(exc, g.LLMBlocked) and tries < MAX_TRIES
+    if retryable:
+        if claimed:
+            ledger.release(case_id, gen, step, unit)
+        enqueue_step(case_id, step, RETRY_DELAY_SEC * tries, **_carry(payload), **{"try": tries})
+        return None
+    if step == COACHING:  # 코칭은 덤이다. 실패해도 결과는 그대로
+        log.warning("coaching failed case=%s code=%s", case_id, code)
+        _set_coaching(case_id, "FAILED", code[:40])
+        return None
+    if is_current(case_id, step, payload):  # 다른 job 이 이미 성공시킨 단계의 중복이 실패해도 건강한 사연은 건드리지 않는다
+        fail_case(case_id, step, code)
+    return None

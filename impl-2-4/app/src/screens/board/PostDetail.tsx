@@ -9,7 +9,8 @@ import { askReport } from '../../ui/report';
 import { Button, Card, Chip, color, ErrorText, Loading, s } from '../../ui/kit';
 import { act, useLoad } from '../../ui/useLoad';
 import { ago } from './BoardHome';
-import { moderationNotice } from './PostWrite';
+import { PostImage } from '../../ui/PostImage';
+import { imageNotice, moderationNotice } from './PostWrite';
 
 function Poll({ post, onChange }: { post: S['PostDetail']; onChange: (p: S['PollOut']) => void }) {
   const poll = post.poll!;
@@ -66,6 +67,10 @@ export function PostDetail({ params }: { params: { id: number } }) {
       <ScrollView contentContainerStyle={s.pad}>
         <Text style={s.sub}>{p.author_label} · {ago(p.created_at)}{p.edited ? ' · 수정됨' : ''} · 조회 {p.view_count}</Text>
         <Text style={s.h1}>{p.title}</Text>
+        <PostImage image={p.image?.status === 'PUBLISHED' || p.is_mine ? p.image : null} testID="post-image" />
+        {p.is_mine && p.image && p.image.status !== 'PUBLISHED' ? (
+          <Text style={s.sub}>{imageNotice(p.image.status, p.image_moderation)}</Text>
+        ) : null}
         <Text style={s.body}>{p.body}</Text>
         {p.moderation && p.status !== 'PUBLISHED' ? <Text style={s.sub}>{moderationNotice(p.status, p.moderation)}</Text> : null}
         {p.poll ? <Poll post={p} onChange={poll => setData({ ...p, poll })} /> : null}

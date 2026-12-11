@@ -138,8 +138,11 @@ def edit_post(user_id, post_id, title: str, body: str) -> Post:
 
 @transaction.atomic
 def delete_post(user_id, post_id) -> None:
+    from board import images
+
     p = _own_post(user_id, post_id)
     Post.objects.filter(id=p.id).update(status="DELETED")  # 트리거가 제목·본문을 지운다
+    images.remove_for_post(p.id)
 
 
 def list_posts(viewer_id, board_code: str | None = None, q: str | None = None, sort: str = "new",
@@ -375,7 +378,7 @@ def appeal_moderation(user_id, moderation_id: int, body: str) -> dict:
         cur.execute(
             """SELECT m.id FROM moderation_result m
                 WHERE m.id = %s AND m.decision IN ('BLOCK','REVIEW','SUGGEST_EDIT')
-                  AND ((m.content_type = 'POST' AND EXISTS (SELECT 1 FROM post p WHERE p.id::TEXT = m.content_id AND p.author_id = %s))
+                  AND ((m.content_type IN ('POST','POST_IMAGE') AND EXISTS (SELECT 1 FROM post p WHERE p.id::TEXT = m.content_id AND p.author_id = %s))
                     OR (m.content_type = 'COMMENT' AND EXISTS (SELECT 1 FROM comment c WHERE c.id::TEXT = m.content_id AND c.author_id = %s)))""",
             [moderation_id, str(user_id), str(user_id)],
         )

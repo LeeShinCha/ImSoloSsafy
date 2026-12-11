@@ -2209,6 +2209,138 @@
     ]
    }
   },
+  "/api/v1/posts/{post_id}/image": {
+   "post": {
+    "operationId": "board_api_put_image",
+    "summary": "Put Image",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "post_id",
+      "schema": {
+       "title": "Post Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "202": {
+      "description": "Accepted",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MyPostOut"
+        }
+       }
+      }
+     }
+    },
+    "description": "이미지 1장 올리기·바꾸기 (multipart, 필드 이름 image). JPG·PNG·WEBP, 5MB 까지.",
+    "tags": [
+     "board"
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "properties": {
+         "image": {
+          "format": "binary",
+          "title": "Image",
+          "type": "string"
+         }
+        },
+        "required": [
+         "image"
+        ],
+        "title": "FileParams",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   },
+   "delete": {
+    "operationId": "board_api_delete_image",
+    "summary": "Delete Image",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "post_id",
+      "schema": {
+       "title": "Post Id",
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "No Content"
+     }
+    },
+    "tags": [
+     "board"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   },
+   "get": {
+    "operationId": "board_api_get_image",
+    "summary": "Get Image",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "post_id",
+      "schema": {
+       "title": "Post Id",
+       "type": "integer"
+      },
+      "required": true
+     },
+     {
+      "in": "query",
+      "name": "v",
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "V"
+      },
+      "required": false
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "description": "공개된 이미지(또는 작성자 본인 것)만. 없으면 404 → 앱이 기본 이미지를 보여 준다.",
+    "tags": [
+     "board"
+    ],
+    "security": [
+     {
+      "BearerAuth": []
+     }
+    ]
+   }
+  },
   "/api/v1/posts/{post_id}/comments": {
    "post": {
     "operationId": "board_api_create_comment",
@@ -4608,6 +4740,34 @@
     "title": "BoardOut",
     "type": "object"
    },
+   "ImageOut": {
+    "properties": {
+     "url": {
+      "title": "Url",
+      "type": "string"
+     },
+     "width": {
+      "title": "Width",
+      "type": "integer"
+     },
+     "height": {
+      "title": "Height",
+      "type": "integer"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "url",
+     "width",
+     "height",
+     "status"
+    ],
+    "title": "ImageOut",
+    "type": "object"
+   },
    "PostSummary": {
     "properties": {
      "id": {
@@ -4665,6 +4825,16 @@
       "title": "Has Poll",
       "type": "boolean"
      },
+     "image": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ImageOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "created_at": {
       "format": "date-time",
       "title": "Created At",
@@ -4684,6 +4854,7 @@
      "liked",
      "bookmarked",
      "has_poll",
+     "image",
      "created_at"
     ],
     "title": "PostSummary",
@@ -4750,6 +4921,26 @@
       "type": "string"
      },
      "moderation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ModerationOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "image": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ImageOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "image_moderation": {
       "anyOf": [
        {
         "$ref": "#/components/schemas/ModerationOut"
@@ -5040,6 +5231,16 @@
       "title": "Has Poll",
       "type": "boolean"
      },
+     "image": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ImageOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "created_at": {
       "format": "date-time",
       "title": "Created At",
@@ -5090,6 +5291,16 @@
         "type": "null"
        }
       ]
+     },
+     "image_moderation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ModerationOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "required": [
@@ -5105,6 +5316,7 @@
      "liked",
      "bookmarked",
      "has_poll",
+     "image",
      "created_at",
      "body",
      "status",

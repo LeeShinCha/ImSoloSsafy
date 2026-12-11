@@ -50,7 +50,7 @@ def test_safe_case_received_with_one_job(user, api):
     assert b["status"] == "RECEIVED" and b["pii_masked"] == [] and b["safety"] is None
     assert b["disclaimer"] == DISCLAIMER
     assert len(jobs_for(b["id"])) == 1
-    assert q("SELECT payload->>'step' FROM job WHERE kind='CASE_LLM'")[0][0] == "INTAKE"
+    assert q("SELECT payload->>'step' FROM job WHERE kind='CASE_LLM'")[0][0] == "SAFETY"
     assert q("SELECT count(*) FROM case_safety_flag")[0][0] == 0
 
 

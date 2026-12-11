@@ -51,7 +51,7 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 | U3 | T3-03 상태 머신 · T3-04 사연 접수 API(`/cases`) + SafetyGate 1차(개인정보 가림·위험 규칙) | 완료 (검수·레드팀 1회 반영) |
 | U4 | T3-05 LLMGateway (Claude API + Fake, 전송 경계·잔존 탐지·원장 분리) | 완료 (검수 1회·레드팀 2회 반영) |
 | U5 | T3-06 추가 질문 · T3-07 4관점 분석·판정 · T3-09 코칭 (+ 0003 마이그레이션) | 완료 (검수·레드팀 1회 반영) |
-| U6 | T3-08 안전 전환 2차 · T3-10 공개·투표 | 예정 |
+| U6 | T3-08 AI 2차 안전 검사 · T3-10 사연 공개(미리보기·제출·운영자 검수)·투표 (+ 0004 마이그레이션) | 완료 (검수·레드팀 1회 반영) |
 | U7 | T3-01 평가 세트·API 모델 비교 | 예정 |
 | U8 | T3-11 앱 화면 | 예정 |
 
@@ -96,3 +96,18 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 - 작성자 결과에는 상대방 개인 지수(`trash_b`)를 내보내지 않는다. 응답은 허용 목록 스키마로만.
 - 평가 영역 9개: 설계서에 이름이 없어 임시안(`RUBRIC_VERSION=r0-draft`). 확정 필요.
 - 답변 경로는 설계대로 `POST /cases/{id}/turns/{seq}` (`/questions/{seq}/answer`는 별칭).
+
+### 모델 안전 검사·공개·투표 (U6) 정해 둔 것
+
+- 안전 검사 순서: 접수(input_ver=1) → SAFETY → INTAKE, 답변마다 input_ver+1 → SAFETY → 다음 질문 (병렬 아님). '모름' 답은 새 글이 아니라 검사 없음.
+- 모델이 말한 위험은 신뢰도와 무관하게 모두 `case_safety_flag(detected_by='LLM')` → 트리거가 SAFETY_REDIRECT·정리·(자해) 운영자 알림 job.
+- fail closed: 검사 실패(거절·타임아웃 3회·전송 차단)는 FAILED(fail_step=SAFETY), 재시도 API 로만 이어진다. INTAKE~VERDICT 는 safety_ver=input_ver 아니면 모델을 부르지 않고 SAFETY 를 먼저 넣는다. DB 도 READY→ANALYZING·ANALYZING→COMPLETED|DEFERRED 를 막는다.
+- SAFETY_CHECK·PUBLIC_SUMMARY 는 사연 토큰 예산(12000) 밖 (`gateway.UNBUDGETED`). 공개 요약은 사연당 3번까지.
+- 공개: publish(요약 생성→가림·비식별·잔존 탐지→common 검증(규칙, 연락처 BLOCK)→PENDING) → 운영자 승인(PUBLISHED, 본인 승인 불가) → 투표. 철회 시 동의·검수 기록 삭제.
+- 투표 결과는 표본 10 미만이면 개수·비율·총 참여 수까지 숨김. AI 결과(책임 비율·한계 문구)는 투표 뒤·마감 뒤·작성자에게만. 개인 지수·분석·진술은 공개 응답에 없음.
+- 공개 사연 신고: common.reports 에 PUBLIC_CASE 등록 (CRITICAL 신고 = 철회로 임시 숨김).
+- U6 리뷰 반영: '확인됨' = input_ver>0 and safety_ver=input_ver (0=0 아님, 옛 사연은 0004 가 input_ver=1 로 올려 재검사 — 끝난 사연도 SAFETY 로 재검사, 읽기 API 가 job 을 넣는다).
+  공개는 2단계: publish = 요약 초안(DRAFT) 미리보기, `POST /public-cases/{id}/submit {content_version}` 이 버전 일치 시에만 PENDING. 수정(PATCH)은 항상 DRAFT.
+  운영자 검수는 `expected_content_version` 필수 (불일치 409 CASE_REVIEW_STALE). 노출 조건은 `public._VISIBLE` 한 곳 (동의 철회는 읽을 때 걸러 내고 WITHDRAWN 으로 내림).
+  공개 AI 결과는 투표한 사람에게만, 한계 문구는 서버 고정. 투표 결과는 정수 비율만·5표 단위 스냅샷(마감되면 전체). 비식별 규칙(날짜·장소·반·캠퍼스): 모델 요약은 가리고 작성자 글은 422.
+  U4 잔존 탐지의 NAME 은 전송을 막지 않고 [이름] 으로 가림(흔한 낱말 제외).

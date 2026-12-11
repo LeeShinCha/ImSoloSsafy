@@ -378,7 +378,11 @@ def test_budget_exceeded_fails_with_code(user, api, fg):
 
 
 def test_unexpected_exception_retried_then_failed(user, api, fg, monkeypatch):
-    def boom(*a, **k):
+    real = pipeline.call_llm
+
+    def boom(purpose, *a, **k):
+        if purpose == g.SAFETY_CHECK:  # 안전 검사는 정상, 그다음 단계(INTAKE)에서 예기치 못한 오류
+            return real(purpose, *a, **k)
         raise RuntimeError("010-9876-5432 비밀 이야기")
 
     monkeypatch.setattr(pipeline, "call_llm", boom)
@@ -609,6 +613,7 @@ def test_claim_blocks_second_job_even_if_state_looks_current(user, api, fg, sett
     settings.JOBS_EAGER = "off"
     fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"]))
     cid = submit(api, user)
+    jobs.run_pending()  # SAFETY → INTAKE job 대기
     jobs.run_pending()  # INTAKE → QUESTION job 대기
     assert fg.counts[g.INTAKE_EXTRACT] == 1
     assert ledger.claim(cid, 0, "QUESTION", "1") is True  # 다른 job 이 먼저 맡았다
@@ -648,6 +653,7 @@ def test_skip_during_question_call_discards_late_question(user, api, fg, setting
     settings.JOBS_EAGER = "off"
     fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"]))
     cid = submit(api, user)
+    jobs.run_pending()  # SAFETY
     jobs.run_pending()  # INTAKE
 
     def skip_midway(call):  # 모델이 일하는 동안 사용자가 건너뛴다

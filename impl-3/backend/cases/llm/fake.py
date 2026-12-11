@@ -19,7 +19,7 @@ from pydantic import BaseModel, ValidationError
 
 from cases.llm import gateway as g
 from cases.llm.schemas import (
-    AnalysisOut, CoachingOut, IntakeExtraction, QuestionOut, SafetyCheck, VerdictOut,
+    AnalysisOut, CoachingOut, IntakeExtraction, PublicSummaryOut, QuestionOut, SafetyCheck, VerdictOut,
 )
 
 SAMPLES: dict[str, dict] = {
@@ -38,6 +38,9 @@ SAMPLES: dict[str, dict] = {
         grounds=[{"text": "약속 시간 지연", "basis": "STATED"}], limits="한쪽 진술 기반의 참고 의견이며 법적 판단이 아니에요",
     ).model_dump(),
     g.COACHING: CoachingOut(items=[{"behavior": "PROMISE_BREAKING", "personalized_note": "약속 시간을 미리 공유해 보세요"}]).model_dump(),
+    g.PUBLIC_SUMMARY: PublicSummaryOut(
+        summary="A 는 B 와 만나기로 한 날 B 가 약속 시간에 한참 늦게 와서 서운했고, 그 자리에서 화를 냈다. "
+                "B 는 사정이 있었다고 했다고 A 는 전한다. 이 상황에서 누구의 책임이 더 크다고 보나요?").model_dump(),
 }
 
 

@@ -22,7 +22,11 @@ ANALYZE = "ANALYZE"
 VERDICT = "VERDICT"
 COACHING = "COACHING"
 SAFETY_CHECK = "SAFETY_CHECK"
-PURPOSES = (INTAKE_EXTRACT, QUESTION, ANALYZE, VERDICT, COACHING, SAFETY_CHECK)
+PUBLIC_SUMMARY = "PUBLIC_SUMMARY"  # U6: 공개용 비식별 요약
+PURPOSES = (INTAKE_EXTRACT, QUESTION, ANALYZE, VERDICT, COACHING, SAFETY_CHECK, PUBLIC_SUMMARY)
+# 사연당 토큰 예산(12000)에 넣지 않는 목적. 안전 검사는 예산 때문에 건너뛰거나 실패하면 안 되고(fail closed 가 사연을 죽인다),
+# 공개 요약은 분석이 끝난 뒤에 돈다. 횟수는 다른 곳에서 막는다 (안전 검사 = 글이 들어올 때만, 공개 요약 = 서비스의 생성 상한)
+UNBUDGETED = frozenset({SAFETY_CHECK, PUBLIC_SUMMARY})
 
 # 내부 오류 코드
 LLM_TIMEOUT = "LLM_TIMEOUT"

@@ -50,6 +50,7 @@ class _Txn:
 
 
 def reserve(case_id: int, estimate: int) -> None:
+    """estimate=0 이면 예산에 더하지 않는다 (예산 밖 목적: gateway.UNBUDGETED. 사연·동의·안전 전환 확인은 똑같이 한다)."""
     with _Txn() as cur:
         cur.execute(
             """UPDATE relation_case SET tokens_used = tokens_used + %s
@@ -75,10 +76,10 @@ def reserve(case_id: int, estimate: int) -> None:
 
 def settle(
     case_id: int, purpose: str, model: str, prompt_version: str, estimate: int,
-    tokens_in: int, tokens_out: int, usage_known: bool, status: str, latency_ms: int | None,
+    tokens_in: int, tokens_out: int, usage_known: bool, status: str, latency_ms: int | None, budgeted: bool = True,
 ) -> str | None:
-    """정산 + llm_run. 돌려주는 값: 결과를 써도 되면 None, 아니면 막는 이유 코드."""
-    delta = (tokens_in + tokens_out - estimate) if usage_known else 0
+    """정산 + llm_run. 돌려주는 값: 결과를 써도 되면 None, 아니면 막는 이유 코드. budgeted=False 면 tokens_used 를 건드리지 않는다."""
+    delta = (tokens_in + tokens_out - estimate) if (usage_known and budgeted) else 0
     with _Txn() as cur:
         cur.execute(
             """UPDATE relation_case SET tokens_used = GREATEST(0, tokens_used + %s) WHERE id = %s
@@ -123,3 +124,15 @@ def release(case_id: int, gen: int, step: str, unit: str) -> None:
     with _Txn() as cur:
         cur.execute("DELETE FROM case_step_claim WHERE case_id = %s AND gen = %s AND step = %s AND unit = %s",
                     [case_id, gen, step, unit])
+
+
+def take_summary_slot(case_id: int, limit: int) -> bool:
+    """공개 요약 생성 요청 자리를 호출 전에 하나 잡는다 (원장 연결에서 바로 커밋 → 요청이 실패·롤백돼도 되돌아가지 않는다).
+    조건부 UPDATE 한 번이라 동시에 눌러도 상한(limit)을 넘지 않는다. 호출이 실패해도 자리는 돌려주지 않는다 (모델을 계속 부르는 것을 막는 장치)."""
+    with _Txn() as cur:
+        cur.execute(
+            """UPDATE relation_case SET public_summary_requests = public_summary_requests + 1
+                WHERE id = %s AND public_summary_requests < %s RETURNING 1""",
+            [case_id, limit],
+        )
+        return cur.fetchone() is not None

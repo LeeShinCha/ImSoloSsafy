@@ -65,7 +65,7 @@ class QuestionOut(BaseModel):
 
 
 class SafetyCheck(BaseModel):
-    """SAFETY_CHECK: 모델 기반 2차 위험 분류 (U6 에서 사용)."""
+    """SAFETY_CHECK: 모델 기반 2차 위험 분류 (U6). risks 에 든 종류는 모두 case_safety_flag 가 된다 (confidence 로 거르지 않는다)."""
 
     risks: list[RiskKind] = Field(max_length=7)
     confidence: float = Field(ge=0, le=1)
@@ -163,3 +163,12 @@ class CoachingOut(BaseModel):
         if len({i.behavior for i in self.items}) != len(self.items):  # coaching_plan UNIQUE (case_id, behavior)
             raise ValueError("duplicate_behavior")
         return self
+
+
+PUBLIC_SUMMARY_MAX = 1500  # public_case.summary 는 VARCHAR(2000). 작성자 수정 여유를 남긴다
+
+
+class PublicSummaryOut(BaseModel):
+    """PUBLIC_SUMMARY: 공개용 비식별 요약 초안 (U6). AI 판정·점수는 담지 않는다. 전송 경계가 출력의 개인정보를 다시 가린다."""
+
+    summary: str = Field(min_length=20, max_length=PUBLIC_SUMMARY_MAX)

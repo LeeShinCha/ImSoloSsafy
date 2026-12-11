@@ -109,9 +109,15 @@ def answer_question(user_id, case_id: int, seq: int, answer: str | None, unknown
             if gate.risky:  # 위험 신호: 플래그 → 트리거가 SAFETY_REDIRECT 로 돌리고 판정·분석·코칭을 지운다
                 for kind in gate.risk_kinds:
                     cur.execute("INSERT INTO case_safety_flag (case_id, kind, detected_by) VALUES (%s, %s, 'RULE')", [case_id, kind])
+        ver = None
+        if not gate.risky and not unknown:  # 새 글이 들어왔다: 모델 안전 검사(input_ver) 뒤에 다음 질문으로 간다
+            ver = _q("UPDATE relation_case SET input_ver = input_ver + 1 WHERE id = %s RETURNING input_ver", [case_id])[0][0]
         if not gate.risky:
             ensure_registered()
-            pipeline.enqueue_step(case_id, pipeline.QUESTION, seq=seq + 1)
+            if ver is not None:
+                pipeline.enqueue_step(case_id, pipeline.SAFETY, ver=ver)
+            else:  # '모름' 은 새 글이 아니다
+                pipeline.enqueue_step(case_id, pipeline.QUESTION, seq=seq + 1)
     status = pipeline.case_status(case_id)
     if gate.risky:
         return {"status": status, "safety": safety_payload(), "disclaimer": DISCLAIMER, "pii_masked": pii}
@@ -133,6 +139,8 @@ def skip_questions(user_id, case_id: int) -> dict:
             raise ApiError("CASE_BAD_TRANSITION", "지금은 질문을 건너뛸 수 없는 상태예요")
         if not pipeline.has_extraction(case_id):
             raise ApiError("CASE_NOT_READY", "사연 정리가 아직 끝나지 않았어요")
+        if not pipeline.safety_confirmed(case_id):  # 방금 쓴 답의 안전 검사가 끝나기 전에는 분석으로 못 간다
+            raise ApiError("CASE_NOT_READY", "안전 확인이 아직 끝나지 않았어요", status=409)
         _q("UPDATE case_turn SET answer_unknown = TRUE WHERE case_id = %s AND answer IS NULL AND NOT answer_unknown", [case_id])
         SM.transition(case_id, "READY")
         _q("UPDATE relation_case SET question_end_reason = 'SKIPPED' WHERE id = %s", [case_id])
@@ -157,10 +165,12 @@ def retry_case(user_id, case_id: int) -> dict:
         step = (pipeline.failure_info(case_id) or {}).get("step")
         turns = pipeline.get_turns(case_id)
         extra = {}
+        confirmed = pipeline.safety_confirmed(case_id)
         if not pipeline.has_extraction(case_id):
-            target, nxt = "QUESTIONING", pipeline.INTAKE
-        elif step in (pipeline.ANALYZE, pipeline.PERSONA, pipeline.VERDICT) or (
-                step not in (pipeline.INTAKE, pipeline.QUESTION) and _q("SELECT 1 FROM case_analysis WHERE case_id = %s", [case_id])):
+            target, nxt = "QUESTIONING", pipeline.INTAKE  # 안전 검사가 안 끝났으면 INTAKE job 이 SAFETY 를 먼저 넣는다
+        elif confirmed and (step in (pipeline.ANALYZE, pipeline.PERSONA, pipeline.VERDICT) or (
+                step not in (pipeline.INTAKE, pipeline.QUESTION, pipeline.SAFETY)
+                and _q("SELECT 1 FROM case_analysis WHERE case_id = %s", [case_id]))):
             target, nxt = "READY", pipeline.ANALYZE
         else:
             target, nxt, extra = "QUESTIONING", pipeline.QUESTION, {"seq": len(turns) + 1}
@@ -190,7 +200,12 @@ def get_result(user_id, case_id: int) -> dict:
     c = _own(user_id, case_id)
     if c.status == "SAFETY_REDIRECT":  # 점수 없음: 안전 안내만
         return {"id": c.id, "status": c.status, "safety": safety_payload(), "disclaimer": DISCLAIMER}
-    if c.status not in ("COMPLETED", "DEFERRED"):
+    if c.status in ("COMPLETED", "DEFERRED") and not pipeline.safety_confirmed(case_id):
+        pipeline.ensure_safety_check(case_id)  # 옛 사연 재검사 (eager 모드면 여기서 끝난다)
+        c = _own(user_id, case_id)
+        if c.status == "SAFETY_REDIRECT":
+            return {"id": c.id, "status": c.status, "safety": safety_payload(), "disclaimer": DISCLAIMER}
+    if c.status not in ("COMPLETED", "DEFERRED") or not pipeline.safety_confirmed(case_id):  # 안전 확인 전 결과는 내보내지 않는다
         raise ApiError("CASE_NOT_READY", "아직 결과가 나오지 않았어요", status=409, case_status=c.status)
     v = _q("""SELECT result, responsibility_a, responsibility_b, trash_a, grounds, limits, areas, rubric_version
                 FROM case_verdict WHERE case_id = %s""", [case_id])

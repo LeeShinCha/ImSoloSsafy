@@ -136,8 +136,8 @@ def test_llm_run_has_no_text_columns():
 
 def test_tokens_accumulate(case, fake):
     for _ in range(3):
-        fake.push(g.SAFETY_CHECK, s.SafetyCheck(risks=[], confidence=0.5), input_tokens=100, output_tokens=10)
-        call_llm(g.SAFETY_CHECK, case.id, gateway=fake)
+        fake.push(g.QUESTION, s.QuestionOut(done=True), input_tokens=100, output_tokens=10)
+        call_llm(g.QUESTION, case.id, gateway=fake)
     assert used(case.id) == 330 and len(runs(case.id)) == 3
 
 

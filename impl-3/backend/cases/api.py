@@ -6,7 +6,8 @@ from datetime import datetime
 
 from ninja import Field, Router, Schema, Status
 
-from cases import flow, services
+from cases import flow, public, services
+from common import reports
 
 router = Router(tags=["cases"])
 
@@ -206,3 +207,172 @@ def case_coaching(request, case_id: int):
 @router.post("/coaching/{plan_id}/checks/{step_idx}", response=PlanOut)
 def coaching_check(request, plan_id: int, step_idx: int, body: CheckIn):
     return flow.set_check(request.app_user.id, plan_id, step_idx, body.done)
+
+
+# ---------------------------------------------------------------- 공개·투표 (T3-10)
+# 응답은 허용 목록 스키마다: 여기 없는 필드(개인 지수 trash_*, 분석 본문, 진술·답변, 작성자 id)는 서비스가 실수로 담아도 나가지 않는다.
+class SummaryIn(Schema):
+    summary: str = Field(..., min_length=1, max_length=public.SUMMARY_MAX + 500)  # 가림 뒤 길이는 서비스가 다시 본다
+
+
+class PublicCaseMineOut(Schema):
+    id: int
+    case_id: int
+    status: str
+    summary: str
+    content_version: int
+    vote_closes_at: datetime | None = None
+    published_at: datetime | None = None
+    updated_at: datetime | None = None
+    pii_masked: list[str] | None = None
+
+
+class VoteOptionOut(Schema):
+    choice: str
+    label: str
+
+
+class VoteBucketOut(Schema):
+    choice: str
+    percent: int  # 정수 비율 (개수·총 참여 수는 내보내지 않는다)
+
+
+class VoteResultOut(Schema):
+    visible: bool  # False 면 표본이 모자란다: 비율이 비어 있다
+    final: bool  # True 면 마감된 최종 결과, False 면 5표 단위 스냅샷
+    min_sample: int
+    options: list[VoteBucketOut] = []
+
+
+class AiResultOut(Schema):
+    result: str  # SCORED | DEFERRED
+    responsibility_a: int | None = None
+    responsibility_b: int | None = None
+    limits: str
+    disclaimer: str
+    note: str
+
+
+class PublicCaseOut(Schema):
+    id: int
+    status: str
+    summary: str
+    is_mine: bool
+    published_at: datetime | None = None
+    vote_closes_at: datetime | None = None
+    closed: bool
+    vote_options: list[VoteOptionOut]
+    my_vote: str | None = None
+    can_vote: bool
+    result: VoteResultOut
+    ai_result: AiResultOut | None = None  # 투표한 뒤(또는 투표 마감 뒤, 작성자)에만
+    disclaimer: str
+
+
+class PublicCaseItemOut(Schema):
+    id: int
+    summary: str
+    published_at: datetime
+    vote_closes_at: datetime | None = None
+    closed: bool
+    is_mine: bool
+    voted: bool
+
+
+class PublicCaseListOut(Schema):
+    items: list[PublicCaseItemOut]
+    next_cursor: str | None = None
+
+
+class VoteIn(Schema):
+    choice: str  # A_MORE | B_MORE | BOTH | UNSURE (그 밖의 값은 422)
+
+
+class ReviewIn(Schema):
+    decision: str  # APPROVE | REJECT
+    expected_content_version: int  # 운영자가 읽은 요약 버전. 지금 버전과 다르면 409 CASE_REVIEW_STALE
+
+
+class SubmitIn(Schema):
+    content_version: int  # 작성자가 미리보기로 본 요약 버전. 다르면 409 CASE_VERSION_MISMATCH
+
+
+class ReviewOut(Schema):
+    id: int
+    status: str
+    content_version: int
+    vote_closes_at: datetime | None = None
+    published_at: datetime | None = None
+
+
+class ModerationBriefOut(Schema):
+    decision: str | None = None
+    reason_codes: list[str] = []
+    final_decision: str | None = None
+
+
+class AdminPublicCaseOut(Schema):
+    id: int
+    case_id: int
+    summary: str
+    content_version: int
+    status: str
+    created_at: datetime
+    updated_at: datetime
+    moderation: ModerationBriefOut
+
+
+class ReportBody(Schema):
+    reason: str
+    detail: str | None = None
+
+
+@router.post("/cases/{case_id}/publish", response={201: PublicCaseMineOut})
+def publish_case(request, case_id: int):
+    return Status(201, public.publish_case(request.app_user.id, case_id))
+
+
+@router.patch("/public-cases/{pc_id}", response=PublicCaseMineOut)
+def edit_public_summary(request, pc_id: int, body: SummaryIn):
+    return public.edit_summary(request.app_user.id, pc_id, body.summary)
+
+
+@router.post("/public-cases/{pc_id}/submit", response=PublicCaseMineOut)
+def submit_public_case(request, pc_id: int, body: SubmitIn):
+    return public.submit(request.app_user.id, pc_id, body.content_version)
+
+
+@router.post("/public-cases/{pc_id}/withdraw", response=PublicCaseMineOut)
+def withdraw_public_case(request, pc_id: int):
+    return public.withdraw(request.app_user.id, pc_id)
+
+
+@router.get("/public-cases", response=PublicCaseListOut)
+def list_public_cases(request, cursor: str | None = None, limit: int = public.PAGE_DEFAULT):
+    return public.list_public(request.app_user.id, cursor, limit)
+
+
+@router.get("/public-cases/{pc_id}", response=PublicCaseOut)
+def public_case_detail(request, pc_id: int):
+    return public.get_public(request.app_user.id, pc_id)
+
+
+@router.post("/public-cases/{pc_id}/votes", response={201: PublicCaseOut})
+def vote_public_case(request, pc_id: int, body: VoteIn):
+    return Status(201, public.cast_vote(request.app_user.id, pc_id, body.choice))
+
+
+@router.post("/public-cases/{pc_id}/report", response={201: dict})
+def report_public_case(request, pc_id: int, body: ReportBody):
+    """공통 신고(common.reports)에 PUBLIC_CASE 로 접수. 응답에 작성자는 없다."""
+    return Status(201, reports.create_report(request.app_user.id, "PUBLIC_CASE", str(pc_id), body.reason, body.detail))
+
+
+@router.get("/admin/public-cases", response=list[AdminPublicCaseOut])
+def admin_public_cases(request, status: str = "PENDING", before: int | None = None, limit: int = 30):
+    return public.admin_list(request.app_user, status, before, limit)
+
+
+@router.post("/admin/public-cases/{pc_id}/review", response=ReviewOut)
+def admin_review_public_case(request, pc_id: int, body: ReviewIn):
+    return public.review(request.app_user, pc_id, body.decision, body.expected_content_version)

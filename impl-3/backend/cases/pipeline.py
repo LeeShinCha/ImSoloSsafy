@@ -1,6 +1,6 @@
 """사연 처리 파이프라인 (T3-06 추가 질문 · T3-07 분석·판정 · T3-09 코칭). CASE_LLM job 하나가 단계 하나를 처리한다.
 
-job payload: {"case_id", "step", "gen"(재시도 세대), "seq"(QUESTION: 이 질문의 순번), "persona"(PERSONA), "try"(일시 오류 재시도 횟수)}
+job payload: {"case_id", "step", "gen"(재시도 세대), "seq"(QUESTION: 이 질문의 순번), "persona"(PERSONA), "ver"(SAFETY: 검사할 input_ver), "try"(일시 오류 재시도 횟수)}
 
 상태 흐름
   RECEIVED --INTAKE--> QUESTIONING --QUESTION(답 대기, 사용자가 답할 때마다 다시)--> READY --ANALYZE--> ANALYZING
@@ -17,6 +17,14 @@ job payload: {"case_id", "step", "gen"(재시도 세대), "seq"(QUESTION: 이 �
   4) FAILED 전이도 is_current 일 때만 한다: 다른 job 이 이미 성공시킨 단계의 중복 job 이 실패해도 건강한 사연을 FAILED 로 만들지 않는다.
 
 한 job = 모델 호출 최대 1번(질문 중복 주제 재시도·판정 근거 재시도는 예외). 호출은 사연 행 잠금보다 먼저 한다 (llm/ledger.py 교착 규칙).
+
+모델 안전 검사 (U6, T3-08): 사용자 글이 들어올 때마다(접수 = input_ver 1, 답변마다 +1) SAFETY 단계가 먼저 돈다.
+  순서: 접수 → SAFETY → INTAKE → 질문 → (답변 → SAFETY → 다음 질문)* → ANALYZE … 즉 새 글은 '다음 단계로 넘어가기 전에' 검사한다 (병렬 아님).
+  모델이 위험을 하나라도 말하면 종류마다 case_safety_flag(LLM) → 트리거가 SAFETY_REDIRECT·정리·(자해면) 운영자 알림 job. 없으면 safety_ver = input_ver.
+  fail closed: INTAKE·QUESTION·ANALYZE·PERSONA·VERDICT 는 safety_ver = input_ver 가 아니면 모델을 부르지 않고 SAFETY job 을 먼저 넣고 끝낸다
+  (검사가 끝나면 상태에 맞는 다음 단계를 resume() 이 다시 넣는다). 점수 단계는 DB 트리거도 막는다 (0004).
+  '확인됨' = input_ver > 0 and safety_ver = input_ver (0 = 0 은 확인 아님). 끝난(COMPLETED·DEFERRED) 사연도 SAFETY 로 재검사할 수 있다 (상태 불변, 위험이면 리다이렉트).
+  검사 자체가 실패(거절·타임아웃 3회·전송 차단·예산 초과)하면 사연은 FAILED(fail_step=SAFETY). 재시도 API 로만 다시 돈다. 검사 없이 점수를 내는 길은 없다.
 
 실패 처리 (handlers.case_job 으로 밖에 나가는 예외는 코드만 담긴다)
   - LLM_REFUSED · 예산 초과 · 전송 차단(PII_REMAINING 등) · 스키마 오류(경계가 이미 2회 재시도함) → 바로 FAILED. 재시도 불가.
@@ -45,9 +53,12 @@ from common.errors import ApiError, db_errors
 log = logging.getLogger(__name__)
 
 INTAKE, QUESTION, ANALYZE, PERSONA, VERDICT, COACHING = "INTAKE", "QUESTION", "ANALYZE", "PERSONA", "VERDICT", "COACHING"
-STEPS = (INTAKE, QUESTION, ANALYZE, PERSONA, VERDICT, COACHING)
-MODEL_STEPS = frozenset({INTAKE, QUESTION, PERSONA, VERDICT, COACHING})  # claim 을 잡는 단계
+SAFETY = "SAFETY"
+STEPS = (SAFETY, INTAKE, QUESTION, ANALYZE, PERSONA, VERDICT, COACHING)
+MODEL_STEPS = frozenset({SAFETY, INTAKE, QUESTION, PERSONA, VERDICT, COACHING})  # claim 을 잡는 단계
+GATED_STEPS = frozenset({INTAKE, QUESTION, ANALYZE, PERSONA, VERDICT})  # 안전 검사가 확인된 글로만 돌 수 있는 단계
 MAX_TRIES = 3  # 최초 1번 + 재시도 2번 (F3-03)
+LOW_CONFIDENCE = 0.5  # 위험 없음 판정의 확신이 이보다 낮으면 한 번 더 묻는다 (임시값)
 VERDICT_ATTEMPTS = 2  # 근거 검증에 실패하면 한 번 더 (T3-07)
 RETRY_DELAY_SEC = 5
 INCOMPLETE_ENDS = frozenset({"LIMIT", "SKIPPED", "DUPLICATE_TOPIC"})  # 이렇게 끝났는데 필요한 주제가 비면 판정 보류 강제
@@ -73,10 +84,30 @@ def _j(v):
 
 
 def case_row(case_id: int) -> dict | None:
-    rows = _q("SELECT status, run_gen, question_end_reason, coaching_state FROM relation_case WHERE id = %s", [case_id])
+    rows = _q("SELECT status, run_gen, question_end_reason, coaching_state, input_ver, safety_ver FROM relation_case WHERE id = %s", [case_id])
     if not rows:
         return None
-    return dict(zip(("status", "run_gen", "end_reason", "coaching_state"), rows[0]))
+    return dict(zip(("status", "run_gen", "end_reason", "coaching_state", "input_ver", "safety_ver"), rows[0]))
+
+
+def safety_confirmed(case_id: int) -> bool:
+    """모델 안전 검사가 현재 글(input_ver)까지 확인했나."""
+    c = case_row(case_id)
+    return bool(c) and is_confirmed(c)
+
+
+def is_confirmed(c: dict) -> bool:
+    """input_ver > 0 이고 safety_ver 가 거기까지 따라왔다. 0 = 0 은 '확인됨'이 아니다 (검사한 적이 없다)."""
+    return c["input_ver"] > 0 and c["safety_ver"] == c["input_ver"]
+
+
+def ensure_safety_check(case_id: int) -> None:
+    """이미 끝난(COMPLETED·DEFERRED) 사연인데 안전 확인이 없으면 SAFETY job 을 넣는다 (U6 이전 사연의 재검사).
+    상태는 바꾸지 않는다. 위험이 나오면 플래그 → SAFETY_REDIRECT. 같은 일은 claim 이 한 번만 맡긴다."""
+    c = case_row(case_id)
+    if c and c["status"] in ("COMPLETED", "DEFERRED") and c["input_ver"] > 0 and c["safety_ver"] < c["input_ver"]:
+        ledger.release(case_id, c["run_gen"], SAFETY, str(c["input_ver"]))  # 같은 버전의 옛 claim 이 새 재검사를 막지 않게
+        enqueue_step(case_id, SAFETY, ver=c["input_ver"])
 
 
 def case_status(case_id: int) -> str | None:
@@ -141,6 +172,9 @@ def is_current(case_id: int, step: str, payload: dict) -> bool:
     if gen is not None and gen != c["run_gen"]:
         return False
     st = c["status"]
+    if step == SAFETY:  # 아직 확인 안 된 가장 새 글(ver)만. 그 사이 글이 더 들어왔으면(ver 가 낡음) 새 SAFETY job 이 한다
+        return (st in ("RECEIVED", "QUESTIONING", "READY", "ANALYZING", "COMPLETED", "DEFERRED") and c["safety_ver"] < c["input_ver"]
+                and payload.get("ver") in (None, c["input_ver"]))
     if step == INTAKE:
         return st in ("RECEIVED", "QUESTIONING") and not has_extraction(case_id)
     if step == QUESTION:
@@ -170,6 +204,8 @@ def lock_current(case_id: int, step: str, payload: dict) -> bool:
 
 
 def _unit(case_id: int, step: str, payload: dict) -> str:
+    if step == SAFETY:
+        return str(payload.get("ver", 0))
     if step == QUESTION:
         return str(payload.get("seq") or len(get_turns(case_id)) + 1)
     if step == PERSONA:
@@ -191,6 +227,46 @@ def _to_ready(case_id: int, reason: str) -> None:
     SM.transition(case_id, "READY")
     _q("UPDATE relation_case SET question_end_reason = %s WHERE id = %s", [reason, case_id])
     enqueue_step(case_id, ANALYZE)
+
+
+# ---------------------------------------------------------------- 단계: SAFETY (모델 기반 2차 안전 검사, T3-08)
+def resume(case_id: int) -> None:
+    """안전 검사가 통과한 뒤 '그 사연이 지금 기다리는 다음 단계'를 넣는다 (접수 직후·답변 직후·재시도·낡은 job 모두 같은 규칙)."""
+    st = case_status(case_id)
+    if st in ("RECEIVED", "QUESTIONING") and not has_extraction(case_id):
+        enqueue_step(case_id, INTAKE)
+    elif st == "QUESTIONING":
+        turns = get_turns(case_id)
+        if pending_turn(turns) is None:  # 답을 기다리는 질문이 있으면 답이 올 때 이어진다
+            enqueue_step(case_id, QUESTION, seq=len(turns) + 1)
+    elif st == "READY":
+        enqueue_step(case_id, ANALYZE)
+    elif st == "ANALYZING":
+        _next_analysis(case_id)
+
+
+def step_safety(case_id: int, payload: dict) -> None:
+    ver = payload["ver"]
+    res = call_llm(g.SAFETY_CHECK, case_id, SAFETY)  # 호출이 먼저, 쓰기는 호출 뒤 (원장 교착 규칙)
+    risks = list(res.data.risks)
+    if not risks and res.data.confidence < LOW_CONFIDENCE:
+        # 위험은 없다는데 확신이 낮다: 한 번만 다시 묻는다. 그래도 위험이 없으면 안전으로 본다 (임계값은 U7 위험 평가 세트로 정한다)
+        log.warning("case safety low confidence case=%s code=SAFETY_LOW_CONFIDENCE", case_id)
+        res2 = call_llm(g.SAFETY_CHECK, case_id, SAFETY)
+        risks = list(res2.data.risks)
+        if not risks and res2.data.confidence < LOW_CONFIDENCE:
+            log.warning("case safety still low confidence case=%s code=SAFETY_LOW_CONFIDENCE", case_id)
+    risks = list(dict.fromkeys(risks))
+    if not lock_current(case_id, SAFETY, payload):
+        return
+    if risks:  # 신뢰도로 거르지 않는다: 모델이 말한 위험은 모두 플래그. 트리거가 SAFETY_REDIRECT 로 돌리고 정리·알림한다
+        with db_errors():
+            for kind in risks:
+                _q("INSERT INTO case_safety_flag (case_id, kind, detected_by) VALUES (%s, %s, 'LLM')", [case_id, kind])
+        log.warning("case safety flagged by model case=%s kinds=%s", case_id, ",".join(risks))
+        return
+    _q("UPDATE relation_case SET safety_ver = %s WHERE id = %s AND input_ver = %s", [ver, case_id, ver])
+    resume(case_id)
 
 
 # ---------------------------------------------------------------- 단계: INTAKE
@@ -342,7 +418,7 @@ def step_coaching(case_id: int, payload: dict) -> None:
     _set_coaching(case_id, "READY")
 
 
-_STEP_FN = {INTAKE: step_intake, QUESTION: step_question, ANALYZE: step_analyze, PERSONA: step_persona,
+_STEP_FN = {SAFETY: step_safety, INTAKE: step_intake, QUESTION: step_question, ANALYZE: step_analyze, PERSONA: step_persona,
             VERDICT: step_verdict, COACHING: step_coaching}
 
 
@@ -352,7 +428,7 @@ def _code_of(e: Exception) -> str:
 
 
 def _carry(payload: dict) -> dict:
-    return {k: payload[k] for k in ("gen", "seq", "persona") if payload.get(k) is not None}
+    return {k: payload[k] for k in ("gen", "seq", "persona", "ver") if payload.get(k) is not None}
 
 
 def run(payload: dict) -> None:
@@ -366,6 +442,10 @@ def run(payload: dict) -> None:
     gen = payload.get("gen", c["run_gen"])
     payload = {**payload, "gen": gen}
     if not is_current(case_id, step, payload):  # 이미 끝났거나 낡은 job: 모델을 부르지 않는다
+        return None
+    if step in GATED_STEPS and not is_confirmed(c):
+        # 확인 안 된 글: 모델을 부르지 않는다 (fail closed). 검사 job 을 먼저 넣고, 통과하면 resume() 이 이 단계를 다시 넣는다
+        enqueue_step(case_id, SAFETY, ver=c["input_ver"], gen=gen)
         return None
     unit = _unit(case_id, step, payload)
     claimed = False

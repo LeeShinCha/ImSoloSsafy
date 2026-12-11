@@ -743,3 +743,47 @@ CREATE TABLE case_step_claim (
   claimed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (case_id, gen, step, unit)
 );
+
+-- ========== U6 추가 (T3-08 모델 기반 안전 검사 · T3-10 공개·투표) ==========
+-- 이 구역은 마이그레이션 0004 가 따로 적용한다 (0001 은 U5 표식 앞까지, 0003 은 U5 표식부터 이 표식 앞까지만 읽는다). 맨 끝에 둔다.
+--  * relation_case.input_ver: 사용자 글이 새로 들어올 때마다 +1 (접수 = 1, 답변 = +1). 서비스가 올린다
+--  * relation_case.safety_ver: 모델 안전 검사(SAFETY_CHECK)가 '안전하다'고 확인한 마지막 input_ver. safety_ver <= input_ver
+--    '확인됨' = input_ver > 0 AND safety_ver = input_ver. (0 = 0 은 확인된 것이 아니다: U5 이전 사연·ORM 으로 만든 행은 확인 안 됨)
+--  * 이미 있는 사연: 진술이 있으면 input_ver = 1 (safety_ver 는 0 으로 두어 모델 검사를 다시 받게 한다)
+--  * 점수를 내는 단계(READY→ANALYZING, ANALYZING→COMPLETED|DEFERRED)는 '확인됨' 일 때만 (CASE_NOT_READY).
+--    = 모델 안전 검사를 거치지 않은 글로는 분석·판정이 DB 에서도 막힌다 (fail closed)
+--  * relation_case.public_summary_requests: 공개 요약 생성 요청 수. 서비스가 호출 전에 조건부 UPDATE 로 자리를 잡는다 (사연당 상한)
+ALTER TABLE relation_case
+  ADD COLUMN input_ver  INT NOT NULL DEFAULT 0 CHECK (input_ver >= 0),
+  ADD COLUMN safety_ver INT NOT NULL DEFAULT 0 CHECK (safety_ver >= 0),
+  ADD COLUMN public_summary_requests INT NOT NULL DEFAULT 0 CHECK (public_summary_requests >= 0),
+  ADD CONSTRAINT relation_case_safety_le_input_check CHECK (safety_ver <= input_ver);
+
+UPDATE relation_case SET input_ver = 1
+ WHERE input_ver = 0 AND EXISTS (SELECT 1 FROM case_statement s WHERE s.case_id = relation_case.id);
+
+CREATE OR REPLACE FUNCTION relation_case_transition() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.updated_at := now();
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    IF NOT case_transition_allowed(OLD.status, NEW.status) THEN
+      RAISE EXCEPTION 'CASE_BAD_TRANSITION' USING ERRCODE = 'check_violation';
+    END IF;
+    IF (OLD.status = 'READY' AND NEW.status = 'ANALYZING')
+       OR (OLD.status = 'ANALYZING' AND NEW.status IN ('COMPLETED','DEFERRED')) THEN
+      IF NEW.input_ver = 0 OR NEW.safety_ver <> NEW.input_ver THEN   -- 안전 검사 미확인(0=0 포함): 점수를 내지 않는다
+        RAISE EXCEPTION 'CASE_NOT_READY' USING ERRCODE = 'check_violation';
+      END IF;
+    END IF;
+    IF OLD.status = 'ANALYZING' AND NEW.status = 'COMPLETED'
+       AND NOT EXISTS (SELECT 1 FROM case_verdict WHERE case_id = NEW.id) THEN
+      RAISE EXCEPTION 'CASE_NOT_READY' USING ERRCODE = 'check_violation';
+    END IF;
+    IF OLD.status = 'ANALYZING' AND NEW.status = 'DEFERRED'
+       AND NOT EXISTS (SELECT 1 FROM case_verdict WHERE case_id = NEW.id AND result = 'DEFERRED') THEN
+      RAISE EXCEPTION 'CASE_NOT_READY' USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;

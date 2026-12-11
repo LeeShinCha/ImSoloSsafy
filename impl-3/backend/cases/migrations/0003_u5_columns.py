@@ -5,6 +5,7 @@ from django.db import migrations, models
 from common.sqlfile import read_sql
 
 U5_MARK = "-- ========== U5 추가"
+U6_MARK = "-- ========== U6 추가"  # U5 구역은 U6 표식 앞에서 끝난다 (U6 은 0004)
 
 REVERSE = """
 DROP TABLE IF EXISTS case_step_claim;
@@ -23,7 +24,7 @@ class Migration(migrations.Migration):
 
     operations = [
         # sql/30_impl3.sql 의 'U5 추가' 구역 (0001 은 이 구역을 읽지 않는다)
-        migrations.RunSQL(read_sql("30_impl3.sql").split(U5_MARK, 1)[1].split("\n", 1)[1], reverse_sql=REVERSE),
+        migrations.RunSQL(read_sql("30_impl3.sql").split(U5_MARK, 1)[1].split(U6_MARK, 1)[0].split("\n", 1)[1], reverse_sql=REVERSE),
         migrations.CreateModel(
             name='CaseStepClaim',
             fields=[

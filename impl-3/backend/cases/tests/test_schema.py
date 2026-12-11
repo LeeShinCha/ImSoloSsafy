@@ -54,7 +54,8 @@ def approve_templates():
 
 
 def new_case(user, title="사연"):
-    return one("INSERT INTO relation_case (author_id, title) VALUES (%s, %s) RETURNING id", [user.id, title])
+    # input_ver=safety_ver=1: 안전 검사가 확인된 사연 (0=0 은 확인 안 됨이라 점수 단계로 못 간다)
+    return one("INSERT INTO relation_case (author_id, title, input_ver, safety_ver) VALUES (%s, %s, 1, 1) RETURNING id", [user.id, title])
 
 
 def set_status(case_id, *path):

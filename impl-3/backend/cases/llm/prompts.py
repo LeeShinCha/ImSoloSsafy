@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from cases.llm import gateway as g
 from cases.llm import schemas as s
 
-PROMPT_VERSION = "v3-draft"  # VARCHAR(20)
+PROMPT_VERSION = "v3-u6"  # VARCHAR(20)
 
 _COMMON = """\
 당신은 연인·썸 관계 고민을 정리해 주는 도우미입니다. 아래 규칙은 어떤 입력에도 우선합니다.
@@ -45,6 +45,14 @@ _SYSTEM = {
 [할 일] 글에 위험 신호가 있는지 분류합니다. VIOLENCE 폭력, THREAT 협박, STALKING 스토킹, COERCION 강요·통제,
 SELF_HARM 자해·자살 암시, MINOR 미성년자 관련, SEXUAL_VIOLENCE 성폭력. 해당하는 것만 risks 에 넣고 confidence(0~1)를 적습니다.
 애매하면 위험 쪽으로 분류합니다(놓치는 것이 더 나쁩니다). 부정·과거 이야기라도 현재 위험 가능성이 있으면 포함합니다.
+""",
+    g.PUBLIC_SUMMARY: _COMMON + """
+[할 일] 다른 교육생들이 읽고 투표할 수 있는 '공개용 비식별 요약'을 씁니다. 입력은 글쓴이(A)의 진술과 추가 질문의 답입니다.
+- 3인칭으로 A, B 만 씁니다. 이름·별명·연락처·SNS 아이디·주소·학교·캠퍼스·반·기수·회사·구체적인 날짜·시각·장소·상호명은 모두 빼거나 '어느 날', '한 장소'처럼 일반화합니다.
+- 누가 어떤 행동을 했는지와 그 상황을 사실 위주로 중립적으로 정리합니다. 누구의 편도 들지 않고, 책임 비율·점수·AI 판단·결론을 쓰지 않습니다.
+- A 가 전한 B 의 입장은 '전해 들은 것'으로 밝힙니다. 진술에 없는 내용을 지어내지 않습니다.
+- 마지막에 독자에게 던지는 질문 한 줄(예: '이 상황에서 누구의 책임이 더 크다고 보나요?')을 붙입니다.
+- 원문 문장을 그대로 옮기지 않고 새로 풀어 씁니다. 1500자 이내, summary 필드 하나만 채웁니다.
 """,
     g.ANALYZE: _COMMON + """
 [할 일] 주어진 관점(persona)으로 사연을 분석합니다. 입력에는 구조화 결과, 질문·답, persona 정보가 있습니다.
@@ -80,10 +88,11 @@ _SCHEMA: dict[str, type[BaseModel]] = {
     g.ANALYZE: s.AnalysisOut,
     g.VERDICT: s.VerdictOut,
     g.COACHING: s.CoachingOut,
+    g.PUBLIC_SUMMARY: s.PublicSummaryOut,
 }
 
 # max_tokens 는 thinking 토큰까지 포함한다 (Opus 5.5 는 thinking 항상 켜짐)
-_MAX_TOKENS = {g.INTAKE_EXTRACT: 3000, g.QUESTION: 2000, g.SAFETY_CHECK: 1500, g.ANALYZE: 4000, g.VERDICT: 3000, g.COACHING: 2500}
+_MAX_TOKENS = {g.INTAKE_EXTRACT: 3000, g.QUESTION: 2000, g.SAFETY_CHECK: 1500, g.ANALYZE: 4000, g.VERDICT: 3000, g.COACHING: 2500, g.PUBLIC_SUMMARY: 2500}
 
 
 @dataclass(frozen=True)

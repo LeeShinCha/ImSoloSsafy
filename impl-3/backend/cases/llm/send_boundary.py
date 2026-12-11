@@ -72,6 +72,11 @@ def _mask_text(s: str) -> tuple[str, list[str]]:
     return out, ([*types, "NAME"] if n else types)
 
 
+def _mask_residual_names(s: str) -> tuple[str, list[str]]:
+    out, n = residual.mask_names(s, NAME_PLACEHOLDER)
+    return out, (["NAME"] if n else [])
+
+
 def _walk(obj, types: list[str], fn=_mask_text):
     if isinstance(obj, str):
         out, t = fn(obj)
@@ -88,6 +93,7 @@ def sanitize_payload(payload: dict) -> tuple[dict, list[str]]:
     """(마스킹된 payload, 이번에 새로 마스킹한 유형). 멱등이 아니거나 독립 탐지기에 걸리면 LLMBlocked('PII_REMAINING')."""
     types: list[str] = []
     out = _walk(payload, types)
+    out = _walk(out, types, _mask_residual_names)  # 이름꼴은 막지 않고 가린다 (오탐으로 멀쩡한 사연이 실패하지 않게)
     if _walk(out, []) != out:
         raise g.LLMBlocked("PII_REMAINING")
     found = residual.find_residual(out)
@@ -139,6 +145,9 @@ def _copies_input(out_strings: list[str], grams: set[str]) -> bool:
 
 def _clean_text(s: str) -> tuple[str, list[str]]:
     out, types = _mask_text(s)
+    out, n = residual.mask_names(out, NAME_PLACEHOLDER)  # 이름꼴은 가리고, 그 밖의 잔존 신호(숫자·@·URL·SNS)만 통째로 지운다
+    if n and "NAME" not in types:
+        types = [*types, "NAME"]
     if residual.signals(out):
         return REMOVED, [*types, "RESIDUAL"]
     return out, types
@@ -192,24 +201,25 @@ def call_llm(
         if masked:  # 접수 단계 마스킹을 빠져나온 것이 있었다는 신호. 유형만 남긴다
             log.warning("llm send boundary re-masked purpose=%s case=%s types=%s", purpose, case_id, ",".join(masked))
         est = estimate_tokens(spec.system, payload, max_tokens)
-        ledger.reserve(case_id, est)  # 매 시도마다 사연·동의·예산을 다시 본다
+        budgeted = purpose not in g.UNBUDGETED
+        ledger.reserve(case_id, est if budgeted else 0)  # 매 시도마다 사연·동의·예산을 다시 본다
         in_strings = list(residual.strings_of(payload))
         try:
             res = clean_output(gateway.run(purpose, case_id, spec.system, payload, spec.schema, max_tokens), in_strings)
         except g.LLMError as e:
             known = (e.input_tokens + e.output_tokens) > 0
             ledger.settle(case_id, purpose, e.model or getattr(settings, "LLM_MODEL", ""), spec.version, est,
-                          e.input_tokens, e.output_tokens, known, _STATUS.get(e.code, "ERROR"), None)
+                          e.input_tokens, e.output_tokens, known, _STATUS.get(e.code, "ERROR"), None, budgeted)
             log.warning("llm failed purpose=%s case=%s code=%s attempt=%s", purpose, case_id, e.code, attempt)
             if e.code == g.LLM_BAD_OUTPUT and attempt < attempts:
                 continue
             raise g.LLMError(e.code, e.input_tokens, e.output_tokens, e.model) from None
         except Exception:  # noqa: BLE001  게이트웨이 구현이 규칙을 어겨도 원문이 새지 않게 코드로만
-            ledger.settle(case_id, purpose, "", spec.version, est, 0, 0, False, "ERROR", None)
+            ledger.settle(case_id, purpose, "", spec.version, est, 0, 0, False, "ERROR", None, budgeted)
             log.warning("llm failed purpose=%s case=%s code=%s attempt=%s", purpose, case_id, g.LLM_UNAVAILABLE, attempt)
             raise g.LLMError(g.LLM_UNAVAILABLE) from None
         blocked = ledger.settle(case_id, purpose, res.model, spec.version, est, res.input_tokens, res.output_tokens,
-                                True, "OK", res.latency_ms)
+                                True, "OK", res.latency_ms, budgeted)
         log.info("llm ok purpose=%s case=%s in=%s out=%s ms=%s", purpose, case_id, res.input_tokens, res.output_tokens, res.latency_ms)
         if blocked:  # 호출 중 안전 전환·동의 철회·삭제: 결과를 쓰지 않는다 (토큰은 이미 정산)
             raise g.LLMBlocked(blocked)

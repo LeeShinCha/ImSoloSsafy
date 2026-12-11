@@ -33,7 +33,7 @@ def case(make_user):
     u = make_user()
     with connection.cursor() as cur:
         cur.execute("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'v1')", [u.id])
-    return RelationCase.objects.create(author_id=u.id, title="사연")
+    return RelationCase.objects.create(author_id=u.id, title="사연", input_ver=1, safety_ver=1)
 
 
 def test_transition_ok(case):

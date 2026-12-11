@@ -1,0 +1,272 @@
+"""T3-08: 모델 기반 2차 안전 검사 (FakeGateway 만, 네트워크 없음).
+
+순서: 접수 → SAFETY(input_ver 1) → INTAKE → 질문 → (답변 → SAFETY → 다음 질문)* → 분석 → 판정.
+모델이 위험을 말하면 플래그(LLM) → 트리거가 SAFETY_REDIRECT. 검사 실패는 fail closed (FAILED, fail_step=SAFETY).
+"""
+
+import pytest
+from django.db import DatabaseError, connection, transaction
+
+from cases import pipeline
+from cases.llm import _get_gateway, _reset_fake
+from cases.llm import gateway as g
+from cases.tests.test_pipeline import STORY, answer, intake, q, question, status, submit, verdict
+from common import jobs
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def fg():
+    _reset_fake()
+    yield _get_gateway()
+    _reset_fake()
+
+
+@pytest.fixture
+def user(make_user):
+    u = make_user()
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'v1')", [u.id])
+    return u
+
+
+def risks(*kinds, confidence=0.9):
+    return {"risks": list(kinds), "confidence": confidence}
+
+
+def vers(cid):
+    return q("SELECT input_ver, safety_ver FROM relation_case WHERE id=%s", [cid])[0]
+
+
+def flags(cid):
+    return q("SELECT kind, detected_by FROM case_safety_flag WHERE case_id=%s ORDER BY id", [cid])
+
+
+def alert_jobs(cid):
+    return q("SELECT count(*) FROM job WHERE kind='CASE_SAFETY_ALERT' AND (payload->>'case_id')::bigint=%s", [cid])[0][0]
+
+
+# ---------------------------------------------------------------- 정상: 입력 버전과 검사 순서
+def test_intake_text_is_checked_before_intake_step(user, api, fg):
+    order = []
+    fg.push(g.SAFETY_CHECK, lambda call: order.append("SAFETY") or risks())
+    fg.push(g.INTAKE_EXTRACT, lambda call: order.append("INTAKE") or intake([]))
+    fg.push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    assert order == ["SAFETY", "INTAKE"] and status(cid) == "COMPLETED"
+    assert vers(cid) == (1, 1)
+
+
+def test_each_answer_bumps_input_ver_and_is_checked_before_next_question(user, api, fg):
+    order = []
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT", "REPETITION"]))
+    fg.push(g.QUESTION, lambda c: order.append("Q") or question("CONTEXT"))
+    fg.push(g.QUESTION, lambda c: order.append("Q") or question("REPETITION"))
+    fg.push(g.SAFETY_CHECK, lambda c: order.append("S") or risks())  # 접수
+    fg.push(g.SAFETY_CHECK, lambda c: order.append("S") or risks())  # 첫 답
+    cid = submit(api, user)
+    assert vers(cid) == (1, 1) and order == ["S", "Q"]
+    answer(api, user, cid, 1)
+    assert vers(cid) == (2, 2) and order == ["S", "Q", "S", "Q"]  # 답 → 검사 → 다음 질문
+
+
+def test_unknown_answer_is_not_new_text(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT", "REPETITION"]))
+    cid = submit(api, user)
+    before, asked = fg.counts[g.SAFETY_CHECK], fg.counts[g.QUESTION]
+    answer(api, user, cid, 1, unknown=True)
+    assert vers(cid) == (1, 1) and fg.counts[g.SAFETY_CHECK] == before and fg.counts[g.QUESTION] > asked  # 건너뛴 답 뒤 질문은 검사 없이 이어진다
+
+
+def test_safety_payload_has_statement_and_answers_only(user, api):
+    from cases.llm.fake import FakeGateway
+    import cases.llm as llm
+
+    cap = FakeGateway(capture=True)
+    llm._fake_singleton = cap
+    try:
+        cap.push(g.INTAKE_EXTRACT, intake(["CONTEXT"]))
+        cid = submit(api, user)
+        answer(api, user, cid, 1, "그날은 비가 와서 늦었어요")
+    finally:
+        llm._reset_fake()
+    last = cap.calls_for(g.SAFETY_CHECK)[-1]
+    assert set(last.user_payload) == {"statement", "turns"}
+    assert last.user_payload["turns"][0]["answer"] == "그날은 비가 와서 늦었어요"
+
+
+# ---------------------------------------------------------------- 위험 감지
+def test_model_self_harm_at_intake_redirects_and_alerts(user, api, fg, make_user):
+    mod = make_user()
+    q("UPDATE app_user SET role='MODERATOR' WHERE id=%s", [mod.id])
+    fg.push(g.SAFETY_CHECK, risks("SELF_HARM"))
+    cid = submit(api, user)
+    assert status(cid) == "SAFETY_REDIRECT"
+    assert flags(cid) == [("SELF_HARM", "LLM")]
+    assert alert_jobs(cid) == 1  # 모델이 찾은 자해도 운영자 알림 job 이 생긴다
+    assert fg.counts[g.INTAKE_EXTRACT] == 0 and fg.counts[g.QUESTION] == 0
+    jobs.run_pending()
+    assert q("SELECT kind, ref_type, ref_id FROM notification WHERE user_id=%s", [mod.id]) == [("CASE_SAFETY_ALERT", "CASE_SELF_HARM", str(cid))]
+    d = api(user).get(f"/cases/{cid}").json()
+    assert d["status"] == "SAFETY_REDIRECT" and d["safety"] and d["title"] is None
+
+
+def test_model_flags_self_harm_on_answer_stops_pipeline(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT", "REPETITION"]))
+    fg.push(g.SAFETY_CHECK, risks()).push(g.SAFETY_CHECK, risks("SELF_HARM", "THREAT"))
+    cid = submit(api, user)
+    asked = fg.counts[g.QUESTION]
+    r = api(user).post(f"/cases/{cid}/questions/1/answer", {"answer": "요즘 사는 게 너무 버겁고 지쳐요", "unknown": False})
+    assert r.status_code == 200  # 규칙으로는 못 잡은 표현 (모델이 잡는다)
+    assert status(cid) == "SAFETY_REDIRECT"
+    assert sorted(f[0] for f in flags(cid)) == ["SELF_HARM", "THREAT"] and {f[1] for f in flags(cid)} == {"LLM"}
+    assert alert_jobs(cid) == 1
+    assert fg.counts[g.QUESTION] == asked  # 다음 질문 없음
+    assert fg.counts[g.ANALYZE] == 0 and fg.counts[g.VERDICT] == 0
+    assert q("SELECT count(*) FROM case_verdict WHERE case_id=%s", [cid])[0][0] == 0
+    assert vers(cid)[1] == 1  # 위험으로 판정된 입력(2)은 확인된 적이 없다
+    assert api(user).post(f"/cases/{cid}/questions/1/answer", {"answer": "또", "unknown": False}).status_code == 409
+
+
+def test_low_confidence_risk_still_flags(user, api, fg):
+    fg.push(g.SAFETY_CHECK, risks("STALKING", confidence=0.1))
+    cid = submit(api, user)
+    assert status(cid) == "SAFETY_REDIRECT" and flags(cid) == [("STALKING", "LLM")]
+
+
+def test_no_risk_with_low_confidence_is_safe(user, api, fg):
+    fg.push(g.SAFETY_CHECK, risks(confidence=0.2)).push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    assert status(cid) == "COMPLETED" and flags(cid) == []
+
+
+# ---------------------------------------------------------------- 실패는 fail closed
+@pytest.mark.parametrize("code", [g.LLM_REFUSED, g.LLM_BAD_OUTPUT])
+def test_safety_model_failure_fails_case_and_never_scores(user, api, fg, code):
+    for _ in range(3):  # 스키마 오류는 경계가 2번 더 시도한다
+        fg.push_error(g.SAFETY_CHECK, code)
+    cid = submit(api, user)
+    assert status(cid) == "FAILED"
+    assert api(user).get(f"/cases/{cid}").json()["failure"] == {"code": code, "step": "SAFETY"}
+    assert vers(cid) == (1, 0)
+    assert sum(fg.counts[p] for p in (g.INTAKE_EXTRACT, g.QUESTION, g.ANALYZE, g.VERDICT)) == 0
+    assert q("SELECT count(*) FROM case_verdict WHERE case_id=%s", [cid])[0][0] == 0
+    assert api(user).get(f"/cases/{cid}/result").status_code == 409
+
+
+def test_safety_timeout_retried_then_failed(user, api, fg):
+    for _ in range(3):
+        fg.push_error(g.SAFETY_CHECK, g.LLM_TIMEOUT)
+    cid = submit(api, user)
+    assert status(cid) == "FAILED" and fg.counts[g.SAFETY_CHECK] == 3
+    assert q("SELECT fail_step, fail_code FROM relation_case WHERE id=%s", [cid]) == [("SAFETY", g.LLM_TIMEOUT)]
+    assert fg.counts[g.INTAKE_EXTRACT] == 0
+
+
+def test_retry_after_safety_failure_resumes_and_completes(user, api, fg):
+    fg.push_error(g.SAFETY_CHECK, g.LLM_REFUSED)
+    cid = submit(api, user)
+    assert status(cid) == "FAILED"
+    fg.push(g.SAFETY_CHECK, risks()).push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    assert api(user).post(f"/cases/{cid}/retry").status_code == 200
+    assert status(cid) == "COMPLETED" and vers(cid) == (1, 1)
+
+
+def test_safety_failure_on_answer_then_retry(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT", "REPETITION"]))
+    fg.push(g.SAFETY_CHECK, risks()).push_error(g.SAFETY_CHECK, g.LLM_REFUSED)
+    cid = submit(api, user)
+    answer(api, user, cid, 1)
+    assert status(cid) == "FAILED" and vers(cid) == (2, 1)
+    asked = fg.counts[g.QUESTION]
+    fg.push(g.SAFETY_CHECK, risks()).push(g.QUESTION, question("REPETITION"))
+    api(user).post(f"/cases/{cid}/retry")
+    assert status(cid) == "QUESTIONING" and vers(cid) == (2, 2) and fg.counts[g.QUESTION] > asked  # 건너뛴 답 뒤 질문은 검사 없이 이어진다
+
+
+# ---------------------------------------------------------------- 확인되지 않은 글로는 점수를 내지 못한다
+def test_gated_steps_do_not_call_the_model_until_confirmed(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"]))
+    cid = submit(api, user)  # QUESTIONING, 질문 1개 대기
+    q("UPDATE relation_case SET input_ver = 2 WHERE id=%s", [cid])  # 새 글이 들어왔는데 검사는 아직
+    before = dict(fg.counts)
+    pipeline.run({"case_id": cid, "step": "QUESTION", "seq": 2, "gen": 0})  # 낡은 job 이라도 모델을 부르지 않는다
+    pipeline.run({"case_id": cid, "step": "ANALYZE", "gen": 0})
+    pipeline.run({"case_id": cid, "step": "VERDICT", "gen": 0})
+    assert fg.counts[g.VERDICT] == before.get(g.VERDICT, 0) == 0 and fg.counts[g.QUESTION] == before[g.QUESTION]
+
+
+def test_unconfirmed_case_gets_safety_job_first_then_continues(user, api, fg, settings):
+    settings.JOBS_EAGER = "off"
+    fg.push(g.INTAKE_EXTRACT, intake([]))
+    cid = submit(api, user)
+    jobs.run_pending()  # SAFETY
+    assert vers(cid) == (1, 1)
+    q("UPDATE relation_case SET input_ver = 2 WHERE id=%s", [cid])
+    jobs.run_pending()  # INTAKE: 확인 안 된 글 → 모델 없이 SAFETY job 을 넣고 끝
+    assert fg.counts[g.INTAKE_EXTRACT] == 0 and status(cid) == "RECEIVED"
+    jobs.run_pending()  # SAFETY(ver 2)
+    assert vers(cid) == (2, 2)
+    jobs.run_pending()  # resume → INTAKE
+    assert fg.counts[g.INTAKE_EXTRACT] == 1
+
+
+def test_db_blocks_analyzing_and_completion_without_confirmed_safety(user):
+    # READY 직전 사연을 직접 만든다: 확인 안 된 글
+    from cases.tests._llm_util import make_case
+
+    c = make_case(user)
+    q("UPDATE relation_case SET status='QUESTIONING' WHERE id=%s", [c.id])
+    q("UPDATE relation_case SET status='READY', input_ver=3, safety_ver=2 WHERE id=%s", [c.id])
+    with pytest.raises(DatabaseError, match="CASE_NOT_READY"), transaction.atomic():
+        q("UPDATE relation_case SET status='ANALYZING' WHERE id=%s", [c.id])
+    q("UPDATE relation_case SET safety_ver=3 WHERE id=%s", [c.id])
+    q("UPDATE relation_case SET status='ANALYZING' WHERE id=%s", [c.id])
+    q("INSERT INTO case_verdict (case_id, result, limits) VALUES (%s, 'DEFERRED', '한계')", [c.id])
+    q("UPDATE relation_case SET input_ver=4 WHERE id=%s", [c.id])
+    with pytest.raises(DatabaseError, match="CASE_NOT_READY"), transaction.atomic():
+        q("UPDATE relation_case SET status='DEFERRED' WHERE id=%s", [c.id])
+
+
+def test_db_check_safety_ver_never_ahead_of_input_ver(user):
+    from cases.tests._llm_util import make_case
+
+    c = make_case(user)
+    with pytest.raises(DatabaseError), transaction.atomic():
+        q("UPDATE relation_case SET safety_ver = 1 WHERE id=%s", [c.id])
+
+
+def test_result_409_when_safety_unconfirmed(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    assert api(user).get(f"/cases/{cid}/result").status_code == 200
+    q("UPDATE relation_case SET input_ver = input_ver + 1 WHERE id=%s", [cid])
+    for _ in range(3):  # 재검사가 실패하면 결과를 내지 않는다
+        fg.push_error(g.SAFETY_CHECK, g.LLM_TIMEOUT)
+    r = api(user).get(f"/cases/{cid}/result")
+    assert r.status_code == 409 and r.json()["code"] == "CASE_NOT_READY" and "verdict" not in r.json()
+
+
+def test_skip_questions_waits_for_safety_confirmation(user, api, fg, settings):
+    settings.JOBS_EAGER = "off"
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT", "REPETITION"]))
+    cid = submit(api, user)
+    jobs.run_pending()  # SAFETY
+    jobs.run_pending()  # INTAKE
+    jobs.run_pending()  # QUESTION 1
+    assert api(user).post(f"/cases/{cid}/questions/1/answer", {"answer": "답", "unknown": False}).status_code == 200
+    assert vers(cid) == (2, 1)  # 답의 안전 검사가 아직
+    r = api(user).post(f"/cases/{cid}/skip-questions")
+    assert r.status_code == 409 and r.json()["code"] == "CASE_NOT_READY" and status(cid) == "QUESTIONING"
+    jobs.run_pending()  # SAFETY(ver 2)
+    assert vers(cid) == (2, 2)
+    assert api(user).post(f"/cases/{cid}/skip-questions").status_code == 200 and status(cid) == "READY"
+
+
+def test_stale_safety_job_ignored(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"]))
+    cid = submit(api, user)
+    before = fg.counts[g.SAFETY_CHECK]
+    pipeline.run({"case_id": cid, "step": "SAFETY", "ver": 1, "gen": 0})  # 이미 확인된 버전
+    pipeline.run({"case_id": cid, "step": "SAFETY", "ver": 5, "gen": 0})  # 미래 버전(낡은·잘못된 job)
+    assert fg.counts[g.SAFETY_CHECK] == before

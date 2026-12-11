@@ -112,7 +112,7 @@ def test_all_purposes_build(case, fake):
 
 # ---- 2. 잔존 식별자 탐지 ----
 @pytest.mark.parametrize("text", [
-    "주문번호 12345678 입니다", "개@인 정보", "http 로 시작하는 주소", "www 에서 봤어", "김철수가 먼저 전화했어", "박민수한테 말했어",
+    "주문번호 12345678 입니다", "개@인 정보", "http 로 시작하는 주소", "www 에서 봤어",
     "카톡 minsu_99 로 연락",
 ])
 def test_residual_blocks_call(case, fake, text):
@@ -121,6 +121,25 @@ def test_residual_blocks_call(case, fake, text):
         call_llm(g.INTAKE_EXTRACT, case.id, gateway=fake)
     assert ei.value.code == "PII_REMAINING" and fake.calls == []
     assert runs(case.id) == [] and used(case.id) == 0  # 예약도 기록도 없다
+
+
+@pytest.mark.parametrize("text,expect", [
+    ("김민수가 늦었다", "[이름] 늦었다"), ("박민수한테 말했어", "[이름] 말했어"), ("민수 말고 김철수랑 만났어", "민수 말고 [이름] 만났어"),
+])
+def test_name_signal_is_masked_not_blocked(case, fake, text, expect):
+    """U4 잔존 탐지기의 NAME 신호는 전송을 막지 않고 [이름] 으로 바꿔 보낸다 (오탐으로 사연이 실패하지 않게)."""
+    q("UPDATE case_statement SET event=%s WHERE case_id=%s", [text, case.id])
+    call_llm(g.INTAKE_EXTRACT, case.id, gateway=fake)
+    sent = fake.calls[-1].user_payload["statement"]["event"]
+    assert sent == expect and runs(case.id)
+
+
+@pytest.mark.parametrize("text", ["연락처는 모른다", "이야기가 길어요", "어머니는 몰랐어요", "나머지는 나중에 말할게요", "선생님한테 말했어요"])
+def test_common_words_are_not_names(case, fake, text):
+    q("UPDATE case_statement SET event=%s WHERE case_id=%s", [text, case.id])
+    assert residual.signals(text) == []
+    call_llm(g.INTAKE_EXTRACT, case.id, gateway=fake)
+    assert fake.calls[-1].user_payload["statement"]["event"] == text  # 손대지 않고 보낸다
 
 
 @pytest.mark.parametrize("text", [

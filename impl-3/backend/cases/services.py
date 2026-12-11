@@ -108,6 +108,7 @@ def submit_case(user_id, data: dict) -> dict:
             title=m["title"],
             relationship_note=m["relationship_period"],
             token_budget=_config_int("CASE_TOKEN_BUDGET", 12000),
+            input_ver=1,  # U6: 접수한 글 = 첫 입력. 모델 안전 검사(SAFETY)가 확인하기 전에는 다음 단계로 못 간다
         )
         CaseStatement.objects.create(case=case, side="A", **{k: m[k] for k in STATEMENT_LIMITS})
         if gate.risky:
@@ -119,7 +120,7 @@ def submit_case(user_id, data: dict) -> dict:
                     )
         else:
             ensure_registered()
-            jobs.enqueue("CASE_LLM", {"case_id": case.id, "step": "INTAKE"})
+            jobs.enqueue("CASE_LLM", {"case_id": case.id, "step": "SAFETY", "gen": 0, "ver": 1})  # 통과하면 INTAKE 가 이어진다
         case = RelationCase.objects.get(id=case.id)  # 트리거가 바꾼 상태를 읽는다
     out = case_detail(case)
     out["pii_masked"] = gate.pii_types

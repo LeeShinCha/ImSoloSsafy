@@ -37,7 +37,7 @@ class AnalyzeExtra(_Strict):
 
 EXTRA: dict[str, type[_Strict]] = {
     g.INTAKE_EXTRACT: NoExtra, g.QUESTION: NoExtra, g.SAFETY_CHECK: NoExtra,
-    g.ANALYZE: AnalyzeExtra, g.VERDICT: NoExtra, g.COACHING: NoExtra,
+    g.ANALYZE: AnalyzeExtra, g.VERDICT: NoExtra, g.COACHING: NoExtra, g.PUBLIC_SUMMARY: NoExtra,
 }
 
 
@@ -90,6 +90,13 @@ class SafetyIn(_Strict):
     turns: list[TurnIn] = Field(max_length=7)
 
 
+class PublicSummaryIn(_Strict):
+    """공개 요약 입력: 진술과 추가 질문 답만. 판정·분석·개인 지수는 보내지 않는다 (요약에 AI 결과가 섞이지 않게)."""
+
+    statement: StatementIn
+    turns: list[TurnIn] = Field(max_length=7)
+
+
 class QuestionIn(_Strict):
     statement: StatementIn
     extraction: s.IntakeExtraction
@@ -120,7 +127,7 @@ class CoachingIn(_Strict):
 
 INPUT_MODELS: dict[str, type[_Strict]] = {
     g.INTAKE_EXTRACT: IntakeIn, g.SAFETY_CHECK: SafetyIn, g.QUESTION: QuestionIn,
-    g.ANALYZE: AnalyzeIn, g.VERDICT: VerdictInput, g.COACHING: CoachingIn,
+    g.ANALYZE: AnalyzeIn, g.VERDICT: VerdictInput, g.COACHING: CoachingIn, g.PUBLIC_SUMMARY: PublicSummaryIn,
 }
 
 
@@ -212,6 +219,8 @@ def build_payload(purpose: str, case_id: int, extra: dict | None = None) -> dict
         if purpose == g.INTAKE_EXTRACT:
             raw = {"statement": _statement(case_id)}
         elif purpose == g.SAFETY_CHECK:
+            raw = {"statement": _statement(case_id), "turns": _turns(case_id)}
+        elif purpose == g.PUBLIC_SUMMARY:
             raw = {"statement": _statement(case_id), "turns": _turns(case_id)}
         elif purpose == g.QUESTION:
             turns = _turns(case_id)

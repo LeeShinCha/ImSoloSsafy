@@ -46,6 +46,9 @@ class RelationCase(models.Model):
     fail_code = models.CharField(max_length=40, null=True)
     coaching_state = models.CharField(max_length=15, null=True)  # PENDING | READY | NONE_APPROVED | FAILED
     coaching_code = models.CharField(max_length=40, null=True)
+    input_ver = models.IntegerField(default=0)  # U6: 사용자 글이 새로 들어올 때마다 +1 (접수 1, 답변 +1)
+    public_summary_requests = models.IntegerField(default=0)  # U6: 공개 요약 생성 요청 수 (호출 전에 자리를 잡는다)
+    safety_ver = models.IntegerField(default=0)  # U6: 모델 안전 검사가 확인한 마지막 input_ver (<= input_ver)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

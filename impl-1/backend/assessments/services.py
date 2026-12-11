@@ -10,7 +10,7 @@ from uuid import UUID
 from django.db import transaction
 from django.utils import timezone
 
-from assessments.constants import LOVE_AXES, primary_love_type, value_type
+from assessments.constants import LOVE_AXES, primary_love_types, value_type
 from assessments.models import DailyAnswer, LoveLanguageResult, Question, ValueAnswer
 from core.errors import ApiError, NotFound
 from core.hooks import emit
@@ -28,8 +28,15 @@ def _today() -> date:
 
 class AssessmentService:
     @staticmethod
-    def submit_love_language(user_id: UUID, answers: dict[int, int]) -> LoveLanguageResult:
-        """answers = {question_id: 고른 보기 번호(0부터)}. 활성 문항 전부에 답해야 한다. 다시 내면 덮어쓴다."""
+    def submit_love_language(
+        user_id: UUID, answers: dict[int, int], perspective: str = LoveLanguageResult.Perspective.RECEIVE
+    ) -> LoveLanguageResult:
+        """answers = {question_id: 고른 보기 번호(0부터)}. 활성 문항 전부에 답해야 한다.
+
+        같은 관점으로 다시 내면 덮어쓴다. 받고 싶은 방식(RECEIVE)이 먼저 있어야 표현하는 방식(GIVE)을 낼 수 있다.
+        """
+        if perspective not in LoveLanguageResult.Perspective.values:
+            raise ApiError("VALIDATION_ERROR", "perspective는 RECEIVE 또는 GIVE입니다", status=422)
         questions = {q.id: q for q in Question.objects.filter(kind=Question.Kind.LOVE_LANGUAGE, is_active=True)}
         if not questions:
             raise ApiError("ASSESSMENT_UNAVAILABLE", "아직 문항이 준비되지 않았습니다", status=409)
@@ -42,17 +49,25 @@ class AssessmentService:
                 raise ApiError("VALIDATION_ERROR", "없는 보기를 골랐습니다", status=422)
             scores[options[choice]["axis"]] += 1
         with transaction.atomic():
-            previous = LoveLanguageResult.objects.filter(user_id=user_id).values_list("completed_at", flat=True).first()
+            mine = LoveLanguageResult.objects.select_for_update().filter(user_id=user_id)
+            done = dict(mine.values_list("perspective", "completed_at"))
+            if (
+                perspective == LoveLanguageResult.Perspective.GIVE
+                and LoveLanguageResult.Perspective.RECEIVE not in done
+            ):
+                raise ApiError("LOVE_RECEIVE_REQUIRED", "받고 싶은 방식을 먼저 해 주세요", status=409)
             result, _ = LoveLanguageResult.objects.update_or_create(
                 user_id=user_id,
+                perspective=perspective,
                 defaults={
                     **scores,
-                    "primary_type": primary_love_type(scores),
+                    "primary_types": primary_love_types(scores),
                     "answers": {str(k): v for k, v in sorted(answers.items())},
+                    "question_version": max(q.version for q in questions.values()),
                     "completed_at": timezone.now(),
                 },
             )
-            first_today = previous is None or timezone.localdate(previous) != _today()
+            first_today = all(timezone.localdate(t) != _today() for t in done.values())
             emit("PARTICIPATED", "LOVE_LANGUAGE", first_today)
             emit("RECOMPUTE_NEEDED", user_id)
         return result

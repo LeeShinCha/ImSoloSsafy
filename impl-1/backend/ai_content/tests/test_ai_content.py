@@ -53,7 +53,15 @@ def _typed_user() -> Any:
     _, vq = make_questions(values=5)
     u = make_member()
     LoveLanguageResult.objects.create(
-        user=u, words=4, quality_time=1, gifts=0, service=0, touch=0, primary_type="WORDS", answers={}
+        user=u,
+        perspective="RECEIVE",
+        words=4,
+        quality_time=1,
+        gifts=0,
+        service=0,
+        touch=0,
+        primary_types=["WORDS"],
+        answers={},
     )
     for q in vq:
         ValueAnswer.objects.create(user=u, question=q, is_ok=False)

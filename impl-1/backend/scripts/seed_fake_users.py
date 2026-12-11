@@ -22,7 +22,7 @@ from django.db import transaction  # noqa: E402
 from django.utils import timezone  # noqa: E402
 
 from accounts.models import AppUser, RosterEntry  # noqa: E402
-from assessments.constants import LOVE_AXES, primary_love_type  # noqa: E402
+from assessments.constants import LOVE_AXES, primary_love_types  # noqa: E402
 from assessments.models import LoveLanguageResult, Question, ValueAnswer  # noqa: E402
 from core.auth import issue_access_token  # noqa: E402
 from preferences.models import PRIORITY_FACTORS, IdealCondition, IdealPriority  # noqa: E402
@@ -88,7 +88,11 @@ def main() -> None:
         loves = []
         for u in users:
             scores = dict(zip(LOVE_AXES, [rnd.randint(0, 4) for _ in LOVE_AXES], strict=True))
-            loves.append(LoveLanguageResult(user=u, **scores, primary_type=primary_love_type(scores), answers={}))
+            loves.append(
+                LoveLanguageResult(
+                    user=u, perspective="RECEIVE", **scores, primary_types=primary_love_types(scores), answers={}
+                )
+            )
         LoveLanguageResult.objects.bulk_create(loves)
         ValueAnswer.objects.bulk_create(
             [ValueAnswer(user=u, question_id=q, is_ok=rnd.random() < 0.5) for u in users for q in values],

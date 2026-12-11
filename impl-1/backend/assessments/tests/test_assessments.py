@@ -7,7 +7,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from assessments import selectors
-from assessments.constants import primary_love_type, value_type
+from assessments.constants import love_ratios, primary_love_type, primary_love_types, value_type
 from assessments.models import DailyAnswer, LoveLanguageResult, Question, ValueAnswer
 from matching.models import RecomputeRequest
 from stats.models import ParticipationCounter
@@ -203,3 +203,93 @@ def test_answers_are_per_version() -> None:
         content_type="application/json",
     )
     assert stale.status_code == 422  # 꺼진 버전에는 답할 수 없다
+
+
+# ---------- T1-06 사랑의 언어 개정 ----------
+
+
+def test_tie_gives_co_primary_types() -> None:
+    zero = dict.fromkeys(["words", "quality_time", "gifts", "service", "touch"], 0)
+    assert primary_love_types({**zero, "service": 3}) == ["SERVICE"]
+    assert primary_love_types({**zero, "quality_time": 2, "touch": 2}) == ["QUALITY_TIME", "TOUCH"]
+    # 셋 이상 같으면 축 순서로 앞선 2개
+    assert primary_love_types({**zero, "gifts": 2, "service": 2, "touch": 2}) == ["GIFTS", "SERVICE"]
+    assert primary_love_types(zero) == ["WORDS", "QUALITY_TIME"]
+    assert love_ratios({**zero, "words": 1, "gifts": 3}) == {**dict.fromkeys(zero, 0.0), "words": 25.0, "gifts": 75.0}
+    assert love_ratios(zero) == dict.fromkeys(zero, 0.0)
+
+
+def _love_body(questions: list[Any], choices: list[int], perspective: str | None = None) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "answers": [{"question_id": q.id, "choice": c} for q, c in zip(questions, choices, strict=True)]
+    }
+    if perspective:
+        body["perspective"] = perspective
+    return body
+
+
+def test_love_language_tie_via_api() -> None:
+    # make_questions 축: 문항0 = words/quality_time, 문항1 = quality_time/gifts
+    lq, _ = make_questions(love=2)
+    c = client_for(make_member())
+    r = c.post("/api/v1/assessments/love-language", _love_body(lq, [0, 1]), content_type="application/json")
+    assert r.status_code == 200, r.content
+    body = r.json()
+    assert body["perspective"] == "RECEIVE"
+    assert body["primary_types"] == ["WORDS", "GIFTS"] and body["primary_type"] == "WORDS"
+    assert body["primary_labels"] == ["인정하는 말", "선물"]
+    assert body["ratios"]["words"] == 50.0 and body["question_version"] == 1
+
+
+def test_give_requires_receive_first() -> None:
+    lq, _ = make_questions(love=2)
+    user = make_member()
+    c = client_for(user)
+    r = c.post("/api/v1/assessments/love-language", _love_body(lq, [0, 0], "GIVE"), content_type="application/json")
+    assert r.status_code == 409 and r.json()["code"] == "LOVE_RECEIVE_REQUIRED"
+    assert not LoveLanguageResult.objects.filter(user_id=user.id).exists()
+
+
+def test_receive_and_give_are_separate_results() -> None:
+    lq, vq = make_questions(love=2, values=5)
+    user = make_member()
+    c = client_for(user)
+    assert c.get("/api/v1/assessments/love-language/me").json() == []
+    c.post("/api/v1/assessments/love-language", _love_body(lq, [0, 0]), content_type="application/json")
+    c.post("/api/v1/assessments/love-language", _love_body(lq, [1, 1], "GIVE"), content_type="application/json")
+    c.post("/api/v1/assessments/love-language", _love_body(lq, [1, 0]), content_type="application/json")  # 덮어쓰기
+    assert LoveLanguageResult.objects.filter(user_id=user.id).count() == 2
+
+    mine = c.get("/api/v1/assessments/love-language/me").json()
+    assert [m["perspective"] for m in mine] == ["RECEIVE", "GIVE"]
+    assert mine[0]["scores"] == {"words": 0, "quality_time": 2, "gifts": 0, "service": 0, "touch": 0}
+    assert mine[1]["primary_types"] == ["QUALITY_TIME", "GIFTS"]
+
+    c.post(
+        "/api/v1/assessments/values",
+        {"answers": [{"question_id": q.id, "is_ok": True} for q in vq]},
+        content_type="application/json",
+    )
+    vec = selectors.vectors([user.id])[user.id]
+    assert vec.love == (0, 2, 0, 0, 0) and vec.love_type == "QUALITY_TIME"  # 점수·유형은 받고 싶은 방식
+    assert vec.love_give == (0, 1, 1, 0, 0)
+    assert selectors.type_key(user.id) == ("QUALITY_TIME", "FREE")
+    assert user.id in selectors.completed_users()
+
+
+def test_give_only_user_is_not_completed() -> None:
+    """GIVE 행만 남는 경우는 없지만(받는 방식 먼저), 있더라도 점수 엔진 입력에는 들어가지 않는다."""
+    user = make_member()
+    LoveLanguageResult.objects.create(
+        user=user,
+        perspective="GIVE",
+        words=1,
+        quality_time=0,
+        gifts=0,
+        service=0,
+        touch=0,
+        primary_types=["WORDS"],
+        answers={},
+    )
+    assert user.id not in selectors.vectors([user.id])
+    assert user.id not in selectors.completed_users()

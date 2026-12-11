@@ -98,13 +98,14 @@ INSERT INTO question (id, kind, code, category, body, options, publish_date, sou
       CURRENT_DATE, 1, 0);
 SELECT setval('question_id_seq', 21);
 
-INSERT INTO love_language_result (user_id, words, quality_time, gifts, service, touch, primary_type, answers) VALUES
-  ('00000000-0000-4000-8000-000000000001', 8, 12, 3, 5, 6, 'QUALITY_TIME', '{"1":1,"2":1,"3":0}'),
-  ('00000000-0000-4000-8000-000000000002', 11, 10, 4, 3, 2, 'WORDS',       '{"1":0,"2":0,"3":1}'),
-  ('00000000-0000-4000-8000-000000000004', 4, 6, 2, 12, 5, 'SERVICE',      '{"1":1,"2":1,"3":0}'),
-  ('00000000-0000-4000-8000-000000000005', 6, 9, 7, 3, 9, 'QUALITY_TIME',  '{"1":1,"2":1,"3":1}'),
-  ('00000000-0000-4000-8000-000000000006', 5, 5, 10, 6, 4, 'GIFTS',        '{"1":0,"2":0,"3":0}'),
-  ('00000000-0000-4000-8000-000000000007', 12, 7, 3, 4, 4, 'WORDS',        '{"1":0,"2":1,"3":1}');
+INSERT INTO love_language_result (user_id, perspective, words, quality_time, gifts, service, touch, primary_types, answers) VALUES
+  ('00000000-0000-4000-8000-000000000001', 'RECEIVE', 8, 12, 3, 5, 6, '{QUALITY_TIME}',       '{"1":1,"2":1,"3":0}'),
+  ('00000000-0000-4000-8000-000000000001', 'GIVE',    9, 9, 3, 5, 6,  '{WORDS,QUALITY_TIME}', '{"1":0,"2":1,"3":1}'),
+  ('00000000-0000-4000-8000-000000000002', 'RECEIVE', 11, 10, 4, 3, 2, '{WORDS}',             '{"1":0,"2":0,"3":1}'),
+  ('00000000-0000-4000-8000-000000000004', 'RECEIVE', 4, 6, 2, 12, 5, '{SERVICE}',            '{"1":1,"2":1,"3":0}'),
+  ('00000000-0000-4000-8000-000000000005', 'RECEIVE', 6, 9, 7, 3, 9, '{QUALITY_TIME,TOUCH}',  '{"1":1,"2":1,"3":1}'),
+  ('00000000-0000-4000-8000-000000000006', 'RECEIVE', 5, 5, 10, 6, 4, '{GIFTS}',              '{"1":0,"2":0,"3":0}'),
+  ('00000000-0000-4000-8000-000000000007', 'RECEIVE', 12, 7, 3, 4, 4, '{WORDS}',              '{"1":0,"2":1,"3":1}');
 
 INSERT INTO value_answer (user_id, question_id, is_ok)
 SELECT u.id, q.id, ((hashtext(u.id::text || q.id::text) & 1) = 0)

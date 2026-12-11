@@ -136,16 +136,21 @@ CREATE TABLE question (
 CREATE UNIQUE INDEX question_active_code_uq ON question (code) WHERE is_active;   -- 한 code는 활성 버전 1개
 CREATE UNIQUE INDEX daily_question_date_uq ON question (publish_date) WHERE kind = 'DAILY';
 
+-- T1-06 (설계 v3): 관점별 한 행. RECEIVE(받고 싶은 방식) 필수, GIVE(표현하는 방식) 선택. 동률이면 공동 대표 유형.
+-- 열 순서는 Django 마이그레이션 순서(기존 열 뒤에 perspective·primary_types·question_version)를 따른다.
 CREATE TABLE love_language_result (
-  user_id       UUID PRIMARY KEY REFERENCES app_user(id) ON DELETE CASCADE,
+  user_id       UUID     NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
   words         SMALLINT NOT NULL,   -- 인정하는 말
   quality_time  SMALLINT NOT NULL,   -- 함께하는 시간
   gifts         SMALLINT NOT NULL,   -- 선물
   service       SMALLINT NOT NULL,   -- 봉사
   touch         SMALLINT NOT NULL,   -- 스킨십
-  primary_type  VARCHAR(20) NOT NULL,
   answers       JSONB    NOT NULL,   -- 원 응답 (재계산용)
-  completed_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+  completed_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  perspective   VARCHAR(10) NOT NULL CHECK (perspective IN ('RECEIVE','GIVE')),
+  primary_types VARCHAR(20)[] NOT NULL CHECK (cardinality(primary_types) BETWEEN 1 AND 2),
+  question_version SMALLINT NOT NULL DEFAULT 1,
+  PRIMARY KEY (user_id, perspective)
 );
 
 CREATE TABLE value_answer (

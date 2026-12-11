@@ -152,6 +152,33 @@ BEGIN
   RAISE NOTICE 'ok 8: question code/version';
 END $$;
 
+-- 9) 사랑의 언어 관점 (T1-06): 관점별 한 행, 대표 유형 1~2개
+DO $$
+DECLARE u UUID := '00000000-0000-4000-8000-000000000002';
+BEGIN
+  INSERT INTO love_language_result (user_id, perspective, words, quality_time, gifts, service, touch, primary_types, answers)
+  VALUES (u, 'GIVE', 1, 1, 0, 0, 0, '{WORDS,QUALITY_TIME}', '{}');
+  BEGIN
+    INSERT INTO love_language_result (user_id, perspective, words, quality_time, gifts, service, touch, primary_types, answers)
+    VALUES (u, 'GIVE', 1, 1, 0, 0, 0, '{WORDS}', '{}');
+    RAISE EXCEPTION 'FAIL: two GIVE results for one user';
+  EXCEPTION WHEN unique_violation THEN NULL; END;
+  BEGIN
+    UPDATE love_language_result SET primary_types = '{WORDS,QUALITY_TIME,GIFTS}' WHERE user_id = u AND perspective = 'GIVE';
+    RAISE EXCEPTION 'FAIL: three primary types allowed';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN
+    UPDATE love_language_result SET primary_types = '{}' WHERE user_id = u AND perspective = 'GIVE';
+    RAISE EXCEPTION 'FAIL: empty primary types allowed';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN
+    INSERT INTO love_language_result (user_id, perspective, words, quality_time, gifts, service, touch, primary_types, answers)
+    VALUES (u, 'BOTH', 1, 1, 0, 0, 0, '{WORDS}', '{}');
+    RAISE EXCEPTION 'FAIL: unknown perspective allowed';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  RAISE NOTICE 'ok 9: love_language_result perspective/primary_types';
+END $$;
+
 -- 7) 기존 보장 유지: 같은 쌍 중복 매칭 방지, 같은 반 후보 없음
 DO $$
 DECLARE n INT;

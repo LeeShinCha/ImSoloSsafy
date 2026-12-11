@@ -502,6 +502,16 @@
             },
             "title": "Answers",
             "type": "array"
+          },
+          "perspective": {
+            "default": "RECEIVE",
+            "description": "RECEIVE=받고 싶은 방식(필수, 먼저), GIVE=표현하는 방식(선택)",
+            "enum": [
+              "RECEIVE",
+              "GIVE"
+            ],
+            "title": "Perspective",
+            "type": "string"
           }
         },
         "required": [
@@ -516,13 +526,45 @@
             "title": "Participants Today",
             "type": "integer"
           },
+          "perspective": {
+            "title": "Perspective",
+            "type": "string"
+          },
           "primary_label": {
             "title": "Primary Label",
             "type": "string"
           },
+          "primary_labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Primary Labels",
+            "type": "array"
+          },
           "primary_type": {
+            "description": "주 대표 유형 (primary_types의 첫 번째)",
             "title": "Primary Type",
             "type": "string"
+          },
+          "primary_types": {
+            "description": "대표 유형 1~2개. 최고 점수가 같으면 공동 대표",
+            "items": {
+              "type": "string"
+            },
+            "title": "Primary Types",
+            "type": "array"
+          },
+          "question_version": {
+            "title": "Question Version",
+            "type": "integer"
+          },
+          "ratios": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "5유형 비율(%)",
+            "title": "Ratios",
+            "type": "object"
           },
           "scores": {
             "additionalProperties": {
@@ -533,12 +575,80 @@
           }
         },
         "required": [
+          "perspective",
           "primary_type",
           "primary_label",
+          "primary_types",
+          "primary_labels",
           "scores",
+          "ratios",
+          "question_version",
           "participants_today"
         ],
         "title": "LoveLanguageOut",
+        "type": "object"
+      },
+      "LoveLanguageResultOut": {
+        "properties": {
+          "perspective": {
+            "title": "Perspective",
+            "type": "string"
+          },
+          "primary_label": {
+            "title": "Primary Label",
+            "type": "string"
+          },
+          "primary_labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Primary Labels",
+            "type": "array"
+          },
+          "primary_type": {
+            "description": "주 대표 유형 (primary_types의 첫 번째)",
+            "title": "Primary Type",
+            "type": "string"
+          },
+          "primary_types": {
+            "description": "대표 유형 1~2개. 최고 점수가 같으면 공동 대표",
+            "items": {
+              "type": "string"
+            },
+            "title": "Primary Types",
+            "type": "array"
+          },
+          "question_version": {
+            "title": "Question Version",
+            "type": "integer"
+          },
+          "ratios": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "5유형 비율(%)",
+            "title": "Ratios",
+            "type": "object"
+          },
+          "scores": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Scores",
+            "type": "object"
+          }
+        },
+        "required": [
+          "perspective",
+          "primary_type",
+          "primary_label",
+          "primary_types",
+          "primary_labels",
+          "scores",
+          "ratios",
+          "question_version"
+        ],
+        "title": "LoveLanguageResultOut",
         "type": "object"
       },
       "ManualOut": {
@@ -1505,7 +1615,38 @@
             "UserAuth": []
           }
         ],
-        "summary": "사랑의 언어 제출 (다시 내면 덮어씀)",
+        "summary": "사랑의 언어 제출 (관점별, 다시 내면 덮어씀)",
+        "tags": [
+          "assessments"
+        ]
+      }
+    },
+    "/api/v1/assessments/love-language/me": {
+      "get": {
+        "operationId": "assessments_api_my_love",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LoveLanguageResultOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "내 사랑의 언어 결과 (받고 싶은 방식, 표현하는 방식 순. 안 한 관점은 빠짐)",
         "tags": [
           "assessments"
         ]

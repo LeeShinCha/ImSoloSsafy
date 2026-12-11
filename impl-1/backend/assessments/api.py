@@ -1,10 +1,12 @@
+from typing import Literal
+
 from django.http import HttpRequest
 from ninja import Router, Schema
 from pydantic import Field
 
 from assessments import selectors
-from assessments.constants import LOVE_TYPE_LABELS, VALUE_TYPES
-from assessments.models import Question
+from assessments.constants import LOVE_AXES, LOVE_TYPE_LABELS, VALUE_TYPES, love_ratios
+from assessments.models import LoveLanguageResult, Question
 from assessments.services import AssessmentService
 from core.errors import ApiError, NotFound
 from stats.selectors import participants_today
@@ -37,13 +39,24 @@ class LoveAnswerIn(Schema):
 
 
 class LoveLanguageIn(Schema):
+    perspective: Literal["RECEIVE", "GIVE"] = Field(
+        "RECEIVE", description="RECEIVE=받고 싶은 방식(필수, 먼저), GIVE=표현하는 방식(선택)"
+    )
     answers: list[LoveAnswerIn]
 
 
-class LoveLanguageOut(Schema):
-    primary_type: str
+class LoveLanguageResultOut(Schema):
+    perspective: str
+    primary_type: str = Field(description="주 대표 유형 (primary_types의 첫 번째)")
     primary_label: str
+    primary_types: list[str] = Field(description="대표 유형 1~2개. 최고 점수가 같으면 공동 대표")
+    primary_labels: list[str]
     scores: dict[str, int]
+    ratios: dict[str, float] = Field(description="5유형 비율(%)")
+    question_version: int
+
+
+class LoveLanguageOut(LoveLanguageResultOut):
     participants_today: int
 
 
@@ -84,6 +97,20 @@ class DailyAnswerOut(Schema):
     participants_today: int
 
 
+def _love(result: LoveLanguageResult) -> dict[str, object]:
+    scores = dict(zip(LOVE_AXES, result.vector(), strict=True))
+    return {
+        "perspective": result.perspective,
+        "primary_type": result.primary_types[0],
+        "primary_label": LOVE_TYPE_LABELS[result.primary_types[0]],
+        "primary_types": result.primary_types,
+        "primary_labels": [LOVE_TYPE_LABELS[t] for t in result.primary_types],
+        "scores": scores,
+        "ratios": love_ratios(scores),
+        "question_version": result.question_version,
+    }
+
+
 def _options(q: Question) -> list[dict[str, object]]:
     return [{"index": i, "label": o["label"]} for i, o in enumerate(q.options)]
 
@@ -107,19 +134,28 @@ def love_questions(request: HttpRequest) -> list[dict[str, object]]:
 @router.post(
     "/assessments/love-language",
     response={200: LoveLanguageOut, 409: ErrorOut, 422: ErrorOut},
-    summary="사랑의 언어 제출 (다시 내면 덮어씀)",
+    summary="사랑의 언어 제출 (관점별, 다시 내면 덮어씀)",
 )
 def submit_love(request: HttpRequest, data: LoveLanguageIn) -> dict[str, object]:
     answers = {a.question_id: a.choice for a in data.answers}
     if len(answers) != len(data.answers):
         raise ApiError("VALIDATION_ERROR", "같은 문항에 두 번 답했습니다", status=422)
-    result = AssessmentService.submit_love_language(request.auth.id, answers)  # type: ignore[attr-defined]
-    return {
-        "primary_type": result.primary_type,
-        "primary_label": LOVE_TYPE_LABELS[result.primary_type],
-        "scores": dict(zip(("words", "quality_time", "gifts", "service", "touch"), result.vector(), strict=True)),
-        "participants_today": participants_today("LOVE_LANGUAGE"),
-    }
+    result = AssessmentService.submit_love_language(
+        request.auth.id,  # type: ignore[attr-defined]
+        answers,
+        data.perspective,
+    )
+    return {**_love(result), "participants_today": participants_today("LOVE_LANGUAGE")}
+
+
+@router.get(
+    "/assessments/love-language/me",
+    response=list[LoveLanguageResultOut],
+    summary="내 사랑의 언어 결과 (받고 싶은 방식, 표현하는 방식 순. 안 한 관점은 빠짐)",
+)
+def my_love(request: HttpRequest) -> list[dict[str, object]]:
+    results = selectors.love_results(request.auth.id)  # type: ignore[attr-defined]
+    return [_love(results[p]) for p in ("RECEIVE", "GIVE") if p in results]
 
 
 @router.get("/assessments/values/questions", response=list[QuestionOut], summary="가치관 문항 (괜찮다 / 안 괜찮다)")

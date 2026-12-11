@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
@@ -82,18 +83,36 @@ class Question(models.Model):
 
 
 class LoveLanguageResult(models.Model):
-    user = models.OneToOneField("accounts.AppUser", on_delete=models.CASCADE, primary_key=True, related_name="+")
+    """사랑의 언어 결과 (T1-06). 받고 싶은 방식(RECEIVE)은 필수, 표현하는 방식(GIVE)은 선택. 관점마다 한 행."""
+
+    class Perspective(models.TextChoices):
+        RECEIVE = "RECEIVE", "받고 싶은 방식"
+        GIVE = "GIVE", "표현하는 방식"
+
+    pk = models.CompositePrimaryKey("user_id", "perspective")
+    user = models.ForeignKey("accounts.AppUser", on_delete=models.CASCADE, related_name="+", db_index=False)
     words = models.SmallIntegerField()  # 인정하는 말
     quality_time = models.SmallIntegerField()  # 함께하는 시간
     gifts = models.SmallIntegerField()  # 선물
     service = models.SmallIntegerField()  # 봉사
     touch = models.SmallIntegerField()  # 스킨십
-    primary_type = models.CharField(max_length=20)
     answers = models.JSONField()  # 원 응답 (재계산용)
     completed_at = models.DateTimeField(default=timezone.now, db_default=DbNow())
+    perspective = models.CharField(max_length=10, choices=Perspective.choices)
+    primary_types = ArrayField(models.CharField(max_length=20))  # 동률이면 공동 대표 유형 (최대 2개)
+    question_version = models.SmallIntegerField(default=1, db_default=1)  # 답한 문항 세트의 버전
 
     class Meta:
         db_table = "love_language_result"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(perspective__in=["RECEIVE", "GIVE"]), name="love_language_result_perspective_check"
+            ),
+            models.CheckConstraint(
+                condition=Q(primary_types__len__gte=1, primary_types__len__lte=2),
+                name="love_language_result_primary_types_check",
+            ),
+        ]
 
     def vector(self) -> tuple[int, int, int, int, int]:
         """LOVE_AXES 순서 (words, quality_time, gifts, service, touch)."""

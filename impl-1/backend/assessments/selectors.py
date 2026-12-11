@@ -13,10 +13,12 @@ from assessments.models import DailyAnswer, LoveLanguageResult, Question, ValueA
 
 @dataclass(frozen=True)
 class AssessmentVector:
-    love: tuple[int, ...] | None  # LOVE_AXES 순서의 점수
-    love_type: str | None
-    values: dict[int, bool]
+    love: tuple[int, ...] | None  # 받고 싶은 방식(RECEIVE) 점수, LOVE_AXES 순서
+    love_type: str | None  # 주 대표 유형 = primary_types[0] (유형 키·카드 표시)
+    values: dict[int, bool]  # 활성 버전 문항 응답만 (버전이 다른 응답은 비교하지 않음)
     value_type: str | None
+    love_types: tuple[str, ...] = ()  # 공동 대표 유형 1~2개
+    love_give: tuple[int, ...] | None = None  # 표현하는 방식(GIVE) 점수. 안 했으면 None
 
 
 def love_language_questions() -> list[Question]:
@@ -47,8 +49,13 @@ def daily_choice_counts(question_id: int) -> dict[int, int]:
     return {r["choice"]: r["n"] for r in rows}
 
 
-def love_result(user_id: UUID) -> LoveLanguageResult | None:
-    return LoveLanguageResult.objects.filter(user_id=user_id).first()
+def love_result(user_id: UUID, perspective: str = "RECEIVE") -> LoveLanguageResult | None:
+    return LoveLanguageResult.objects.filter(user_id=user_id, perspective=perspective).first()
+
+
+def love_results(user_id: UUID) -> dict[str, LoveLanguageResult]:
+    """{perspective: 결과}. 받고 싶은 방식만 했으면 RECEIVE 하나."""
+    return {r.perspective: r for r in LoveLanguageResult.objects.filter(user_id=user_id)}
 
 
 def my_value_answers(user_id: UUID) -> dict[int, bool]:
@@ -62,19 +69,27 @@ def vectors(user_ids: list[UUID] | None = None) -> dict[UUID, AssessmentVector]:
     if user_ids is not None:
         love_qs = love_qs.filter(user_id__in=user_ids)
         value_qs = value_qs.filter(user_id__in=user_ids)
-    loves = {r[0]: (tuple(r[1:6]), r[6]) for r in love_qs.values_list("user_id", *LOVE_AXES, "primary_type").iterator()}
+    receive: dict[UUID, tuple[tuple[int, ...], tuple[str, ...]]] = {}
+    give: dict[UUID, tuple[int, ...]] = {}
+    for row in love_qs.values_list("user_id", "perspective", *LOVE_AXES, "primary_types").iterator():
+        if row[1] == "RECEIVE":
+            receive[row[0]] = (tuple(row[2:7]), tuple(row[7]))
+        else:
+            give[row[0]] = tuple(row[2:7])
     values: dict[UUID, dict[int, bool]] = {}
     for uid, qid, ok in value_qs.values_list("user_id", "question_id", "is_ok").iterator(chunk_size=5000):
         values.setdefault(uid, {})[qid] = ok
     out: dict[UUID, AssessmentVector] = {}
-    for uid in set(loves) | set(values):
-        love = loves.get(uid)
+    for uid in set(receive) | set(values):
+        love = receive.get(uid)
         v = values.get(uid, {})
         out[uid] = AssessmentVector(
             love=love[0] if love else None,
-            love_type=love[1] if love else None,
+            love_type=love[1][0] if love else None,
             values=v,
             value_type=value_type(sum(v.values()), len(v)),
+            love_types=love[1] if love else (),
+            love_give=give.get(uid) if love else None,
         )
     return out
 
@@ -91,7 +106,7 @@ def value_answer_rows(question_ids: list[int]) -> list[tuple[UUID, int, bool]]:
 
 
 def completed_users() -> "set[UUID]":
-    """사랑의 언어와 가치관을 모두 한 사람."""
-    loved = set(LoveLanguageResult.objects.values_list("user_id", flat=True))
+    """사랑의 언어(받고 싶은 방식)와 가치관을 모두 한 사람."""
+    loved = set(LoveLanguageResult.objects.filter(perspective="RECEIVE").values_list("user_id", flat=True))
     valued = set(ValueAnswer.objects.filter(Q(question__is_active=True)).values_list("user_id", flat=True).distinct())
     return loved & valued

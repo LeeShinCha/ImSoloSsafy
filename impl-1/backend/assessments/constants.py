@@ -1,7 +1,8 @@
-"""사랑의 언어·가치관 유형 규칙 (T-10, T-11). docs/scoring.md에 같은 내용이 있다."""
+"""사랑의 언어·가치관 유형 규칙 (T-10, T-11, T1-06). docs/scoring.md에 같은 내용이 있다."""
 
-# 사랑의 언어 5축. 이 순서가 벡터 순서이자 동점일 때의 우선순위다.
-# 동점 규칙: 점수가 같으면 이 목록에서 앞에 있는 유형을 대표 유형으로 고른다.
+# 사랑의 언어 5축. 이 순서가 벡터 순서이자 표시 순서다.
+# 동률 규칙(T1-06): 최고 점수가 같은 유형은 공동 대표 유형으로 모두 보여 준다. 단 최대 2개이고,
+# 셋 이상이 같으면 이 목록에서 앞선 2개를 고른다.
 LOVE_AXES: tuple[str, ...] = ("words", "quality_time", "gifts", "service", "touch")
 LOVE_TYPES: dict[str, str] = {
     "words": "WORDS",
@@ -27,9 +28,23 @@ VALUE_TYPES: dict[str, str] = {
 }
 
 
+MAX_PRIMARY_LOVE_TYPES = 2
+
+
+def primary_love_types(scores: dict[str, int]) -> list[str]:
+    """대표 유형 1~2개. 첫 번째가 유형 키(LL:...)에 쓰는 주 유형이다."""
+    top = max(scores.get(axis, 0) for axis in LOVE_AXES)
+    return [LOVE_TYPES[axis] for axis in LOVE_AXES if scores.get(axis, 0) == top][:MAX_PRIMARY_LOVE_TYPES]
+
+
 def primary_love_type(scores: dict[str, int]) -> str:
-    best = max(LOVE_AXES, key=lambda axis: (scores.get(axis, 0), -LOVE_AXES.index(axis)))
-    return LOVE_TYPES[best]
+    return primary_love_types(scores)[0]
+
+
+def love_ratios(scores: dict[str, int]) -> dict[str, float]:
+    """5유형 비율(%) 소수 첫째 자리. 총점이 0이면 모두 0."""
+    total = sum(scores.get(axis, 0) for axis in LOVE_AXES)
+    return {axis: round(scores.get(axis, 0) * 100 / total, 1) if total else 0.0 for axis in LOVE_AXES}
 
 
 def value_type(ok_count: int, total: int) -> str | None:

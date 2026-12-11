@@ -37,6 +37,7 @@ export const REASON_TEXT: Record<string, string> = {
   TARGETED_ATTACK: '특정인 공격',
   PERSONAL_INFO: '연락처·개인정보',
   SPAM: '도배',
+  NEEDS_REVIEW: '운영자 확인 필요',
 };
 
 export const reasonsText = (codes?: string[] | null) =>

@@ -31,7 +31,7 @@ function serve(handler: Handler) {
 }
 
 const texts = (tree: ReactTestRenderer.ReactTestRenderer) =>
-  tree.root.findAll(n => typeof n.type === 'string' && n.type === 'Text').map(n => [n.props.children].flat().join('')).join('|');
+  tree.root.findAll(n => (n.type as unknown) === 'Text').map(n => [n.props.children].flat().join('')).join('|');
 
 const mounted: ReactTestRenderer.ReactTestRenderer[] = [];
 afterEach(async () => {

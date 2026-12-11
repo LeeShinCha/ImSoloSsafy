@@ -51,6 +51,8 @@ DEV_TOKEN_MAX_AGE = 60 * 60 * 24
 
 # 작업 큐: True 면 커밋 직후 같은 프로세스에서 바로 처리 (개발·테스트). 운영은 False + run_worker
 JOBS_EAGER = os.environ.get("JOBS_EAGER", "commit")  # commit | now | off
+# 게시글·댓글을 올리는 요청 안에서 AI 판정까지 끝낸다 (API 장애 시에는 job 으로 넘김)
+MODERATION_SYNC = os.environ.get("MODERATION_SYNC", "1") != "0"
 
 # 조회수 중복 제거용 HMAC 키 (원 ID 복원 불가)
 VIEW_HASH_KEY = os.environ.get("VIEW_HASH_KEY", SECRET_KEY)

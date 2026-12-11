@@ -38,3 +38,8 @@
 
 - 동의 고지 문구는 서버가 주는 값을 그대로 보여 준다. 상담 연락처도 서버가 주는 값이다.
 - 신고 사유 코드는 `common/reports.py`의 `REASONS`를 따른다.
+
+## 배포 전 할 일 (release 서명)
+
+- `android/app/build.gradle` 의 release 빌드는 개발 키(debug.keystore)로 서명하지 않도록 비워 두었다. 그대로는 release 빌드가 서명되지 않는다.
+- 배포 전에 릴리스 키를 저장소 밖에서 주입하고(`signingConfigs.release`), 최종 AAB 의 서명 인증서를 확인한다. 개발·에뮬레이터 실행(`npm run android`)은 debug 빌드라 영향 없다.

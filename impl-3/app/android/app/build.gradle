@@ -100,7 +100,8 @@ android {
         release {
             // Caution! In production, you need to generate your own keystore file.
             // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // 구현점 3: release 는 개발 키로 서명하지 않는다. 배포 전에 실제 릴리스 키를
+            // 저장소 밖(환경변수·gradle.properties 로컬)에서 주입해 signingConfig 를 연결할 것.
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }

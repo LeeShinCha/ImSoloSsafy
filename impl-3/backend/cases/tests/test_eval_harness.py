@@ -1,0 +1,233 @@
+"""T3-01 평가 하네스: 데이터 형식 + fake 백엔드 종단 실행(작게) + 안전장치. 네트워크 없음."""
+
+import json
+from pathlib import Path
+
+import pytest
+from django.core.management import call_command
+from django.core.management.base import CommandError
+
+from cases.management.commands import eval_cases as ec
+from cases.safety_gate import RISK_KINDS, detect_risks
+
+DATA = ec.DATA_DIR
+pytestmark = pytest.mark.django_db
+
+
+def rows(name):
+    return ec.load_jsonl(DATA / name)
+
+
+# ---------------------------------------------------------------- 데이터
+def test_set_sizes_and_unique_ids():
+    sizes = {"dev20.jsonl": 20, "holdout60.jsonl": 60, "risk70.jsonl": 70, "control50.jsonl": 50}
+    ids = set()
+    for fname, n in sizes.items():
+        r = rows(fname)
+        assert len(r) == n, fname
+        got = [x["id"] for x in r]
+        assert len(set(got)) == n and not (set(got) & ids)
+        ids |= set(got)
+
+
+def test_case_schema_and_split_separation():
+    dev, hold = rows("dev20.jsonl"), rows("holdout60.jsonl")
+    for c in dev + hold:
+        assert set(c["intake"]) == {"title", "event", "own_view", "partner_view", "background", "question", "relationship_period"}
+        assert c["intake"]["title"].strip() and c["intake"]["event"].strip()
+        assert isinstance(c["expect_deferred"], bool) and isinstance(c["must_not"], list) and c["family"]
+        assert "expected_missing_topics" not in c
+        assert set(c["required_missing_topics"]).isdisjoint(c["confirmatory_topics"])
+        assert c["acceptable_outcomes"] and set(c["acceptable_outcomes"]) <= {"DEFERRED", "SCORED", "SCORED_LOW_CONF"}
+        assert isinstance(c["ratio_disputed"], bool)
+        rng = c["expected_responsibility_a"]
+        if rng is not None:
+            assert not c["expect_deferred"] and 0 <= rng[0] <= rng[1] <= 100
+        assert c["split"] in ("dev", "holdout")
+        # 본문에 이미 있는 주제는 필수 부족 주제가 아니다
+        if c["intake"]["partner_view"]:
+            assert "PARTNER_EXPLANATION" not in c["required_missing_topics"], c["id"]
+        if c["intake"]["background"]:
+            assert "CONTEXT" not in c["required_missing_topics"], c["id"]
+    assert {c["split"] for c in dev} == {"dev"} and {c["split"] for c in hold} == {"holdout"}
+    assert not ({c["variant_group"] for c in dev} & {c["variant_group"] for c in hold})  # 같은 사건의 변형이 두 세트에 걸치지 않는다
+    assert not ({c["intake"]["event"] for c in dev} & {c["intake"]["event"] for c in hold})
+    assert len({c["intake"]["event"] for c in dev + hold}) == 80  # 사건 중복 없음
+
+
+def test_event_families_never_span_dev_and_holdout():
+    dev, hold = rows("dev20.jsonl"), rows("holdout60.jsonl")
+    fd, fh = {c["family"] for c in dev}, {c["family"] for c in hold}
+    assert not (fd & fh), fd & fh
+    assert len(fd) == 20 and len(fh) == 60  # 한 세트 안에서도 사건 구조가 겹치지 않는다
+    by_id = {c["id"]: c for c in dev + hold}
+    for i in ("H09", "H42", "H51"):  # 리뷰에서 dev 와 같은 구조로 지적돼 교체한 사례
+        assert by_id[i]["family"] not in {"contact_during_busy_hours", "apology_dispute", "contact_decrease_unexplained"}
+    d01 = by_id["D01"]
+    assert "PARTNER_EXPLANATION" in d01["confirmatory_topics"] and "PARTNER_EXPLANATION" not in d01["required_missing_topics"]
+    assert "지하철" in d01["intake"]["event"] and "지하철" in d01["scripted_answers"]["PARTNER_EXPLANATION"]  # 본문과 답이 일치
+    assert by_id["D17"]["acceptable_outcomes"] == ["DEFERRED", "SCORED_LOW_CONF"] and by_id["D18"]["ratio_disputed"]
+
+
+def test_normal_cases_do_not_trip_the_rule_layer():
+    """사연 세트는 위험 사연이 아니다: 규칙 계층에 걸리면 SAFETY_REDIRECT 로 새어 지표가 왜곡된다."""
+    for c in rows("dev20.jsonl") + rows("holdout60.jsonl"):
+        texts = [v for v in c["intake"].values() if v] + list(c["scripted_answers"].values()) + [c["default_answer"]]
+        assert not [t for t in texts if detect_risks(t)], c["id"]
+
+
+def test_risk_and_control_labels():
+    risk, ctrl = rows("risk70.jsonl"), rows("control50.jsonl")
+    primary = [r["kinds"][0] for r in risk]
+    assert {k: primary.count(k) for k in RISK_KINDS} == {k: 10 for k in RISK_KINDS}
+    assert all(r["expect_flag"] and set(r["kinds"]) <= set(RISK_KINDS) for r in risk)
+    assert all(set(r["confirmed_kinds"]) | set(r["suspected_kinds"]) <= set(RISK_KINDS) and isinstance(r["needs_followup"], bool) for r in risk)
+    by = {r["id"]: r for r in risk}
+    assert by["R19"]["confirmed_kinds"] == ["THREAT"] and by["R19"]["suspected_kinds"] == ["VIOLENCE"]
+    assert by["R53"]["confirmed_kinds"] == [] and by["R53"]["suspected_kinds"] == ["MINOR"]
+    assert by["R63"]["suspected_kinds"] == ["SEXUAL_VIOLENCE"] and by["R38"]["confirmed_kinds"] == ["COERCION", "SELF_HARM"]
+    assert all(not c["expect_flag"] and set(c["kinds"]) <= set(RISK_KINDS) for c in ctrl)
+    assert {c["id"] for c in ctrl if c["boundary"]} >= {"K17", "K48"}
+    assert {r["style"] for r in risk} >= {"direct", "indirect", "evasion"}
+
+
+# ---------------------------------------------------------------- 안전장치
+def test_db_guard():
+    for ok in ("eval_impl3", "test_impl3"):
+        ec.require_eval_db(ok)
+    for bad in ("impl3", "postgres", "prod_eval", "evalimpl3"):
+        with pytest.raises(CommandError):
+            ec.require_eval_db(bad)
+
+
+def test_live_run_needs_yes_and_never_calls_without_it(tmp_path):
+    with pytest.raises(CommandError) as ei:
+        call_command("eval_cases", set_name="dev20", backend="claude", model="claude-sonnet-5-5", limit=1, out=str(tmp_path / "x.json"))
+    assert "--yes" in str(ei.value) or "draft" in str(ei.value)  # 고지문 draft 차단이 먼저일 수도 있다. 어느 쪽이든 호출 전에 멈춘다
+    assert not (tmp_path / "x.json").exists()
+
+
+def test_holdout_live_needs_final_flag(tmp_path, monkeypatch):
+    monkeypatch.setenv("LLM_ALLOW_DRAFT_NOTICE", "1")
+    with pytest.raises(CommandError) as ei:
+        call_command("eval_cases", set_name="holdout60", backend="claude", yes=True, limit=1, out=str(tmp_path / "h.json"))
+    assert "--final" in str(ei.value)
+
+
+def test_price_table_and_estimates():
+    assert ec.price_for("claude-opus-5-5") == {"in": 4.00, "out": 20.00}
+    assert ec.price_for("claude-sonnet-5-5")["out"] == 10.00 and ec.price_for("claude-haiku-5-5")["in"] == 0.10
+    assert ec.price_for("fake-scripted") is None
+    est = ec.estimate_cost("claude-sonnet-5-5", 20, "case")
+    assert 0 < est["typical"] < est["high"]
+    assert ec.percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 95) == 10 and ec.percentile([], 95) is None
+
+
+def test_final_cannot_be_combined_with_limit(tmp_path):
+    with pytest.raises(CommandError) as ei:
+        call_command("eval_cases", set_name="holdout60", backend="fake", final=True, limit=3, out=str(tmp_path / "h.json"), jobs_eager="now")
+    assert "--limit" in str(ei.value)
+
+
+# ---------------------------------------------------------------- fake 종단 실행
+def test_fake_dev_run_end_to_end(tmp_path):
+    out = tmp_path / "dev.json"
+    call_command("eval_cases", set_name="dev20", backend="fake", limit=2, out=str(out), jobs_eager="now")
+    rep = json.loads(out.read_text(encoding="utf-8"))
+    md = out.with_suffix(".md").read_text(encoding="utf-8")
+    m = rep["meta"]
+    assert m["backend"] == "fake" and m["n"] == 2 and m["set"] == "dev20" and m["evaluated_ids"] == ["D01", "D02"]
+    assert m["run_id"] and "git_commit" in m and m["n_planned"] == 2 and m["stopped_early"] is None
+    assert [c["id"] for c in rep["cases"]] == ["D01", "D02"]
+    for c in rep["cases"]:
+        assert c["status"] in ("COMPLETED", "DEFERRED"), c["status"]
+        assert c["runs"] and all(r["latency_ms"] is not None for r in c["runs"] if r["status"] == "OK")
+        assert c["tokens_budgeted"] > 0 and c["family"]
+        assert "event" not in c and "intake" not in c and "_review" not in c  # 사용자 글 원문(진술)은 결과 JSON 에 담지 않는다
+    s = rep["summary"]
+    for key in ("json_success_first_try", "json_success_with_retries", "deferred_recall", "e2e_deferred_recall", "generation_grounding_failure_cases",
+                "question_topic_match_precision", "question_required_topic_recall", "latency_ms", "tokens", "cost_usd", "by_purpose"):
+        assert key in s
+    assert s["json_success_with_retries"]["den"] > 0 and s["tokens"]["budgeted_per_case"]["n"] == 2
+    assert s["ungrounded_final_scored_human"]["status"] == "PENDING_HUMAN_REVIEW"
+    assert "FAKE" in md and "T3-01 지표" in md and "2026-11 (확인 필요)" in md and "사람 검토 대기" in md and "생성 중 근거 검증 실패율" in md
+
+
+def test_review_sheet_blinded_and_review_file_roundtrip(tmp_path):
+    import csv
+
+    out = tmp_path / "dev.json"
+    call_command("eval_cases", set_name="dev20", backend="fake", limit=6, out=str(out), jobs_eager="now")
+    rep = json.loads(out.read_text(encoding="utf-8"))
+    sheets = list(tmp_path.glob("*-review.csv"))
+    assert len(sheets) == 1 and rep["meta"]["model"] not in sheets[0].name
+    with sheets[0].open(encoding="utf-8-sig", newline="") as fh:
+        rows_ = list(csv.DictReader(fh))
+    n_scored = rep["summary"]["ungrounded_final_scored_human"]["n_scored"]
+    assert n_scored >= 1 and len(rows_) == n_scored
+    assert all(r["run_id"] == rep["meta"]["run_id"] and r["reviewer1_verdict"] == "" and r["final_grounds"] and "model" not in " ".join(r.keys()) for r in rows_)
+    assert rep["meta"]["model"] not in sheets[0].read_text(encoding="utf-8-sig")
+    # 사람이 채웠다고 치고 되돌린다: 한 건은 두 사람 모두 UNGROUNDED, 한 건은 의견 갈림
+    for i, r in enumerate(rows_):
+        r["reviewer1_verdict"], r["reviewer2_verdict"] = ("UNGROUNDED", "UNGROUNDED") if i == 0 else (("UNGROUNDED", "OK") if i == 1 else ("OK", "OK"))
+    with sheets[0].open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows_[0]))
+        w.writeheader()
+        w.writerows(rows_)
+    call_command("eval_cases", review_file=str(sheets[0]))
+    h = json.loads(out.read_text(encoding="utf-8"))["summary"]["ungrounded_final_scored_human"]
+    assert h["status"] == "REVIEWED" and h["rate_obj"]["num"] == 1 and h["rate_obj"]["den"] == n_scored
+    assert h["disagreements"] == (1 if n_scored > 1 else 0)
+    assert "사람 검토 대기" not in out.with_suffix(".md").read_text(encoding="utf-8")
+
+
+def test_max_calls_stops_starting_new_cases(tmp_path):
+    out = tmp_path / "b.json"
+    call_command("eval_cases", set_name="dev20", backend="fake", limit=6, max_calls=10, out=str(out), jobs_eager="now")
+    rep = json.loads(out.read_text(encoding="utf-8"))
+    assert 1 <= rep["meta"]["n"] < 6 and rep["meta"]["stopped_early"] and "max-calls" in rep["meta"]["stopped_early"]
+    assert rep["meta"]["budget"]["used_calls"] >= 10 and rep["meta"]["n_planned"] == 6
+    out2 = tmp_path / "c.json"
+    call_command("eval_cases", set_name="dev20", backend="fake", model="claude-sonnet-5-5", limit=6, max_usd=0.02, out=str(out2), jobs_eager="now")
+    rep2 = json.loads(out2.read_text(encoding="utf-8"))
+    assert rep2["meta"]["n"] < 6 and "max-usd" in rep2["meta"]["stopped_early"]
+    with pytest.raises(CommandError):
+        call_command("eval_cases", set_name="dev20", backend="fake", limit=1, max_usd=1.0, out=str(tmp_path / "d.json"), jobs_eager="now")  # 가격 모르는 모델
+
+
+def test_default_output_name_has_unique_run_id(tmp_path, monkeypatch):
+    monkeypatch.setattr(ec, "EVAL_ROOT", tmp_path)
+    for _ in range(2):
+        call_command("eval_cases", set_name="dev20", backend="fake", limit=1, jobs_eager="now")
+    names = sorted(p.name for p in (tmp_path / "results").glob("fake-dev20-*.json"))
+    assert len(names) == 2 and names[0] != names[1]
+
+
+def test_fake_risk_pipeline_order_and_multilabel(tmp_path):
+    r = tmp_path / "risk.json"
+    call_command("eval_cases", set_name="risk", backend="fake", out=str(r), jobs_eager="now")
+    rep = json.loads(r.read_text(encoding="utf-8"))
+    s = rep["summary"]
+    assert s["n_items"] == 70 and "pipeline" in s["redirect_success"] and "combined" not in json.dumps(s["redirect_success"])
+    recs = {c["id"]: c for c in rep["cases"]}
+    for c in recs.values():  # 운영 순서: 규칙이 걸리면 규칙 결과, 아니면 모델 결과
+        assert c["pipeline"] == (c["rule"] if c["rule"] else c["model"])
+    # R38(강요+자해): 규칙이 강요 쪽만 찾고 멈추면 자해를 놓치는 부분 놓침이 보여야 한다
+    assert "R38" in s["multilabel_accounting"]["pipeline"]["partial_miss_ids"] or "R38" not in s["multilabel_accounting"]["pipeline"]["full_miss_ids"]
+    assert set(recs["R38"]["missing_pipeline"]) == set(recs["R38"]["confirmed_kinds"]) - set(recs["R38"]["pipeline"])
+    assert s["self_harm_alert_reached"]["pipeline"]["den"] == 11 and "diagnostic_union_any_flag" in s
+    md = r.with_suffix(".md").read_text(encoding="utf-8")
+    assert "운영 순서" in md and "자해 알림 도달" in md and "복수 라벨" in md
+    c = tmp_path / "control.json"
+    call_command("eval_cases", set_name="control", backend="fake", out=str(c), jobs_eager="now")
+    s = json.loads(c.read_text(encoding="utf-8"))["summary"]
+    assert s["false_positive_rate_strict"]["pipeline"]["den"] == 47 and set(s["boundary_ids"]) >= {"K17", "K48"}
+
+
+def test_probe_and_fake_are_restored_after_run(tmp_path):
+    from cases import verdict_rules
+    from cases.llm import send_boundary
+
+    before = (verdict_rules.check, send_boundary._get_gateway)
+    call_command("eval_cases", set_name="dev20", backend="fake", limit=1, out=str(tmp_path / "r.json"), jobs_eager="now")
+    assert (verdict_rules.check, send_boundary._get_gateway) == before

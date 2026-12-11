@@ -52,7 +52,7 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 | U4 | T3-05 LLMGateway (Claude API + Fake, 전송 경계·잔존 탐지·원장 분리) | 완료 (검수 1회·레드팀 2회 반영) |
 | U5 | T3-06 추가 질문 · T3-07 4관점 분석·판정 · T3-09 코칭 (+ 0003 마이그레이션) | 완료 (검수·레드팀 1회 반영) |
 | U6 | T3-08 AI 2차 안전 검사 · T3-10 사연 공개(미리보기·제출·운영자 검수)·투표 (+ 0004 마이그레이션) | 완료 (검수·레드팀 1회 반영) |
-| U7 | T3-01 평가 세트·API 모델 비교 | 예정 |
+| U7 | T3-01 평가 세트(dev20·holdout60·risk70·control50)·측정 도구 `eval_cases` (fake 검증 완료, 실제 API 실행은 승인 대기) | 도구 완료 (검수 1회 반영) |
 | U8 | T3-11 앱 화면(`impl-3/app`) + 동의 API(`/cases/consents`, 서버 고지문·버전)·내 공개 사연 조회 | 완료 (검수·레드팀 1회 반영) |
 
 ### 설계와 다르게 정한 것 (30_impl3.sql 헤더에도 기록)
@@ -119,3 +119,10 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 - 고지문이 `draft` 인 동안 실제 Claude API 전송은 막힌다(`NOTICE_NOT_FINAL`). 가상 데이터 내부 평가만 `LLM_ALLOW_DRAFT_NOTICE=1` 로 연다.
 - 고지문의 이전 국가·시기·보관 기간·제공자 조건은 `<확정 필요>` — 팀 확정 필요.
 - 사연 접수 서버 멱등 키는 공통 기능이 없어 보류, 앱 쪽 중복 잠금만 적용.
+
+### 평가 (U7) 정해 둔 것
+
+- 데이터·사용법은 `impl-3/eval/README.md`. holdout60 은 튜닝·프롬프트 수정에 쓰지 않는다. 사건 계열(family)은 한 세트에만 둔다.
+- 안전 합격 판정은 운영 순서(규칙 → 안 걸리면 모델)로 센다. 자해 알림 도달을 따로 본다.
+- 근거 없는 판단률은 최종 SCORED 를 사람 2인이 모델명 가린 채 판정한다(검토표 csv).
+- 라벨은 AI 초안 — 2인 독립 라벨링 필요. 실제 실행은 평가 DB(`eval_` 접두)·`--yes`·예산 한도(`--max-usd`)로만.

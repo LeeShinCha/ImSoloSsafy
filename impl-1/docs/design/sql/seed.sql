@@ -82,19 +82,19 @@ INSERT INTO content_batch (id, kind, model_name, model_license, prompt_version, 
 SELECT setval('content_batch_id_seq', 3);
 
 -- ---------- 문항 ----------
-INSERT INTO question (id, kind, body, options, publish_date, source_batch_id, sort_order) VALUES
-  (1, 'LOVE_LANGUAGE', '연인이 해 줬을 때 가장 기쁜 것은?',
+INSERT INTO question (id, kind, code, category, body, options, publish_date, source_batch_id, sort_order) VALUES
+  (1, 'LOVE_LANGUAGE', 'L01', NULL, '연인이 해 줬을 때 가장 기쁜 것은?',
       '[{"label":"고맙다는 말","axis":"words"},{"label":"같이 보내는 하루","axis":"quality_time"}]', NULL, NULL, 1),
-  (2, 'LOVE_LANGUAGE', '기념일에 더 끌리는 쪽은?',
+  (2, 'LOVE_LANGUAGE', 'L02', NULL, '기념일에 더 끌리는 쪽은?',
       '[{"label":"작은 선물","axis":"gifts"},{"label":"손잡고 산책","axis":"touch"}]', NULL, NULL, 2),
-  (3, 'LOVE_LANGUAGE', '힘든 날 연인에게 바라는 것은?',
+  (3, 'LOVE_LANGUAGE', 'L03', NULL, '힘든 날 연인에게 바라는 것은?',
       '[{"label":"대신 장 봐 주기","axis":"service"},{"label":"응원 메시지","axis":"words"}]', NULL, NULL, 3),
-  (11, 'VALUE', '연인이 이성 친구와 단둘이 저녁을 먹는다', '[]', NULL, NULL, 1),
-  (12, 'VALUE', '데이트 비용은 번갈아 낸다', '[]', NULL, NULL, 2),
-  (13, 'VALUE', '하루 연락이 세 번 미만이다', '[]', NULL, NULL, 3),
-  (14, 'VALUE', '사귀는 사실을 반 친구들에게 알린다', '[]', NULL, NULL, 4),
-  (15, 'VALUE', '싸운 날은 하루 정도 거리를 둔다', '[]', NULL, NULL, 5),
-  (21, 'DAILY', '첫 데이트 장소로 더 좋은 곳은?', '[{"label":"카페"},{"label":"전시회"},{"label":"한강"}]',
+  (11, 'VALUE', 'V01', 'TRUST_FRIENDS', '애인이 전 애인이랑 찍은 사진을 앨범에 그대로 두는 것', '[]', NULL, NULL, 1),
+  (12, 'VALUE', 'V02', 'TRUST_FRIENDS', '애인이 이성 친구랑 단둘이 영화 보러 가는 것', '[]', NULL, NULL, 2),
+  (13, 'VALUE', 'V03', 'CONFLICT', '싸우고 나서 3일 동안 연락 안 하는 것', '[]', NULL, NULL, 3),
+  (14, 'VALUE', 'V04', 'PRIVACY', '애인이 내 친구들 단톡방에 초대받고 싶어 하는 것', '[]', NULL, NULL, 4),
+  (15, 'VALUE', 'V05', 'TRUST_FRIENDS', '애인 폰 알림이 떴는데 이름이 이니셜로 저장돼 있는 것', '[]', NULL, NULL, 5),
+  (21, 'DAILY', 'D0001', NULL, '첫 데이트 장소로 더 좋은 곳은?', '[{"label":"카페"},{"label":"전시회"},{"label":"한강"}]',
       CURRENT_DATE, 1, 0);
 SELECT setval('question_id_seq', 21);
 

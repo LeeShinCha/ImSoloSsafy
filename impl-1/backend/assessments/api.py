@@ -4,6 +4,7 @@ from pydantic import Field
 
 from assessments import selectors
 from assessments.constants import LOVE_TYPE_LABELS, VALUE_TYPES
+from assessments.models import Question
 from assessments.services import AssessmentService
 from core.errors import ApiError, NotFound
 from stats.selectors import participants_today
@@ -22,7 +23,10 @@ class OptionOut(Schema):
 
 
 class QuestionOut(Schema):
-    id: int
+    id: int = Field(description="문항 버전 id. 답을 낼 때 이 값을 보낸다")
+    code: str = Field(description="문항 안정 ID (예: V01). 내용이 바뀌어도 그대로")
+    version: int
+    category: str | None = Field(description="가치관 카테고리 8개 중 하나. 가치관 외 문항은 null")
     body: str
     options: list[OptionOut] = Field(default_factory=list)
 
@@ -80,13 +84,24 @@ class DailyAnswerOut(Schema):
     participants_today: int
 
 
-def _options(q: object) -> list[dict[str, object]]:
-    return [{"index": i, "label": o["label"]} for i, o in enumerate(q.options)]  # type: ignore[attr-defined]
+def _options(q: Question) -> list[dict[str, object]]:
+    return [{"index": i, "label": o["label"]} for i, o in enumerate(q.options)]
+
+
+def _question(q: Question, *, with_options: bool = True) -> dict[str, object]:
+    return {
+        "id": q.id,
+        "code": q.code,
+        "version": q.version,
+        "category": q.category,
+        "body": q.body,
+        "options": _options(q) if with_options else [],
+    }
 
 
 @router.get("/assessments/love-language/questions", response=list[QuestionOut], summary="사랑의 언어 문항")
 def love_questions(request: HttpRequest) -> list[dict[str, object]]:
-    return [{"id": q.id, "body": q.body, "options": _options(q)} for q in selectors.love_language_questions()]
+    return [_question(q) for q in selectors.love_language_questions()]
 
 
 @router.post(
@@ -109,7 +124,7 @@ def submit_love(request: HttpRequest, data: LoveLanguageIn) -> dict[str, object]
 
 @router.get("/assessments/values/questions", response=list[QuestionOut], summary="가치관 문항 (괜찮다 / 안 괜찮다)")
 def value_questions(request: HttpRequest) -> list[dict[str, object]]:
-    return [{"id": q.id, "body": q.body, "options": []} for q in selectors.value_questions()]
+    return [_question(q, with_options=False) for q in selectors.value_questions()]
 
 
 @router.post("/assessments/values", response={200: ValuesOut, 422: ErrorOut}, summary="가치관 답 제출")

@@ -114,16 +114,26 @@ CREATE TABLE profile_interest (
 );
 
 -- ========== assessments ==========
+-- T1-05 (설계 v3 10_impl1.sql): code·version·category·weight, BALANCE. 열 순서는 Django 마이그레이션 순서를 따른다.
+-- 문항 내용이 바뀌면 같은 code로 version을 올린 새 행을 만들고 이전 행은 is_active=FALSE. 응답은 question.id(버전)를 가리킨다.
 CREATE TABLE question (
   id            SERIAL PRIMARY KEY,
-  kind          VARCHAR(20)  NOT NULL CHECK (kind IN ('LOVE_LANGUAGE','VALUE','DAILY')),
+  kind          VARCHAR(20)  NOT NULL CHECK (kind IN ('LOVE_LANGUAGE','VALUE','DAILY','BALANCE')),
   body          VARCHAR(300) NOT NULL,
   options       JSONB        NOT NULL DEFAULT '[]',  -- LOVE_LANGUAGE: 보기별 축 매핑
   publish_date  DATE,                              -- DAILY 전용
   source_batch_id BIGINT,                          -- AI 생성 출처, FK는 content_batch 생성 후 추가 (아래 ai_content 절)
   is_active     BOOLEAN      NOT NULL DEFAULT TRUE,
-  sort_order    SMALLINT     NOT NULL DEFAULT 0
+  sort_order    SMALLINT     NOT NULL DEFAULT 0,
+  code          VARCHAR(20)  NOT NULL,             -- 안정 ID (V01 등)
+  version       SMALLINT     NOT NULL DEFAULT 1,
+  category      VARCHAR(20)  CHECK (category IN ('TRUST_FRIENDS','COMMUNICATION','CONFLICT','AFFECTION',
+                                                 'MONEY','PRIVACY','LIFESTYLE','FUTURE')),
+  weight        NUMERIC(3,2) NOT NULL DEFAULT 1.00 CHECK (weight > 0),  -- 문항 중요도 w_i
+  CONSTRAINT question_code_version_key UNIQUE (code, version),
+  CONSTRAINT question_value_category_check CHECK (kind <> 'VALUE' OR category IS NOT NULL)
 );
+CREATE UNIQUE INDEX question_active_code_uq ON question (code) WHERE is_active;   -- 한 code는 활성 버전 1개
 CREATE UNIQUE INDEX daily_question_date_uq ON question (publish_date) WHERE kind = 'DAILY';
 
 CREATE TABLE love_language_result (

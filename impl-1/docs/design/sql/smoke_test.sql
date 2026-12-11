@@ -119,13 +119,37 @@ DO $$
 DECLARE n INT;
 BEGIN
   BEGIN
-    INSERT INTO question (kind, body, publish_date, source_batch_id) VALUES ('DAILY', 'x', CURRENT_DATE + 1, 999);
+    INSERT INTO question (kind, code, body, publish_date, source_batch_id) VALUES ('DAILY', 'DX', 'x', CURRENT_DATE + 1, 999);
     RAISE EXCEPTION 'FAIL: unknown batch id allowed';
   EXCEPTION WHEN foreign_key_violation THEN NULL; END;
   DELETE FROM content_batch WHERE id = 1;
   SELECT count(*) INTO n FROM question WHERE id = 21 AND source_batch_id IS NULL;
   IF n <> 1 THEN RAISE EXCEPTION 'FAIL: batch delete did not SET NULL'; END IF;
   RAISE NOTICE 'ok 6: question.source_batch_id FK';
+END $$;
+
+-- 8) 문항 버전 (T1-05): code당 활성 버전 1개, (code, version) 중복 금지, VALUE는 카테고리 필수
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO question (kind, code, version, category, body) VALUES ('VALUE', 'V01', 2, 'TRUST_FRIENDS', '새 문구');
+    RAISE EXCEPTION 'FAIL: two active versions for one code';
+  EXCEPTION WHEN unique_violation THEN NULL; END;
+  BEGIN
+    INSERT INTO question (kind, code, version, category, body, is_active) VALUES ('VALUE', 'V01', 1, 'TRUST_FRIENDS', 'x', FALSE);
+    RAISE EXCEPTION 'FAIL: duplicate (code, version)';
+  EXCEPTION WHEN unique_violation THEN NULL; END;
+  BEGIN
+    INSERT INTO question (kind, code, body) VALUES ('VALUE', 'VX', '카테고리 없음');
+    RAISE EXCEPTION 'FAIL: VALUE question without category';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  -- 이전 버전을 끄면 같은 code로 새 버전을 넣을 수 있고, 이전 버전 응답은 그대로 남는다
+  UPDATE question SET is_active = FALSE WHERE code = 'V01' AND version = 1;
+  INSERT INTO question (kind, code, version, category, body) VALUES ('VALUE', 'V01', 2, 'TRUST_FRIENDS', '새 문구');
+  IF NOT EXISTS (SELECT 1 FROM value_answer WHERE question_id = 11) THEN
+    RAISE EXCEPTION 'FAIL: old version answers lost';
+  END IF;
+  RAISE NOTICE 'ok 8: question code/version';
 END $$;
 
 -- 7) 기존 보장 유지: 같은 쌍 중복 매칭 방지, 같은 반 후보 없음

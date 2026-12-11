@@ -51,11 +51,15 @@ def make_questions(love: int = 3, values: int = 5) -> tuple[list[Any], list[Any]
     lq = [
         Question.objects.create(
             kind="LOVE_LANGUAGE",
+            code=f"TL{i:02d}",
             body=f"사랑 {i}",
             sort_order=i,
             options=[{"label": "A", "axis": axes[i % 5]}, {"label": "B", "axis": axes[(i + 1) % 5]}],
         )
         for i in range(love)
     ]
-    vq = [Question.objects.create(kind="VALUE", body=f"가치 {i}", sort_order=i) for i in range(values)]
+    vq = [
+        Question.objects.create(kind="VALUE", code=f"TV{i:02d}", category="LIFESTYLE", body=f"가치 {i}", sort_order=i)
+        for i in range(values)
+    ]
     return lq, vq

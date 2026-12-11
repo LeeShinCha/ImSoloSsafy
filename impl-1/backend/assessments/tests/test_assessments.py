@@ -1,9 +1,12 @@
+import importlib
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from assessments import selectors
 from assessments.constants import primary_love_type, value_type
 from assessments.models import DailyAnswer, LoveLanguageResult, Question, ValueAnswer
 from matching.models import RecomputeRequest
@@ -79,7 +82,7 @@ def test_values_last_answer_wins() -> None:
 
 def _daily(day: date, body: str = "오늘") -> Question:
     return Question.objects.create(
-        kind="DAILY", body=body, options=[{"label": "가"}, {"label": "나"}], publish_date=day
+        kind="DAILY", code=f"D{day:%Y%m%d}", body=body, options=[{"label": "가"}, {"label": "나"}], publish_date=day
     )
 
 
@@ -117,3 +120,86 @@ def test_daily_answer_last_wins_and_only_today() -> None:
     )
     assert bad.status_code == 404
     assert c.get("/api/v1/daily-question").json()["my_choice"] == 1
+
+
+# ---------- T1-05 문항 버전 ----------
+
+
+def test_seed_migration_replaces_values_with_v3_originals() -> None:
+    """0003 데이터 마이그레이션: 기존 가치관 문항은 V01~ 코드의 이전 버전으로 꺼지고, 원본 20문항이 활성 버전이 된다.
+
+    다른 트랜잭션 테스트가 DB를 비울 수 있어 시드 결과를 직접 읽지 않고 마이그레이션 함수를 다시 돌려 본다.
+    """
+    from django.apps import apps
+
+    migration = importlib.import_module("assessments.migrations.0003_question_code_version")
+    make_questions(love=0, values=0)  # 문항 비우기
+    legacy = [
+        Question.objects.create(kind="VALUE", code=f"OLD{i}", category="LIFESTYLE", body=f"옛 {i}") for i in range(2)
+    ]
+    love = Question.objects.create(kind="LOVE_LANGUAGE", code="OLDL", body="사랑", options=[])
+    migration.forwards(apps, None)
+
+    active = list(Question.objects.filter(kind="VALUE", is_active=True).order_by("sort_order"))
+    assert [q.code for q in active] == [f"V{i:02d}" for i in range(1, 21)]
+    assert active[0].body == "애인이 전 애인이랑 찍은 사진을 앨범에 그대로 두는 것" and active[0].version == 2
+    assert active[2].version == 1  # V03은 이전 버전이 없었다
+    assert {q.category for q in active} <= set(Question.Category.values)
+    old = Question.objects.get(id=legacy[0].id)
+    assert (old.code, old.version, old.is_active) == ("V01", 1, False)
+    assert Question.objects.get(id=love.id).code == "L01"
+
+
+def test_question_api_shows_code_version_category() -> None:
+    _, vq = make_questions(love=2, values=2)
+    c = client_for(make_member())
+    values = c.get("/api/v1/assessments/values/questions").json()
+    assert values[0] == {
+        "id": vq[0].id,
+        "code": "TV00",
+        "version": 1,
+        "category": "LIFESTYLE",
+        "body": "가치 0",
+        "options": [],
+    }
+    love = c.get("/api/v1/assessments/love-language/questions").json()
+    assert love[0]["code"] == "TL00" and love[0]["category"] is None
+
+
+def test_one_active_version_per_code() -> None:
+    _, vq = make_questions(values=1)
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Question.objects.create(kind="VALUE", code=vq[0].code, version=2, category="LIFESTYLE", body="새 문구")
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Question.objects.create(
+            kind="VALUE", code=vq[0].code, version=1, category="LIFESTYLE", body="x", is_active=False
+        )
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Question.objects.create(kind="VALUE", code="NOCAT", body="카테고리 없음")
+
+
+def test_answers_are_per_version() -> None:
+    """문항이 새 버전으로 바뀌면 이전 버전 응답은 남아 있지만 점수·유형 계산에서 빠진다."""
+    _, vq = make_questions(values=5)
+    user = make_member()
+    c = client_for(user)
+    c.post(
+        "/api/v1/assessments/values",
+        {"answers": [{"question_id": q.id, "is_ok": True} for q in vq]},
+        content_type="application/json",
+    )
+    old = vq[0]
+    Question.objects.filter(id=old.id).update(is_active=False)
+    new = Question.objects.create(kind="VALUE", code=old.code, version=2, category="LIFESTYLE", body="바뀐 문구")
+
+    assert ValueAnswer.objects.filter(user_id=user.id, question_id=old.id).exists()  # 응답 기록은 유지
+    vec = selectors.vectors([user.id])[user.id]
+    assert old.id not in vec.values and len(vec.values) == 4  # 다른 버전끼리 비교하지 않음
+    ids = [q["id"] for q in c.get("/api/v1/assessments/values/questions").json()]
+    assert new.id in ids and old.id not in ids
+    stale = c.post(
+        "/api/v1/assessments/values",
+        {"answers": [{"question_id": old.id, "is_ok": False}]},
+        content_type="application/json",
+    )
+    assert stale.status_code == 422  # 꺼진 버전에는 답할 수 없다

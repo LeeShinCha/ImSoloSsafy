@@ -963,7 +963,25 @@
             "title": "Body",
             "type": "string"
           },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "가치관 카테고리 8개 중 하나. 가치관 외 문항은 null",
+            "title": "Category"
+          },
+          "code": {
+            "description": "문항 안정 ID (예: V01). 내용이 바뀌어도 그대로",
+            "title": "Code",
+            "type": "string"
+          },
           "id": {
+            "description": "문항 버전 id. 답을 낼 때 이 값을 보낸다",
             "title": "Id",
             "type": "integer"
           },
@@ -973,10 +991,17 @@
             },
             "title": "Options",
             "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
           "id",
+          "code",
+          "version",
+          "category",
           "body"
         ],
         "title": "QuestionOut",

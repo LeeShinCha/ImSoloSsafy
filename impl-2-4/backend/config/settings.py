@@ -4,9 +4,26 @@
 """
 
 import os
+import sys
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def _load_dotenv(path: Path) -> None:
+    """backend/.env 의 KEY=VALUE 를 환경 변수로 읽는다 (이미 있는 값은 그대로). .env 는 커밋하지 않는다."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+if "pytest" not in sys.modules:  # 테스트는 실제 키로 API 를 부르지 않게 .env 를 읽지 않는다
+    _load_dotenv(BASE_DIR / ".env")
 SQL_DIR = BASE_DIR.parent / "sql"
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-insecure-key")

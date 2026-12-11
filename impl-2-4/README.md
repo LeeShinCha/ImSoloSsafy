@@ -55,6 +55,7 @@ npm run android      # 에뮬레이터에서 dev_seed 토큰으로 들어간다
 | `MODERATION_TIMEOUT` | `8` | 요청 안에서 기다리는 초. 넘으면 job 으로 넘긴다 |
 | `MODERATION_SYNC` | `1` | `0` 이면 등록 요청에서는 규칙만, AI 는 워커가 판정 |
 
+키 넣는 곳: `impl-2-4/backend/.env.example` 을 같은 폴더에 `.env` 로 복사하고 `OPENAI_API_KEY=sk-...` 를 채운다 (`.env` 는 git 에 안 올라감). 서버에서는 환경 변수로 넣는다.
 키를 넣은 뒤 확인: `.venv\Scripts\python manage.py moderation_try "확인할 문장"` (DB 에 쓰지 않음).
 요청 시 `store=False` 로 보내 OpenAI 쪽에 게시글 원문을 남기지 않는다. 임계값은 `service_config.MODERATION_THRESHOLDS` 로 바꾼다.
 

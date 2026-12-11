@@ -82,8 +82,9 @@ android {
         applicationId "com.iamsolossafy.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // 출시할 때마다 versionCode 를 올린다 (-PversionCode=2 로도 줄 수 있다)
+        versionCode((project.findProperty("versionCode") ?: "1") as Integer)
+        versionName((project.findProperty("versionName") ?: "1.0.0") as String)
     }
     signingConfigs {
         debug {
@@ -92,15 +93,24 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        // Play 업로드 키. 값은 저장소가 아니라 ~/.gradle/gradle.properties 또는 환경 변수(ORG_GRADLE_PROJECT_*)에 둔다.
+        // 키 파일(.jks/.keystore)과 비밀번호는 절대 커밋하지 않는다. docs/play-store/README.md 참고.
+        if (project.hasProperty("SOLOSSAFY_UPLOAD_STORE_FILE")) {
+            release {
+                storeFile file(SOLOSSAFY_UPLOAD_STORE_FILE)
+                storePassword SOLOSSAFY_UPLOAD_STORE_PASSWORD
+                keyAlias SOLOSSAFY_UPLOAD_KEY_ALIAS
+                keyPassword SOLOSSAFY_UPLOAD_KEY_PASSWORD
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // 업로드 키가 없으면 디버그 키로 서명한다 (로컬 확인용). 이 빌드는 Play 에 올릴 수 없다.
+            signingConfig project.hasProperty("SOLOSSAFY_UPLOAD_STORE_FILE") ? signingConfigs.release : signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }

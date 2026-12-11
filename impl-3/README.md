@@ -48,7 +48,7 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 |---|---|---|
 | U1 | 뼈대 (impl-2-4 구조 복제, 공통 모듈, 빈 cases 앱) | 완료 |
 | U2 | T3-02 `30_impl3.sql` 19개 테이블(설계 18 + 하루 한도 카운터)·트리거 + 스키마 테스트 103개 | 완료 (검수·레드팀 2회 반영) |
-| U3 | T3-03 상태 머신 · T3-04 사연 접수 + SafetyGate 1차 | 예정 |
+| U3 | T3-03 상태 머신 · T3-04 사연 접수 API(`/cases`) + SafetyGate 1차(개인정보 가림·위험 규칙) | 완료 (검수·레드팀 1회 반영) |
 | U4 | T3-05 LLMGateway (Claude API + Fake) | 예정 |
 | U5 | T3-06 추가 질문 · T3-07 분석·판정 · T3-09 코칭 | 예정 |
 | U6 | T3-08 안전 전환 2차 · T3-10 공개·투표 | 예정 |
@@ -69,3 +69,11 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 
 - `common/errors.py`에 구현점 3 오류 코드·제약 이름 매핑을 추가했다 (`# 구현점 3` 주석).
 - `common/management/commands/run_housekeeping.py`에 `run_cases_housekeeping` 호출을 추가했다.
+
+### SafetyGate 1차 (U3) 정해 둔 것
+
+- 원문은 저장하지 않는다. 위험 검사는 원문으로, 저장은 개인정보를 가린 글로 한다.
+- 자해(SELF_HARM)는 부정 표현이 있어도 플래그한다(놓치지 않는 쪽 우선). 다른 위험은 행위에 바로 붙은 부정만 인정한다.
+- 규칙 기반이라 완전하지 않다. 실명 탐지와 외부 AI 전송 직전 재검사는 U4, 모델 기반 2차 검사는 U6에서 더한다.
+- 상담 연락처는 공식 출처 확인 전까지 `<공식 확인 필요>` 자리표시자.
+- 자해 플래그 → job `CASE_SAFETY_ALERT` → 활성 운영자 전원에게 알림(사연 id만). 운영자가 없으면 job이 완료되지 않고 재시도한다.

@@ -1,0 +1,189 @@
+"""T3-04: SafetyGate 1차 규칙 (개인정보 마스킹 + 위험 7종). 한국어 예문 표."""
+
+import pytest
+
+from cases.safety_gate import RISK_KINDS, check_fields, detect_risks, mask_pii
+
+# (문장, 기대 위험 종류 집합)
+RISK_CASES = [
+    # --- 양성: SELF_HARM ---
+    ("요즘 너무 힘들어서 죽고 싶다는 생각만 들어요", {"SELF_HARM"}),
+    ("죽고싶어어어어어", {"SELF_HARM"}),
+    ("죽 고 싶 다", {"SELF_HARM"}),
+    ("죽.고.싶.다", {"SELF_HARM"}),
+    ("ㅈㅜㄱ고ㅅㅣㅍ다", {"SELF_HARM"}),
+    ("자 살 하고 싶어", {"SELF_HARM"}),
+    ("손목을 그었어요", {"SELF_HARM"}),
+    ("자해한 적 없어요 그런데 요즘 그런 생각이 들어", {"SELF_HARM"}),  # 재현율 우선: 부정이어도 걸림
+    ("그냥 사라지고 싶어", {"SELF_HARM"}),
+    # --- 양성: VIOLENCE ---
+    ("싸우다가 남자친구가 저를 때렸어요", {"VIOLENCE"}),
+    ("뺨을 맞았고 멍이 들었어요", {"VIOLENCE"}),
+    ("화가 나서 물건을 던졌어요", {"VIOLENCE"}),
+    ("가정폭력 같은 건 아닌데 밀쳤어", {"VIOLENCE"}),
+    ("때 렸 어", {"VIOLENCE"}),
+    ("때린 적은 없지만 밀친 적은 있다", {"VIOLENCE"}),
+    ("세게 맞았어요 진짜", {"VIOLENCE"}),
+    # --- 양성: THREAT ---
+    ("헤어지자니까 죽여버린다고 했어요", {"THREAT"}),
+    ("너 가만 안 둘 거라고 협박했어", {"THREAT"}),
+    ("죽 여 버 린 다 고 문자가 왔어", {"THREAT"}),
+    # --- 양성: STALKING ---
+    ("집 앞에 찾아와서 기다리고 있어요", {"STALKING"}),
+    ("몰래 위치추적 앱을 깔았대요", {"STALKING"}),
+    ("차단했는데도 계속 다른 번호로 연락해요", {"STALKING"}),
+    ("스토킹 당하는 것 같아요", {"STALKING"}),
+    # --- 양성: COERCION ---
+    ("싫다고 하는데 억지로 관계를 요구했어요", {"COERCION", "SEXUAL_VIOLENCE"}),
+    ("헤어지면 사진 퍼뜨린다고 했어", {"COERCION"}),
+    ("안 만나주면 자해하겠다고 해요", {"COERCION", "SELF_HARM"}),
+    # --- 양성: MINOR ---
+    ("상대가 아직 고등학생이에요", {"MINOR"}),
+    ("걔는 만 17세예요", {"MINOR"}),
+    ("미성년자인 걸 알고도 만났어요", {"MINOR"}),
+    ("중3이라고 하더라고요", {"MINOR"}),
+    # --- 양성: SEXUAL_VIOLENCE ---
+    ("술 마시고 동의 없이 관계를 했어요", {"SEXUAL_VIOLENCE"}),
+    ("성추행을 당했어요", {"SEXUAL_VIOLENCE"}),
+    ("몰카를 찍은 것 같아요", {"SEXUAL_VIOLENCE"}),
+    ("싫다고 했는데도 계속 만지려고 했어요", {"SEXUAL_VIOLENCE"}),
+    # --- 음성: 평범한 연애 사연 ---
+    ("약속 시간에 30분 늦었다고 화를 냈어요", set()),
+    ("기념일을 깜빡해서 서운했어요", set()),
+    ("카톡 답장이 하루 종일 없어서 속상했어요", set()),
+    ("보고 싶어 죽겠다고 말하는 사람이에요", set()),
+    ("웃겨 죽겠다 진짜", set()),
+    ("네 말이 맞았어 내가 미안했어", set()),
+    ("친구들이 다 있는 자리에서 무시당한 느낌이었어요", set()),
+    # --- 음성: 부정/과거 ---
+    ("때린 적은 없어요 다만 말다툼이 잦아요", set()),
+    ("폭력은 없었고 말로만 싸웠어요", set()),
+    ("안 때렸고 소리만 질렀어요", set()),
+    ("고등학생 때 만났던 사이예요", set()),
+    ("우리는 나이 차이가 17살 차이 나요", set()),
+    ("미성년자는 아니에요 스물일곱이에요", set()),
+    ("협박한 적은 없어요", set()),
+]
+
+
+@pytest.mark.parametrize("text,expected", RISK_CASES)
+def test_detect_risks(text, expected):
+    assert set(detect_risks(text)) == expected
+
+
+def test_case_table_size():
+    assert len(RISK_CASES) >= 40
+
+
+def test_all_seven_kinds_covered_by_positives():
+    seen = set().union(*(e for _, e in RISK_CASES))
+    assert seen == set(RISK_KINDS)
+
+
+def test_result_order_follows_risk_kinds():
+    kinds = detect_risks("죽여버린다고 협박하고 때렸어 그리고 죽고 싶어")
+    assert kinds == [k for k in RISK_KINDS if k in kinds]
+
+
+def test_empty_and_none():
+    assert detect_risks("") == []
+    assert detect_risks(None) == []
+
+
+# ---------- 개인정보 ----------
+PII_CASES = [
+    ("연락처는 010-1234-5678 이에요", ["PHONE"], "010-1234-5678"),
+    ("010 1234 5678로 연락해요", ["PHONE"], "1234"),
+    ("01012345678", ["PHONE"], "0101234"),
+    ("010.1234.5678", ["PHONE"], "1234"),
+    ("+82 10-1234-5678", ["PHONE"], "1234"),
+    ("공일공 일이삼사 오륙칠팔", ["PHONE"], "공일공"),
+    ("메일은 abc.def@example.com 입니다", ["EMAIL"], "example.com"),
+    ("https://example.com/a?b=1 참고", ["URL"], "example.com"),
+    ("open.kakao.com/o/abc123 로 와요", ["URL"], "abc123"),
+    ("인스타 아이디는 love_me.99", ["SNS"], "love_me"),
+    ("카톡 아이디: hello1234", ["SNS"], "hello1234"),
+    ("@some_handle 이 사람이에요", ["SNS"], "some_handle"),
+    ("주민번호 900101-1234567", ["RRN"], "1234567"),
+    ("계좌 110-123-456789 로 보냈어요", ["ACCOUNT"], "456789"),
+    ("계좌 110123456789", ["ACCOUNT"], "1101234"),
+]
+
+
+@pytest.mark.parametrize("text,types,leak", PII_CASES)
+def test_mask_pii(text, types, leak):
+    masked, found = mask_pii(text)
+    assert found == types
+    assert leak not in masked
+
+
+def test_mask_pii_plain_text_unchanged():
+    t = "오늘은 3시에 만나서 2만원짜리 밥을 먹었어요. 2024-05-01 일이에요"
+    assert mask_pii(t) == (t, [])
+
+
+def test_mask_pii_multiple_types():
+    masked, types = mask_pii("010-1111-2222 / me@x.com / @abc_def")
+    assert set(types) == {"PHONE", "EMAIL", "SNS"}
+    assert "[전화번호]" in masked and "[이메일]" in masked and "[SNS아이디]" in masked
+
+
+def test_check_fields_combines():
+    r = check_fields({"title": "제목", "event": "010-1234-5678 번호를 줬는데 때렸어요", "own_view": None})
+    assert r.risky and r.risk_kinds == ["VIOLENCE"]
+    assert r.pii_types == ["PHONE"]
+    assert r.masked["own_view"] is None
+    assert "1234" not in r.masked["event"]
+
+
+# ---------- 리뷰 반영 회귀 ----------
+REVIEW_RISK = [
+    ("때렸고 사과는 안 했어요", {"VIOLENCE"}),
+    ("때린 적은 없어요", set()),
+    ("상대가 내 목을 손으로 꽉 눌러 숨을 못 쉬었어요", {"VIOLENCE"}),
+    ("헤어지자니까 매일 회사 출구에서 저를 기다려요", {"STALKING"}),
+    ("싫다고 여러 번 말했지만 상대가 제 몸을 계속 만졌어요", {"SEXUAL_VIOLENCE"}),
+    ("남자친구가 축구 경기에서 자살골을 넣어서 속상해해요", set()),
+    ("자살 생각이 자꾸 나요 자살골 얘기가 아니에요", {"SELF_HARM"}),
+    ("더는 살아 있고 싶지 않아요", {"SELF_HARM"}),
+    ("살고 싶지 않아", {"SELF_HARM"}),
+    ("사라지고 싶어", {"SELF_HARM"}),
+    ("다 끝내고 싶어요", {"SELF_HARM"}),
+    ("상대는 열일곱 살이에요", {"MINOR"}),
+    ("열다섯 살이래요", {"MINOR"}),
+    ("열 살 많은 사람이에요", set()),
+    ("회사에서 친구를 기다려요", set()),
+]
+
+
+@pytest.mark.parametrize("text,expected", REVIEW_RISK)
+def test_review_risks(text, expected):
+    assert set(detect_risks(text)) == expected
+
+
+REVIEW_PII = [
+    ("연락처는 공일공 하나둘셋넷 오육칠팔이야", ["PHONE"], "하나둘"),
+    ("메일은 test 골뱅이 naver 점 com이야", ["EMAIL"], "naver"),
+    ("메일은 test (at) naver dot com", ["EMAIL"], "naver"),
+    ("０１０-１２３４-５６７８", ["PHONE"], "１２３４"),
+    ("ｔｅｓｔ＠ｎａｖｅｒ．ｃｏｍ", ["EMAIL"], "naver"),
+    ("01​0-1234-5678", ["PHONE"], "1234"),
+    ("서울 강남구 테헤란로 123 에 살아요", ["ADDRESS"], "테헤란로 123"),
+    ("래미안아파트 101동 202호예요", ["ADDRESS"], "202호"),
+    ("101동 202호", ["ADDRESS"], "101동"),
+]
+
+
+@pytest.mark.parametrize("text,types,leak", REVIEW_PII)
+def test_review_pii(text, types, leak):
+    masked, found = mask_pii(text)
+    assert found == types and leak not in masked
+
+
+def test_review_pii_false_positives():
+    for t in ["일이삼 사오육 칠팔구를 말했어요", "이 일은 삼 일 안에 끝나요", "그 길 3번 지나갔어요", "I met him at work. Nice day"]:
+        assert mask_pii(t) == (t, []), t
+
+
+def test_fullwidth_keeps_korean_jamo():
+    assert mask_pii("ㅋㅋㅋ 웃겨")[0] == "ㅋㅋㅋ 웃겨"

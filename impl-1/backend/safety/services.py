@@ -1,5 +1,6 @@
 import re
 import unicodedata
+from datetime import timedelta
 from uuid import UUID
 
 from django.db import transaction
@@ -10,7 +11,17 @@ from accounts import services as account_services
 from core.audit import audit
 from core.errors import ApiError, NotFound
 from core.hooks import emit
-from safety.models import REPORT_REASONS, SANCTION_ACTIONS, BannedWord, Block, Report
+from notifications.services import NotificationService
+from safety.models import (
+    REPORT_REASONS,
+    SANCTION_ACTIONS,
+    SANCTION_DEFAULT_DAYS,
+    TARGET_SCOPE,
+    BannedWord,
+    Block,
+    Report,
+    Sanction,
+)
 
 
 class SafetyService:
@@ -56,6 +67,48 @@ def check_text(text: str) -> None:
             raise ApiError("TEXT_REJECTED", "사용할 수 없는 표현이 들어 있습니다", status=422)
 
 
+class SanctionService:
+    @staticmethod
+    def impose(
+        user_id: UUID,
+        scope: str,
+        kind: str,
+        reason: str,
+        staff_id: UUID | None,
+        days: int = SANCTION_DEFAULT_DAYS,
+        report_id: int | None = None,
+    ) -> Sanction:
+        """범위·기간을 정해 제재하고 알린다. 추천 목록에서는 visible_to가 바로 빼고, 재계산도 요청한다."""
+        now = timezone.now()
+        with transaction.atomic():
+            s = Sanction.objects.create(
+                user_id=user_id,
+                scope=scope,
+                kind=kind,
+                reason=reason,
+                report_id=report_id,
+                starts_at=now,
+                ends_at=now + timedelta(days=days) if kind in ("RESTRICT", "SUSPEND") else None,
+                created_by=staff_id,
+            )
+            NotificationService.notify(user_id, "SANCTIONED", ref_id=str(s.id))
+            if kind != "WARN" and scope in ("ALL", "DATING"):
+                emit("RECOMPUTE_NEEDED", user_id)
+        return s
+
+    @staticmethod
+    def revoke(sanction_id: int, staff_id: UUID | None) -> None:
+        with transaction.atomic():
+            s = Sanction.objects.select_for_update().get(id=sanction_id)
+            if s.revoked_at is not None:
+                return
+            s.revoked_at = timezone.now()
+            s.save(update_fields=["revoked_at"])
+            audit(staff_id, "REVOKE_SANCTION", "sanction", s.id)
+            if s.scope in ("ALL", "DATING"):
+                emit("RECOMPUTE_NEEDED", s.user_id)
+
+
 class ReportService:
     @staticmethod
     def report(reporter_id: UUID, target_id: UUID, reason: str, detail: str | None) -> Report:
@@ -81,8 +134,13 @@ class ReportService:
             )
 
     @staticmethod
-    def sanction(report_id: int, action: str, staff_id: UUID | None) -> Report:
-        """WARN(기록만) / SUSPEND(이용 정지) / BAN(계정 삭제 + 재가입 금지). audit_log에 남긴다."""
+    def sanction(
+        report_id: int, action: str, staff_id: UUID | None, scope: str | None = None, days: int = SANCTION_DEFAULT_DAYS
+    ) -> Report:
+        """신고에 대한 조치. audit_log에 남기고 당사자에게 알린다.
+
+        WARN(기록만) / RESTRICT(신고된 기능만 days일) / SUSPEND(전체 days일) / BAN(계정 삭제 + 재가입 금지).
+        """
         if action not in SANCTION_ACTIONS:
             raise ApiError("VALIDATION_ERROR", "제재 종류가 올바르지 않습니다", status=422)
         with transaction.atomic():
@@ -93,10 +151,11 @@ class ReportService:
             report.save(update_fields=["status", "action", "handled_by", "handled_at"])
             audit(staff_id, f"SANCTION_{action}", "report", report.id)
             if target is not None:
-                if action == "SUSPEND":
-                    account_services.set_status(target, "SUSPENDED")
-                elif action == "BAN":
+                if action == "BAN":
                     account_services.ban(target)
+                else:
+                    default = TARGET_SCOPE.get(report.target_type, "ALL") if action != "SUSPEND" else "ALL"
+                    SanctionService.impose(target, scope or default, action, report.reason, staff_id, days, report.id)
         report.refresh_from_db()
         return report
 

@@ -38,7 +38,7 @@ def test_suspend_is_403_and_audited() -> None:
     report = ReportService.report(a.id, b.id, "ABUSE", "x")
     ReportService.sanction(report.id, "SUSPEND", staff_id=a.id)
     r = client_for(b).get("/api/v1/me/profile")
-    assert r.status_code == 403 and r.json()["code"] == "ACCOUNT_SUSPENDED"
+    assert r.status_code == 403 and r.json()["code"] == "SANCTIONED"
     assert AuditLog.objects.filter(action="SANCTION_SUSPEND", target_id=str(report.id)).exists()
 
 

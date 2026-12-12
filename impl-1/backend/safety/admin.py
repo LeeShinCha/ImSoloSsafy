@@ -5,8 +5,8 @@ from django.db.models import Case, IntegerField, QuerySet, Value, When
 from django.http import HttpRequest, HttpResponse
 
 from core.audit import audit
-from safety.models import BannedWord, Report
-from safety.services import ReportService
+from safety.models import BannedWord, Report, Sanction
+from safety.services import ReportService, SanctionService
 
 
 @admin.register(Report)
@@ -27,7 +27,7 @@ class ReportAdmin(admin.ModelAdmin):
         "handled_at",
         "created_at",
     )
-    actions = ("sanction_warn", "sanction_suspend", "sanction_ban", "dismiss")
+    actions = ("sanction_warn", "sanction_restrict", "sanction_suspend", "sanction_ban", "dismiss")
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Report]:
         return (
@@ -57,7 +57,11 @@ class ReportAdmin(admin.ModelAdmin):
     def sanction_warn(self, request: HttpRequest, queryset: QuerySet[Report]) -> None:
         self._sanction(request, queryset, "WARN")
 
-    @admin.action(description="이용 정지 (SUSPEND)")
+    @admin.action(description="신고된 기능만 7일 제한 (RESTRICT)")
+    def sanction_restrict(self, request: HttpRequest, queryset: QuerySet[Report]) -> None:
+        self._sanction(request, queryset, "RESTRICT")
+
+    @admin.action(description="전체 7일 이용 정지 (SUSPEND)")
     def sanction_suspend(self, request: HttpRequest, queryset: QuerySet[Report]) -> None:
         self._sanction(request, queryset, "SUSPEND")
 
@@ -75,3 +79,29 @@ class ReportAdmin(admin.ModelAdmin):
 class BannedWordAdmin(admin.ModelAdmin):
     list_display = ("id", "word", "created_at")
     search_fields = ("word",)
+
+
+@admin.register(Sanction)
+class SanctionAdmin(admin.ModelAdmin):
+    """제재 목록. 새 제재는 신고 처리에서 만들고, 여기서는 해제만 한다 (C-03)."""
+
+    list_display = ("id", "user_id", "scope", "kind", "reason", "starts_at", "ends_at", "revoked_at")
+    list_filter = ("scope", "kind")
+    actions = ("revoke",)
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        return False
+
+    def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        return False
+
+    @admin.action(description="제재 해제", permissions=["view"])
+    def revoke(self, request: HttpRequest, queryset: QuerySet[Sanction]) -> None:
+        if not request.user.has_perm("safety.change_sanction"):
+            messages.error(request, "제재를 해제할 권한이 없습니다")
+            return
+        for s in queryset:
+            SanctionService.revoke(s.id, request.user.pk)

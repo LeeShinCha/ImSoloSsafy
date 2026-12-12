@@ -4,23 +4,48 @@ from typing import Any
 from uuid import UUID
 
 from django.db.models import Q, QuerySet
+from django.utils import timezone
 
 from accounts import selectors as accounts
 from core.errors import NotFound
 from profiles import selectors as profiles
-from safety.models import Block
+from safety.models import Block, Sanction
+
+
+def _active() -> QuerySet[Sanction]:
+    """지금 효력이 있는 이용 제한 (WARN은 기록일 뿐이라 빠진다). DB 함수 user_can_use와 같은 조건."""
+    now = timezone.now()
+    return Sanction.objects.filter(
+        Q(ends_at__isnull=True) | Q(ends_at__gt=now),
+        kind__in=["RESTRICT", "SUSPEND", "BAN"],
+        revoked_at__isnull=True,
+        starts_at__lte=now,
+    )
+
+
+def active_sanctions(user_id: UUID) -> list[Sanction]:
+    return list(_active().filter(user_id=user_id))
+
+
+def user_can_use(user_id: UUID, scope: str) -> bool:
+    """계정 ACTIVE + 해당 범위·전체에 유효한 제한 없음 (DB 함수 user_can_use와 일치 테스트가 있다)."""
+    return accounts.is_active_user(user_id) and not _active().filter(user_id=user_id, scope__in=["ALL", scope]).exists()
+
+
+def restricted_user_ids(scope: str) -> QuerySet[Any, UUID]:
+    return _active().filter(scope__in=["ALL", scope]).values_list("user_id", flat=True)
 
 
 def visible_to(viewer_id: UUID) -> QuerySet[Any]:
     """viewer에게 보여도 되는 사용자.
 
-    제외: 본인, 양방향 차단, 탈퇴·정지(ACTIVE 아님), 프로필 없음, 같은 캠퍼스·같은 반,
+    제외: 본인, 양방향 차단, 탈퇴·정지(ACTIVE 아님), 연애 범위 제재 중, 프로필 없음, 같은 캠퍼스·같은 반,
           viewer가 고른 추천 캠퍼스 밖. 상대의 추천 캠퍼스 설정은 보지 않는다 (2026-11-30 상욱 결정:
           내가 서울을 고르면 서울 사람은 상대 설정과 무관하게 모두 보인다).
     """
     viewer_class = accounts.class_of(viewer_id)
     viewer_profile = profiles.get_profile(viewer_id)
-    if viewer_class is None or viewer_profile is None:
+    if viewer_class is None or viewer_profile is None or not user_can_use(viewer_id, "DATING"):
         return accounts.active_users().none()
     campus, class_group = viewer_class
     mine = Block.objects.filter(blocker_id=viewer_id).values("blocked_id")
@@ -29,6 +54,7 @@ def visible_to(viewer_id: UUID) -> QuerySet[Any]:
         accounts.active_users()
         .exclude(id=viewer_id)
         .exclude(Q(id__in=mine) | Q(id__in=theirs))
+        .exclude(id__in=restricted_user_ids("DATING"))
         .filter(id__in=profiles.profile_user_ids())
     )
     qs = accounts.exclude_class(qs, campus, class_group)
@@ -67,11 +93,12 @@ class VisibilitySnapshot:
         rows: dict[UUID, tuple[str, int, str, str]],
         campuses: dict[UUID, list[str]],
         blocks: set[frozenset[UUID]],
+        restricted: set[UUID],
     ) -> None:
         self.rows = rows
         self.campuses = campuses
         self.blocks = blocks
-        self.eligible = set(rows) & set(campuses)
+        self.eligible = (set(rows) & set(campuses)) - restricted
 
     def can_see(self, viewer: UUID, target: UUID) -> bool:
         if viewer == target or viewer not in self.eligible or target not in self.eligible:
@@ -88,4 +115,4 @@ class VisibilitySnapshot:
 def visibility_snapshot(
     rows: dict[UUID, tuple[str, int, str, str]], campuses: dict[UUID, list[str]]
 ) -> VisibilitySnapshot:
-    return VisibilitySnapshot(rows, campuses, block_pairs())
+    return VisibilitySnapshot(rows, campuses, block_pairs(), set(restricted_user_ids("DATING")))

@@ -102,7 +102,7 @@ def test_blocked_bio_can_be_appealed_then_saved() -> None:
     client = client_for(user)
 
     def save(intro: str) -> Any:
-        body = {"nickname": "새싹", "intro": intro, "interest_ids": []}
+        body = {"bio": intro, "interest_ids": []}
         return client.put("/api/v1/me/profile", body, content_type="application/json")
 
     r = save("병신 같은 하루")

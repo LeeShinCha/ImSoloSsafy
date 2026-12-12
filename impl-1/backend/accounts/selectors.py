@@ -3,8 +3,9 @@
 from uuid import UUID
 
 from django.db.models import QuerySet
+from django.utils import timezone
 
-from accounts.models import AppUser, Consent, MemberIdentity
+from accounts.models import CAMPUSES, AppUser, Consent, MemberIdentity
 
 
 def campus_of(user_id: UUID) -> str | None:
@@ -12,7 +13,22 @@ def campus_of(user_id: UUID) -> str | None:
 
 
 def known_campuses() -> set[str]:
-    return set(MemberIdentity.objects.values_list("campus", flat=True).distinct())
+    return set(CAMPUSES)
+
+
+def real_names(user_ids: list[UUID]) -> dict[UUID, str]:
+    """화면에 보여 줄 실명 (T1-01). 노출 검사(visible_to·매치)를 통과한 사람에게만 쓴다."""
+    return dict(AppUser.objects.filter(id__in=user_ids).values_list("id", "identity__real_name"))
+
+
+def ages(user_ids: list[UUID]) -> dict[UUID, int]:
+    """연 나이 = 올해(한국 시각) - 출생 연도."""
+    year = timezone.localdate().year
+    return {uid: year - by for uid, by in birth_years(user_ids).items()}
+
+
+def campuses_of(user_ids: list[UUID]) -> dict[UUID, str]:
+    return dict(AppUser.objects.filter(id__in=user_ids).values_list("id", "identity__campus"))
 
 
 def is_active_user(user_id: UUID) -> bool:

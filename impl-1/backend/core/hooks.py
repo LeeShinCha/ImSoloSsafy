@@ -44,6 +44,20 @@ def moderate(content_type: str, content_id: str, text: str, version: int | None 
     return decision
 
 
+# 연애 프로필을 볼 수 있는가 (T1-02). matching이 등록하고 profiles의 사진 API가 부른다. 등록이 없으면 거절한다.
+ProfileViewCheck = Callable[[UUID, UUID], bool]
+_profile_view_checks: list[ProfileViewCheck] = []
+
+
+def register_profile_view_check(fn: ProfileViewCheck) -> None:
+    if fn not in _profile_view_checks:
+        _profile_view_checks.append(fn)
+
+
+def can_view_profile(viewer_id: UUID, owner_id: UUID) -> bool:
+    return any(fn(viewer_id, owner_id) for fn in _profile_view_checks)
+
+
 # 종료 후 파기 단계 (C-08). DB 밖에 파일을 둔 모듈이 등록한다. 지운 개수를 돌려주고, 실패하면 예외를 던진다.
 PurgeStep = Callable[[], int]
 _purge_steps: dict[str, PurgeStep] = {}

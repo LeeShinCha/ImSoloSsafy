@@ -94,7 +94,7 @@ def test_manual_only_approved_with_default() -> None:
 
 
 def test_export_has_no_personal_data() -> None:
-    a, b = make_member(nickname="닉A"), make_member(campus="GUMI", nickname="닉B")
+    a, b = make_member(), make_member(campus="GUMI")
     ReactionService.react(a.id, b.id, "LIKE")
     pair = ReactionService.react(b.id, a.id, "LIKE")
     text = json.dumps(AIContentService.export_inputs("COMPAT_REPORT"), ensure_ascii=False)

@@ -60,6 +60,9 @@ FCM_SERVICE_ACCOUNT_JSON = env.str("FCM_SERVICE_ACCOUNT_JSON", default="")  # �
 
 # 종료·파기 (ADR-011, T-23). 백업 파기 대상 (infra/backup과 같은 값)
 R2_ENDPOINT = env.str("R2_ENDPOINT", default="")
+PHOTO_BUCKET = env.str("PHOTO_BUCKET", default="")  # 비공개 사진 버킷 (백업 버킷과 따로)
+# 로컬 개발용 폴더. 운영에서는 비어 있어 PHOTO_BUCKET 없이 올리면 실패한다
+PHOTO_LOCAL_DIR = env.str("PHOTO_LOCAL_DIR", default=str(BASE_DIR / ".photos") if DEBUG else "")
 R2_BUCKET = env.str("R2_BUCKET", default="")
 R2_ACCESS_KEY_ID = env.str("R2_ACCESS_KEY_ID", default="")
 R2_SECRET_ACCESS_KEY = env.str("R2_SECRET_ACCESS_KEY", default="")

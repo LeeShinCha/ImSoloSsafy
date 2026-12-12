@@ -74,10 +74,7 @@ def main() -> None:
             [Consent(user=u, kind=k, version="fake", agreed_at=now) for u in users for k in SIGNUP_CONSENTS]
         )
         Profile.objects.bulk_create(
-            [
-                Profile(user=u, nickname=f"f{run}{i}", match_campuses=rnd.sample(CAMPUSES, rnd.choice([0, 0, 1, 2])))
-                for i, u in enumerate(users)
-            ]
+            [Profile(user=u, match_campuses=rnd.sample(CAMPUSES, rnd.choice([0, 0, 1, 2]))) for u in users]
         )
         ProfileInterest.objects.bulk_create(
             [

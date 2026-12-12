@@ -13,6 +13,7 @@ PII_MODELS: list[tuple[str, tuple[str, ...], str]] = [
     ("accounts.RefreshToken", ("user",), "DELETE"),
     ("accounts.Consent", ("user",), "DELETE"),
     ("profiles.Profile", ("user",), "DELETE"),
+    ("profiles.ProfilePhoto", ("user",), "DELETE"),  # 저장소 파일은 PhotoService.delete_all이 지운다
     ("profiles.ProfileInterest", ("user",), "DELETE"),
     ("assessments.LoveLanguageResult", ("user",), "DELETE"),
     ("assessments.ValueAnswer", ("user",), "DELETE"),

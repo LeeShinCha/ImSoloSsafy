@@ -66,24 +66,25 @@ class RecommendationSelector:
         ids = [r[0] for r in rows]
         cards = profiles.cards(ids)
         types = assessments.vectors(ids)
-        campuses = {uid: accounts.campus_of(uid) for uid in ids}
+        names, ages, campuses = accounts.real_names(ids), accounts.ages(ids), accounts.campuses_of(ids)
         items = []
         for cid, score, vmr in rows:
             card = cards.get(cid)
-            if card is None:
+            if card is None or cid not in names:
                 continue
             love_type = types[cid].love_type if cid in types else None
             items.append(
                 {
+                    **card,
                     "user_id": cid,
-                    "nickname": card["nickname"],
-                    "intro": card["intro"],
+                    "name": names[cid],
+                    "age": ages[cid],
+                    "campus": None if card["hide_campus"] else campuses[cid],
+                    "photos": profiles.photo_urls(viewer_id, cid),
                     "love_language_type": love_type,
                     "love_language_label": LOVE_TYPE_LABELS.get(love_type or ""),
-                    "interests": card["interests"],
                     "value_match_rate": float(vmr) if vmr is not None else None,
                     "score": float(score),
-                    "campus": None if card["hide_campus"] else campuses[cid],
                 }
             )
         last = rows[-1]
@@ -110,7 +111,7 @@ def my_matches(user_id: UUID) -> list[dict[str, Any]]:
         )
     )
     partners = [p.user_b_id if p.user_a_id == user_id else p.user_a_id for p in pairs]
-    names = profiles.nicknames(partners)
+    names = accounts.real_names(partners)
     types = assessments.vectors(partners)
     return [
         {
@@ -119,7 +120,7 @@ def my_matches(user_id: UUID) -> list[dict[str, Any]]:
             "created_at": p.created_at,
             "partner": {
                 "user_id": pid,
-                "nickname": names.get(pid, ""),
+                "name": names.get(pid, ""),
                 "love_language_type": types[pid].love_type if pid in types else None,
             },
         }
@@ -134,6 +135,16 @@ def active_match(match_id: int, user_id: UUID) -> MatchPair | None:
         .filter(Q(user_a_id=user_id) | Q(user_b_id=user_id))
         .first()
     )
+
+
+def are_matched(x: UUID, y: UUID) -> bool:
+    a, b = sorted([x, y], key=str)
+    return MatchPair.objects.filter(user_a_id=a, user_b_id=b, status=MatchPair.Status.ACTIVE).exists()
+
+
+def can_view_profile(viewer_id: UUID, owner_id: UUID) -> bool:
+    """추천에 보이는 사람이거나 매칭 중인 상대인가 (차단하면 매칭도 끝난다)."""
+    return are_matched(viewer_id, owner_id) or safety.is_visible(viewer_id, owner_id)
 
 
 def pair_score(user_a: UUID, user_b: UUID) -> float | None:

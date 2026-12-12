@@ -65,7 +65,7 @@
       },
       "BlockedOut": {
         "properties": {
-          "nickname": {
+          "name": {
             "anyOf": [
               {
                 "type": "string"
@@ -74,7 +74,7 @@
                 "type": "null"
               }
             ],
-            "title": "Nickname"
+            "title": "Name"
           },
           "user_id": {
             "format": "uuid",
@@ -84,7 +84,7 @@
         },
         "required": [
           "user_id",
-          "nickname"
+          "name"
         ],
         "title": "BlockedOut",
         "type": "object"
@@ -104,8 +104,23 @@
         "type": "object"
       },
       "CardOut": {
-        "description": "추천 카드. 실명·반·이메일·상대의 이상형 조건은 넣지 않는다 (T-15 스키마 테스트).",
+        "description": "추천 카드. 실명과 본인이 공개한 것만. 반·이메일·상대의 이상형 조건은 넣지 않는다 (스키마 테스트).",
         "properties": {
+          "age": {
+            "title": "Age",
+            "type": "integer"
+          },
+          "bio": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bio"
+          },
           "campus": {
             "anyOf": [
               {
@@ -118,23 +133,37 @@
             "description": "상대가 캠퍼스를 숨겼으면 null",
             "title": "Campus"
           },
+          "date_styles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Date Styles",
+            "type": "array"
+          },
+          "hashtags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hashtags",
+            "type": "array"
+          },
+          "height_cm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height Cm"
+          },
           "interests": {
             "items": {
               "type": "string"
             },
             "title": "Interests",
             "type": "array"
-          },
-          "intro": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Intro"
           },
           "love_language_label": {
             "anyOf": [
@@ -158,13 +187,54 @@
             ],
             "title": "Love Language Type"
           },
-          "nickname": {
-            "title": "Nickname",
+          "mbti": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mbti"
+          },
+          "name": {
+            "title": "Name",
             "type": "string"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoUrlOut"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "religion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Religion"
           },
           "score": {
             "title": "Score",
             "type": "number"
+          },
+          "sns_handle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "상대가 '추천 단계부터 공개'로 둔 경우만",
+            "title": "Sns Handle"
           },
           "user_id": {
             "format": "uuid",
@@ -180,14 +250,22 @@
                 "type": "null"
               }
             ],
-            "description": "가치관 일치율 0~1. 공통 문항이 3개 미만이면 null",
+            "description": "가치관 일치율 0~1. 공통 문항이 부족하면 null",
             "title": "Value Match Rate"
           }
         },
         "required": [
           "user_id",
-          "nickname",
-          "intro",
+          "name",
+          "age",
+          "bio",
+          "photos",
+          "mbti",
+          "height_cm",
+          "religion",
+          "sns_handle",
+          "date_styles",
+          "hashtags",
           "love_language_type",
           "love_language_label",
           "interests",
@@ -376,8 +454,8 @@
             "title": "Id",
             "type": "integer"
           },
-          "nickname": {
-            "title": "Nickname",
+          "name": {
+            "title": "Name",
             "type": "string"
           },
           "target_id": {
@@ -389,7 +467,7 @@
         "required": [
           "id",
           "target_id",
-          "nickname",
+          "name",
           "created_at"
         ],
         "title": "CrushItemOut",
@@ -977,9 +1055,54 @@
         "title": "MyCrushesOut",
         "type": "object"
       },
-      "MyProfileOut": {
-        "description": "내 프로필. 실명·이메일·반은 넣지 않는다 (T-08).",
+      "MyPhotoOut": {
         "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_primary": {
+            "title": "Is Primary",
+            "type": "boolean"
+          },
+          "review_status": {
+            "description": "PENDING 검수 중 / APPROVED / REJECTED",
+            "title": "Review Status",
+            "type": "string"
+          },
+          "thumb_url": {
+            "title": "Thumb Url",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "is_primary",
+          "review_status",
+          "url",
+          "thumb_url"
+        ],
+        "title": "MyPhotoOut",
+        "type": "object"
+      },
+      "MyProfileOut": {
+        "description": "내 프로필. 이메일·반은 넣지 않는다.",
+        "properties": {
+          "bio": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bio"
+          },
           "campus": {
             "anyOf": [
               {
@@ -989,8 +1112,33 @@
                 "type": "null"
               }
             ],
-            "description": "내 캠퍼스 (명단 기준, 수정 불가)",
+            "description": "내 캠퍼스 (가입 정보, 수정 불가)",
             "title": "Campus"
+          },
+          "date_styles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Date Styles",
+            "type": "array"
+          },
+          "hashtags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hashtags",
+            "type": "array"
+          },
+          "height_cm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height Cm"
           },
           "hide_campus": {
             "title": "Hide Campus",
@@ -1003,7 +1151,14 @@
             "title": "Interest Ids",
             "type": "array"
           },
-          "intro": {
+          "match_campuses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Match Campuses",
+            "type": "array"
+          },
+          "mbti": {
             "anyOf": [
               {
                 "type": "string"
@@ -1012,27 +1167,62 @@
                 "type": "null"
               }
             ],
-            "title": "Intro"
+            "title": "Mbti"
           },
-          "match_campuses": {
+          "name": {
+            "description": "실명 (가입 정보, 수정 불가)",
+            "title": "Name",
+            "type": "string"
+          },
+          "photos": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/MyPhotoOut"
             },
-            "title": "Match Campuses",
+            "title": "Photos",
             "type": "array"
           },
-          "nickname": {
-            "title": "Nickname",
+          "religion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Religion"
+          },
+          "sns_handle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sns Handle"
+          },
+          "sns_visibility": {
+            "title": "Sns Visibility",
             "type": "string"
           }
         },
         "required": [
-          "nickname",
-          "intro",
+          "name",
           "campus",
+          "bio",
           "hide_campus",
           "match_campuses",
-          "interest_ids"
+          "interest_ids",
+          "mbti",
+          "religion",
+          "height_cm",
+          "sns_handle",
+          "sns_visibility",
+          "date_styles",
+          "hashtags",
+          "photos"
         ],
         "title": "MyProfileOut",
         "type": "object"
@@ -1159,8 +1349,8 @@
             ],
             "title": "Love Language Type"
           },
-          "nickname": {
-            "title": "Nickname",
+          "name": {
+            "title": "Name",
             "type": "string"
           },
           "user_id": {
@@ -1171,10 +1361,34 @@
         },
         "required": [
           "user_id",
-          "nickname",
+          "name",
           "love_language_type"
         ],
         "title": "PartnerOut",
+        "type": "object"
+      },
+      "PhotoUrlOut": {
+        "properties": {
+          "is_primary": {
+            "title": "Is Primary",
+            "type": "boolean"
+          },
+          "thumb_url": {
+            "title": "Thumb Url",
+            "type": "string"
+          },
+          "url": {
+            "description": "5분 동안, 이 사용자에게만 유효한 주소",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "thumb_url",
+          "is_primary"
+        ],
+        "title": "PhotoUrlOut",
         "type": "object"
       },
       "PrioritiesIO": {
@@ -1220,7 +1434,46 @@
         "type": "object"
       },
       "ProfileIn": {
+        "description": "이름·캠퍼스는 가입 정보라서 받지 않는다.",
         "properties": {
+          "bio": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bio"
+          },
+          "date_styles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Date Styles",
+            "type": "array"
+          },
+          "hashtags": {
+            "description": "5개까지",
+            "items": {
+              "type": "string"
+            },
+            "title": "Hashtags",
+            "type": "array"
+          },
+          "height_cm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height Cm"
+          },
           "hide_campus": {
             "default": false,
             "title": "Hide Campus",
@@ -1233,18 +1486,6 @@
             "title": "Interest Ids",
             "type": "array"
           },
-          "intro": {
-            "anyOf": [
-              {
-                "maxLength": 100,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Intro"
-          },
           "match_campuses": {
             "description": "추천받을 캠퍼스. 비우면 전체",
             "items": {
@@ -1253,15 +1494,60 @@
             "title": "Match Campuses",
             "type": "array"
           },
-          "nickname": {
-            "maxLength": 20,
-            "title": "Nickname",
+          "mbti": {
+            "anyOf": [
+              {
+                "maxLength": 4,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mbti"
+          },
+          "religion": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NONE",
+                  "CHRISTIAN",
+                  "CATHOLIC",
+                  "BUDDHIST",
+                  "OTHER"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "SENSITIVE_RELIGION 동의가 있어야 저장된다",
+            "title": "Religion"
+          },
+          "sns_handle": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sns Handle"
+          },
+          "sns_visibility": {
+            "default": "MATCHED_ONLY",
+            "enum": [
+              "HIDDEN",
+              "MATCHED_ONLY",
+              "RECOMMENDED"
+            ],
+            "title": "Sns Visibility",
             "type": "string"
           }
         },
-        "required": [
-          "nickname"
-        ],
         "title": "ProfileIn",
         "type": "object"
       },
@@ -3157,6 +3443,219 @@
         ]
       }
     },
+    "/api/v1/me/photos": {
+      "get": {
+        "operationId": "profiles_api_list_my_photos",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MyPhotoOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "내 사진과 검수 상태",
+        "tags": [
+          "profiles"
+        ]
+      },
+      "post": {
+        "operationId": "profiles_api_upload_photo",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "title": "File",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "title": "FileParams",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MyPhotoOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "사진 올리기 (JPEG·PNG·WebP 5MB, 승인 뒤 공개)",
+        "tags": [
+          "profiles"
+        ]
+      }
+    },
+    "/api/v1/me/photos/{photo_id}": {
+      "delete": {
+        "operationId": "profiles_api_delete_photo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "title": "Photo Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MyPhotoOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "사진 삭제",
+        "tags": [
+          "profiles"
+        ]
+      }
+    },
+    "/api/v1/me/photos/{photo_id}/primary": {
+      "post": {
+        "operationId": "profiles_api_set_primary_photo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "title": "Photo Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MyPhotoOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "대표 사진 정하기",
+        "tags": [
+          "profiles"
+        ]
+      }
+    },
     "/api/v1/me/preferences/conditions": {
       "get": {
         "operationId": "preferences_api_get_conditions",
@@ -3389,7 +3888,7 @@
             },
             "description": "OK"
           },
-          "409": {
+          "403": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3397,7 +3896,7 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Forbidden"
           },
           "422": {
             "content": {
@@ -3510,6 +4009,31 @@
         "summary": "알림 읽음 표시",
         "tags": [
           "notifications"
+        ]
+      }
+    },
+    "/api/v1/photos/{token}": {
+      "get": {
+        "operationId": "profiles_api_open_photo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "사진 열기 (서명 주소, 열 때마다 권한 확인)",
+        "tags": [
+          "profiles"
         ]
       }
     },

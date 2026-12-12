@@ -37,7 +37,6 @@ def client_for(user: AppUser) -> Client:
 def make_member(
     campus: str = "SEOUL",
     class_group: str = "1",
-    nickname: str | None = None,
     match_campuses: list[str] | None = None,
     **kwargs: Any,
 ) -> AppUser:
@@ -45,7 +44,7 @@ def make_member(
     from profiles.models import Profile
 
     user = make_user(campus, class_group, **kwargs)
-    Profile.objects.create(user=user, nickname=nickname or f"닉{str(user.id)[:8]}", match_campuses=match_campuses or [])
+    Profile.objects.create(user=user, match_campuses=match_campuses or [])
     return user
 
 

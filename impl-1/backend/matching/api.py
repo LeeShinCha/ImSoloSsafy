@@ -16,16 +16,30 @@ class ErrorOut(Schema):
     message: str
 
 
+class PhotoUrlOut(Schema):
+    url: str = Field(description="5분 동안, 이 사용자에게만 유효한 주소")
+    thumb_url: str
+    is_primary: bool
+
+
 class CardOut(Schema):
-    """추천 카드. 실명·반·이메일·상대의 이상형 조건은 넣지 않는다 (T-15 스키마 테스트)."""
+    """추천 카드. 실명과 본인이 공개한 것만. 반·이메일·상대의 이상형 조건은 넣지 않는다 (스키마 테스트)."""
 
     user_id: UUID
-    nickname: str
-    intro: str | None
+    name: str
+    age: int
+    bio: str | None
+    photos: list[PhotoUrlOut]
+    mbti: str | None
+    height_cm: int | None
+    religion: str | None
+    sns_handle: str | None = Field(description="상대가 '추천 단계부터 공개'로 둔 경우만")
+    date_styles: list[str]
+    hashtags: list[str]
     love_language_type: str | None
     love_language_label: str | None
     interests: list[str]
-    value_match_rate: float | None = Field(description="가치관 일치율 0~1. 공통 문항이 3개 미만이면 null")
+    value_match_rate: float | None = Field(description="가치관 일치율 0~1. 공통 문항이 부족하면 null")
     score: float
     campus: str | None = Field(description="상대가 캠퍼스를 숨겼으면 null")
 
@@ -50,7 +64,7 @@ class ReactionOut(Schema):
 
 class PartnerOut(Schema):
     user_id: UUID
-    nickname: str
+    name: str
     love_language_type: str | None
 
 

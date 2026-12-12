@@ -22,12 +22,15 @@
 | MODERATION_BLOCKED | 422 | 등록 제한 (`moderation_id`, `reason_codes[]`, 이의 제기 가능) | C-06 |
 | MODERATION_REQUIRED | 409 | 검증을 통과하지 않은 버전을 공개하려 함 | C-06 |
 | SIGNUP_CLOSED | 423 | 종료 D-7 이후 신규 가입 시도 (기존 회원 로그인은 가능) | C-08 |
+| PHOTO_INVALID | 422 | 사진 형식(JPEG·PNG·WebP)·크기(5MB) 오류 또는 깨진 파일 | T1-02 |
+| PHOTO_LIMIT | 409 | 사진 장수 초과 (`PHOTO_MAX`) | T1-02 |
+| PHOTO_NOT_FOUND | 404 | 내 사진이 아니거나 없음 | T1-02 |
+| PHOTO_FORBIDDEN | 403 | 서명 주소가 만료·위조됐거나, 차단·탈퇴·미승인으로 지금은 볼 수 없는 사진 | T1-02 |
 | SANCTIONED | 403 | 해당 기능 제재 중 (`scope`, `until` 포함, 무기한이면 until=null) | C-03 |
 | EMAIL_DOMAIN_NOT_ALLOWED | (202) | 허용 도메인 아님. 내부 기록용이며 외부 응답은 일반 OTP 요청과 같다 | C-01 |
 | ACCOUNT_SUSPENDED | 403 | 계정 상태가 ACTIVE가 아님 (관리자가 직접 막음). 기간제 정지는 SANCTIONED | T-06, C-03 |
 | TOKEN_INVALID | 401 | Refresh 토큰 없음·만료·재사용(재사용이면 그 사용자 토큰 전부 폐기) | T-06 |
 | PROFILE_NOT_FOUND | 404 | 프로필을 아직 만들지 않음 | T-08 |
-| NICKNAME_TAKEN | 409 | 닉네임 중복 | T-08 |
 | USER_NOT_FOUND | 404 | 없거나 보이지 않는 사용자 (차단 사실을 드러내지 않음) | T-09 |
 | ANSWERS_INCOMPLETE | 422 | 사랑의 언어: 활성 문항 전부에 한 번씩 답하지 않음 | T-10 |
 | ASSESSMENT_UNAVAILABLE | 409 | 문항이 아직 없음 | T-10 |

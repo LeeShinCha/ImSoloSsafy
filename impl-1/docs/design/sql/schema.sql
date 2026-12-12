@@ -124,14 +124,68 @@ CREATE TABLE withdrawn_email (                  -- 재가입 제한용 (원문 �
 );
 
 -- ========== profiles ==========
+-- 이름은 닉네임 대신 가입 실명(member_identity.real_name)을 쓴다 (T1-01)
 CREATE TABLE profile (
   user_id       UUID PRIMARY KEY REFERENCES app_user(id) ON DELETE CASCADE,
-  nickname      VARCHAR(20)  NOT NULL UNIQUE,
-  intro         VARCHAR(100),                    -- 금칙어 필터 통과 필수
+  bio           VARCHAR(300),                    -- 자기소개, 콘텐츠 검증 통과 필수
   hide_campus   BOOLEAN      NOT NULL DEFAULT FALSE,  -- 내 캠퍼스를 카드에 숨김
   match_campuses VARCHAR(20)[] NOT NULL DEFAULT '{}', -- 매칭 받을 캠퍼스 (빈 배열 = 전체)
-  updated_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
+  updated_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  mbti          VARCHAR(4)  CHECK (mbti ~ '^[EI][NS][TF][JP]$'),
+  religion      VARCHAR(20) CHECK (religion IN ('NONE','CHRISTIAN','CATHOLIC','BUDDHIST','OTHER')),  -- SENSITIVE_RELIGION 동의 필요
+  height_cm     SMALLINT CHECK (height_cm BETWEEN 130 AND 220),
+  sns_handle    VARCHAR(60),
+  sns_visibility VARCHAR(12) NOT NULL DEFAULT 'MATCHED_ONLY' CHECK (sns_visibility IN ('HIDDEN','MATCHED_ONLY','RECOMMENDED')),
+  date_styles   VARCHAR(20)[] NOT NULL DEFAULT '{}',  -- CAFE, WALK, MOVIE, SHOW, SPORTS, HOME, GAME, TRAVEL, STUDY
+  hashtags      VARCHAR(20)[] NOT NULL DEFAULT '{}',
+  CHECK (cardinality(hashtags) <= 5),
+  CHECK (sns_handle IS NOT NULL OR sns_visibility <> 'RECOMMENDED')
 );
+
+-- 종교는 별도 동의가 있을 때만 저장한다
+CREATE FUNCTION profile_sensitive_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.religion IS NOT NULL AND NOT has_consent(NEW.user_id, 'SENSITIVE_RELIGION') THEN
+    RAISE EXCEPTION 'CONSENT_REQUIRED: SENSITIVE_RELIGION' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER profile_sensitive_guard_trg
+  BEFORE INSERT OR UPDATE OF religion ON profile
+  FOR EACH ROW EXECUTE FUNCTION profile_sensitive_guard();
+
+CREATE TABLE profile_photo (
+  id            BIGSERIAL PRIMARY KEY,
+  storage_key   VARCHAR(200) NOT NULL UNIQUE,     -- 비공개 저장소 키. 앱에는 만료 시간이 있는 서명 URL만 준다
+  is_primary    BOOLEAN     NOT NULL DEFAULT FALSE,
+  sort_order    SMALLINT    NOT NULL DEFAULT 0,
+  mime          VARCHAR(20) NOT NULL CHECK (mime IN ('image/jpeg','image/png','image/webp')),
+  bytes         INT         NOT NULL CHECK (bytes BETWEEN 1 AND 5242880),  -- 5 MB
+  exif_stripped BOOLEAN     NOT NULL CHECK (exif_stripped),               -- 서버에서 EXIF 제거 후에만 저장
+  review_status VARCHAR(10) NOT NULL DEFAULT 'PENDING' CHECK (review_status IN ('PENDING','APPROVED','REJECTED')),
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  user_id       UUID        NOT NULL REFERENCES app_user(id) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX profile_photo_primary_uq ON profile_photo (user_id) WHERE is_primary;
+CREATE INDEX profile_photo_user_idx ON profile_photo (user_id, sort_order);
+
+-- 사진 장수: service_config.PHOTO_MAX (기본 6 = 대표 1 + 추가 5)
+CREATE FUNCTION profile_photo_limit() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE n INT; lim INT;
+BEGIN
+  SELECT COALESCE((SELECT (value)::TEXT::INT FROM service_config WHERE key = 'PHOTO_MAX'), 6) INTO lim;
+  PERFORM 1 FROM app_user WHERE id = NEW.user_id FOR UPDATE;
+  SELECT count(*) INTO n FROM profile_photo WHERE user_id = NEW.user_id;
+  IF n >= lim THEN
+    RAISE EXCEPTION 'PHOTO_LIMIT: % of %', n, lim USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER profile_photo_limit_trg
+  BEFORE INSERT ON profile_photo
+  FOR EACH ROW EXECUTE FUNCTION profile_photo_limit();
 
 CREATE TABLE interest (
   id            SMALLSERIAL PRIMARY KEY,

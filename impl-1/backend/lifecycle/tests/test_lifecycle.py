@@ -52,7 +52,7 @@ def test_lock_blocks_writes_but_allows_exempt(settings: Any) -> None:
     _at(settings, 3)
     a, b = make_member(), make_member(campus="GUMI")
     c = client_for(a)
-    r = c.put("/api/v1/me/profile", {"nickname": "새닉네임"}, content_type="application/json")
+    r = c.put("/api/v1/me/profile", {"bio": "새 소개"}, content_type="application/json")
     assert r.status_code == 423 and r.json()["code"] == "WRITE_LOCKED"
     assert c.get("/api/v1/me/profile").status_code == 200
     assert c.post("/api/v1/blocks", {"user_id": str(b.id)}, content_type="application/json").status_code == 204

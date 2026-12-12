@@ -19,6 +19,7 @@ DEFAULTS: dict[str, Any] = {
     "FRIEND_REVEAL_MIN_MESSAGES": 3,
     "ALLOWED_EMAIL_DOMAINS": [],
     "MODERATION_THRESHOLDS": {},
+    "PHOTO_MAX": 6,
 }
 
 

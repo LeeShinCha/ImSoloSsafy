@@ -23,9 +23,7 @@ def test_report_auto_blocks() -> None:
 def test_banned_words_rejected_in_profile() -> None:
     BannedWord.objects.create(word="나쁜말")
     user = make_member()
-    r = client_for(user).put(
-        "/api/v1/me/profile", {"nickname": "착한 나 쁜 말", "interest_ids": []}, content_type="application/json"
-    )
+    r = client_for(user).put("/api/v1/me/profile", {"hashtags": ["착한 나 쁜 말"]}, content_type="application/json")
     assert r.status_code == 422 and r.json()["code"] == "TEXT_REJECTED"
 
 

@@ -15,7 +15,7 @@ pytestmark = pytest.mark.django_db
 
 
 def with_profile(user: AppUser, campuses: list[str] | None = None) -> AppUser:
-    Profile.objects.create(user=user, nickname=f"n{str(user.id)[:8]}", match_campuses=campuses or [])
+    Profile.objects.create(user=user, match_campuses=campuses or [])
     return user
 
 

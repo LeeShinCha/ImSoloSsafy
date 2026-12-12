@@ -13,14 +13,14 @@ pytestmark = pytest.mark.django_db
 
 def test_device_register_and_push_text_has_no_names() -> None:
     push.ConsoleBackend.sent.clear()
-    user = make_member(nickname="비밀닉네임")
+    user = make_member()
     c = client_for(user)
     assert c.post("/api/v1/me/devices", {"token": "tok-1234567890"}, content_type="application/json").status_code == 204
     note = NotificationService.notify(user.id, "MATCHED", ref_id="7")
     assert run_once().status == "DONE"  # type: ignore[union-attr]
     ((token, msg),) = push.ConsoleBackend.sent
     assert token == "tok-1234567890"
-    assert "비밀닉네임" not in msg.title + msg.body
+    assert user.identity.real_name not in msg.title + msg.body
     assert msg.data == {"kind": "MATCHED", "ref_id": "7"}
     assert c.get("/api/v1/notifications").json()[0]["id"] == note.id
     for title, body in PUSH_TEXT.values():

@@ -77,7 +77,7 @@ def test_critical_hides_until_all_reports_are_handled(author: AppUser, hidden: d
 
 def test_critical_profile_report_hides_profile_from_everyone(author: AppUser) -> None:
     me, third = make_member(), make_member(campus="BUSAN")
-    Profile.objects.filter(user=author).update(intro="신고 당시 소개")
+    Profile.objects.filter(user=author).update(bio="신고 당시 소개")
     report = ReportService.report(me.id, author.id, "THREAT_HARASSMENT", None, "MATCH_PROFILE")
     assert report.evidence == "신고 당시 소개" and report.temp_hidden
     assert not selectors.is_visible(third.id, author.id)

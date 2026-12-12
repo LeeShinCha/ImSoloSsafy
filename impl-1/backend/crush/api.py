@@ -4,8 +4,8 @@ from uuid import UUID
 from django.http import HttpRequest
 from ninja import Router, Schema
 
+from accounts import selectors as accounts
 from crush.services import CrushService
-from profiles import selectors as profiles
 
 router = Router(tags=["crush"])
 
@@ -27,7 +27,7 @@ class CrushResultOut(Schema):
 class CrushItemOut(Schema):
     id: int
     target_id: UUID
-    nickname: str
+    name: str
     created_at: datetime
 
 
@@ -58,11 +58,11 @@ def list_crushes(request: HttpRequest) -> dict[str, object]:
 
     user_id = request.auth.id  # type: ignore[attr-defined]
     items = CrushService.my_crushes(user_id)
-    names = profiles.nicknames([c.target_id for c in items])
+    names = accounts.real_names([c.target_id for c in items])
     active, cooldowns = CrushService.slots_used(user_id)
     return {
         "items": [
-            {"id": c.id, "target_id": c.target_id, "nickname": names.get(c.target_id, ""), "created_at": c.created_at}
+            {"id": c.id, "target_id": c.target_id, "name": names.get(c.target_id, ""), "created_at": c.created_at}
             for c in items
         ],
         "slots_total": settings.CRUSH_MAX_SLOTS,

@@ -98,8 +98,9 @@ def matching_inputs() -> tuple[dict[UUID, frozenset[int]], dict[UUID, dict[str, 
     return {uid: frozenset(s) for uid, s in interests.items()}, traits
 
 
-def cards(user_ids: list[UUID]) -> dict[UUID, dict[str, object]]:
-    """추천 카드용 공개 정보. 본인이 공개한 것만 담는다 (SNS는 '추천 단계부터 공개'일 때만)."""
+def cards(user_ids: list[UUID], matched: bool = False) -> dict[UUID, dict[str, object]]:
+    """추천·매칭 카드용 공개 정보. 본인이 공개한 것만 담는다 (SNS는 '추천부터 공개', 매칭됐으면 '매칭 후 공개'도)."""
+    open_sns = ("RECOMMENDED", "MATCHED_ONLY") if matched else ("RECOMMENDED",)
     out: dict[UUID, dict[str, object]] = {
         p.user_id: {
             "bio": p.bio,
@@ -107,7 +108,7 @@ def cards(user_ids: list[UUID]) -> dict[UUID, dict[str, object]]:
             "mbti": p.mbti,
             "height_cm": p.height_cm,
             "religion": p.religion,
-            "sns_handle": p.sns_handle if p.sns_visibility == "RECOMMENDED" else None,
+            "sns_handle": p.sns_handle if p.sns_visibility in open_sns else None,
             "date_styles": p.date_styles,
             "hashtags": p.hashtags,
             "interests": [],
@@ -126,6 +127,10 @@ def cards(user_ids: list[UUID]) -> dict[UUID, dict[str, object]]:
             label = next((o["label"] for o in public[code].options if o["code"] == value), value)
             out[uid]["traits"].append({"label": public[code].label, "value": label})  # type: ignore[attr-defined]
     return out
+
+
+def interest_names(ids: set[int]) -> dict[int, str]:
+    return dict(Interest.objects.filter(id__in=ids).values_list("id", "name"))
 
 
 def my_photos(user_id: UUID) -> list[dict[str, object]]:

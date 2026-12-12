@@ -71,10 +71,13 @@ def resolve_user(viewer_id: UUID, target_id: str) -> content.ContentRef | None:
 # ---------------------------------------------------------------- T-18 신고·금칙어·제재
 
 
-def check_text(text: str) -> None:
+def check_text(text: str, allow_contact: bool = False) -> None:
     """닉네임처럼 짧은 이름용. 금칙어·욕설이면 422 TEXT_REJECTED. 어떤 단어인지는 알려 주지 않는다 (우회 방지)."""
     banned = list(BannedWord.objects.values_list("word", "severity"))
-    if any(moderation.contains(text, word) for word, _ in banned) or moderation.evaluate(text).decision != "ALLOW":
+    codes = set(moderation.evaluate(text).reason_codes)
+    if allow_contact:
+        codes -= {"CONTACT_INFO", "REPETITION"}
+    if codes or any(moderation.contains(text, word) for word, _ in banned):
         raise ApiError("TEXT_REJECTED", "사용할 수 없는 표현이 들어 있습니다", status=422)
 
 

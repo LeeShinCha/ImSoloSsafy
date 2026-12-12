@@ -38,7 +38,9 @@
 | QUESTION_NOT_FOUND | 404 | 오늘의 질문이 없거나 오늘 문항이 아님 (미래 문항 포함) | T-11 |
 | DUPLICATE_FACTOR | 400 | 이상형 TOP5에 같은 항목이 두 번 | T-12 |
 | INVALID_CURSOR | 422 | 추천 목록 cursor가 올바르지 않음 | T-15 |
-| ALREADY_REACTED | 409 | 이미 좋아요·패스한 사람 | T-16 |
+| ALREADY_REACTED | 409 | 이미 좋아요·패스했거나 매칭됐던(해제 포함) 사람 | T-16 |
+| REACTION_NOT_FOUND | 404 | 철회할 관심 표현이 없음 | T1-10 |
+| ALREADY_MATCHED | 409 | 매칭된 뒤 관심 철회 시도 (연결 해제를 써야 함) | T1-10 |
 | LIKE_LIMIT | 429 | 하루 좋아요 한도(DAILY_LIKE_LIMIT, 기본 30) 초과 | T-16 |
 | CRUSH_LIMIT | 409 | 짝사랑 3자리(활성 + 7일 쿨다운) 모두 사용 중 | T-17 |
 | MATCHING_NOT_READY | 409 | 매칭 참여 조건 부족. `missing[]`: ADULT·DATING_ADULT_CONSENT·WANT_GENDERS·PROFILE·PRIMARY_PHOTO·PHOTO_REVIEW·TRAIT_<요인>·INTERESTS·LOVE_LANGUAGE | T1-04 |

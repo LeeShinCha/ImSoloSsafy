@@ -104,7 +104,6 @@
         "type": "object"
       },
       "CardOut": {
-        "description": "추천 카드. 실명과 본인이 공개한 것만. 반·이메일·상대의 이상형 조건은 넣지 않는다 (스키마 테스트).",
         "properties": {
           "age": {
             "title": "Age",
@@ -209,6 +208,14 @@
             "title": "Photos",
             "type": "array"
           },
+          "reasons": {
+            "description": "공통점 문구 (공개 가능한 것만)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
           "religion": {
             "anyOf": [
               {
@@ -233,8 +240,16 @@
                 "type": "null"
               }
             ],
-            "description": "상대가 '추천 단계부터 공개'로 둔 경우만",
+            "description": "상대가 이 단계에서 공개하기로 한 경우만",
             "title": "Sns Handle"
+          },
+          "traits": {
+            "description": "공개 특성 (흡연·음주)",
+            "items": {
+              "$ref": "#/components/schemas/TraitOut"
+            },
+            "title": "Traits",
+            "type": "array"
           },
           "user_id": {
             "format": "uuid",
@@ -244,7 +259,7 @@
           "value_match_rate": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "integer"
               },
               {
                 "type": "null"
@@ -260,6 +275,7 @@
           "age",
           "bio",
           "photos",
+          "traits",
           "mbti",
           "height_cm",
           "religion",
@@ -269,9 +285,10 @@
           "love_language_type",
           "love_language_label",
           "interests",
+          "campus",
           "value_match_rate",
-          "score",
-          "campus"
+          "reasons",
+          "score"
         ],
         "title": "CardOut",
         "type": "object"
@@ -385,6 +402,29 @@
           "needs_renewal"
         ],
         "title": "ConsentOut",
+        "type": "object"
+      },
+      "ContactIn": {
+        "properties": {
+          "agree": {
+            "const": true,
+            "description": "이 상대에게 공개하는 데 동의 (true만 가능)",
+            "title": "Agree",
+            "type": "boolean"
+          },
+          "contact_note": {
+            "description": "오픈채팅 링크·SNS 등",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Contact Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "contact_note",
+          "agree"
+        ],
+        "title": "ContactIn",
         "type": "object"
       },
       "CrushIn": {
@@ -935,6 +975,66 @@
           "sections"
         ],
         "title": "ManualOut",
+        "type": "object"
+      },
+      "MatchDetailOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "match_id": {
+            "title": "Match Id",
+            "type": "integer"
+          },
+          "my_contact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "My Contact"
+          },
+          "partner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "partner_contact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "상대가 공유하지 않았으면 null",
+            "title": "Partner Contact"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "match_id",
+          "source",
+          "created_at",
+          "partner",
+          "my_contact",
+          "partner_contact"
+        ],
+        "title": "MatchDetailOut",
         "type": "object"
       },
       "MatchOut": {
@@ -1510,6 +1610,170 @@
         "title": "PartnerOut",
         "type": "object"
       },
+      "PersonOut": {
+        "description": "실명과 본인이 공개한 것만. 반·이메일·상대의 이상형 조건은 넣지 않는다 (스키마 테스트).",
+        "properties": {
+          "age": {
+            "title": "Age",
+            "type": "integer"
+          },
+          "bio": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bio"
+          },
+          "campus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "상대가 캠퍼스를 숨겼으면 null",
+            "title": "Campus"
+          },
+          "date_styles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Date Styles",
+            "type": "array"
+          },
+          "hashtags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hashtags",
+            "type": "array"
+          },
+          "height_cm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height Cm"
+          },
+          "interests": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Interests",
+            "type": "array"
+          },
+          "love_language_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Love Language Label"
+          },
+          "love_language_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Love Language Type"
+          },
+          "mbti": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mbti"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoUrlOut"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "religion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Religion"
+          },
+          "sns_handle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "상대가 이 단계에서 공개하기로 한 경우만",
+            "title": "Sns Handle"
+          },
+          "traits": {
+            "description": "공개 특성 (흡연·음주)",
+            "items": {
+              "$ref": "#/components/schemas/TraitOut"
+            },
+            "title": "Traits",
+            "type": "array"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "age",
+          "bio",
+          "photos",
+          "traits",
+          "mbti",
+          "height_cm",
+          "religion",
+          "sns_handle",
+          "date_styles",
+          "hashtags",
+          "love_language_type",
+          "love_language_label",
+          "interests",
+          "campus"
+        ],
+        "title": "PersonOut",
+        "type": "object"
+      },
       "PhotoUrlOut": {
         "properties": {
           "is_primary": {
@@ -2026,6 +2290,31 @@
         "title": "SectionOut",
         "type": "object"
       },
+      "SentLikeOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "created_at"
+        ],
+        "title": "SentLikeOut",
+        "type": "object"
+      },
       "ServiceStatusOut": {
         "properties": {
           "banner": {
@@ -2232,6 +2521,24 @@
           "label"
         ],
         "title": "TraitOptionOut",
+        "type": "object"
+      },
+      "TraitOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "title": "TraitOut",
         "type": "object"
       },
       "TraitsIO": {
@@ -3291,6 +3598,188 @@
           }
         ],
         "summary": "내 매치 (ACTIVE)",
+        "tags": [
+          "matching"
+        ]
+      }
+    },
+    "/api/v1/matches/{match_id}": {
+      "get": {
+        "operationId": "matching_api_match_detail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "match_id",
+            "required": true,
+            "schema": {
+              "title": "Match Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchDetailOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "매칭 상대 프로필과 연락 수단",
+        "tags": [
+          "matching"
+        ]
+      }
+    },
+    "/api/v1/matches/{match_id}/contact": {
+      "delete": {
+        "operationId": "matching_api_unshare_contact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "match_id",
+            "required": true,
+            "schema": {
+              "title": "Match Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "연락 수단 공유 취소",
+        "tags": [
+          "matching"
+        ]
+      },
+      "post": {
+        "operationId": "matching_api_share_contact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "match_id",
+            "required": true,
+            "schema": {
+              "title": "Match Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchDetailOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "이 상대에게 내 연락 수단 공유 (다시 내면 변경)",
+        "tags": [
+          "matching"
+        ]
+      }
+    },
+    "/api/v1/matches/{match_id}/end": {
+      "post": {
+        "operationId": "matching_api_end_match",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "match_id",
+            "required": true,
+            "schema": {
+              "title": "Match Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "연결 해제 (연락 수단 삭제, 상대에게 누가 끊었는지 알리지 않음)",
         "tags": [
           "matching"
         ]
@@ -4549,6 +5038,88 @@
           }
         ],
         "summary": "좋아요 / 패스",
+        "tags": [
+          "matching"
+        ]
+      }
+    },
+    "/api/v1/reactions/sent": {
+      "get": {
+        "operationId": "matching_api_sent_likes",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SentLikeOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "내가 보낸 관심 (매칭 전, 철회 가능)",
+        "tags": [
+          "matching"
+        ]
+      }
+    },
+    "/api/v1/reactions/{target_id}": {
+      "delete": {
+        "operationId": "matching_api_withdraw_reaction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "target_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Target Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "관심 철회 (매칭 전까지만)",
         "tags": [
           "matching"
         ]

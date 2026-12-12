@@ -7,7 +7,7 @@ from ai_content.models import CompatReport, ManualFragment
 from ai_content.services import AIContentService, is_commercial_ok
 from assessments.models import LoveLanguageResult, ValueAnswer
 from core.errors import ApiError
-from matching.services import ReactionService
+from matching.services import MatchService, ReactionService
 from tests_support.factories import client_for, make_member, make_questions
 
 pytestmark = pytest.mark.django_db
@@ -117,8 +117,7 @@ def test_report_access_and_preparing() -> None:
     assert client_for(a).get(url).json()["status"] == "preparing"  # 검수 전
     AIContentService.review_report(pair.id, True, None)
     assert client_for(b).get(url).json() == {"match_id": pair.id, "status": "ready", "body": "잘 맞아요"}
-    pair.status = "ENDED"
-    pair.save()
+    MatchService.end(pair.id, b.id)
     assert client_for(a).get(url).status_code == 404
     assert CompatReport.objects.count() == 1
 

@@ -3,21 +3,36 @@
 import base64
 import json
 from dataclasses import dataclass, field
-from decimal import Decimal
+from datetime import datetime, time
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from uuid import UUID
 
 from django.conf import settings
-from django.db.models import Q
+from django.db import connection
+from django.db.models import Case, DecimalField, ExpressionWrapper, F, OuterRef, Q, Subquery, Value, When
+from django.db.models.functions import Coalesce, Least
+from django.utils import timezone
 
 from accounts import selectors as accounts
 from assessments import selectors as assessments
 from assessments.constants import LOVE_TYPE_LABELS
-from core.errors import ApiError
-from matching.models import MatchCandidate, MatchPair, Reaction, RecomputeRequest
+from core.errors import ApiError, NotFound
+from matching.models import (
+    MatchCandidate,
+    MatchContact,
+    MatchPair,
+    Reaction,
+    RecommendationExposure,
+    RecomputeRequest,
+)
 from preferences import selectors as preferences
 from profiles import selectors as profiles
 from safety import selectors as safety
+
+# 반복 노출 완화: 보여 준 날마다 5%, 최대 30% (제안)
+EXPOSURE_DROP, EXPOSURE_DROP_MAX = Decimal("0.05"), Decimal("0.30")
+RANK: Any = DecimalField(max_digits=10, decimal_places=8)
 
 
 @dataclass
@@ -48,48 +63,113 @@ def partner_ids(user_id: UUID) -> set[UUID]:
 class RecommendationSelector:
     @staticmethod
     def feed(viewer_id: UUID, cursor: str | None = None) -> Page:
-        """점수 높은 순, 20명씩. 지금 보이는 사람만, 이미 반응했거나 매치된 사람은 빼고."""
+        """점수 높은 순, 20명씩. 지금 보이는 사람만, 이미 반응했거나 매치된 사람은 빼고.
+
+        어제까지 여러 날 보여 준 사람은 하루에 5%씩(최대 30%) 순위 점수를 낮춘다. 오늘 본 것은 내일부터 반영하므로
+        페이지를 넘기는 동안 순서가 바뀌지 않는다.
+        """
         size = settings.FEED_PAGE_SIZE
         qs = (
             MatchCandidate.objects.filter(user_id=viewer_id, candidate_id__in=safety.visible_to(viewer_id).values("id"))
-            .exclude(candidate_id__in=Reaction.objects.filter(from_user_id=viewer_id).values("to_user_id"))
+            .exclude(
+                candidate_id__in=Reaction.objects.filter(from_user_id=viewer_id, withdrawn_at__isnull=True).values(
+                    "to_user_id"
+                )
+            )
             .exclude(candidate_id__in=list(partner_ids(viewer_id)))
-            .order_by("-score", "candidate_id")
+            .annotate(rank_score=_rank_score(viewer_id))
+            .order_by("-rank_score", "candidate_id")
         )
         if cursor:
             score, cid = _decode(cursor)
-            qs = qs.filter(Q(score__lt=score) | Q(score=score, candidate_id__gt=cid))
-        rows = list(qs.values_list("candidate_id", "score", "value_match_rate")[: size + 1])
+            qs = qs.filter(Q(rank_score__lt=score) | Q(rank_score=score, candidate_id__gt=cid))
+        rows = list(qs.values_list("candidate_id", "score", "value_match_rate", "reasons", "rank_score")[: size + 1])
         has_more = len(rows) > size
         rows = rows[:size]
         if not rows:
             return Page([], None, None if cursor else _empty_reason(viewer_id))
         ids = [r[0] for r in rows]
-        cards = profiles.cards(ids)
-        types = assessments.vectors(ids)
-        names, ages, campuses = accounts.real_names(ids), accounts.ages(ids), accounts.campuses_of(ids)
-        items = []
-        for cid, score, vmr in rows:
-            card = cards.get(cid)
-            if card is None or cid not in names:
-                continue
-            love_type = types[cid].love_type if cid in types else None
-            items.append(
-                {
-                    **card,
-                    "user_id": cid,
-                    "name": names[cid],
-                    "age": ages[cid],
-                    "campus": None if card["hide_campus"] else campuses[cid],
-                    "photos": profiles.photo_urls(viewer_id, cid),
-                    "love_language_type": love_type,
-                    "love_language_label": LOVE_TYPE_LABELS.get(love_type or ""),
-                    "value_match_rate": float(vmr) if vmr is not None else None,
-                    "score": float(score),
-                }
-            )
+        people = _people(viewer_id, ids)
+        hobby_names = profiles.interest_names({i for r in rows for x in r[3] for i in x.get("interest_ids", [])})
+        items = [
+            {
+                **people[cid],
+                "value_match_rate": _percent(vmr),
+                "reasons": _reason_texts(reasons, hobby_names),
+                "score": s,
+            }
+            for cid, s, vmr, reasons, _ in rows
+            if cid in people
+        ]
+        record_exposure(viewer_id, ids)
         last = rows[-1]
-        return Page(items, _encode(last[1], last[0]) if has_more else None)
+        return Page(items, _encode(last[4], last[0]) if has_more else None)
+
+
+def _rank_score(viewer_id: UUID) -> Any:
+    seen = RecommendationExposure.objects.filter(viewer_id=viewer_id, candidate_id=OuterRef("candidate_id"))
+    today = datetime.combine(timezone.localdate(), time.min, tzinfo=timezone.get_current_timezone())
+    days = Case(When(last_shown_at__gte=today, then=F("shown_count") - 1), default=F("shown_count"))
+    prior = Coalesce(Subquery(seen.annotate(days=days).values("days")), 0)
+    drop = Least(prior * Value(EXPOSURE_DROP), Value(EXPOSURE_DROP_MAX), output_field=RANK)
+    return ExpressionWrapper(F("score") * (Value(Decimal(1)) - drop), output_field=RANK)
+
+
+def record_exposure(viewer_id: UUID, candidate_ids: list[UUID]) -> None:
+    """보여 준 기록. 같은 날 여러 번 봐도 한 번만 센다."""
+    today = datetime.combine(timezone.localdate(), time.min, tzinfo=timezone.get_current_timezone())
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            INSERT INTO recommendation_exposure AS e (viewer_id, candidate_id)
+            SELECT %s, id FROM app_user WHERE id = ANY(%s)
+            ON CONFLICT (viewer_id, candidate_id) DO UPDATE
+               SET shown_count = e.shown_count + CASE WHEN e.last_shown_at < %s THEN 1 ELSE 0 END,
+                   last_shown_at = now()
+            """,
+            [viewer_id, candidate_ids, today],
+        )
+
+
+def _percent(rate: Decimal | None) -> int | None:
+    """정수로 반올림한다. 자세한 값으로 상대의 답을 짐작하지 못하게 한다."""
+    return None if rate is None else int(rate.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def _reason_texts(reasons: list[dict[str, Any]], names: dict[int, str]) -> list[str]:
+    out = []
+    for r in reasons:
+        if r["type"] == "COMMON_INTERESTS":
+            common = [names[i] for i in r["interest_ids"] if i in names]
+            if common:
+                out.append(f"같은 취미: {', '.join(common)}")
+        elif r["type"] == "SIMILAR_VALUES":
+            out.append("가치관이 비슷해요")
+    return out
+
+
+def _people(viewer_id: UUID, ids: list[UUID], matched: bool = False) -> dict[UUID, dict[str, Any]]:
+    """카드에 쓰는 사람 정보 (실명·나이·캠퍼스·공개 프로필·승인된 사진·사랑의 언어 유형)."""
+    cards = profiles.cards(ids, matched=matched)
+    types = assessments.vectors(ids)
+    names, ages, campuses = accounts.real_names(ids), accounts.ages(ids), accounts.campuses_of(ids)
+    out = {}
+    for cid in ids:
+        card = cards.get(cid)
+        if card is None or cid not in names:
+            continue
+        love_type = types[cid].love_type if cid in types else None
+        out[cid] = {
+            **card,
+            "user_id": cid,
+            "name": names[cid],
+            "age": ages[cid],
+            "campus": None if card["hide_campus"] else campuses[cid],
+            "photos": profiles.photo_urls(viewer_id, cid),
+            "love_language_type": love_type,
+            "love_language_label": LOVE_TYPE_LABELS.get(love_type or ""),
+        }
+    return out
 
 
 def _empty_reason(viewer_id: UUID) -> str:
@@ -129,6 +209,40 @@ def my_matches(user_id: UUID) -> list[dict[str, Any]]:
         }
         for p, pid in zip(pairs, partners, strict=True)
     ]
+
+
+def sent_likes(user_id: UUID) -> list[dict[str, Any]]:
+    """내가 보낸, 아직 매칭되지 않은 관심 (철회 화면용). 지금 볼 수 없게 된 사람은 빠진다."""
+    rows = list(
+        Reaction.objects.filter(
+            from_user_id=user_id,
+            kind=Reaction.Kind.LIKE,
+            withdrawn_at__isnull=True,
+            to_user_id__in=safety.visible_to(user_id).values("id"),
+        )
+        .exclude(to_user_id__in=list(partner_ids(user_id)))
+        .order_by("-created_at")
+        .values_list("to_user_id", "created_at")
+    )
+    names = accounts.real_names([r[0] for r in rows])
+    return [{"user_id": uid, "name": names.get(uid, ""), "created_at": at} for uid, at in rows]
+
+
+def match_detail(match_id: int, user_id: UUID) -> dict[str, Any]:
+    """매칭 상대의 프로필과 서로 공유한 연락 수단. 당사자이고 ACTIVE일 때만."""
+    pair = active_match(match_id, user_id)
+    if pair is None:
+        raise NotFound("MATCH_NOT_FOUND", "매치를 찾을 수 없습니다")
+    partner = pair.user_b_id if pair.user_a_id == user_id else pair.user_a_id
+    contacts = dict(MatchContact.objects.filter(match_id=pair.id).values_list("user_id", "contact_note"))
+    return {
+        "match_id": pair.id,
+        "source": pair.source,
+        "created_at": pair.created_at,
+        "partner": _people(user_id, [partner], matched=True).get(partner),
+        "my_contact": contacts.get(user_id),
+        "partner_contact": contacts.get(partner),
+    }
 
 
 def active_match(match_id: int, user_id: UUID) -> MatchPair | None:

@@ -11,14 +11,16 @@ from uuid import UUID
 
 from django.conf import settings
 from django.db import connection, transaction
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from accounts import selectors as accounts
 from assessments import selectors as assessments
-from core.errors import ApiError, Conflict
+from core.errors import ApiError, Conflict, NotFound
+from core.hooks import check_text
 from core.jobs import enqueue
 from matching import engine
-from matching.models import MatchCandidate, MatchPair, Reaction, RecomputeRequest
+from matching.models import MatchCandidate, MatchContact, MatchPair, Reaction, RecomputeRequest
 from notifications.services import NotificationService
 from preferences import selectors as preferences
 from profiles import selectors as profiles
@@ -186,7 +188,12 @@ class MatchingService:
 
     @staticmethod
     def on_recompute_needed(user_id: UUID) -> None:
-        MatchingService.request_recompute(user_id)
+        """가치관 답을 하루 3번 넘게 바꾼 사람은 밤 전체 재계산 때만 반영한다.
+
+        답을 계속 바꿔 가며 일치율이 어떻게 변하는지 보고 상대의 답을 알아내지 못하게 한다.
+        """
+        if not assessments.recompute_on_hold(user_id):
+            MatchingService.request_recompute(user_id)
 
 
 def _today_start() -> datetime:
@@ -206,7 +213,8 @@ def create_match(x: UUID, y: UUID, source: str) -> tuple[MatchPair, bool]:
     pair, created = MatchPair.objects.get_or_create(user_a_id=a, user_b_id=b, defaults={"source": source})
     if not created and pair.status == MatchPair.Status.ENDED:
         pair.status, pair.source, pair.created_at = MatchPair.Status.ACTIVE, source, timezone.now()
-        pair.save(update_fields=["status", "source", "created_at"])
+        pair.ended_by = pair.ended_reason = pair.ended_at = None
+        pair.save(update_fields=["status", "source", "created_at", "ended_by", "ended_reason", "ended_at"])
         created = True
     if created:
         kind = "MATCHED" if source == MatchPair.Source.LIKE else "CRUSH_MATCHED"
@@ -219,30 +227,99 @@ def create_match(x: UUID, y: UUID, source: str) -> tuple[MatchPair, bool]:
 class ReactionService:
     @staticmethod
     def react(user_id: UUID, target_id: UUID, kind: str) -> MatchPair | None:
-        """좋아요·패스. 한 사람에게는 한 번만 반응한다. 서로 좋아요면 매치를 돌려준다."""
+        """좋아요·패스. 서로 좋아요면 매치를 돌려준다. 철회한 좋아요만 다시 반응할 수 있다."""
         if kind not in Reaction.Kind.values:
             raise ApiError("VALIDATION_ERROR", "kind는 LIKE 또는 PASS입니다", status=422)
         safety.ensure_visible(user_id, target_id)
         with transaction.atomic():
             _pair_lock(user_id, target_id)
-            if Reaction.objects.filter(from_user_id=user_id, to_user_id=target_id).exists():
+            mine = Reaction.objects.filter(from_user_id=user_id, to_user_id=target_id)
+            # 끝난 매칭도 다시 반응할 수 없다: 한쪽이 끊은 관계가 남은 좋아요로 되살아나지 않게 한다
+            if mine.filter(withdrawn_at__isnull=True).exists() or _pair(user_id, target_id).exists():
                 raise Conflict("ALREADY_REACTED", "이미 반응한 사람입니다")
             if kind == Reaction.Kind.LIKE:
-                used = Reaction.objects.filter(
-                    from_user_id=user_id, kind=Reaction.Kind.LIKE, created_at__gte=_today_start()
-                ).count()
+                used = (  # 철회한 좋아요도 한도에 들어간다 (철회로 한도를 늘리지 못하게)
+                    Reaction.objects.filter(
+                        from_user_id=user_id, kind=Reaction.Kind.LIKE, created_at__gte=_today_start()
+                    )
+                    .exclude(to_user_id=target_id)
+                    .count()
+                )
                 if used >= settings.DAILY_LIKE_LIMIT:
                     raise ApiError("LIKE_LIMIT", "오늘 좋아요를 모두 썼어요. 내일 다시 시도해 주세요", status=429)
-            Reaction.objects.create(from_user_id=user_id, to_user_id=target_id, kind=kind)
-            if (
-                kind == Reaction.Kind.LIKE
-                and Reaction.objects.filter(
-                    from_user_id=target_id, to_user_id=user_id, kind=Reaction.Kind.LIKE
-                ).exists()
-            ):
+            if not mine.update(kind=kind, withdrawn_at=None, created_at=timezone.now()):
+                Reaction.objects.create(from_user_id=user_id, to_user_id=target_id, kind=kind)
+            theirs = Reaction.objects.filter(
+                from_user_id=target_id, to_user_id=user_id, kind=Reaction.Kind.LIKE, withdrawn_at__isnull=True
+            )
+            if kind == Reaction.Kind.LIKE and theirs.exists():
                 pair, _ = create_match(user_id, target_id, MatchPair.Source.LIKE)
                 return pair
         return None
+
+    @staticmethod
+    def withdraw(user_id: UUID, target_id: UUID) -> None:
+        """관심 철회. 서로 매칭되기 전까지만 된다. 상대에게는 알리지 않는다."""
+        with transaction.atomic():
+            _pair_lock(user_id, target_id)
+            if _pair(user_id, target_id).filter(status=MatchPair.Status.ACTIVE).exists():
+                raise Conflict("ALREADY_MATCHED", "이미 매칭된 상대예요. 연결 해제를 이용해 주세요")
+            n = Reaction.objects.filter(
+                from_user_id=user_id, to_user_id=target_id, kind=Reaction.Kind.LIKE, withdrawn_at__isnull=True
+            ).update(withdrawn_at=timezone.now())
+        if not n:
+            raise NotFound("REACTION_NOT_FOUND", "철회할 관심 표현이 없습니다")
+
+
+def _pair(x: UUID, y: UUID) -> "QuerySet[MatchPair]":
+    a, b = sorted([x, y], key=str)
+    return MatchPair.objects.filter(user_a_id=a, user_b_id=b)
+
+
+class MatchService:
+    @staticmethod
+    def _lock(match_id: int, user_id: UUID) -> MatchPair:
+        """내가 당사자인 ACTIVE 매칭을 잠근다. 아니면 404 (남의 매칭이 있는지 알려 주지 않는다)."""
+        pair = (
+            MatchPair.objects.select_for_update()
+            .filter(Q(user_a_id=user_id) | Q(user_b_id=user_id), id=match_id, status=MatchPair.Status.ACTIVE)
+            .first()
+        )
+        if pair is None:
+            raise NotFound("MATCH_NOT_FOUND", "매치를 찾을 수 없습니다")
+        return pair
+
+    @staticmethod
+    def end(match_id: int, user_id: UUID) -> None:
+        """연결 해제. 연락 수단과 서로의 반응을 지운다. 상대에게는 알림도, 누가 끊었는지도 보내지 않는다."""
+        with transaction.atomic():
+            pair = MatchService._lock(match_id, user_id)
+            pair.status, pair.ended_at = MatchPair.Status.ENDED, timezone.now()
+            pair.ended_by, pair.ended_reason = user_id, "UNMATCH"
+            pair.save(update_fields=["status", "ended_at", "ended_by", "ended_reason"])
+            MatchContact.objects.filter(match_id=pair.id).delete()
+            a, b = pair.user_a_id, pair.user_b_id
+            Reaction.objects.filter(Q(from_user_id=a, to_user_id=b) | Q(from_user_id=b, to_user_id=a)).delete()
+
+    @staticmethod
+    def share_contact(match_id: int, user_id: UUID, note: str) -> None:
+        """내 연락 수단을 이 상대에게만 공유한다. 다시 내면 바꾼다."""
+        note = note.strip()
+        if not note:
+            raise ApiError("VALIDATION_ERROR", "연락 수단을 입력해 주세요", status=422)
+        check_text(note, allow_contact=True)
+        with transaction.atomic():
+            pair = MatchService._lock(match_id, user_id)
+            _, created = MatchContact.objects.update_or_create(
+                match_id=pair.id, user_id=user_id, defaults={"contact_note": note, "agreed_at": timezone.now()}
+            )
+            if created:
+                partner = pair.user_b_id if pair.user_a_id == user_id else pair.user_a_id
+                NotificationService.notify(partner, "CONTACT_SHARED", ref_id=str(pair.id))
+
+    @staticmethod
+    def unshare_contact(match_id: int, user_id: UUID) -> None:
+        MatchContact.objects.filter(match_id=match_id, user_id=user_id).delete()
 
 
 def on_mutual_crush(x: UUID, y: UUID) -> None:

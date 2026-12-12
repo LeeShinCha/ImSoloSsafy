@@ -11,7 +11,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from assessments.constants import LOVE_AXES, primary_love_types, value_type
-from assessments.models import DailyAnswer, LoveLanguageResult, Question, ValueAnswer
+from assessments.models import DailyAnswer, LoveLanguageResult, Question, ValueAnswer, ValueChangeDay
 from core.errors import ApiError, NotFound
 from core.hooks import emit
 
@@ -92,6 +92,13 @@ class AssessmentService:
                 .values_list("answered_at", flat=True)
                 .first()
             )
+            before = dict(
+                ValueAnswer.objects.filter(user_id=user_id, question_id__in=list(answers)).values_list(
+                    "question_id", "is_ok"
+                )
+            )
+            if any(q in before and before[q] != ok for q, ok in answers.items()):
+                AssessmentService._count_value_change(user_id)
             ValueAnswer.objects.bulk_create(
                 [ValueAnswer(user_id=user_id, question_id=q, is_ok=ok, answered_at=now) for q, ok in answers.items()],
                 update_conflicts=True,
@@ -103,6 +110,13 @@ class AssessmentService:
             emit("RECOMPUTE_NEEDED", user_id)
         rows = list(ValueAnswer.objects.filter(user_id=user_id).values_list("is_ok", flat=True))
         return ValuesResult(value_type=value_type(sum(rows), len(rows)), answered=len(rows))
+
+    @staticmethod
+    def _count_value_change(user_id: UUID) -> None:
+        row, _ = ValueChangeDay.objects.select_for_update().get_or_create(user_id=user_id, defaults={"day": _today()})
+        changes = row.changes if row.day == _today() else 0
+        row.day, row.changes = _today(), min(changes + 1, 1000)
+        row.save(update_fields=["day", "changes"])
 
     @staticmethod
     def answer_daily(user_id: UUID, question_id: int, choice: int) -> DailyAnswer:

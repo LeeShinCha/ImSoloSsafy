@@ -7,8 +7,8 @@ from uuid import UUID
 from django.db.models import Count, Q, QuerySet
 from django.utils import timezone
 
-from assessments.constants import LOVE_AXES, value_type
-from assessments.models import DailyAnswer, LoveLanguageResult, Question, ValueAnswer
+from assessments.constants import LOVE_AXES, MAX_VALUE_CHANGES_PER_DAY, value_type
+from assessments.models import DailyAnswer, LoveLanguageResult, Question, ValueAnswer, ValueChangeDay
 
 
 @dataclass(frozen=True)
@@ -60,6 +60,13 @@ def love_results(user_id: UUID) -> dict[str, LoveLanguageResult]:
 
 def my_value_answers(user_id: UUID) -> dict[int, bool]:
     return dict(ValueAnswer.objects.filter(user_id=user_id).values_list("question_id", "is_ok"))
+
+
+def recompute_on_hold(user_id: UUID) -> bool:
+    """오늘 가치관 답을 한도보다 많이 바꿨는가. 그러면 추천 재계산을 밤으로 미룬다."""
+    return ValueChangeDay.objects.filter(
+        user_id=user_id, day=timezone.localdate(), changes__gt=MAX_VALUE_CHANGES_PER_DAY
+    ).exists()
 
 
 def vectors(user_ids: list[UUID] | None = None) -> dict[UUID, AssessmentVector]:

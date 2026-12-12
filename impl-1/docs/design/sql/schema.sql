@@ -266,6 +266,12 @@ CREATE TABLE value_answer (
   PRIMARY KEY (user_id, question_id)
 );
 
+CREATE TABLE value_change_day (               -- 하루에 가치관 답을 바꾼 횟수. 3번 넘으면 추천 반영을 밤으로 미룬다 (T1-10)
+  user_id       UUID PRIMARY KEY REFERENCES app_user(id) ON DELETE CASCADE,
+  day           DATE     NOT NULL,
+  changes       SMALLINT NOT NULL DEFAULT 0
+);
+
 CREATE TABLE daily_answer (
   user_id       UUID    NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
   question_id   INT     NOT NULL REFERENCES question(id),
@@ -339,25 +345,47 @@ CREATE TABLE recompute_request (
   requested_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE reaction (
+CREATE TABLE reaction (                      -- 관심 표현. 일방 관심은 상대에게 비공개
   from_user     UUID NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
   to_user       UUID NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
   kind          VARCHAR(10) NOT NULL CHECK (kind IN ('LIKE','PASS')),
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  withdrawn_at  TIMESTAMPTZ,                 -- 상호 매칭 전 관심 철회 (T1-10)
   PRIMARY KEY (from_user, to_user),
-  CHECK (from_user <> to_user)
+  CHECK (from_user <> to_user),
+  CHECK (withdrawn_at IS NULL OR kind = 'LIKE')
 );
-CREATE INDEX reaction_to_idx ON reaction (to_user, kind);
+CREATE INDEX reaction_to_idx ON reaction (to_user, kind) WHERE withdrawn_at IS NULL;
 
 CREATE TABLE match_pair (
   id            BIGSERIAL PRIMARY KEY,
   user_a        UUID NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
   user_b        UUID NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
   source        VARCHAR(10) NOT NULL CHECK (source IN ('LIKE','CRUSH')),
-  status        VARCHAR(10) NOT NULL DEFAULT 'ACTIVE',  -- ACTIVE, ENDED
+  status        VARCHAR(10) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','ENDED')),
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  ended_by      UUID,                        -- 연결 해제한 사람 (상대에게 알리지 않음, API 응답 금지)
+  ended_reason  VARCHAR(10) CHECK (ended_reason IN ('UNMATCH','BLOCK','WITHDRAW','SHUTDOWN')),
+  ended_at      TIMESTAMPTZ,
   CHECK (user_a < user_b),
+  CHECK ((status = 'ENDED') = (ended_at IS NOT NULL)),
   UNIQUE (user_a, user_b)
+);
+
+CREATE TABLE match_contact (                 -- 상호 매칭 후 본인이 동의해 공유한 연락 수단 (T1-10)
+  match_id      BIGINT NOT NULL REFERENCES match_pair(id) ON DELETE CASCADE,
+  user_id       UUID   NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  contact_note  VARCHAR(100) NOT NULL,
+  agreed_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (match_id, user_id)
+);
+
+CREATE TABLE recommendation_exposure (       -- 반복 노출 편중 완화 (T1-10). 30일 뒤 삭제
+  viewer_id     UUID NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  candidate_id  UUID NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  shown_count   INT  NOT NULL DEFAULT 1,     -- 보여 준 날 수
+  last_shown_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (viewer_id, candidate_id)
 );
 
 -- ========== crush (ADR-008) ==========
@@ -709,6 +737,35 @@ CREATE FUNCTION reciprocal_score(p_ab NUMERIC, p_ba NUMERIC) RETURNS NUMERIC
   SELECT CASE WHEN p_ab + p_ba = 0 THEN 0 ELSE round(2 * p_ab * p_ba / (p_ab + p_ba), 4) END
 $$;
 
+-- 철회는 아직 매칭 전일 때만
+CREATE FUNCTION reaction_withdraw_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.withdrawn_at IS NOT NULL AND OLD.withdrawn_at IS NULL
+     AND EXISTS (SELECT 1 FROM match_pair WHERE user_a = LEAST(NEW.from_user, NEW.to_user)
+                    AND user_b = GREATEST(NEW.from_user, NEW.to_user) AND status = 'ACTIVE') THEN
+    RAISE EXCEPTION 'ALREADY_MATCHED' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER reaction_withdraw_guard_trg
+  BEFORE UPDATE OF withdrawn_at ON reaction
+  FOR EACH ROW EXECUTE FUNCTION reaction_withdraw_guard();
+
+-- 차단 시 두 사람 사이 정리 (core.hooks USER_BLOCKED에서 같은 트랜잭션으로 호출)
+CREATE FUNCTION dating_purge_pair(p_a UUID, p_b UUID, p_reason TEXT DEFAULT 'BLOCK') RETURNS VOID
+  LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE match_pair SET status = 'ENDED', ended_at = now(), ended_reason = p_reason
+   WHERE user_a = LEAST(p_a, p_b) AND user_b = GREATEST(p_a, p_b) AND status = 'ACTIVE';
+  DELETE FROM match_contact mc USING match_pair m
+   WHERE mc.match_id = m.id AND m.user_a = LEAST(p_a, p_b) AND m.user_b = GREATEST(p_a, p_b);
+  DELETE FROM match_candidate WHERE (user_id = p_a AND candidate_id = p_b) OR (user_id = p_b AND candidate_id = p_a);
+  DELETE FROM reaction WHERE (from_user = p_a AND to_user = p_b) OR (from_user = p_b AND to_user = p_a);
+  DELETE FROM recommendation_exposure
+   WHERE (viewer_id = p_a AND candidate_id = p_b) OR (viewer_id = p_b AND candidate_id = p_a);
+END $$;
+
 -- [1] 탈퇴 시 OTP 즉시 삭제. app_user 행이 지워지기 직전에 같은 트랜잭션에서 실행된다.
 CREATE FUNCTION app_user_before_delete() RETURNS trigger
   LANGUAGE plpgsql AS $$
@@ -816,6 +873,8 @@ DECLARE n INT;
 BEGIN
   DELETE FROM crush_slot_cooldown WHERE available_at <= p_now;
   GET DIAGNOSTICS n = ROW_COUNT; item := 'crush_slot_cooldown'; affected := n; RETURN NEXT;
+  DELETE FROM recommendation_exposure WHERE last_shown_at < p_now - INTERVAL '30 days';
+  GET DIAGNOSTICS n = ROW_COUNT; item := 'recommendation_exposure'; affected := n; RETURN NEXT;
 END $$;
 
 -- 기본 설정값 (C-01 제안값, 운영 중 변경 가능. Django는 core 0003 데이터 마이그레이션)

@@ -291,6 +291,34 @@ BEGIN
   RAISE NOTICE 'ok 12: dating hard filter';
 END $$;
 
+-- 13) 관심 철회·매칭 정리 (T1-10). u1·u2는 시드에서 이미 매칭
+DO $$
+DECLARE
+  u1 UUID := '00000000-0000-4000-8000-000000000001';
+  u2 UUID := '00000000-0000-4000-8000-000000000002';
+  u7 UUID := '00000000-0000-4000-8000-000000000007';
+  n INT;
+BEGIN
+  BEGIN
+    UPDATE reaction SET withdrawn_at = now() WHERE from_user = u1 AND to_user = u2;
+    RAISE EXCEPTION 'FAIL: withdrawn after match';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  INSERT INTO reaction (from_user, to_user, kind) VALUES (u7, u1, 'LIKE');
+  UPDATE reaction SET withdrawn_at = now() WHERE from_user = u7 AND to_user = u1;
+  BEGIN
+    UPDATE reaction SET kind = 'PASS' WHERE from_user = u7 AND to_user = u1;
+    RAISE EXCEPTION 'FAIL: withdrawn PASS allowed';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  INSERT INTO match_contact (match_id, user_id, contact_note) VALUES (1, u1, '오픈채팅');
+  PERFORM dating_purge_pair(u2, u1);
+  SELECT count(*) INTO n FROM match_pair WHERE id = 1 AND status = 'ENDED' AND ended_reason = 'BLOCK' AND ended_at IS NOT NULL;
+  IF n <> 1 THEN RAISE EXCEPTION 'FAIL: pair not ended'; END IF;
+  SELECT (SELECT count(*) FROM match_contact) + (SELECT count(*) FROM reaction WHERE from_user IN (u1, u2) AND to_user IN (u1, u2))
+       + (SELECT count(*) FROM match_candidate WHERE user_id IN (u1, u2) AND candidate_id IN (u1, u2)) INTO n;
+  IF n <> 0 THEN RAISE EXCEPTION 'FAIL: purge_pair left rows (%)', n; END IF;
+  RAISE NOTICE 'ok 13: reaction withdraw, purge pair';
+END $$;
+
 -- 7) 기존 보장 유지: 같은 쌍 중복 매칭 방지, 같은 반 후보 없음
 DO $$
 DECLARE n INT;

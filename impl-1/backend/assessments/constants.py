@@ -29,6 +29,7 @@ VALUE_TYPES: dict[str, str] = {
 
 
 MAX_PRIMARY_LOVE_TYPES = 2
+MAX_VALUE_CHANGES_PER_DAY = 3  # 이보다 많이 바꾸면 그날은 추천에 바로 반영하지 않는다 (상대 응답 추론 방지)
 
 
 def primary_love_types(scores: dict[str, int]) -> list[str]:

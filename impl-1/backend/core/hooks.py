@@ -7,7 +7,7 @@ text_checker를 등록하고, profiles는 check_text()만 부른다. 등록이 �
 from collections.abc import Callable
 from uuid import UUID
 
-TextChecker = Callable[[str], None]  # 문제가 있으면 core.errors.ApiError를 던진다
+TextChecker = Callable[..., None]  # (글, allow_contact=) 문제가 있으면 core.errors.ApiError를 던진다
 
 _text_checkers: list[TextChecker] = []
 
@@ -17,9 +17,13 @@ def register_text_checker(fn: TextChecker) -> None:
         _text_checkers.append(fn)
 
 
-def check_text(text: str) -> None:
+def check_text(text: str, allow_contact: bool = False) -> None:
+    """allow_contact: 연락처를 적는 칸이면 True (욕설·금칙어만 본다)."""
     for fn in _text_checkers:
-        fn(text)
+        if allow_contact:
+            fn(text, allow_contact=True)
+        else:
+            fn(text)
 
 
 # 콘텐츠 사전 검증 (C-06). safety가 등록한다.

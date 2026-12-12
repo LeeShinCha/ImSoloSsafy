@@ -130,6 +130,17 @@ class ValueAnswer(models.Model):
         db_table = "value_answer"
 
 
+class ValueChangeDay(models.Model):
+    """가치관 답을 바꾼 횟수 (하루치만). 하루 3번까지만 추천에 바로 반영하기 위한 값이다."""
+
+    user = models.OneToOneField("accounts.AppUser", on_delete=models.CASCADE, primary_key=True, related_name="+")
+    day = models.DateField()
+    changes = models.SmallIntegerField(default=0, db_default=0)
+
+    class Meta:
+        db_table = "value_change_day"
+
+
 class DailyAnswer(models.Model):
     pk = models.CompositePrimaryKey("user_id", "question_id")
     user = models.ForeignKey("accounts.AppUser", on_delete=models.CASCADE, related_name="+", db_index=False)

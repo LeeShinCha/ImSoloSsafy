@@ -18,6 +18,6 @@
 | 성별 조건 | 설계에 없던 GENDER 조건 추가. 정하지 않으면 거르지 않음 | preferences/services.py | 앱 가입 화면에서 기본값 결정 필요 |
 | D-7 잠금 응답 | 423 WRITE_LOCKED | lifecycle/middleware.py | 앱 문구 |
 | 제재 | WARN 기록만, SUSPEND 403, BAN 계정 삭제 + 재가입 금지 | ReportService | 서비스 |
-| 통계 숨김 | 세그먼트 10명 미만 | `STATS_MIN_SEGMENT` | 설정만 |
+| 통계 숨김 | 세그먼트 10명 미만 | service_config `STATS_MIN_SAMPLE` | 설정만 |
 | AI 모델 | Qwen/Qwen3-8B (Apache-2.0), 4비트, 탐욕적 디코딩 | ml/generation | 노트북 |
 | 관리자 2단계 인증 | django-otp TOTP, 운영 기본 켬 | `ADMIN_REQUIRE_2FA` | 설정만 |

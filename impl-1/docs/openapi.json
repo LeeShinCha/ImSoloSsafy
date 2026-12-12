@@ -529,8 +529,16 @@
             "type": "object"
           },
           "participants_today": {
-            "title": "Participants Today",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "오늘 참여 인원. 10명 미만이면 null",
+            "title": "Participants Today"
           },
           "question_id": {
             "title": "Question Id",
@@ -575,8 +583,16 @@
             "type": "array"
           },
           "participants_today": {
-            "title": "Participants Today",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "오늘 참여 인원. 10명 미만이면 null",
+            "title": "Participants Today"
           },
           "publish_date": {
             "title": "Publish Date",
@@ -726,6 +742,54 @@
         "title": "HealthOut",
         "type": "object"
       },
+      "HeartbeatIn": {
+        "properties": {
+          "session": {
+            "description": "앱을 켤 때 만든 임의 값. 계정과 관계없는 값",
+            "maxLength": 100,
+            "minLength": 16,
+            "title": "Session",
+            "type": "string"
+          },
+          "test_kind": {
+            "enum": [
+              "LOVE_LANGUAGE",
+              "VALUE",
+              "DAILY",
+              "BALANCE"
+            ],
+            "title": "Test Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session",
+          "test_kind"
+        ],
+        "title": "HeartbeatIn",
+        "type": "object"
+      },
+      "HeartbeatOut": {
+        "properties": {
+          "active": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "표본이 적으면(기본 10명 미만) null",
+            "title": "Active"
+          }
+        },
+        "required": [
+          "active"
+        ],
+        "title": "HeartbeatOut",
+        "type": "object"
+      },
       "InterestOut": {
         "properties": {
           "category": {
@@ -797,8 +861,16 @@
       "LoveLanguageOut": {
         "properties": {
           "participants_today": {
-            "title": "Participants Today",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "오늘 참여 인원. 10명 미만이면 null",
+            "title": "Participants Today"
           },
           "perspective": {
             "title": "Perspective",
@@ -1551,23 +1623,147 @@
         "title": "OtpIn",
         "type": "object"
       },
+      "OverviewOut": {
+        "properties": {
+          "active_now": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "최근 5분 안에 테스트 중인 세션 수. 표본이 적으면(기본 10명 미만) null",
+            "title": "Active Now",
+            "type": "object"
+          },
+          "love_language": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "number"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "대표 유형 분포(%): ALL·MALE·FEMALE → {유형: %}. 표본이 적으면(기본 10명 미만) null",
+            "title": "Love Language",
+            "type": "object"
+          },
+          "min_sample": {
+            "title": "Min Sample",
+            "type": "integer"
+          },
+          "my_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "My Type"
+          },
+          "my_type_genders": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "나와 같은 유형의 성별 분포(%). 표본이 적으면(기본 10명 미만) null",
+            "title": "My Type Genders"
+          },
+          "participants_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "테스트에 한 번이라도 참여한 사람 수. 표본이 적으면(기본 10명 미만) null",
+            "title": "Participants Total"
+          },
+          "same_type_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "나와 대표 유형이 같은 사람 비율(%). 표본이 적으면(기본 10명 미만) null",
+            "title": "Same Type Ratio"
+          }
+        },
+        "required": [
+          "participants_total",
+          "active_now",
+          "love_language",
+          "my_type",
+          "same_type_ratio",
+          "my_type_genders",
+          "min_sample"
+        ],
+        "title": "OverviewOut",
+        "type": "object"
+      },
       "ParticipationOut": {
         "properties": {
           "daily": {
-            "title": "Daily",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily"
           },
           "day": {
             "title": "Day",
             "type": "string"
           },
           "love_language": {
-            "title": "Love Language",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "표본이 적으면(기본 10명 미만) null",
+            "title": "Love Language"
           },
           "value": {
-            "title": "Value",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
           }
         },
         "required": [
@@ -2658,8 +2854,16 @@
             "type": "integer"
           },
           "participants_today": {
-            "title": "Participants Today",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "오늘 참여 인원. 10명 미만이면 null",
+            "title": "Participants Today"
           },
           "value_type": {
             "anyOf": [
@@ -5255,6 +5459,80 @@
         "summary": "서비스 종료 단계 (앱 배너용)",
         "tags": [
           "lifecycle"
+        ]
+      }
+    },
+    "/api/v1/stats/heartbeat": {
+      "post": {
+        "operationId": "stats_api_heartbeat",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HeartbeatIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeartbeatOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "테스트 중 신호 (1분마다)",
+        "tags": [
+          "stats"
+        ]
+      }
+    },
+    "/api/v1/stats/overview": {
+      "get": {
+        "operationId": "stats_api_overview",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverviewOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "테스트 통계 요약 (1시간마다 갱신)",
+        "tags": [
+          "stats"
         ]
       }
     },

@@ -57,7 +57,7 @@ class LoveLanguageResultOut(Schema):
 
 
 class LoveLanguageOut(LoveLanguageResultOut):
-    participants_today: int
+    participants_today: int | None = Field(description="오늘 참여 인원. 10명 미만이면 null")
 
 
 class ValueAnswerIn(Schema):
@@ -73,7 +73,7 @@ class ValuesOut(Schema):
     value_type: str | None = Field(description="FREE / BALANCED / PLANNER. 5문항 미만이면 null")
     value_type_label: str | None
     answered: int
-    participants_today: int
+    participants_today: int | None = Field(description="오늘 참여 인원. 10명 미만이면 null")
 
 
 class DailyQuestionOut(Schema):
@@ -82,7 +82,7 @@ class DailyQuestionOut(Schema):
     options: list[OptionOut]
     publish_date: str
     my_choice: int | None
-    participants_today: int
+    participants_today: int | None = Field(description="오늘 참여 인원. 10명 미만이면 null")
 
 
 class DailyAnswerIn(Schema):
@@ -94,7 +94,7 @@ class DailyAnswerOut(Schema):
     question_id: int
     choice: int
     choice_counts: dict[int, int]
-    participants_today: int
+    participants_today: int | None = Field(description="오늘 참여 인원. 10명 미만이면 null")
 
 
 def _love(result: LoveLanguageResult) -> dict[str, object]:

@@ -51,7 +51,6 @@ CRUSH_MAX_SLOTS = 3
 CRUSH_COOLDOWN_DAYS = 7
 
 # 통계 (T-19): 이 인원 미만 세그먼트는 숨김
-STATS_MIN_SEGMENT = env.int("STATS_MIN_SEGMENT", default=10)
 
 # 푸시 (T-20). console = 로그만 남김(로컬·테스트), fcm = FCM HTTP v1
 PUSH_BACKEND = env.str("PUSH_BACKEND", default="console")

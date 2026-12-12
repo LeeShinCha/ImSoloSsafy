@@ -9,11 +9,17 @@ from django.utils import timezone
 from assessments import selectors
 from assessments.constants import love_ratios, primary_love_type, primary_love_types, value_type
 from assessments.models import DailyAnswer, LoveLanguageResult, Question, ValueAnswer
+from core.config import set_config
 from matching.models import RecomputeRequest
-from stats.models import ParticipationCounter
+from stats.models import MetricDaily
 from tests_support.factories import client_for, make_member, make_questions
 
 pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def show_small_numbers(db: None) -> None:
+    set_config("STATS_MIN_SAMPLE", 1)  # 참여 인원 숨김은 stats 테스트에서 따로 본다
 
 
 def test_tie_rule_prefers_axis_order() -> None:
@@ -114,7 +120,7 @@ def test_daily_answer_last_wins_and_only_today() -> None:
     r2 = c.post("/api/v1/daily-question/answer", {"question_id": q.id, "choice": 1}, content_type="application/json")
     assert r2.json()["choice_counts"] == {"1": 1}
     assert DailyAnswer.objects.get(user_id=user.id).choice == 1
-    assert ParticipationCounter.objects.get(test_kind="DAILY").count == 1
+    assert MetricDaily.objects.get(metric="PARTICIPANTS:DAILY").value == 1
     bad = c.post(
         "/api/v1/daily-question/answer", {"question_id": future.id, "choice": 0}, content_type="application/json"
     )

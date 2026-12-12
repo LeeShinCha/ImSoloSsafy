@@ -112,6 +112,12 @@ def value_answer_rows(question_ids: list[int]) -> list[tuple[UUID, int, bool]]:
     return list(ValueAnswer.objects.filter(question_id__in=question_ids).values_list("user_id", "question_id", "is_ok"))
 
 
+def main_love_types() -> dict[UUID, str]:
+    """통계 집계용 {사용자: 주 대표 유형} (받고 싶은 방식)."""
+    rows = LoveLanguageResult.objects.filter(perspective="RECEIVE").values_list("user_id", "primary_types")
+    return {uid: types[0] for uid, types in rows}
+
+
 def completed_users() -> "set[UUID]":
     """사랑의 언어(받고 싶은 방식)와 가치관을 모두 한 사람."""
     loved = set(LoveLanguageResult.objects.filter(perspective="RECEIVE").values_list("user_id", flat=True))

@@ -508,20 +508,20 @@ CREATE TABLE appeal (
 );
 
 -- ========== stats ==========
-CREATE TABLE participation_counter (
-  test_kind     VARCHAR(20) NOT NULL,   -- LOVE_LANGUAGE, VALUE, DAILY
-  day           DATE        NOT NULL,
-  count         INT         NOT NULL DEFAULT 0,
-  PRIMARY KEY (test_kind, day)
+CREATE TABLE active_session (                -- 실시간 테스트 참여자 수 (heartbeat, T1-11). 사용자 ID를 저장하지 않는다
+  session_hash  CHAR(64)    PRIMARY KEY,     -- 앱이 만든 임의 세션 값의 해시
+  test_kind     VARCHAR(20) NOT NULL CHECK (test_kind IN ('LOVE_LANGUAGE','VALUE','DAILY','BALANCE')),
+  last_seen_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE INDEX active_session_seen_idx ON active_session (test_kind, last_seen_at);
 
-CREATE TABLE value_stat (                    -- 집계 결과만 저장, n < 10이면 API에서 숨김
-  question_id   INT         NOT NULL REFERENCES question(id),
-  segment       VARCHAR(40) NOT NULL,       -- ALL, GENDER:FEMALE, CAMPUS:SEOUL ...
-  ok_count      INT         NOT NULL,
-  total         INT         NOT NULL,
+CREATE TABLE assessment_stat (               -- 집계만 저장 (T1-11). n < STATS_MIN_SAMPLE 이면 API에서 숨김
+  stat_key      VARCHAR(40) NOT NULL,        -- VALUE_Q:<question_id>, LL_DISTRIBUTION, LL_TYPE_GENDER:<유형>, PARTICIPANTS
+  segment       VARCHAR(40) NOT NULL,        -- ALL, GENDER:FEMALE, CAMPUS:SEOUL ...
+  payload       JSONB       NOT NULL,        -- 항목별 인원 수
+  n             INT         NOT NULL,
   computed_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (question_id, segment)
+  PRIMARY KEY (stat_key, segment)
 );
 
 CREATE TABLE metric_daily (                  -- 일 단위 집계 (C-01, 개인 식별 없음)
@@ -873,6 +873,8 @@ DECLARE n INT;
 BEGIN
   DELETE FROM crush_slot_cooldown WHERE available_at <= p_now;
   GET DIAGNOSTICS n = ROW_COUNT; item := 'crush_slot_cooldown'; affected := n; RETURN NEXT;
+  DELETE FROM active_session WHERE last_seen_at < p_now - INTERVAL '10 minutes';
+  GET DIAGNOSTICS n = ROW_COUNT; item := 'active_session'; affected := n; RETURN NEXT;
   DELETE FROM recommendation_exposure WHERE last_shown_at < p_now - INTERVAL '30 days';
   GET DIAGNOSTICS n = ROW_COUNT; item := 'recommendation_exposure'; affected := n; RETURN NEXT;
 END $$;

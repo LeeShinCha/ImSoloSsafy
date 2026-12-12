@@ -104,6 +104,8 @@ BEGIN
   IF n <> 0 THEN RAISE EXCEPTION 'FAIL: expired cooldown remains'; END IF;
   SELECT count(*) INTO n FROM crush_slot_cooldown WHERE user_id = '00000000-0000-4000-8000-000000000007';
   IF n <> 1 THEN RAISE EXCEPTION 'FAIL: active cooldown removed'; END IF;
+  SELECT count(*) INTO n FROM active_session;
+  IF n <> 1 THEN RAISE EXCEPTION 'FAIL: stale session kept or active one removed (%)', n; END IF;
   SELECT count(*) INTO n FROM job WHERE status IN ('DONE','FAILED') AND created_at < now() - INTERVAL '7 days';
   IF n <> 0 THEN RAISE EXCEPTION 'FAIL: old jobs remain'; END IF;
   SELECT count(*) INTO n FROM job;

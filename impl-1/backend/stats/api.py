@@ -1,11 +1,16 @@
+from typing import Literal
+
 from django.http import HttpRequest
+from django.utils import timezone
 from ninja import Router, Schema
 from pydantic import Field
 
 from core.errors import ApiError
 from stats import selectors
+from stats.services import StatsService
 
 router = Router(tags=["stats"])
+HIDDEN = "표본이 적으면(기본 10명 미만) null"
 
 
 class ErrorOut(Schema):
@@ -15,9 +20,9 @@ class ErrorOut(Schema):
 
 class ParticipationOut(Schema):
     day: str
-    love_language: int
-    value: int
-    daily: int
+    love_language: int | None = Field(description=HIDDEN)
+    value: int | None
+    daily: int | None
 
 
 class ValueStatOut(Schema):
@@ -29,16 +34,45 @@ class ValueStatOut(Schema):
     computed_at: str | None = None
 
 
+class OverviewOut(Schema):
+    participants_total: int | None = Field(description=f"테스트에 한 번이라도 참여한 사람 수. {HIDDEN}")
+    active_now: dict[str, int | None] = Field(description=f"최근 5분 안에 테스트 중인 세션 수. {HIDDEN}")
+    love_language: dict[str, dict[str, float] | None] = Field(
+        description=f"대표 유형 분포(%): ALL·MALE·FEMALE → {{유형: %}}. {HIDDEN}"
+    )
+    my_type: str | None
+    same_type_ratio: float | None = Field(description=f"나와 대표 유형이 같은 사람 비율(%). {HIDDEN}")
+    my_type_genders: dict[str, float] | None = Field(description=f"나와 같은 유형의 성별 분포(%). {HIDDEN}")
+    min_sample: int
+
+
+class HeartbeatIn(Schema):
+    session: str = Field(min_length=16, max_length=100, description="앱을 켤 때 만든 임의 값. 계정과 관계없는 값")
+    test_kind: Literal["LOVE_LANGUAGE", "VALUE", "DAILY", "BALANCE"]
+
+
+class HeartbeatOut(Schema):
+    active: int | None = Field(description=HIDDEN)
+
+
+@router.get("/stats/overview", response=OverviewOut, summary="테스트 통계 요약 (1시간마다 갱신)")
+def overview(request: HttpRequest) -> dict[str, object]:
+    return selectors.overview(request.auth.id)  # type: ignore[attr-defined]
+
+
+@router.post("/stats/heartbeat", response={200: HeartbeatOut, 422: ErrorOut}, summary="테스트 중 신호 (1분마다)")
+def heartbeat(request: HttpRequest, data: HeartbeatIn) -> dict[str, object]:
+    StatsService.heartbeat(data.session, data.test_kind)
+    return {"active": selectors.active_now(data.test_kind)}
+
+
 @router.get("/stats/participation", response=ParticipationOut, summary="오늘 참여 인원 (숫자만)")
 def participation(request: HttpRequest) -> dict[str, object]:
-    from django.utils import timezone
-
-    p = selectors.participation_today()
     return {
         "day": timezone.localdate().isoformat(),
-        "love_language": p["LOVE_LANGUAGE"],
-        "value": p["VALUE"],
-        "daily": p["DAILY"],
+        "love_language": selectors.participants_today("LOVE_LANGUAGE"),
+        "value": selectors.participants_today("VALUE"),
+        "daily": selectors.participants_today("DAILY"),
     }
 
 

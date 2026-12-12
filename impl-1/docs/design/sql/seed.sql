@@ -220,11 +220,14 @@ SELECT setval('report_id_seq', 3);
 INSERT INTO banned_word (word) VALUES ('비속어샘플1'), ('비속어샘플2');
 
 -- ---------- 통계·알림·작업·감사 ----------
-INSERT INTO participation_counter (test_kind, day, count) VALUES
-  ('LOVE_LANGUAGE', CURRENT_DATE, 6), ('VALUE', CURRENT_DATE, 6), ('DAILY', CURRENT_DATE, 3);
+INSERT INTO metric_daily (metric, day, value) VALUES
+  ('PARTICIPANTS:LOVE_LANGUAGE', CURRENT_DATE, 6), ('PARTICIPANTS:VALUE', CURRENT_DATE, 6), ('PARTICIPANTS:DAILY', CURRENT_DATE, 3);
 
-INSERT INTO value_stat (question_id, segment, ok_count, total) VALUES
-  (11, 'ALL', 2, 6), (12, 'ALL', 4, 6), (11, 'CAMPUS:SEOUL', 1, 2);   -- total < 10 → API에서 숨김
+INSERT INTO assessment_stat (stat_key, segment, payload, n) VALUES   -- n < 10 → API에서 숨김
+  ('VALUE_Q:11', 'ALL', '{"ok":2}', 6), ('VALUE_Q:12', 'ALL', '{"ok":4}', 6), ('VALUE_Q:11', 'CAMPUS:SEOUL', '{"ok":1}', 2),
+  ('LL_DISTRIBUTION', 'ALL', '{"WORDS":2,"QUALITY_TIME":2,"SERVICE":1,"GIFTS":1}', 6);
+INSERT INTO active_session (session_hash, test_kind, last_seen_at) VALUES
+  (repeat('c',64), 'VALUE', now()), (repeat('d',64), 'VALUE', now() - INTERVAL '1 hour');
 
 INSERT INTO device_token (user_id, token) VALUES
   ('00000000-0000-4000-8000-000000000001','fcm-token-sample-1'),

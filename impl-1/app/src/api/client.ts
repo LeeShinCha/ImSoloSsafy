@@ -4,7 +4,7 @@ import createClient from 'openapi-fetch';
 
 import { API_ORIGIN } from '../config';
 import { messageFor } from './errors';
-import type { paths } from './generated/schema';
+import type { components, paths } from './generated/schema';
 import { tokens } from './tokens';
 
 /** 서버의 모든 오류는 이 모양이다 (ADR-005). */
@@ -82,7 +82,12 @@ export function makeAuthFetch(baseFetch: typeof fetch = (...a) => fetch(...a)) {
   };
 }
 
-export const api = createClient<paths>({ baseUrl: API_ORIGIN, fetch: makeAuthFetch() });
+const authFetch = makeAuthFetch();
+export const api = createClient<paths>({ baseUrl: API_ORIGIN, fetch: authFetch });
+export type Schemas = components['schemas'];
+
+/** 서버가 준 사진 주소(/api/v1/photos/...)를 Image에 넣을 수 있는 주소로. */
+export const photoSource = (path: string) => ({ uri: `${API_ORIGIN}${path}` });
 
 /** openapi-fetch 결과에서 data를 꺼내고, 오류면 ApiError를 던진다. */
 export async function unwrap<T>(
@@ -104,3 +109,20 @@ export async function unwrap<T>(
 export type Health = { status: string; database: string };
 
 export const fetchHealth = () => unwrap(api.GET('/api/v1/health'));
+
+export type PickedPhoto = { uri: string; type: string; name: string };
+
+/** 사진은 JSON이 아니라 multipart라서 따로 보낸다. */
+export function uploadPhoto(photo: PickedPhoto) {
+  const form = new FormData();
+  form.append('file', photo as unknown as Blob); // RN은 { uri, type, name }을 파일로 보낸다
+  const call = authFetch(new Request(`${API_ORIGIN}/api/v1/me/photos`, { method: 'POST', body: form })).then(
+    async response => {
+      const body = await response.json().catch(() => undefined);
+      return response.ok
+        ? { data: body as Schemas['MyPhotoOut'][], response }
+        : { error: body ?? { code: 'HTTP_ERROR', message: '' }, response };
+    },
+  );
+  return unwrap<Schemas['MyPhotoOut'][]>(call);
+}

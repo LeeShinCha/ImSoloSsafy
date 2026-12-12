@@ -1,30 +1,380 @@
 /**
+ * 화면 흐름 테스트: 가짜 서버 응답으로 가입 → 참여 준비 → 추천 → 매칭 → 연락 수단까지.
+ *
  * @format
  */
 
 import ReactTestRenderer from 'react-test-renderer';
+import { launchImageLibrary } from 'react-native-image-picker';
+
 import App from '../App';
+import { ERROR_MESSAGES } from '../src/api/errors';
+import { tokens } from '../src/api/tokens';
 
-jest.mock('react-native-safe-area-context', () =>
-  require('react-native-safe-area-context/jest/mock').default,
-);
+type Reply = { status?: number; body?: unknown };
+type Sent = { method: string; path: string; body: any };
 
-beforeEach(() => {
-  globalThis.fetch = jest.fn(() =>
-    Promise.resolve(
-      new Response(JSON.stringify({ status: 'ok', database: 'ok' }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      }),
-    ),
-  ) as jest.Mock;
+jest.setTimeout(30_000); // 첫 테스트는 화면 코드를 모두 읽느라 느리다
+
+let server: Record<string, (body: any) => Reply>;
+let sent: Sent[];
+let tree: ReactTestRenderer.ReactTestRenderer;
+
+const last = (method: string, path: string) => sent.filter(s => s.method === method && s.path === path).pop();
+
+beforeEach(async () => {
+  jest.useFakeTimers();
+  sent = [];
+  server = {
+    'POST /stats/heartbeat': () => ({ body: { active: null } }),
+    'GET /assessments/love-language/me': () => ({ body: [] }),
+    'GET /stats/overview': () => ({ body: STATS }),
+    'GET /me/consents': () => ({ body: [] }),
+  };
+  await tokens.clear();
+  globalThis.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const req = input instanceof Request ? input : new Request(String(input), init);
+    const path = new URL(req.url).pathname.replace('/api/v1', '');
+    const text = await req.text();
+    const body = text.startsWith('{') ? JSON.parse(text) : text;
+    sent.push({ method: req.method, path, body });
+    const handler = server[`${req.method} ${path}`];
+    const reply = handler ? handler(body) : { status: 404, body: { code: 'NOT_FOUND', message: '' } };
+    return new Response(reply.status === 204 ? null : JSON.stringify(reply.body), {
+      status: reply.status ?? 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as jest.Mock;
 });
 
-test('shows connected when the health check succeeds', async () => {
-  let tree: ReactTestRenderer.ReactTestRenderer | undefined;
+afterEach(async () => {
+  await ReactTestRenderer.act(async () => tree.unmount());
+  jest.useRealTimers();
+});
+
+const STATS = {
+  participants_total: null,
+  active_now: { LOVE_LANGUAGE: null, VALUE: null, DAILY: null },
+  love_language: { ALL: null, MALE: null, FEMALE: null },
+  my_type: null,
+  same_type_ratio: null,
+  my_type_genders: null,
+  min_sample: 10,
+};
+const SETTINGS = {
+  mode: 'TEST_ONLY',
+  paused: false,
+  want_genders: ['FEMALE'],
+  age_min: null,
+  age_max: null,
+  match_campuses: [],
+  exclude_same_class: true,
+  opted_in_at: null,
+  missing: [] as string[],
+};
+const PERSON = {
+  user_id: '00000000-0000-4000-8000-000000000002',
+  name: '김가상',
+  age: 26,
+  bio: '산책 좋아해요',
+  photos: [{ url: '/api/v1/photos/m', thumb_url: '/api/v1/photos/t' }],
+  traits: [{ label: '흡연', value: '비흡연' }],
+  mbti: null,
+  height_cm: null,
+  religion: null,
+  sns_handle: null,
+  date_styles: ['WALK'],
+  hashtags: [],
+  love_language_type: 'WORDS',
+  love_language_label: '인정하는 말',
+  interests: ['등산'],
+  campus: 'GUMI',
+};
+const CARD = { ...PERSON, value_match_rate: 80, reasons: ['같은 취미: 등산'], score: 0.9 };
+const feed = (items: unknown[], empty: string | null = null) => ({
+  items,
+  next_cursor: null,
+  empty_reason: empty,
+});
+
+async function settle() {
+  for (let i = 0; i < 10; i++) {
+    await ReactTestRenderer.act(async () => {
+      await Promise.resolve();
+    });
+  }
+}
+async function open(signedIn = true) {
+  if (signedIn) {
+    await tokens.set({ access: 'a', refresh: 'r' });
+  }
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(<App />);
   });
-  const status = tree!.root.findByProps({ testID: 'server-status' });
-  expect(status.props.children).toContain('서버 연결됨');
+  await settle();
+}
+const find = (label: string, prop: string) =>
+  tree.root.findAll(n => n.props.accessibilityLabel === label && typeof n.props[prop] === 'function');
+function control(label: string, prop: string) {
+  const hit = tree.root.findAll(
+    n => n.props.accessibilityLabel === label && typeof n.props[prop] === 'function',
+  )[0];
+  if (!hit) {
+    throw new Error(`'${label}' 없음. 화면: ${screen()}`);
+  }
+  return hit;
+}
+async function press(label: string) {
+  const target = control(label, 'onPress');
+  if (target.props.disabled) {
+    throw new Error(`'${label}' 버튼이 꺼져 있음`);
+  }
+  await ReactTestRenderer.act(async () => target.props.onPress());
+  await settle();
+}
+async function type(label: string, text: string) {
+  await ReactTestRenderer.act(async () => control(label, 'onChangeText').props.onChangeText(text));
+}
+function screen(): string {
+  const words: string[] = [];
+  const walk = (node: any) => {
+    if (typeof node === 'string') {
+      words.push(node);
+    } else if (Array.isArray(node)) {
+      node.forEach(walk);
+    } else if (node?.children) {
+      node.children.forEach(walk);
+    }
+  };
+  walk(tree.toJSON());
+  return words.join('');
+}
+
+test('처음 온 사람은 코드 확인 뒤 가입 정보와 필수 동의 3개를 내야 들어간다', async () => {
+  server['POST /auth/otp'] = () => ({ status: 202, body: { message: '' } });
+  server['POST /auth/verify'] = body =>
+    body.signup
+      ? { body: { access: 'a', refresh: 'r', expires_in: 1800, is_new_user: true } }
+      : { status: 409, body: { code: 'SIGNUP_REQUIRED', message: '' } };
+  await open(false);
+  await type('이메일', 'fake@example.com');
+  await press('인증 코드 받기');
+  await type('인증 코드', '123456');
+  await press('확인');
+  await type('이름', '홍가상');
+  await press('서울');
+  await type('반', '1');
+  await type('기수', '13');
+  await press('남성');
+  await type('태어난 해', '2000');
+  await press('이용약관에 동의해요');
+  await press('개인정보 처리방침에 동의해요');
+  await expect(press('가입하기')).rejects.toThrow('꺼져 있음');
+  await press('커뮤니티 운영정책에 동의해요');
+  await press('가입하기');
+  expect(last('POST', '/auth/verify')?.body).toEqual({
+    email: 'fake@example.com',
+    code: '123456',
+    signup: {
+      real_name: '홍가상',
+      campus: 'SEOUL',
+      class_group: '1',
+      generation: 13,
+      gender: 'MALE',
+      birth_year: 2000,
+      terms_agreed: true,
+      privacy_agreed: true,
+      community_policy_agreed: true,
+    },
+  });
+  expect(screen()).toContain('사랑의 언어');
+  expect(await tokens.get()).toEqual({ access: 'a', refresh: 'r' });
+});
+
+test('사랑의 언어: 답을 골라야 넘어가고 결과에 공동 대표 유형과 분포 숨김이 보인다', async () => {
+  const questions = [1, 2].map(id => ({
+    id,
+    code: `LL${id}`,
+    version: 1,
+    category: null,
+    body: `문항 ${id}`,
+    options: [
+      { index: 0, label: '보기 가' },
+      { index: 1, label: '보기 나' },
+    ],
+  }));
+  const result = {
+    perspective: 'RECEIVE',
+    primary_type: 'WORDS',
+    primary_label: '인정하는 말',
+    primary_types: ['WORDS', 'GIFTS'],
+    primary_labels: ['인정하는 말', '선물'],
+    scores: {},
+    ratios: { words: 50, gifts: 50, service: 0, touch: 0, quality_time: 0 },
+    question_version: 1,
+  };
+  server['GET /assessments/love-language/questions'] = () => ({ body: questions });
+  server['POST /assessments/love-language'] = () => {
+    server['GET /assessments/love-language/me'] = () => ({ body: [result] });
+    return { body: { ...result, participants_today: null } };
+  };
+  await open();
+  await press('시작하기');
+  await expect(press('다음')).rejects.toThrow('꺼져 있음');
+  await press('보기 나');
+  await press('다음');
+  await press('보기 가');
+  await press('결과 보기');
+  expect(last('POST', '/assessments/love-language')?.body).toEqual({
+    perspective: 'RECEIVE',
+    answers: [
+      { question_id: 1, choice: 1 },
+      { question_id: 2, choice: 0 },
+    ],
+  });
+  expect(screen()).toContain('대표 유형이 두 개예요');
+  expect(screen()).not.toContain('words');
+  expect(screen()).toContain('10명 이상 참여하면');
+  expect(screen()).toContain('연애 성공률이 아닙니다');
+  const beats = sent.filter(s => s.path === '/stats/heartbeat');
+  expect(beats.length).toBe(1);
+  expect(Object.keys(beats[0].body).sort()).toEqual(['session', 'test_kind']);
+});
+
+test('참여 준비: 부족한 항목을 할 일로 보여 주고, 다 되면 시작할 수 있다', async () => {
+  let missing = ['DATING_ADULT_CONSENT', 'TRAIT_SMOKING', 'TRAIT_DRINKING', 'PHOTO_REVIEW'];
+  server['GET /recommendations'] = () => ({ body: feed([], 'NOT_JOINED') });
+  server['GET /me/match-settings'] = () => ({ body: { ...SETTINGS, missing } });
+  server['POST /me/consents'] = () => {
+    missing = [];
+    return { body: [] };
+  };
+  server['PUT /me/match-settings'] = () => ({ body: { ...SETTINGS, mode: 'MATCHING' } });
+  await open();
+  await press('추천');
+  await press('참여 준비하기');
+  expect(screen().match(/흡연·음주 알려 주기/g)).toHaveLength(1); // 두 항목이지만 할 일은 하나
+  expect(screen()).toContain('운영자가 사진을 확인하고 있어요');
+  await expect(press('참여 시작')).rejects.toThrow('꺼져 있음');
+  await press('동의하고 계속');
+  expect(last('POST', '/me/consents')?.body).toEqual({ kind: 'DATING_ADULT' });
+  await press('참여 시작');
+  expect(last('PUT', '/me/match-settings')?.body).toMatchObject({
+    mode: 'MATCHING',
+    want_genders: ['FEMALE'],
+  });
+});
+
+test('추천 카드 → 관심 → 매칭 → 동의해야 연락 수단 공유', async () => {
+  const detail = {
+    match_id: 7,
+    source: 'LIKE',
+    created_at: '2026-12-01T00:00:00Z',
+    partner: PERSON,
+    my_contact: null as string | null,
+    partner_contact: null,
+  };
+  server['GET /recommendations'] = () => ({ body: feed([CARD]) });
+  server['POST /reactions'] = () => ({ body: { matched: true, match_id: 7 } });
+  server['GET /matches/7'] = () => ({ body: detail });
+  server['POST /matches/7/contact'] = body => ({ body: { ...detail, my_contact: body.contact_note } });
+  await open();
+  await press('추천');
+  for (const text of ['김가상, 26', '구미', '흡연 비흡연', '같은 취미: 등산', '가치관 일치율 80%']) {
+    expect(screen()).toContain(text);
+  }
+  await press('관심 보내기');
+  await press('매칭 보기');
+  await type('오픈채팅 링크나 아이디', '카톡 solo');
+  await expect(press('공유하기')).rejects.toThrow('꺼져 있음');
+  await press('이 상대에게 공개하는 데 동의해요');
+  await press('공유하기');
+  expect(last('POST', '/matches/7/contact')?.body).toEqual({ contact_note: '카톡 solo', agree: true });
+  expect(screen()).toContain('카톡 solo');
+});
+
+test('좋아요 한도면 카드를 남기고, 이미 떠난 사람이면 다음으로 넘어간다', async () => {
+  server['GET /recommendations'] = () => ({ body: feed([CARD, { ...CARD, user_id: 'x', name: '이가상' }]) });
+  server['POST /reactions'] = () => ({ status: 429, body: { code: 'LIKE_LIMIT', message: '' } });
+  await open();
+  await press('추천');
+  await press('관심 보내기');
+  expect(screen()).toContain(ERROR_MESSAGES.LIKE_LIMIT);
+  expect(screen()).toContain('김가상');
+  server['POST /reactions'] = () => ({ status: 404, body: { code: 'USER_NOT_FOUND', message: '' } });
+  await press('관심 보내기');
+  expect(screen()).toContain('이가상');
+});
+
+test('이상형은 상관없음을 빼고 보낸다', async () => {
+  server['GET /me/sanctions'] = () => ({ body: [] });
+  server['GET /me/match-settings'] = () => ({ body: SETTINGS });
+  server['GET /traits'] = () => ({
+    body: [
+      {
+        code: 'SMOKING',
+        label: '흡연',
+        group_code: 'LIFESTYLE',
+        options: [
+          { code: 'NON', label: '비흡연' },
+          { code: 'SOMETIMES', label: '가끔' },
+          { code: 'YES', label: '흡연' },
+        ],
+        is_public: true,
+        is_required: true,
+        needs_consent: null,
+      },
+    ],
+  });
+  server['GET /me/preferences'] = () => ({
+    body: [{ factor: 'SMOKING', value_code: 'SOMETIMES', level: 'DISLIKE' }],
+  });
+  server['PUT /me/preferences'] = () => ({ body: [] });
+  await open();
+  await press('내 정보');
+  await press('이상형');
+  await press('흡연 비흡연: 선호');
+  await press('흡연 흡연: 제외');
+  await press('흡연 가끔: 상관없음');
+  expect(screen()).toContain('제외를 1개 골랐어요');
+  await press('저장');
+  expect(last('PUT', '/me/preferences')?.body).toEqual({
+    items: [
+      { factor: 'SMOKING', value_code: 'NON', level: 'PREFER' },
+      { factor: 'SMOKING', value_code: 'YES', level: 'EXCLUDE' },
+    ],
+  });
+});
+
+test('사진은 동의한 뒤에만 고를 수 있다', async () => {
+  let agreed = false;
+  server['GET /me/sanctions'] = () => ({ body: [] });
+  server['GET /me/match-settings'] = () => ({ body: SETTINGS });
+  server['GET /me/photos'] = () => ({ body: [] });
+  server['GET /me/consents'] = () => ({
+    body: agreed ? [{ kind: 'PHOTO_PROCESSING', required: false, agreed: true, needs_renewal: false }] : [],
+  });
+  server['POST /me/consents'] = () => {
+    agreed = true;
+    return { body: [] };
+  };
+  (launchImageLibrary as jest.Mock).mockResolvedValue({ didCancel: true });
+  await open();
+  await press('내 정보');
+  await press('사진');
+  expect(find('사진 고르기', 'onPress')).toHaveLength(0);
+  await press('동의하고 계속');
+  await press('사진 고르기');
+  expect(launchImageLibrary).toHaveBeenCalledTimes(1);
+  expect(last('POST', '/me/photos')).toBeUndefined(); // 고르지 않고 닫으면 보내지 않는다
+});
+
+test('불러오기에 실패하면 이유와 다시 시도가 보인다', async () => {
+  server['GET /matches'] = () => ({ status: 500, body: { code: 'INTERNAL_ERROR', message: '' } });
+  await open();
+  await press('매칭');
+  expect(screen()).toContain(ERROR_MESSAGES.INTERNAL_ERROR);
+  server['GET /matches'] = () => ({ body: [] });
+  await press('다시 시도');
+  expect(screen()).toContain('아직 매칭이 없어요');
 });

@@ -1,48 +1,126 @@
 /**
- * 나는 쏠로싸피 앱 (M0 뼈대). 서버 연결만 확인한다.
- * 화면·내비게이션은 M1(T-06 로그인)부터 붙인다.
+ * 나는 쏠로싸피 앱. 로그인 여부에 따라 로그인 화면 또는 탭 화면을 보여 준다.
  *
  * @format
  */
 
-import { useEffect, useState } from 'react';
-import { StatusBar, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { useCallback, useEffect, useState } from 'react';
+import { Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
-import { ApiError, fetchHealth } from './src/api/client';
+import { setOnAuthLost } from './src/api/client';
+import { secureStore } from './src/api/secureStore';
+import { tokens } from './src/api/tokens';
+import { NavProvider, useNav, type Tab } from './src/nav';
+import { Dealbreakers } from './src/screens/Dealbreakers';
+import { FeedScreen } from './src/screens/Feed';
+import { Join } from './src/screens/Join';
+import { Login } from './src/screens/Login';
+import { LoveResult } from './src/screens/LoveResult';
+import { LoveTest } from './src/screens/LoveTest';
+import { MatchDetail, Matches, SentLikes } from './src/screens/Matches';
+import { MatchSettings } from './src/screens/MatchSettings';
+import { Me } from './src/screens/Me';
+import { Photos } from './src/screens/Photos';
+import { Preferences } from './src/screens/Preferences';
+import { Profile } from './src/screens/Profile';
+import { Tests } from './src/screens/Tests';
+import { Traits } from './src/screens/Traits';
+import { ValueTest } from './src/screens/ValueTest';
+import { color } from './src/ui/theme';
 
-type State = { kind: 'loading' } | { kind: 'ok' } | { kind: 'error'; message: string };
+tokens.use(secureStore);
+
+const TABS: [Tab, string][] = [
+  ['tests', '테스트'],
+  ['feed', '추천'],
+  ['matches', '매칭'],
+  ['me', '내 정보'],
+];
 
 export default function App() {
-  const [state, setState] = useState<State>({ kind: 'loading' });
-
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const signOut = useCallback(() => setSignedIn(false), []);
   useEffect(() => {
-    fetchHealth()
-      .then(() => setState({ kind: 'ok' }))
-      .catch((e: unknown) =>
-        setState({
-          kind: 'error',
-          message: e instanceof ApiError ? e.body.message : '서버에 연결할 수 없습니다',
-        }),
-      );
-  }, []);
+    setOnAuthLost(signOut);
+    tokens.get().then(pair => setSignedIn(pair !== null));
+  }, [signOut]);
 
   return (
     <SafeAreaProvider>
       <StatusBar barStyle="dark-content" />
-      <View style={styles.container}>
-        <Text style={styles.title}>나는 쏠로싸피</Text>
-        <Text testID="server-status">
-          {state.kind === 'loading' && '서버 확인 중…'}
-          {state.kind === 'ok' && '서버 연결됨'}
-          {state.kind === 'error' && state.message}
-        </Text>
-      </View>
+      <SafeAreaView style={styles.root}>
+        {signedIn === false && <Login onDone={() => setSignedIn(true)} />}
+        {signedIn && (
+          <NavProvider>
+            <Main onSignedOut={signOut} />
+          </NavProvider>
+        )}
+      </SafeAreaView>
     </SafeAreaProvider>
   );
 }
 
+function Main({ onSignedOut }: { onSignedOut: () => void }) {
+  const { route, tab, setTab } = useNav();
+  switch (route.name) {
+    case 'loveTest':
+      return <LoveTest key={route.perspective} perspective={route.perspective} />;
+    case 'loveResult':
+      return <LoveResult />;
+    case 'valueTest':
+      return <ValueTest />;
+    case 'join':
+      return <Join />;
+    case 'matchSettings':
+      return <MatchSettings />;
+    case 'profile':
+      return <Profile />;
+    case 'photos':
+      return <Photos />;
+    case 'traits':
+      return <Traits />;
+    case 'preferences':
+      return <Preferences />;
+    case 'dealbreakers':
+      return <Dealbreakers />;
+    case 'match':
+      return <MatchDetail matchId={route.matchId} />;
+    case 'sentLikes':
+      return <SentLikes />;
+    case 'tabs':
+      return (
+        <>
+          <View style={styles.flex}>
+            {tab === 'tests' && <Tests />}
+            {tab === 'feed' && <FeedScreen />}
+            {tab === 'matches' && <Matches />}
+            {tab === 'me' && <Me onSignedOut={onSignedOut} />}
+          </View>
+          <View accessibilityRole="tablist" style={styles.tabs}>
+            {TABS.map(([key, label]) => (
+              <Pressable
+                key={key}
+                accessibilityRole="tab"
+                accessibilityLabel={label}
+                accessibilityState={{ selected: tab === key }}
+                onPress={() => setTab(key)}
+                style={styles.tab}
+              >
+                <Text style={[styles.tabText, tab === key && styles.tabOn]}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </>
+      );
+  }
+}
+
 const styles = StyleSheet.create({
-  container: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
-  title: { fontSize: 24, fontWeight: '700' },
+  root: { flex: 1, backgroundColor: color.bg },
+  flex: { flex: 1 },
+  tabs: { flexDirection: 'row', borderTopWidth: 1, borderColor: color.line, backgroundColor: color.card },
+  tab: { flex: 1, minHeight: 56, alignItems: 'center', justifyContent: 'center' },
+  tabText: { fontSize: 14, color: color.sub },
+  tabOn: { color: color.primary, fontWeight: '700' },
 });

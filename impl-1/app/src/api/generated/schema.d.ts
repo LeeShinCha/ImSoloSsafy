@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/v1/appeals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 이의 제기 (같은 건에 한 번) */
+        post: operations["safety_api_appeal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assessments/love-language": {
         parameters: {
             query?: never;
@@ -13,8 +30,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 사랑의 언어 제출 (다시 내면 덮어씀) */
+        /** 사랑의 언어 제출 (관점별, 다시 내면 덮어씀) */
         post: operations["assessments_api_submit_love"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assessments/love-language/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 사랑의 언어 결과 (받고 싶은 방식, 표현하는 방식 순. 안 한 관점은 빠짐) */
+        get: operations["assessments_api_my_love"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -100,7 +134,7 @@ export interface paths {
         put?: never;
         /**
          * 인증 코드 메일 요청
-         * @description 명단에 있든 없든 같은 응답을 준다 (명단 포함 여부를 알 수 없게).
+         * @description 허용 도메인이든 아니든, 가입했든 아니든 같은 응답을 준다 (가입 가능 여부를 알 수 없게).
          */
         post: operations["accounts_api_request_otp"];
         delete?: never;
@@ -298,6 +332,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/matches/{match_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 매칭 상대 프로필과 연락 수단 */
+        get: operations["matching_api_match_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matches/{match_id}/contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 이 상대에게 내 연락 수단 공유 (다시 내면 변경) */
+        post: operations["matching_api_share_contact"];
+        /** 연락 수단 공유 취소 */
+        delete: operations["matching_api_unshare_contact"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matches/{match_id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 연결 해제 (연락 수단 삭제, 상대에게 누가 끊었는지 알리지 않음) */
+        post: operations["matching_api_end_match"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/matches/{match_id}/report": {
         parameters: {
             query?: never;
@@ -327,6 +413,59 @@ export interface paths {
         post?: never;
         /** 탈퇴 (모든 개인정보 즉시 삭제) */
         delete: operations["accounts_api_withdraw_me"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/consents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 동의 상태 */
+        get: operations["accounts_api_list_consents"];
+        put?: never;
+        /** 동의 (현재 문서 버전) */
+        post: operations["accounts_api_agree_consent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/consents/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 동의 철회 (필수 동의는 탈퇴로만) */
+        delete: operations["accounts_api_withdraw_consent"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/dealbreakers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 절대 양보 불가 가치관 문항 (본인만) */
+        get: operations["preferences_api_get_dealbreakers"];
+        /** 절대 양보 불가 문항 전체 바꾸기 (두 사람 모두 답했는데 답이 다르면 서로 추천에서 빠짐) */
+        put: operations["preferences_api_put_dealbreakers"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -367,17 +506,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/preferences/conditions": {
+    "/api/v1/me/match-settings": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** 내 이상형 조건 (본인만) */
-        get: operations["preferences_api_get_conditions"];
-        /** 내 이상형 조건 전체 바꾸기 */
-        put: operations["preferences_api_put_conditions"];
+        /** 내 매칭 설정과 참여 준비 상태 */
+        get: operations["preferences_api_get_match_settings"];
+        /** 매칭 설정 저장 (MATCHING으로 바꾸면 참여 조건 검사) */
+        put: operations["preferences_api_put_match_settings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -385,16 +524,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/preferences/priorities": {
+    "/api/v1/me/matching/leave": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** 내 이상형 우선순위 TOP5 */
+        get?: never;
+        put?: never;
+        /** 매칭 참여 끄기 (종료 잠금 중에도 가능) */
+        post: operations["preferences_api_leave_matching"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 사진과 검수 상태 */
+        get: operations["profiles_api_list_my_photos"];
+        put?: never;
+        /** 사진 올리기 (JPEG·PNG·WebP 5MB, 승인 뒤 공개) */
+        post: operations["profiles_api_upload_photo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/photos/{photo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 사진 삭제 */
+        delete: operations["profiles_api_delete_photo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/photos/{photo_id}/primary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 대표 사진 정하기 */
+        post: operations["profiles_api_set_primary_photo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내가 원하는 특성 (본인만) */
+        get: operations["preferences_api_get_preferences"];
+        /** 원하는 특성 전체 바꾸기 (보내지 않은 값은 상관없음) */
+        put: operations["preferences_api_put_preferences"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/priorities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 우선순위 TOP5 */
         get: operations["preferences_api_get_priorities"];
-        /** TOP5 정하기 (5·4·3·2·1 가중치) */
+        /** TOP5 정하기 (1위 2배 ~ 5위 1배 가중치) */
         put: operations["preferences_api_put_priorities"];
         post?: never;
         delete?: never;
@@ -414,6 +640,41 @@ export interface paths {
         get: operations["profiles_api_get_my_profile"];
         /** 내 프로필 만들기·수정 */
         put: operations["profiles_api_put_my_profile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/sanctions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 제재와 이의 제기 상태 */
+        get: operations["safety_api_my_sanctions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/traits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 특성 */
+        get: operations["profiles_api_get_traits"];
+        /** 내 특성 전체 바꾸기 */
+        put: operations["profiles_api_put_traits"];
         post?: never;
         delete?: never;
         options?: never;
@@ -455,6 +716,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/photos/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 사진 열기 (서명 주소, 열 때마다 권한 확인) */
+        get: operations["profiles_api_open_photo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reactions": {
         parameters: {
             query?: never;
@@ -467,6 +745,40 @@ export interface paths {
         /** 좋아요 / 패스 */
         post: operations["matching_api_react"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reactions/sent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내가 보낸 관심 (매칭 전, 철회 가능) */
+        get: operations["matching_api_sent_likes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reactions/{target_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 관심 철회 (매칭 전까지만) */
+        delete: operations["matching_api_withdraw_reaction"];
         options?: never;
         head?: never;
         patch?: never;
@@ -498,7 +810,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 신고 (즉시 차단, 운영자 검토) */
+        /** 신고 (운영자 검토) */
         post: operations["safety_api_report"];
         delete?: never;
         options?: never;
@@ -515,6 +827,40 @@ export interface paths {
         };
         /** 서비스 종료 단계 (앱 배너용) */
         get: operations["lifecycle_api_service_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stats/heartbeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 테스트 중 신호 (1분마다) */
+        post: operations["stats_api_heartbeat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stats/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 테스트 통계 요약 (1시간마다 갱신) */
+        get: operations["stats_api_overview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -557,10 +903,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/traits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 특성 항목과 보기 */
+        get: operations["profiles_api_list_traits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AppealIn */
+        AppealIn: {
+            /** Body */
+            body: string;
+            /** Subject Id */
+            subject_id: number;
+            /**
+             * Subject Type
+             * @enum {string}
+             */
+            subject_type: "MODERATION" | "SANCTION" | "REPORT_ACTION";
+        };
+        /** AppealOut */
+        AppealOut: {
+            /** Id */
+            id: number;
+            /** Status */
+            status: string;
+        };
         /** BlockIn */
         BlockIn: {
             /**
@@ -571,8 +953,8 @@ export interface components {
         };
         /** BlockedOut */
         BlockedOut: {
-            /** Nickname */
-            nickname: string | null;
+            /** Name */
+            name: string | null;
             /**
              * User Id
              * Format: uuid
@@ -587,28 +969,54 @@ export interface components {
              */
             slot_available_at: string;
         };
-        /**
-         * CardOut
-         * @description 추천 카드. 실명·반·이메일·상대의 이상형 조건은 넣지 않는다 (T-15 스키마 테스트).
-         */
+        /** CardOut */
         CardOut: {
+            /** Age */
+            age: number;
+            /** Bio */
+            bio: string | null;
             /**
              * Campus
              * @description 상대가 캠퍼스를 숨겼으면 null
              */
             campus: string | null;
+            /** Date Styles */
+            date_styles: string[];
+            /** Hashtags */
+            hashtags: string[];
+            /** Height Cm */
+            height_cm: number | null;
             /** Interests */
             interests: string[];
-            /** Intro */
-            intro: string | null;
             /** Love Language Label */
             love_language_label: string | null;
             /** Love Language Type */
             love_language_type: string | null;
-            /** Nickname */
-            nickname: string;
+            /** Mbti */
+            mbti: string | null;
+            /** Name */
+            name: string;
+            /** Photos */
+            photos: components["schemas"]["PhotoUrlOut"][];
+            /**
+             * Reasons
+             * @description 공통점 문구 (공개 가능한 것만)
+             */
+            reasons: string[];
+            /** Religion */
+            religion: string | null;
             /** Score */
             score: number;
+            /**
+             * Sns Handle
+             * @description 상대가 이 단계에서 공개하기로 한 경우만
+             */
+            sns_handle: string | null;
+            /**
+             * Traits
+             * @description 공개 특성 (흡연·음주)
+             */
+            traits: components["schemas"]["TraitOut"][];
             /**
              * User Id
              * Format: uuid
@@ -616,32 +1024,57 @@ export interface components {
             user_id: string;
             /**
              * Value Match Rate
-             * @description 가치관 일치율 0~1. 공통 문항이 3개 미만이면 null
+             * @description 가치관 일치율 %. 공통 응답이 10개 미만이면 null
              */
             value_match_rate: number | null;
         };
-        /** ConditionIO */
-        ConditionIO: {
-            /**
-             * Factor
-             * @description AGE_RANGE / GENDER / CAMPUS / LOVE_LANGUAGE / INTEREST / VALUE_QUESTION
-             */
-            factor: string;
-            /**
-             * Is Dealbreaker
-             * @description true면 조건에 안 맞는 사람은 추천에서 빠짐 (양쪽 모두)
-             * @default false
-             */
-            is_dealbreaker: boolean;
-            /** Target */
-            target: {
-                [key: string]: unknown;
-            };
+        /** ConsentErrorOut */
+        ConsentErrorOut: {
+            /** Code */
+            code: string;
+            /** Kind */
+            kind?: string | null;
+            /** Message */
+            message: string;
         };
-        /** ConditionsIn */
-        ConditionsIn: {
-            /** Conditions */
-            conditions: components["schemas"]["ConditionIO"][];
+        /** ConsentIn */
+        ConsentIn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "TERMS" | "PRIVACY" | "COMMUNITY_POLICY" | "DATING_ADULT" | "SENSITIVE_RELIGION" | "PHOTO_PROCESSING" | "CASE_AI_PROCESSING" | "CASE_PUBLIC" | "PUSH";
+        };
+        /** ConsentOut */
+        ConsentOut: {
+            /** Agreed */
+            agreed: boolean;
+            /** Agreed At */
+            agreed_at: string | null;
+            /** Current Version */
+            current_version: string;
+            /** Kind */
+            kind: string;
+            /** Needs Renewal */
+            needs_renewal: boolean;
+            /** Required */
+            required: boolean;
+            /** Version */
+            version: string | null;
+        };
+        /** ContactIn */
+        ContactIn: {
+            /**
+             * Agree
+             * @description 이 상대에게 공개하는 데 동의 (true만 가능)
+             * @constant
+             */
+            agree: true;
+            /**
+             * Contact Note
+             * @description 오픈채팅 링크·SNS 등
+             */
+            contact_note: string;
         };
         /** CrushIn */
         CrushIn: {
@@ -660,8 +1093,8 @@ export interface components {
             created_at: string;
             /** Id */
             id: number;
-            /** Nickname */
-            nickname: string;
+            /** Name */
+            name: string;
             /**
              * Target Id
              * Format: uuid
@@ -690,8 +1123,11 @@ export interface components {
             choice_counts: {
                 [key: string]: number;
             };
-            /** Participants Today */
-            participants_today: number;
+            /**
+             * Participants Today
+             * @description 오늘 참여 인원. 10명 미만이면 null
+             */
+            participants_today: number | null;
             /** Question Id */
             question_id: number;
         };
@@ -705,10 +1141,34 @@ export interface components {
             my_choice: number | null;
             /** Options */
             options: components["schemas"]["OptionOut"][];
-            /** Participants Today */
-            participants_today: number;
+            /**
+             * Participants Today
+             * @description 오늘 참여 인원. 10명 미만이면 null
+             */
+            participants_today: number | null;
             /** Publish Date */
             publish_date: string;
+        };
+        /** DealbreakersIO */
+        DealbreakersIO: {
+            /**
+             * Question Ids
+             * @description 절대 양보 불가 가치관 문항 id (최대 5개, 답한 문항만). 빈 목록=해제
+             */
+            question_ids: number[];
+        };
+        /** DealbreakersOut */
+        DealbreakersOut: {
+            /**
+             * Max Count
+             * @default 5
+             */
+            max_count: number;
+            /**
+             * Question Ids
+             * @description 절대 양보 불가 가치관 문항 id (최대 5개, 답한 문항만). 빈 목록=해제
+             */
+            question_ids: number[];
         };
         /** DeviceIn */
         DeviceIn: {
@@ -729,7 +1189,7 @@ export interface components {
         FeedOut: {
             /**
              * Empty Reason
-             * @description 첫 페이지가 비었을 때: PROFILE_REQUIRED / TEST_INCOMPLETE / PREPARING / NO_CANDIDATES / ALL_SEEN
+             * @description 첫 페이지가 비었을 때: NOT_JOINED / PAUSED / NOT_READY / PREPARING / NO_CANDIDATES / ALL_SEEN
              */
             empty_reason: string | null;
             /** Items */
@@ -743,6 +1203,27 @@ export interface components {
             database: string;
             /** Status */
             status: string;
+        };
+        /** HeartbeatIn */
+        HeartbeatIn: {
+            /**
+             * Session
+             * @description 앱을 켤 때 만든 임의 값. 계정과 관계없는 값
+             */
+            session: string;
+            /**
+             * Test Kind
+             * @enum {string}
+             */
+            test_kind: "LOVE_LANGUAGE" | "VALUE" | "DAILY" | "BALANCE";
+        };
+        /** HeartbeatOut */
+        HeartbeatOut: {
+            /**
+             * Active
+             * @description 표본이 적으면(기본 10명 미만) null
+             */
+            active: number | null;
         };
         /** InterestOut */
         InterestOut: {
@@ -764,15 +1245,78 @@ export interface components {
         LoveLanguageIn: {
             /** Answers */
             answers: components["schemas"]["LoveAnswerIn"][];
+            /**
+             * Perspective
+             * @description RECEIVE=받고 싶은 방식(필수, 먼저), GIVE=표현하는 방식(선택)
+             * @default RECEIVE
+             * @enum {string}
+             */
+            perspective: "RECEIVE" | "GIVE";
         };
         /** LoveLanguageOut */
         LoveLanguageOut: {
-            /** Participants Today */
-            participants_today: number;
+            /**
+             * Participants Today
+             * @description 오늘 참여 인원. 10명 미만이면 null
+             */
+            participants_today: number | null;
+            /** Perspective */
+            perspective: string;
             /** Primary Label */
             primary_label: string;
-            /** Primary Type */
+            /** Primary Labels */
+            primary_labels: string[];
+            /**
+             * Primary Type
+             * @description 주 대표 유형 (primary_types의 첫 번째)
+             */
             primary_type: string;
+            /**
+             * Primary Types
+             * @description 대표 유형 1~2개. 최고 점수가 같으면 공동 대표
+             */
+            primary_types: string[];
+            /** Question Version */
+            question_version: number;
+            /**
+             * Ratios
+             * @description 5유형 비율(%)
+             */
+            ratios: {
+                [key: string]: number;
+            };
+            /** Scores */
+            scores: {
+                [key: string]: number;
+            };
+        };
+        /** LoveLanguageResultOut */
+        LoveLanguageResultOut: {
+            /** Perspective */
+            perspective: string;
+            /** Primary Label */
+            primary_label: string;
+            /** Primary Labels */
+            primary_labels: string[];
+            /**
+             * Primary Type
+             * @description 주 대표 유형 (primary_types의 첫 번째)
+             */
+            primary_type: string;
+            /**
+             * Primary Types
+             * @description 대표 유형 1~2개. 최고 점수가 같으면 공동 대표
+             */
+            primary_types: string[];
+            /** Question Version */
+            question_version: number;
+            /**
+             * Ratios
+             * @description 5유형 비율(%)
+             */
+            ratios: {
+                [key: string]: number;
+            };
             /** Scores */
             scores: {
                 [key: string]: number;
@@ -789,6 +1333,26 @@ export interface components {
             /** Value Type */
             value_type: string | null;
         };
+        /** MatchDetailOut */
+        MatchDetailOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Match Id */
+            match_id: number;
+            /** My Contact */
+            my_contact: string | null;
+            partner: components["schemas"]["PersonOut"] | null;
+            /**
+             * Partner Contact
+             * @description 상대가 공유하지 않았으면 null
+             */
+            partner_contact: string | null;
+            /** Source */
+            source: string;
+        };
         /** MatchOut */
         MatchOut: {
             /**
@@ -801,6 +1365,89 @@ export interface components {
             partner: components["schemas"]["PartnerOut"];
             /** Source */
             source: string;
+        };
+        /** MatchSettingsIn */
+        MatchSettingsIn: {
+            /** Age Max */
+            age_max?: number | null;
+            /**
+             * Age Min
+             * @description 연 나이 19~60
+             */
+            age_min?: number | null;
+            /**
+             * Exclude Same Class
+             * @description 같은 반 제외. 둘 중 한 명이라도 켜면 서로 안 보인다
+             * @default true
+             */
+            exclude_same_class: boolean;
+            /**
+             * Match Campuses
+             * @description 추천받을 캠퍼스. 비우면 전체
+             */
+            match_campuses?: string[];
+            /**
+             * Mode
+             * @description TEST_ONLY면 추천에 나오지 않는다
+             * @enum {string}
+             */
+            mode: "TEST_ONLY" | "MATCHING";
+            /**
+             * Paused
+             * @description 일시 중지: 추천에서 빠지고 기존 매칭은 유지
+             * @default false
+             */
+            paused: boolean;
+            /**
+             * Want Genders
+             * @description MATCHING이면 1개 이상
+             */
+            want_genders?: ("MALE" | "FEMALE")[];
+        };
+        /** MatchSettingsOut */
+        MatchSettingsOut: {
+            /** Age Max */
+            age_max?: number | null;
+            /**
+             * Age Min
+             * @description 연 나이 19~60
+             */
+            age_min?: number | null;
+            /**
+             * Exclude Same Class
+             * @description 같은 반 제외. 둘 중 한 명이라도 켜면 서로 안 보인다
+             * @default true
+             */
+            exclude_same_class: boolean;
+            /**
+             * Match Campuses
+             * @description 추천받을 캠퍼스. 비우면 전체
+             */
+            match_campuses?: string[];
+            /**
+             * Missing
+             * @description 참여에 아직 필요한 것: ADULT, DATING_ADULT_CONSENT, WANT_GENDERS, PROFILE, PRIMARY_PHOTO, PHOTO_REVIEW, TRAIT_<요인>, INTERESTS, LOVE_LANGUAGE
+             */
+            missing: string[];
+            /**
+             * Mode
+             * @description TEST_ONLY면 추천에 나오지 않는다
+             * @enum {string}
+             */
+            mode: "TEST_ONLY" | "MATCHING";
+            /** Opted In At */
+            opted_in_at: string | null;
+            /**
+             * Paused
+             * @description 일시 중지: 추천에서 빠지고 기존 매칭은 유지
+             * @default false
+             */
+            paused: boolean;
+            /**
+             * Want Genders
+             * @description MATCHING이면 1개 이상
+             */
+            want_genders?: ("MALE" | "FEMALE")[];
         };
         /** MessageOut */
         MessageOut: {
@@ -818,26 +1465,68 @@ export interface components {
             /** Slots Used */
             slots_used: number;
         };
+        /** MyPhotoOut */
+        MyPhotoOut: {
+            /** Id */
+            id: number;
+            /** Is Primary */
+            is_primary: boolean;
+            /**
+             * Review Status
+             * @description PENDING 검수 중 / APPROVED / REJECTED
+             */
+            review_status: string;
+            /** Thumb Url */
+            thumb_url: string;
+            /** Url */
+            url: string;
+        };
         /**
          * MyProfileOut
-         * @description 내 프로필. 실명·이메일·반은 넣지 않는다 (T-08).
+         * @description 내 프로필. 이메일·반은 넣지 않는다.
          */
         MyProfileOut: {
+            /** Bio */
+            bio: string | null;
             /**
              * Campus
-             * @description 내 캠퍼스 (명단 기준, 수정 불가)
+             * @description 내 캠퍼스 (가입 정보, 수정 불가)
              */
             campus: string | null;
+            /** Date Styles */
+            date_styles: string[];
+            /** Hashtags */
+            hashtags: string[];
+            /** Height Cm */
+            height_cm: number | null;
             /** Hide Campus */
             hide_campus: boolean;
             /** Interest Ids */
             interest_ids: number[];
-            /** Intro */
-            intro: string | null;
-            /** Match Campuses */
-            match_campuses: string[];
-            /** Nickname */
-            nickname: string;
+            /** Mbti */
+            mbti: string | null;
+            /**
+             * Name
+             * @description 실명 (가입 정보, 수정 불가)
+             */
+            name: string;
+            /** Photos */
+            photos: components["schemas"]["MyPhotoOut"][];
+            /** Religion */
+            religion: string | null;
+            /** Sns Handle */
+            sns_handle: string | null;
+            /** Sns Visibility */
+            sns_visibility: string;
+        };
+        /** NotReadyOut */
+        NotReadyOut: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Missing */
+            missing?: string[];
         };
         /** NotificationOut */
         NotificationOut: {
@@ -867,51 +1556,182 @@ export interface components {
             /** Email */
             email: string;
         };
+        /** OverviewOut */
+        OverviewOut: {
+            /**
+             * Active Now
+             * @description 최근 5분 안에 테스트 중인 세션 수. 표본이 적으면(기본 10명 미만) null
+             */
+            active_now: {
+                [key: string]: number | null;
+            };
+            /**
+             * Love Language
+             * @description 대표 유형 분포(%): ALL·MALE·FEMALE → {유형: %}. 표본이 적으면(기본 10명 미만) null
+             */
+            love_language: {
+                [key: string]: {
+                    [key: string]: number;
+                } | null;
+            };
+            /** Min Sample */
+            min_sample: number;
+            /** My Type */
+            my_type: string | null;
+            /**
+             * My Type Genders
+             * @description 나와 같은 유형의 성별 분포(%). 표본이 적으면(기본 10명 미만) null
+             */
+            my_type_genders: {
+                [key: string]: number;
+            } | null;
+            /**
+             * Participants Total
+             * @description 테스트에 한 번이라도 참여한 사람 수. 표본이 적으면(기본 10명 미만) null
+             */
+            participants_total: number | null;
+            /**
+             * Same Type Ratio
+             * @description 나와 대표 유형이 같은 사람 비율(%). 표본이 적으면(기본 10명 미만) null
+             */
+            same_type_ratio: number | null;
+        };
         /** ParticipationOut */
         ParticipationOut: {
             /** Daily */
-            daily: number;
+            daily: number | null;
             /** Day */
             day: string;
-            /** Love Language */
-            love_language: number;
+            /**
+             * Love Language
+             * @description 표본이 적으면(기본 10명 미만) null
+             */
+            love_language: number | null;
             /** Value */
-            value: number;
+            value: number | null;
         };
         /** PartnerOut */
         PartnerOut: {
             /** Love Language Type */
             love_language_type: string | null;
-            /** Nickname */
-            nickname: string;
+            /** Name */
+            name: string;
             /**
              * User Id
              * Format: uuid
              */
             user_id: string;
         };
+        /**
+         * PersonOut
+         * @description 실명과 본인이 공개한 것만. 반·이메일·상대의 이상형 조건은 넣지 않는다 (스키마 테스트).
+         */
+        PersonOut: {
+            /** Age */
+            age: number;
+            /** Bio */
+            bio: string | null;
+            /**
+             * Campus
+             * @description 상대가 캠퍼스를 숨겼으면 null
+             */
+            campus: string | null;
+            /** Date Styles */
+            date_styles: string[];
+            /** Hashtags */
+            hashtags: string[];
+            /** Height Cm */
+            height_cm: number | null;
+            /** Interests */
+            interests: string[];
+            /** Love Language Label */
+            love_language_label: string | null;
+            /** Love Language Type */
+            love_language_type: string | null;
+            /** Mbti */
+            mbti: string | null;
+            /** Name */
+            name: string;
+            /** Photos */
+            photos: components["schemas"]["PhotoUrlOut"][];
+            /** Religion */
+            religion: string | null;
+            /**
+             * Sns Handle
+             * @description 상대가 이 단계에서 공개하기로 한 경우만
+             */
+            sns_handle: string | null;
+            /**
+             * Traits
+             * @description 공개 특성 (흡연·음주)
+             */
+            traits: components["schemas"]["TraitOut"][];
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /** PhotoUrlOut */
+        PhotoUrlOut: {
+            /** Is Primary */
+            is_primary: boolean;
+            /** Thumb Url */
+            thumb_url: string;
+            /**
+             * Url
+             * @description 5분 동안, 이 사용자에게만 유효한 주소
+             */
+            url: string;
+        };
+        /** PreferenceIO */
+        PreferenceIO: {
+            /**
+             * Factor
+             * @description GET /traits의 code
+             */
+            factor: string;
+            /**
+             * Level
+             * @description EXCLUDE면 서로 추천에서 빠짐
+             * @enum {string}
+             */
+            level: "PREFER" | "OK" | "NEUTRAL" | "DISLIKE" | "EXCLUDE";
+            /**
+             * Value Code
+             * @description 상대의 특성 값
+             */
+            value_code: string;
+        };
+        /** PreferencesIn */
+        PreferencesIn: {
+            /** Items */
+            items: components["schemas"]["PreferenceIO"][];
+        };
         /** PrioritiesIO */
         PrioritiesIO: {
             /**
              * Factors
-             * @description 1위부터 순서대로 5개 (VALUES, LOVE_LANGUAGE, INTERESTS, IDEAL_CONDITIONS, AGE). 빈 목록이면 균등
+             * @description 1위부터 순서대로 5개 (VALUES, IDEAL, LOVE_LANGUAGE, LIFESTYLE, INTERESTS). 빈 목록이면 기본
              */
             factors: string[];
         };
-        /** PrioritiesOut */
-        PrioritiesOut: {
-            /**
-             * Factors
-             * @description 1위부터 순서대로 5개 (VALUES, LOVE_LANGUAGE, INTERESTS, IDEAL_CONDITIONS, AGE). 빈 목록이면 균등
-             */
-            factors: string[];
-            /** Weights */
-            weights: {
-                [key: string]: number;
-            };
-        };
-        /** ProfileIn */
+        /**
+         * ProfileIn
+         * @description 이름·캠퍼스는 가입 정보라서 받지 않는다.
+         */
         ProfileIn: {
+            /** Bio */
+            bio?: string | null;
+            /** Date Styles */
+            date_styles?: string[];
+            /**
+             * Hashtags
+             * @description 5개까지
+             */
+            hashtags?: string[];
+            /** Height Cm */
+            height_cm?: number | null;
             /**
              * Hide Campus
              * @default false
@@ -919,24 +1739,45 @@ export interface components {
             hide_campus: boolean;
             /** Interest Ids */
             interest_ids?: number[];
-            /** Intro */
-            intro?: string | null;
+            /** Mbti */
+            mbti?: string | null;
             /**
-             * Match Campuses
-             * @description 추천받을 캠퍼스. 비우면 전체
+             * Religion
+             * @description SENSITIVE_RELIGION 동의가 있어야 저장된다
              */
-            match_campuses?: string[];
-            /** Nickname */
-            nickname: string;
+            religion?: ("NONE" | "CHRISTIAN" | "CATHOLIC" | "BUDDHIST" | "OTHER") | null;
+            /** Sns Handle */
+            sns_handle?: string | null;
+            /**
+             * Sns Visibility
+             * @default MATCHED_ONLY
+             * @enum {string}
+             */
+            sns_visibility: "HIDDEN" | "MATCHED_ONLY" | "RECOMMENDED";
         };
         /** QuestionOut */
         QuestionOut: {
             /** Body */
             body: string;
-            /** Id */
+            /**
+             * Category
+             * @description 가치관 카테고리 8개 중 하나. 가치관 외 문항은 null
+             */
+            category: string | null;
+            /**
+             * Code
+             * @description 문항 안정 ID (예: V01). 내용이 바뀌어도 그대로
+             */
+            code: string;
+            /**
+             * Id
+             * @description 문항 버전 id. 답을 낼 때 이 값을 보낸다
+             */
             id: number;
             /** Options */
             options?: components["schemas"]["OptionOut"][];
+            /** Version */
+            version: number;
         };
         /** ReactionIn */
         ReactionIn: {
@@ -968,20 +1809,26 @@ export interface components {
             /** Refresh */
             refresh: string;
         };
-        /** ReportIn */
+        /**
+         * ReportIn
+         * @description target_id는 사람이면 사용자 id, 글이면 글 id. 작성자는 서버가 찾으므로 보내지 않는다.
+         */
         ReportIn: {
             /** Detail */
             detail?: string | null;
             /**
              * Reason
-             * @description HARASSMENT / FAKE / SEXUAL / SPAM / OTHER
+             * @enum {string}
              */
-            reason: string;
-            /**
-             * Target Id
-             * Format: uuid
-             */
+            reason: "TARGETING_PRIVACY" | "ABUSE" | "SEXUAL_HATE" | "THREAT_HARASSMENT" | "SPAM" | "FAKE" | "OTHER";
+            /** Target Id */
             target_id: string;
+            /**
+             * Target Type
+             * @default USER
+             * @enum {string}
+             */
+            target_type: "MATCH_PROFILE" | "PHOTO" | "FRIEND_PROFILE" | "FRIEND_REQUEST" | "FRIEND_INTRO" | "FRIEND_CHAT" | "GATHERING" | "PUBLIC_CASE" | "POST" | "COMMENT" | "USER";
         };
         /** ReportOut */
         ReportOut: {
@@ -991,6 +1838,30 @@ export interface components {
             match_id: number;
             /** Status */
             status: string;
+        };
+        /** SanctionOut */
+        SanctionOut: {
+            /** Active */
+            active: boolean;
+            /** Appeal Status */
+            appeal_status: string | null;
+            /** Ends At */
+            ends_at: string | null;
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /** Reason */
+            reason: string;
+            /** Revoked */
+            revoked: boolean;
+            /** Scope */
+            scope: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
         };
         /** SectionOut */
         SectionOut: {
@@ -1002,6 +1873,21 @@ export interface components {
             section: string;
             /** Title */
             title: string;
+        };
+        /** SentLikeOut */
+        SentLikeOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Name */
+            name: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
         };
         /** ServiceStatusOut */
         ServiceStatusOut: {
@@ -1017,17 +1903,33 @@ export interface components {
             /** Write Locked */
             write_locked: boolean;
         };
-        /** SignupIn */
+        /**
+         * SignupIn
+         * @description 처음 가입할 때 본인이 입력 (C-01). 명단 대조·진위 확인은 하지 않는다. 반은 화면에 보이지 않는다.
+         */
         SignupIn: {
             /** Birth Year */
             birth_year: number;
+            /**
+             * Campus
+             * @enum {string}
+             */
+            campus: "SEOUL" | "DAEJEON" | "GUMI" | "GWANGJU" | "BUSAN";
+            /** Class Group */
+            class_group: string;
+            /** Community Policy Agreed */
+            community_policy_agreed: boolean;
             /**
              * Gender
              * @enum {string}
              */
             gender: "MALE" | "FEMALE";
+            /** Generation */
+            generation: number;
             /** Privacy Agreed */
             privacy_agreed: boolean;
+            /** Real Name */
+            real_name: string;
             /** Terms Agreed */
             terms_agreed: boolean;
         };
@@ -1044,6 +1946,53 @@ export interface components {
             is_new_user: boolean;
             /** Refresh */
             refresh: string;
+        };
+        /** TraitFactorOut */
+        TraitFactorOut: {
+            /** Code */
+            code: string;
+            /** Group Code */
+            group_code: string;
+            /**
+             * Is Public
+             * @description true면 내 값이 추천 카드에 보인다
+             */
+            is_public: boolean;
+            /**
+             * Is Required
+             * @description true면 매칭 참여에 꼭 필요하다
+             */
+            is_required: boolean;
+            /** Label */
+            label: string;
+            /** Needs Consent */
+            needs_consent: string | null;
+            /** Options */
+            options: components["schemas"]["TraitOptionOut"][];
+        };
+        /** TraitOptionOut */
+        TraitOptionOut: {
+            /** Code */
+            code: string;
+            /** Label */
+            label: string;
+        };
+        /** TraitOut */
+        TraitOut: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
+        /** TraitsIO */
+        TraitsIO: {
+            /**
+             * Traits
+             * @description {"SMOKING": "NON", ...}. 보내지 않은 항목은 미입력이 된다
+             */
+            traits: {
+                [key: string]: string;
+            };
         };
         /** ValueAnswerIn */
         ValueAnswerIn: {
@@ -1079,8 +2028,11 @@ export interface components {
         ValuesOut: {
             /** Answered */
             answered: number;
-            /** Participants Today */
-            participants_today: number;
+            /**
+             * Participants Today
+             * @description 오늘 참여 인원. 10명 미만이면 null
+             */
+            participants_today: number | null;
             /**
              * Value Type
              * @description FREE / BALANCED / PLANNER. 5문항 미만이면 null
@@ -1106,6 +2058,57 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    safety_api_appeal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppealIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppealOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     assessments_api_submit_love: {
         parameters: {
             query?: never;
@@ -1144,6 +2147,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    assessments_api_my_love: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoveLanguageResultOut"][];
                 };
             };
         };
@@ -1673,6 +2696,130 @@ export interface operations {
             };
         };
     };
+    matching_api_match_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                match_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchDetailOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    matching_api_share_contact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                match_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchDetailOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    matching_api_unshare_contact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                match_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    matching_api_end_match: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                match_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     ai_content_api_match_report: {
         parameters: {
             query?: never;
@@ -1719,6 +2866,170 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    accounts_api_list_consents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentOut"][];
+                };
+            };
+        };
+    };
+    accounts_api_agree_consent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsentIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentOut"][];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    accounts_api_withdraw_consent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "TERMS" | "PRIVACY" | "COMMUNITY_POLICY" | "DATING_ADULT" | "SENSITIVE_RELIGION" | "PHOTO_PROCESSING" | "CASE_AI_PROCESSING" | "CASE_PUBLIC" | "PUSH";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentOut"][];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    preferences_api_get_dealbreakers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealbreakersOut"];
+                };
+            };
+        };
+    };
+    preferences_api_put_dealbreakers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DealbreakersIO"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealbreakersOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
             };
         };
     };
@@ -1786,7 +3097,7 @@ export interface operations {
             };
         };
     };
-    preferences_api_get_conditions: {
+    preferences_api_get_match_settings: {
         parameters: {
             query?: never;
             header?: never;
@@ -1801,12 +3112,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConditionIO"][];
+                    "application/json": components["schemas"]["MatchSettingsOut"];
                 };
             };
         };
     };
-    preferences_api_put_conditions: {
+    preferences_api_put_match_settings: {
         parameters: {
             query?: never;
             header?: never;
@@ -1815,7 +3126,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ConditionsIn"];
+                "application/json": components["schemas"]["MatchSettingsIn"];
             };
         };
         responses: {
@@ -1825,11 +3136,232 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConditionIO"][];
+                    "application/json": components["schemas"]["MatchSettingsOut"];
                 };
             };
-            /** @description Bad Request */
-            400: {
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotReadyOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    preferences_api_leave_matching: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchSettingsOut"];
+                };
+            };
+        };
+    };
+    profiles_api_list_my_photos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPhotoOut"][];
+                };
+            };
+        };
+    };
+    profiles_api_upload_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * File
+                     * Format: binary
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPhotoOut"][];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    profiles_api_delete_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                photo_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPhotoOut"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    profiles_api_set_primary_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                photo_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPhotoOut"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    preferences_api_get_preferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreferenceIO"][];
+                };
+            };
+        };
+    };
+    preferences_api_put_preferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreferencesIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreferenceIO"][];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1863,7 +3395,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PrioritiesOut"];
+                    "application/json": components["schemas"]["PrioritiesIO"];
                 };
             };
         };
@@ -1887,7 +3419,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PrioritiesOut"];
+                    "application/json": components["schemas"]["PrioritiesIO"];
                 };
             };
             /** @description Bad Request */
@@ -1961,8 +3493,90 @@ export interface operations {
                     "application/json": components["schemas"]["MyProfileOut"];
                 };
             };
-            /** @description Conflict */
-            409: {
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    safety_api_my_sanctions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SanctionOut"][];
+                };
+            };
+        };
+    };
+    profiles_api_get_traits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraitsIO"];
+                };
+            };
+        };
+    };
+    profiles_api_put_traits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TraitsIO"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraitsIO"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2023,6 +3637,26 @@ export interface operations {
             };
         };
     };
+    profiles_api_open_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     matching_api_react: {
         parameters: {
             query?: never;
@@ -2074,6 +3708,64 @@ export interface operations {
             };
             /** @description Too Many Requests */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    matching_api_sent_likes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SentLikeOut"][];
+                };
+            };
+        };
+    };
+    matching_api_withdraw_reaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2176,6 +3868,59 @@ export interface operations {
             };
         };
     };
+    stats_api_heartbeat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HeartbeatIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeartbeatOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    stats_api_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverviewOut"];
+                };
+            };
+        };
+    };
     stats_api_participation: {
         parameters: {
             query?: never;
@@ -2225,6 +3970,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    profiles_api_list_traits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraitFactorOut"][];
                 };
             };
         };

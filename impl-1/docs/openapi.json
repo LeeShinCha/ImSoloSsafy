@@ -1,6 +1,54 @@
 {
   "components": {
     "schemas": {
+      "AppealIn": {
+        "properties": {
+          "body": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "subject_id": {
+            "title": "Subject Id",
+            "type": "integer"
+          },
+          "subject_type": {
+            "enum": [
+              "MODERATION",
+              "SANCTION",
+              "REPORT_ACTION"
+            ],
+            "title": "Subject Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject_type",
+          "subject_id",
+          "body"
+        ],
+        "title": "AppealIn",
+        "type": "object"
+      },
+      "AppealOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "AppealOut",
+        "type": "object"
+      },
       "BlockIn": {
         "properties": {
           "user_id": {
@@ -1347,6 +1395,7 @@
         "type": "object"
       },
       "ReportIn": {
+        "description": "target_id는 사람이면 사용자 id, 글이면 글 id. 작성자는 서버가 찾으므로 보내지 않는다.",
         "properties": {
           "detail": {
             "anyOf": [
@@ -1361,13 +1410,40 @@
             "title": "Detail"
           },
           "reason": {
-            "description": "TARGETING_PRIVACY / ABUSE / SEXUAL_HATE / THREAT_HARASSMENT / SPAM / FAKE / OTHER",
+            "enum": [
+              "TARGETING_PRIVACY",
+              "ABUSE",
+              "SEXUAL_HATE",
+              "THREAT_HARASSMENT",
+              "SPAM",
+              "FAKE",
+              "OTHER"
+            ],
             "title": "Reason",
             "type": "string"
           },
           "target_id": {
-            "format": "uuid",
+            "maxLength": 64,
+            "minLength": 1,
             "title": "Target Id",
+            "type": "string"
+          },
+          "target_type": {
+            "default": "USER",
+            "enum": [
+              "MATCH_PROFILE",
+              "PHOTO",
+              "FRIEND_PROFILE",
+              "FRIEND_REQUEST",
+              "FRIEND_INTRO",
+              "FRIEND_CHAT",
+              "GATHERING",
+              "PUBLIC_CASE",
+              "POST",
+              "COMMENT",
+              "USER"
+            ],
+            "title": "Target Type",
             "type": "string"
           }
         },
@@ -1406,6 +1482,75 @@
           "body"
         ],
         "title": "ReportOut",
+        "type": "object"
+      },
+      "SanctionOut": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "appeal_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Appeal Status"
+          },
+          "ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "revoked": {
+            "title": "Revoked",
+            "type": "boolean"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scope",
+          "kind",
+          "reason",
+          "starts_at",
+          "ends_at",
+          "active",
+          "revoked",
+          "appeal_status"
+        ],
+        "title": "SanctionOut",
         "type": "object"
       },
       "SectionOut": {
@@ -1753,6 +1898,73 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/appeals": {
+      "post": {
+        "operationId": "safety_api_appeal",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppealIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppealOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "이의 제기 (같은 건에 한 번)",
+        "tags": [
+          "safety"
+        ]
+      }
+    },
     "/api/v1/assessments/love-language": {
       "post": {
         "operationId": "assessments_api_submit_love",
@@ -3209,6 +3421,37 @@
         ]
       }
     },
+    "/api/v1/me/sanctions": {
+      "get": {
+        "operationId": "safety_api_my_sanctions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SanctionOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "내 제재와 이의 제기 상태",
+        "tags": [
+          "safety"
+        ]
+      }
+    },
     "/api/v1/notifications": {
       "get": {
         "operationId": "notifications_api_list_notifications",
@@ -3452,7 +3695,7 @@
             "UserAuth": []
           }
         ],
-        "summary": "신고 (즉시 차단, 운영자 검토)",
+        "summary": "신고 (운영자 검토)",
         "tags": [
           "safety"
         ]

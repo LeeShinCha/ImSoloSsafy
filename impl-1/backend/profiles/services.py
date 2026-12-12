@@ -5,6 +5,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from accounts import selectors as accounts
+from core.content import ContentRef
 from core.errors import ApiError, Conflict
 from core.hooks import check_text, emit
 from profiles.models import Interest, Profile, ProfileInterest
@@ -64,3 +65,17 @@ class ProfileService:
                 raise Conflict("NICKNAME_TAKEN", "이미 쓰는 닉네임입니다") from None
             raise
         return profile
+
+
+def resolve_profile(viewer_id: UUID, target_id: str) -> ContentRef | None:
+    """신고 대상 MATCH_PROFILE: target_id는 사용자 id, 증거는 신고 시점 소개글 (C-04)."""
+    try:
+        profile = Profile.objects.filter(user_id=UUID(target_id)).first()
+    except ValueError:
+        return None
+    return ContentRef(profile.user_id, profile.intro) if profile else None
+
+
+def set_profile_hidden(target_id: str, hidden: bool) -> None:
+    """숨김 여부는 report.temp_hidden을 노출 selector가 직접 본다. 여기서는 추천 목록만 다시 계산한다."""
+    emit("RECOMPUTE_NEEDED", UUID(target_id))

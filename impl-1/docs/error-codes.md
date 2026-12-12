@@ -15,6 +15,9 @@
 | CONSENT_REQUIRED | 403 | 필요한 동의 없음. 기능별 동의는 `kind` 포함, 가입 시에는 필수 3종 미동의 | T-06, C-02 |
 | CONSENT_NOT_WITHDRAWABLE | 409 | 필수 동의 철회 시도 (`kind` 포함, 탈퇴로만 가능) | C-02 |
 | ADULT_ONLY | 403 | 연 나이 19세 미만이 연애 매칭 동의(DATING_ADULT) 시도 | C-02 |
+| CONTENT_NOT_FOUND | 404 | 없거나 볼 수 없는 콘텐츠 (신고 대상 포함) | C-04 |
+| APPEAL_SUBJECT_NOT_FOUND | 404 | 이의 제기 대상이 없거나 본인 건이 아님 | C-05 |
+| APPEAL_DUPLICATE | 409 | 같은 건에 이미 이의를 제기함 | C-05 |
 | SANCTIONED | 403 | 해당 기능 제재 중 (`scope`, `until` 포함, 무기한이면 until=null) | C-03 |
 | EMAIL_DOMAIN_NOT_ALLOWED | (202) | 허용 도메인 아님. 내부 기록용이며 외부 응답은 일반 OTP 요청과 같다 | C-01 |
 | ACCOUNT_SUSPENDED | 403 | 계정 상태가 ACTIVE가 아님 (관리자가 직접 막음). 기간제 정지는 SANCTIONED | T-06, C-03 |

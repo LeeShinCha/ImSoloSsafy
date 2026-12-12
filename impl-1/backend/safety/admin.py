@@ -5,21 +5,26 @@ from django.db.models import Case, IntegerField, QuerySet, Value, When
 from django.http import HttpRequest, HttpResponse
 
 from core.audit import audit
-from safety.models import BannedWord, Report, Sanction
-from safety.services import ReportService, SanctionService
+from safety.models import Appeal, BannedWord, Report, Sanction
+from safety.services import AppealService, ReportService, SanctionService
 
 
 @admin.register(Report)
 class ReportAdmin(admin.ModelAdmin):
-    """신고 큐: OPEN 먼저. 목록엔 사유·상태만, 상세(원문) 열람은 audit_log VIEW_REPORT."""
+    """신고 큐: 미처리 먼저, 그중 위험도 높은 순. 목록엔 사유·상태만, 상세(원문) 열람은 audit_log VIEW_REPORT."""
 
-    list_display = ("id", "reason", "status", "action", "created_at", "handled_at")
-    list_filter = ("status", "reason", "action")
+    list_display = ("id", "severity", "target_type", "reason", "status", "action", "temp_hidden", "created_at")
+    list_filter = ("status", "severity", "target_type", "reason", "action")
     readonly_fields = (
         "reporter",
         "target_user",
+        "target_type",
+        "target_id",
+        "severity",
+        "temp_hidden",
         "reason",
         "detail",
+        "evidence",
         "detail_purged_at",
         "status",
         "action",
@@ -34,9 +39,15 @@ class ReportAdmin(admin.ModelAdmin):
             super()
             .get_queryset(request)
             .annotate(
-                open_first=Case(When(status="OPEN", then=Value(0)), default=Value(1), output_field=IntegerField())
+                open_first=Case(When(status="OPEN", then=Value(0)), default=Value(1), output_field=IntegerField()),
+                risk=Case(
+                    When(severity="CRITICAL", then=Value(0)),
+                    When(severity="HIGH", then=Value(1)),
+                    default=Value(2),
+                    output_field=IntegerField(),
+                ),
             )
-            .order_by("open_first", "created_at")
+            .order_by("open_first", "risk", "created_at")
         )
 
     def has_add_permission(self, request: HttpRequest) -> bool:
@@ -105,3 +116,42 @@ class SanctionAdmin(admin.ModelAdmin):
             return
         for s in queryset:
             SanctionService.revoke(s.id, request.user.pk)
+
+
+@admin.register(Appeal)
+class AppealAdmin(admin.ModelAdmin):
+    """이의 제기 큐 (C-05). 내용 열람은 audit_log VIEW_APPEAL, 인용하면 원래 처리를 되돌린다."""
+
+    list_display = ("id", "subject_type", "subject_id", "status", "created_at", "decided_at")
+    list_filter = ("status", "subject_type")
+    ordering = ("decided_at", "created_at")
+    readonly_fields = (
+        "user",
+        "subject_type",
+        "subject_id",
+        "body",
+        "status",
+        "decided_by",
+        "decided_at",
+        "created_at",
+    )
+    actions = ("uphold", "reject")
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def change_view(
+        self, request: HttpRequest, object_id: str, form_url: str = "", extra_context: Any = None
+    ) -> HttpResponse:
+        audit(request.user.pk, "VIEW_APPEAL", "appeal", object_id)
+        return super().change_view(request, object_id, form_url, extra_context)
+
+    @admin.action(description="인용 (원래 처리 되돌리기)", permissions=["change"])
+    def uphold(self, request: HttpRequest, queryset: QuerySet[Appeal]) -> None:
+        for a in queryset:
+            AppealService.decide(a.id, True, request.user.pk)
+
+    @admin.action(description="기각 (원래 처리 유지)", permissions=["change"])
+    def reject(self, request: HttpRequest, queryset: QuerySet[Appeal]) -> None:
+        for a in queryset:
+            AppealService.decide(a.id, False, request.user.pk)

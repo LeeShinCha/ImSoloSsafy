@@ -12,3 +12,8 @@ class SafetyConfig(AppConfig):
 
         register_text_checker(check_text)
         register_access_guard(check_sanction)
+
+        from core.content import register_content
+        from safety.services import resolve_user
+
+        register_content("USER", resolve_user)

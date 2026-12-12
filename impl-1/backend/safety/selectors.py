@@ -9,7 +9,7 @@ from django.utils import timezone
 from accounts import selectors as accounts
 from core.errors import NotFound
 from profiles import selectors as profiles
-from safety.models import Block, Sanction
+from safety.models import Appeal, Block, Report, Sanction
 
 
 def _active() -> QuerySet[Sanction]:
@@ -30,6 +30,13 @@ def active_sanctions(user_id: UUID) -> list[Sanction]:
 def user_can_use(user_id: UUID, scope: str) -> bool:
     """계정 ACTIVE + 해당 범위·전체에 유효한 제한 없음 (DB 함수 user_can_use와 일치 테스트가 있다)."""
     return accounts.is_active_user(user_id) and not _active().filter(user_id=user_id, scope__in=["ALL", scope]).exists()
+
+
+def hidden_profile_ids() -> QuerySet[Any, Any]:
+    """CRITICAL 신고로 연애 프로필이 임시 숨김된 사용자 (검토가 끝나면 풀린다)."""
+    return Report.objects.filter(
+        target_type="MATCH_PROFILE", temp_hidden=True, target_user_id__isnull=False
+    ).values_list("target_user_id", flat=True)
 
 
 def restricted_user_ids(scope: str) -> QuerySet[Any, UUID]:
@@ -55,6 +62,7 @@ def visible_to(viewer_id: UUID) -> QuerySet[Any]:
         .exclude(id=viewer_id)
         .exclude(Q(id__in=mine) | Q(id__in=theirs))
         .exclude(id__in=restricted_user_ids("DATING"))
+        .exclude(id__in=hidden_profile_ids())
         .filter(id__in=profiles.profile_user_ids())
     )
     qs = accounts.exclude_class(qs, campus, class_group)
@@ -94,14 +102,18 @@ class VisibilitySnapshot:
         campuses: dict[UUID, list[str]],
         blocks: set[frozenset[UUID]],
         restricted: set[UUID],
+        hidden: set[UUID],
     ) -> None:
         self.rows = rows
         self.campuses = campuses
         self.blocks = blocks
         self.eligible = (set(rows) & set(campuses)) - restricted
+        self.hidden = hidden
 
     def can_see(self, viewer: UUID, target: UUID) -> bool:
         if viewer == target or viewer not in self.eligible or target not in self.eligible:
+            return False
+        if target in self.hidden:
             return False
         if frozenset((viewer, target)) in self.blocks:
             return False
@@ -115,4 +127,26 @@ class VisibilitySnapshot:
 def visibility_snapshot(
     rows: dict[UUID, tuple[str, int, str, str]], campuses: dict[UUID, list[str]]
 ) -> VisibilitySnapshot:
-    return VisibilitySnapshot(rows, campuses, block_pairs(), set(restricted_user_ids("DATING")))
+    return VisibilitySnapshot(
+        rows, campuses, block_pairs(), set(restricted_user_ids("DATING")), set(hidden_profile_ids())
+    )
+
+
+def my_sanctions(user_id: UUID) -> list[dict[str, object]]:
+    """내 제재(경고 포함)와 이의 제기 상태. 신고자·운영자 정보는 넣지 않는다."""
+    appeals = dict(Appeal.objects.filter(user_id=user_id, subject_type="SANCTION").values_list("subject_id", "status"))
+    active = {s.id for s in active_sanctions(user_id)}
+    return [
+        {
+            "id": s.id,
+            "scope": s.scope,
+            "kind": s.kind,
+            "reason": s.reason,
+            "starts_at": s.starts_at,
+            "ends_at": s.ends_at,
+            "active": s.id in active,
+            "revoked": s.revoked_at is not None,
+            "appeal_status": appeals.get(s.id),
+        }
+        for s in Sanction.objects.filter(user_id=user_id).order_by("-id")
+    ]

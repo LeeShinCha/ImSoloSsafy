@@ -8,7 +8,8 @@ from django.db.models import Count, Q, QuerySet
 from django.utils import timezone
 
 from assessments.constants import LOVE_AXES, MAX_VALUE_CHANGES_PER_DAY, value_type
-from assessments.models import DailyAnswer, LoveLanguageResult, Question, ValueAnswer, ValueChangeDay
+from assessments.models import ChoiceAnswer, LoveLanguageResult, Question, ValueAnswer, ValueChangeDay
+from core.config import get_config
 
 
 @dataclass(frozen=True)
@@ -34,19 +35,35 @@ def value_question_ids() -> list[int]:
 
 
 def daily_question(day: date | None = None) -> Question | None:
-    """오늘(Asia/Seoul) 공개 문항. 미래 날짜 문항은 여기서만 꺼내므로 미리 보이지 않는다."""
-    return Question.objects.filter(
-        kind=Question.Kind.DAILY, is_active=True, publish_date=day or timezone.localdate()
-    ).first()
+    """오늘(Asia/Seoul) 공개 문항. 미래 날짜 문항은 여기서만 꺼내므로 미리 보이지 않는다.
+
+    예약한 문항이 없으면 날짜 없는 문항을 하루에 하나씩 돌아가며 쓴다.
+    """
+    day = day or timezone.localdate()
+    active = Question.objects.filter(kind=Question.Kind.DAILY, is_active=True)
+    if scheduled := active.filter(publish_date=day).first():
+        return scheduled
+    pool = list(active.filter(publish_date__isnull=True).order_by("sort_order", "id"))
+    return pool[day.toordinal() % len(pool)] if pool else None
 
 
-def daily_choice(user_id: UUID, question_id: int) -> int | None:
-    return DailyAnswer.objects.filter(user_id=user_id, question_id=question_id).values_list("choice", flat=True).first()
+def balance_questions() -> list[Question]:
+    return list(Question.objects.filter(kind=Question.Kind.BALANCE, is_active=True).order_by("sort_order", "id"))
 
 
-def daily_choice_counts(question_id: int) -> dict[int, int]:
-    rows = DailyAnswer.objects.filter(question_id=question_id).values("choice").annotate(n=Count("user_id"))
-    return {r["choice"]: r["n"] for r in rows}
+def my_choices(user_id: UUID, question_ids: list[int]) -> dict[int, int]:
+    rows = ChoiceAnswer.objects.filter(user_id=user_id, question_id__in=question_ids)
+    return dict(rows.values_list("question_id", "choice"))
+
+
+def choice_counts(question_ids: list[int]) -> dict[int, dict[int, int]]:
+    """{문항: {보기: 사람 수}}. 답한 사람이 STATS_MIN_SAMPLE보다 적은 문항은 뺀다."""
+    rows = ChoiceAnswer.objects.filter(question_id__in=question_ids).values("question_id", "choice")
+    counts: dict[int, dict[int, int]] = {}
+    for r in rows.annotate(n=Count("user_id")):
+        counts.setdefault(r["question_id"], {})[r["choice"]] = r["n"]
+    least = int(get_config("STATS_MIN_SAMPLE"))
+    return {q: c for q, c in counts.items() if sum(c.values()) >= least}
 
 
 def love_result(user_id: UUID, perspective: str = "RECEIVE") -> LoveLanguageResult | None:

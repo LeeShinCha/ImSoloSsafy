@@ -265,6 +265,21 @@ def can_view_profile(viewer_id: UUID, owner_id: UUID) -> bool:
     return are_matched(viewer_id, owner_id) or safety.is_visible(viewer_id, owner_id)
 
 
+def pair_summary(user_id: UUID, partner_id: UUID) -> dict[str, Any]:
+    """궁합 요약. 추천 카드에 보였던 값(마지막 재계산 결과)만 쓴다.
+
+    지금 답으로 새로 계산하면 내 답을 바꿔 가며 상대의 답을 알아낼 수 있다.
+    """
+    row = (
+        MatchCandidate.objects.filter(user_id=user_id, candidate_id=partner_id)
+        .values_list("value_match_rate", "reasons")
+        .first()
+    )
+    rate, reasons = row if row else (None, [])
+    names = profiles.interest_names({i for r in reasons for i in r.get("interest_ids", [])})
+    return {"value_match_rate": _percent(rate), "reasons": _reason_texts(reasons, names)}
+
+
 def pair_score(user_a: UUID, user_b: UUID) -> float | None:
     s = (
         MatchCandidate.objects.filter(Q(user_id=user_a, candidate_id=user_b) | Q(user_id=user_b, candidate_id=user_a))

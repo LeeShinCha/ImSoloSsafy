@@ -79,6 +79,7 @@ export function Me({ onSignedOut }: { onSignedOut: () => void }) {
       <LinkRow label="내 특성" onPress={() => nav.push({ name: 'traits' })} />
       <LinkRow label="만나고 싶은 사람" value={status} onPress={() => nav.push({ name: 'matchSettings' })} />
       <LinkRow label="이상형" onPress={() => nav.push({ name: 'preferences' })} />
+      <LinkRow label="이상형 TOP 5" onPress={() => nav.push({ name: 'priorities' })} />
       <LinkRow label="양보할 수 없는 가치관" onPress={() => nav.push({ name: 'dealbreakers' })} />
       {data.consents
         .filter(c => c.agreed && !c.required)

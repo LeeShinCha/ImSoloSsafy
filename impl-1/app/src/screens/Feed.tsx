@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { api, ApiError, unwrap, type Schemas } from '../api/client';
 import { DISCLAIMER } from '../content/loveTypes';
 import { useNav, type Route } from '../nav';
+import { CrushButton } from '../ui/CrushButton';
 import { useAction, useLoad } from '../ui/hooks';
 import { Body, Button, Card, ErrorText, Hint, Loading, Row, Screen, Title } from '../ui/kit';
 import { Person } from '../ui/Person';
@@ -140,6 +141,7 @@ export function FeedScreen() {
         </Card>
       )}
       <Hint>관심은 상대에게 알리지 않아요. 서로 관심을 보내면 매칭돼요. 넘긴 사람은 다시 나오지 않아요.</Hint>
+      <CrushButton key={`c-${card.user_id}`} userId={card.user_id} name={card.name} />
       <ReportBlock key={`r-${card.user_id}`} userId={card.user_id} onBlocked={() => action.run(advance)} />
     </Screen>
   );

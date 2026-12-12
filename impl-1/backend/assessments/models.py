@@ -46,7 +46,7 @@ class Question(models.Model):
     kind = models.CharField(max_length=20, choices=Kind.choices)
     body = models.CharField(max_length=300)
     options = models.JSONField(default=list, db_default=models.Value([], models.JSONField()))
-    publish_date = models.DateField(null=True, blank=True)  # DAILY 전용
+    publish_date = models.DateField(null=True, blank=True)  # DAILY 전용. 비우면 예약이 없는 날 돌아가며 나온다
     source_batch = models.ForeignKey(
         "ai_content.ContentBatch", on_delete=models.SET_NULL, null=True, blank=True, related_name="+", db_index=False
     )
@@ -141,7 +141,9 @@ class ValueChangeDay(models.Model):
         db_table = "value_change_day"
 
 
-class DailyAnswer(models.Model):
+class ChoiceAnswer(models.Model):
+    """오늘의 질문·밸런스 게임 답. 매칭 점수에는 쓰지 않는다."""
+
     pk = models.CompositePrimaryKey("user_id", "question_id")
     user = models.ForeignKey("accounts.AppUser", on_delete=models.CASCADE, related_name="+", db_index=False)
     question = models.ForeignKey(Question, on_delete=models.PROTECT, related_name="+")
@@ -149,4 +151,4 @@ class DailyAnswer(models.Model):
     answered_at = models.DateTimeField(default=timezone.now, db_default=DbNow())
 
     class Meta:
-        db_table = "daily_answer"
+        db_table = "choice_answer"

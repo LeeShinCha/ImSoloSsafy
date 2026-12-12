@@ -226,7 +226,7 @@ CREATE TABLE question (
   kind          VARCHAR(20)  NOT NULL CHECK (kind IN ('LOVE_LANGUAGE','VALUE','DAILY','BALANCE')),
   body          VARCHAR(300) NOT NULL,
   options       JSONB        NOT NULL DEFAULT '[]',  -- LOVE_LANGUAGE: 보기별 축 매핑
-  publish_date  DATE,                              -- DAILY 전용
+  publish_date  DATE,                              -- DAILY 전용. 없으면 예약이 없는 날 돌아가며 나옴
   source_batch_id BIGINT,                          -- AI 생성 출처, FK는 content_batch 생성 후 추가 (아래 ai_content 절)
   is_active     BOOLEAN      NOT NULL DEFAULT TRUE,
   sort_order    SMALLINT     NOT NULL DEFAULT 0,
@@ -272,7 +272,7 @@ CREATE TABLE value_change_day (               -- 하루에 가치관 답을 바�
   changes       SMALLINT NOT NULL DEFAULT 0
 );
 
-CREATE TABLE daily_answer (
+CREATE TABLE choice_answer (                  -- 오늘의 질문·밸런스 게임 (매칭에 쓰지 않음, T1-13)
   user_id       UUID    NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
   question_id   INT     NOT NULL REFERENCES question(id),
   choice        SMALLINT NOT NULL,
@@ -557,6 +557,12 @@ CREATE TABLE manual_fragment (               -- 유형 조합별 사용설명서
   review_status VARCHAR(10) NOT NULL DEFAULT 'PENDING',  -- PENDING, APPROVED, REJECTED
   reviewed_by   UUID,
   UNIQUE (type_key, section, batch_id)
+);
+
+CREATE TABLE user_manual (                   -- 사용설명서에서 본인이 고친 문단만. 본인만 본다 (T1-13)
+  user_id       UUID PRIMARY KEY REFERENCES app_user(id) ON DELETE CASCADE,
+  sections      JSONB       NOT NULL,        -- {section: body}
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE compat_report (                 -- 상호 매칭 성사 쌍만

@@ -18,7 +18,13 @@ export type Route =
   | { name: 'preferences' }
   | { name: 'dealbreakers' }
   | { name: 'match'; matchId: number }
-  | { name: 'sentLikes' };
+  | { name: 'sentLikes' }
+  | { name: 'report'; matchId: number }
+  | { name: 'crushes' }
+  | { name: 'daily' }
+  | { name: 'balance' }
+  | { name: 'priorities' }
+  | { name: 'manual' };
 
 type Nav = {
   route: Route;

@@ -1,6 +1,8 @@
 from typing import Literal
+from uuid import UUID
 
 from django.http import HttpRequest
+from django.utils import timezone
 from ninja import Router, Schema
 from pydantic import Field
 
@@ -86,25 +88,24 @@ class MyValuesOut(Schema):
     value_type_label: str | None
 
 
-class DailyQuestionOut(Schema):
+class ChoiceQuestionOut(Schema):
     id: int
     body: str
     options: list[OptionOut]
-    publish_date: str
     my_choice: int | None
+    choice_counts: dict[int, int] | None = Field(
+        description="보기별 사람 수. 내가 답하기 전이거나 답한 사람이 적으면 null"
+    )
+
+
+class DailyQuestionOut(ChoiceQuestionOut):
+    publish_date: str
     participants_today: int | None = Field(description="오늘 참여 인원. 10명 미만이면 null")
 
 
-class DailyAnswerIn(Schema):
+class ChoiceIn(Schema):
     question_id: int
     choice: int = Field(ge=0)
-
-
-class DailyAnswerOut(Schema):
-    question_id: int
-    choice: int
-    choice_counts: dict[int, int]
-    participants_today: int | None = Field(description="오늘 참여 인원. 10명 미만이면 null")
 
 
 def _love(result: LoveLanguageResult) -> dict[str, object]:
@@ -201,29 +202,57 @@ def my_values(request: HttpRequest) -> dict[str, object]:
     }
 
 
+def _choices(user_id: UUID, questions: list[Question]) -> list[dict[str, object]]:
+    ids = [q.id for q in questions]
+    mine, counts = selectors.my_choices(user_id, ids), selectors.choice_counts(ids)
+    return [
+        {
+            "id": q.id,
+            "body": q.body,
+            "options": _options(q),
+            "my_choice": mine.get(q.id),
+            "choice_counts": counts.get(q.id) if q.id in mine else None,
+        }
+        for q in questions
+    ]
+
+
+def _daily(user_id: UUID, q: Question) -> dict[str, object]:
+    return {
+        **_choices(user_id, [q])[0],
+        "publish_date": timezone.localdate().isoformat(),
+        "participants_today": participants_today("DAILY"),
+    }
+
+
 @router.get("/daily-question", response={200: DailyQuestionOut, 404: ErrorOut}, summary="오늘의 질문 (Asia/Seoul 기준)")
 def get_daily(request: HttpRequest) -> dict[str, object]:
     q = selectors.daily_question()
     if q is None:
         raise NotFound("QUESTION_NOT_FOUND", "오늘의 질문이 아직 없습니다")
-    return {
-        "id": q.id,
-        "body": q.body,
-        "options": _options(q),
-        "publish_date": q.publish_date.isoformat(),  # type: ignore[union-attr]
-        "my_choice": selectors.daily_choice(request.auth.id, q.id),  # type: ignore[attr-defined]
-        "participants_today": participants_today("DAILY"),
-    }
+    return _daily(request.auth.id, q)  # type: ignore[attr-defined]
 
 
 @router.post(
-    "/daily-question/answer", response={200: DailyAnswerOut, 404: ErrorOut, 422: ErrorOut}, summary="오늘의 질문 답하기"
+    "/daily-question/answer",
+    response={200: DailyQuestionOut, 404: ErrorOut, 422: ErrorOut},
+    summary="오늘의 질문 답하기",
 )
-def answer_daily(request: HttpRequest, data: DailyAnswerIn) -> dict[str, object]:
-    AssessmentService.answer_daily(request.auth.id, data.question_id, data.choice)  # type: ignore[attr-defined]
-    return {
-        "question_id": data.question_id,
-        "choice": data.choice,
-        "choice_counts": selectors.daily_choice_counts(data.question_id),
-        "participants_today": participants_today("DAILY"),
-    }
+def answer_daily(request: HttpRequest, data: ChoiceIn) -> dict[str, object]:
+    user_id = request.auth.id  # type: ignore[attr-defined]
+    return _daily(user_id, AssessmentService.answer_daily(user_id, data.question_id, data.choice))
+
+
+@router.get("/balance-games", response=list[ChoiceQuestionOut], summary="밸런스 게임 (매칭 점수에 쓰지 않음)")
+def balance_games(request: HttpRequest) -> list[dict[str, object]]:
+    return _choices(request.auth.id, selectors.balance_questions())  # type: ignore[attr-defined]
+
+
+@router.post(
+    "/balance-games/answer",
+    response={200: ChoiceQuestionOut, 404: ErrorOut, 422: ErrorOut},
+    summary="밸런스 게임 답하기 (다시 고르면 바뀜)",
+)
+def answer_balance(request: HttpRequest, data: ChoiceIn) -> dict[str, object]:
+    user_id = request.auth.id  # type: ignore[attr-defined]
+    return _choices(user_id, [AssessmentService.answer_balance(user_id, data.question_id, data.choice)])[0]

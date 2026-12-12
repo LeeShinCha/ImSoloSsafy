@@ -18,7 +18,7 @@ PII_MODELS: list[tuple[str, tuple[str, ...], str]] = [
     ("assessments.LoveLanguageResult", ("user",), "DELETE"),
     ("assessments.ValueAnswer", ("user",), "DELETE"),
     ("assessments.ValueChangeDay", ("user",), "DELETE"),
-    ("assessments.DailyAnswer", ("user",), "DELETE"),
+    ("assessments.ChoiceAnswer", ("user",), "DELETE"),
     ("profiles.SelfTrait", ("user",), "DELETE"),
     ("preferences.IdealPreference", ("user",), "DELETE"),
     ("preferences.MatchSettings", ("user",), "DELETE"),
@@ -36,6 +36,7 @@ PII_MODELS: list[tuple[str, tuple[str, ...], str]] = [
     ("safety.Report", ("reporter", "target_user"), "ANONYMIZE"),
     ("safety.Sanction", ("user",), "DELETE"),
     ("safety.Appeal", ("user",), "DELETE"),
+    ("ai_content.UserManual", ("user",), "DELETE"),
     ("notifications.DeviceToken", ("user",), "DELETE"),
     ("notifications.Notification", ("user",), "DELETE"),
 ]

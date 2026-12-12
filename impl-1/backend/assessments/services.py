@@ -10,8 +10,9 @@ from uuid import UUID
 from django.db import transaction
 from django.utils import timezone
 
+from assessments import selectors
 from assessments.constants import LOVE_AXES, primary_love_types, value_type
-from assessments.models import DailyAnswer, LoveLanguageResult, Question, ValueAnswer, ValueChangeDay
+from assessments.models import ChoiceAnswer, LoveLanguageResult, Question, ValueAnswer, ValueChangeDay
 from core.errors import ApiError, NotFound
 from core.hooks import emit
 
@@ -119,18 +120,35 @@ class AssessmentService:
         row.save(update_fields=["day", "changes"])
 
     @staticmethod
-    def answer_daily(user_id: UUID, question_id: int, choice: int) -> DailyAnswer:
+    def answer_daily(user_id: UUID, question_id: int, choice: int) -> Question:
         """오늘(Asia/Seoul) 문항에만 답할 수 있다. 다시 답하면 마지막 답만 남는다. 점수에는 쓰지 않는다."""
-        question = Question.objects.filter(
-            id=question_id, kind=Question.Kind.DAILY, is_active=True, publish_date=_today()
-        ).first()
-        if question is None:
+        question = selectors.daily_question()
+        if question is None or question.id != question_id:
             raise NotFound("QUESTION_NOT_FOUND", "오늘의 질문이 아닙니다")
+        AssessmentService._answer_choice(user_id, question, choice)
+        return question
+
+    @staticmethod
+    def answer_balance(user_id: UUID, question_id: int, choice: int) -> Question:
+        """밸런스 게임. 언제든 다시 고를 수 있고 마지막 답만 남는다. 점수에는 쓰지 않는다."""
+        question = Question.objects.filter(id=question_id, kind=Question.Kind.BALANCE, is_active=True).first()
+        if question is None:
+            raise NotFound("QUESTION_NOT_FOUND", "문항을 찾을 수 없습니다")
+        AssessmentService._answer_choice(user_id, question, choice)
+        return question
+
+    @staticmethod
+    def _answer_choice(user_id: UUID, question: Question, choice: int) -> None:
         if not 0 <= choice < len(question.options):
             raise ApiError("VALIDATION_ERROR", "없는 보기를 골랐습니다", status=422)
         with transaction.atomic():
-            answer, created = DailyAnswer.objects.update_or_create(
-                user_id=user_id, question_id=question_id, defaults={"choice": choice, "answered_at": timezone.now()}
+            last = (
+                ChoiceAnswer.objects.filter(user_id=user_id, question__kind=question.kind)
+                .order_by("-answered_at")
+                .values_list("answered_at", flat=True)
+                .first()
             )
-            emit("PARTICIPATED", "DAILY", created)
-        return answer
+            ChoiceAnswer.objects.update_or_create(
+                user_id=user_id, question_id=question.id, defaults={"choice": choice, "answered_at": timezone.now()}
+            )
+            emit("PARTICIPATED", question.kind, last is None or timezone.localdate(last) != _today())

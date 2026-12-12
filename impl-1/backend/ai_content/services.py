@@ -12,7 +12,7 @@ from uuid import UUID
 from django.db import transaction
 from django.utils import timezone
 
-from ai_content.models import CompatReport, ContentBatch, ManualFragment
+from ai_content.models import CompatReport, ContentBatch, ManualFragment, UserManual
 from assessments import selectors as assessments
 from assessments.constants import LOVE_TYPE_LABELS, LOVE_TYPES, VALUE_TYPES
 from core.audit import audit
@@ -172,7 +172,7 @@ class AIContentService:
 
     @staticmethod
     def manual_for(user_id: UUID) -> dict[str, Any]:
-        """내 유형 키의 APPROVED 문단만 조립. 없는 섹션은 기본 문구 (PENDING·REJECTED는 절대 안 나감)."""
+        """내가 고친 문단 → 내 유형 키의 APPROVED 문단 → 기본 문구 순서 (PENDING·REJECTED는 절대 안 나감)."""
         love_type, value_type = assessments.type_key(user_id)
         key = manual_type_key(love_type, value_type)
         approved: dict[str, str] = {}
@@ -183,18 +183,50 @@ class AIContentService:
                 .values_list("section", "body")
             ):
                 approved.setdefault(section, body)
+        mine = UserManual.objects.filter(user_id=user_id).values_list("sections", flat=True).first() or {}
         sections = [
-            {"section": s, "title": t, "body": approved.get(s, DEFAULT_MANUAL[s]), "is_default": s not in approved}
+            {
+                "section": s,
+                "title": t,
+                "body": mine.get(s) or approved.get(s, DEFAULT_MANUAL[s]),
+                "is_default": s not in approved and s not in mine,
+                "is_edited": s in mine,
+            }
             for s, t in MANUAL_SECTIONS.items()
         ]
         return {"type_key": key, "love_language_type": love_type, "value_type": value_type, "sections": sections}
 
     @staticmethod
+    def edit_manual(user_id: UUID, section: str, body: str) -> None:
+        """문단 하나를 내 말로 바꾼다. 비우면 원래 문구로 돌아간다."""
+        if section not in MANUAL_SECTIONS:
+            raise ApiError("VALIDATION_ERROR", "없는 문단입니다", status=422)
+        with transaction.atomic():
+            row = UserManual.objects.select_for_update().filter(user_id=user_id).first()
+            sections = dict(row.sections) if row else {}
+            sections.pop(section, None)
+            if text := body.strip():
+                sections[section] = text
+            if sections:
+                UserManual.objects.update_or_create(
+                    user_id=user_id, defaults={"sections": sections, "updated_at": timezone.now()}
+                )
+            else:
+                UserManual.objects.filter(user_id=user_id).delete()
+
+    @staticmethod
     def report_for(match_id: int, user_id: UUID) -> dict[str, Any]:
-        """매치 당사자 둘만, ACTIVE일 때만. 승인 전이면 preparing."""
-        if matching.active_match(match_id, user_id) is None:
+        """매치 당사자 둘만, ACTIVE일 때만. 요약은 바로 보이고, AI 설명은 승인 전이면 preparing."""
+        pair = matching.active_match(match_id, user_id)
+        if pair is None:
             raise NotFound("MATCH_NOT_FOUND", "매치를 찾을 수 없습니다")
+        partner = pair.user_b_id if pair.user_a_id == user_id else pair.user_a_id
         report = CompatReport.objects.filter(match_id=match_id, review_status="APPROVED").first()
-        if report is None:
-            return {"match_id": match_id, "status": "preparing", "body": None}
-        return {"match_id": match_id, "status": "ready", "body": report.body}
+        return {
+            "match_id": match_id,
+            "status": "ready" if report else "preparing",
+            "body": report.body if report else None,
+            **matching.pair_summary(user_id, partner),
+            "my_love_type": assessments.type_key(user_id)[0],
+            "partner_love_type": assessments.type_key(partner)[0],
+        }

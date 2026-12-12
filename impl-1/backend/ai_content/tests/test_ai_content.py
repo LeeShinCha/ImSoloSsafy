@@ -3,11 +3,11 @@ from typing import Any
 
 import pytest
 
-from ai_content.models import CompatReport, ManualFragment
+from ai_content.models import CompatReport, ManualFragment, UserManual
 from ai_content.services import AIContentService, is_commercial_ok
 from assessments.models import LoveLanguageResult, ValueAnswer
 from core.errors import ApiError
-from matching.services import MatchService, ReactionService
+from matching.services import MatchingService, MatchService, ReactionService
 from tests_support.factories import client_for, make_member, make_questions
 
 pytestmark = pytest.mark.django_db
@@ -116,7 +116,8 @@ def test_report_access_and_preparing() -> None:
     AIContentService.import_batch(batch("COMPAT_REPORT", [{"match_id": pair.id, "body": "잘 맞아요"}]), None)
     assert client_for(a).get(url).json()["status"] == "preparing"  # 검수 전
     AIContentService.review_report(pair.id, True, None)
-    assert client_for(b).get(url).json() == {"match_id": pair.id, "status": "ready", "body": "잘 맞아요"}
+    ready = client_for(b).get(url).json()
+    assert (ready["status"], ready["body"]) == ("ready", "잘 맞아요")
     MatchService.end(pair.id, b.id)
     assert client_for(a).get(url).status_code == 404
     assert CompatReport.objects.count() == 1
@@ -137,3 +138,42 @@ def test_notebook_output_format_round_trip() -> None:
     b = AIContentService.import_batch(json.dumps(out), None)
     assert ManualFragment.objects.filter(batch=b, review_status="PENDING").count() == 60
     assert ManualFragment.objects.filter(batch=b).first().body == "문장"  # type: ignore[union-attr]
+
+
+def test_edit_manual_only_mine_and_reset() -> None:
+    u, other = _typed_user(), make_member()
+    url = "/api/v1/me/manual"
+
+    def put(body: str, section: str = "DO") -> Any:
+        return client_for(u).put(url, {"section": section, "body": body}, content_type="application/json")
+
+    def section(client_user: Any) -> dict[str, Any]:
+        return {s["section"]: s for s in client_for(client_user).get(url).json()["sections"]}["DO"]
+
+    original = section(u)["body"]
+    assert put("  산책하며 이야기해 주세요 ").status_code == 200
+    assert (section(u)["body"], section(u)["is_edited"]) == ("산책하며 이야기해 주세요", True)
+    assert section(other)["body"] == original  # 다른 사람에게는 영향이 없다
+    put("")
+    assert (section(u)["body"], section(u)["is_edited"]) == (original, False)
+    assert not UserManual.objects.exists()
+    assert put("가" * 501).status_code == 422 and put("x", "NOPE").status_code == 422
+
+
+def test_report_summary_uses_saved_score_not_live_answers() -> None:
+    """내 답을 바꿔 가며 일치율 변화로 상대 답을 알아내지 못하게, 마지막 재계산 결과만 보여 준다."""
+    _, vq = make_questions(values=10)
+    a, b = make_member(), make_member(campus="GUMI")
+    for u in (a, b):
+        for q in vq:
+            ValueAnswer.objects.create(user=u, question=q, is_ok=True)
+    MatchingService.recompute_all()
+    ReactionService.react(a.id, b.id, "LIKE")
+    pair = ReactionService.react(b.id, a.id, "LIKE")
+    assert pair is not None
+    url = f"/api/v1/matches/{pair.id}/report"
+    before = client_for(a).get(url).json()
+    assert before["value_match_rate"] == 100 and "비슷한 가치관: 생활" in before["reasons"]
+    assert before["my_love_type"] and before["partner_love_type"]
+    ValueAnswer.objects.filter(user=a, question=vq[0]).update(is_ok=False)
+    assert client_for(a).get(url).json()["value_match_rate"] == 100

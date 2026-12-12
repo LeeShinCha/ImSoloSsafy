@@ -293,6 +293,79 @@
         "title": "CardOut",
         "type": "object"
       },
+      "ChoiceIn": {
+        "properties": {
+          "choice": {
+            "minimum": 0,
+            "title": "Choice",
+            "type": "integer"
+          },
+          "question_id": {
+            "title": "Question Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "question_id",
+          "choice"
+        ],
+        "title": "ChoiceIn",
+        "type": "object"
+      },
+      "ChoiceQuestionOut": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "choice_counts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "보기별 사람 수. 내가 답하기 전이거나 답한 사람이 적으면 null",
+            "title": "Choice Counts"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "my_choice": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "My Choice"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/OptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "body",
+          "options",
+          "my_choice",
+          "choice_counts"
+        ],
+        "title": "ChoiceQuestionOut",
+        "type": "object"
+      },
       "ConsentErrorOut": {
         "properties": {
           "code": {
@@ -496,69 +569,26 @@
         "title": "CrushResultOut",
         "type": "object"
       },
-      "DailyAnswerIn": {
-        "properties": {
-          "choice": {
-            "minimum": 0,
-            "title": "Choice",
-            "type": "integer"
-          },
-          "question_id": {
-            "title": "Question Id",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "question_id",
-          "choice"
-        ],
-        "title": "DailyAnswerIn",
-        "type": "object"
-      },
-      "DailyAnswerOut": {
-        "properties": {
-          "choice": {
-            "title": "Choice",
-            "type": "integer"
-          },
-          "choice_counts": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "title": "Choice Counts",
-            "type": "object"
-          },
-          "participants_today": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "오늘 참여 인원. 10명 미만이면 null",
-            "title": "Participants Today"
-          },
-          "question_id": {
-            "title": "Question Id",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "question_id",
-          "choice",
-          "choice_counts",
-          "participants_today"
-        ],
-        "title": "DailyAnswerOut",
-        "type": "object"
-      },
       "DailyQuestionOut": {
         "properties": {
           "body": {
             "title": "Body",
             "type": "string"
+          },
+          "choice_counts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "보기별 사람 수. 내가 답하기 전이거나 답한 사람이 적으면 null",
+            "title": "Choice Counts"
           },
           "id": {
             "title": "Id",
@@ -603,8 +633,9 @@
           "id",
           "body",
           "options",
-          "publish_date",
           "my_choice",
+          "choice_counts",
+          "publish_date",
           "participants_today"
         ],
         "title": "DailyQuestionOut",
@@ -995,6 +1026,32 @@
           "question_version"
         ],
         "title": "LoveLanguageResultOut",
+        "type": "object"
+      },
+      "ManualEditIn": {
+        "properties": {
+          "body": {
+            "description": "비우면 원래 문구로 돌아간다",
+            "maxLength": 500,
+            "title": "Body",
+            "type": "string"
+          },
+          "section": {
+            "enum": [
+              "SUMMARY",
+              "DO",
+              "DONT",
+              "DATE_TIP"
+            ],
+            "title": "Section",
+            "type": "string"
+          }
+        },
+        "required": [
+          "section",
+          "body"
+        ],
+        "title": "ManualEditIn",
         "type": "object"
       },
       "ManualOut": {
@@ -2419,6 +2476,7 @@
         "type": "object"
       },
       "ReportOut": {
+        "description": "일치하지 않은 문항 목록은 넣지 않는다.",
         "properties": {
           "body": {
             "anyOf": [
@@ -2435,15 +2493,62 @@
             "title": "Match Id",
             "type": "integer"
           },
+          "my_love_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "My Love Type"
+          },
+          "partner_love_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partner Love Type"
+          },
+          "reasons": {
+            "description": "공통점 문구 (추천 카드와 같은 규칙)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
           "status": {
+            "description": "AI 설명 상태: ready / preparing",
             "title": "Status",
             "type": "string"
+          },
+          "value_match_rate": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "가치관 일치율 %. 공통 응답이 적거나 계산 전이면 null",
+            "title": "Value Match Rate"
           }
         },
         "required": [
           "match_id",
           "status",
-          "body"
+          "body",
+          "value_match_rate",
+          "reasons",
+          "my_love_type",
+          "partner_love_type"
         ],
         "title": "ReportOut",
         "type": "object"
@@ -2527,6 +2632,11 @@
             "title": "Is Default",
             "type": "boolean"
           },
+          "is_edited": {
+            "description": "내가 고친 문단",
+            "title": "Is Edited",
+            "type": "boolean"
+          },
           "section": {
             "title": "Section",
             "type": "string"
@@ -2540,7 +2650,8 @@
           "section",
           "title",
           "body",
-          "is_default"
+          "is_default",
+          "is_edited"
         ],
         "title": "SectionOut",
         "type": "object"
@@ -3476,6 +3587,94 @@
         ]
       }
     },
+    "/api/v1/balance-games": {
+      "get": {
+        "operationId": "assessments_api_balance_games",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChoiceQuestionOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "밸런스 게임 (매칭 점수에 쓰지 않음)",
+        "tags": [
+          "assessments"
+        ]
+      }
+    },
+    "/api/v1/balance-games/answer": {
+      "post": {
+        "operationId": "assessments_api_answer_balance",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChoiceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChoiceQuestionOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "밸런스 게임 답하기 (다시 고르면 바뀜)",
+        "tags": [
+          "assessments"
+        ]
+      }
+    },
     "/api/v1/blocks": {
       "get": {
         "operationId": "safety_api_list_blocks",
@@ -3760,7 +3959,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DailyAnswerIn"
+                "$ref": "#/components/schemas/ChoiceIn"
               }
             }
           },
@@ -3771,7 +3970,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DailyAnswerOut"
+                  "$ref": "#/components/schemas/DailyQuestionOut"
                 }
               }
             },
@@ -4466,6 +4665,51 @@
           }
         ],
         "summary": "AI 연애 사용설명서 (검수 완료 문단만)",
+        "tags": [
+          "ai_content"
+        ]
+      },
+      "put": {
+        "operationId": "ai_content_api_edit_manual",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualEditIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "사용설명서 문단 고치기 (본인만 봄)",
         "tags": [
           "ai_content"
         ]

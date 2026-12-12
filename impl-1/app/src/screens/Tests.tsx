@@ -3,7 +3,7 @@ import { LOVE_TYPES } from '../content/loveTypes';
 import { useNav } from '../nav';
 import { useLoad } from '../ui/hooks';
 import { valuesSaved } from './ValueTest';
-import { Body, Button, Card, Hint, Loading, Screen, Title } from '../ui/kit';
+import { Body, Button, Card, Hint, LinkRow, Loading, Screen, Title } from '../ui/kit';
 
 const load = async () => {
   await Promise.resolve(); // 떠난 화면의 정리(저장 보내기)가 먼저 끝나게 한다
@@ -76,6 +76,9 @@ export function Tests() {
         )}
         {active.VALUE != null && <Hint>지금 {active.VALUE}명이 하고 있어요</Hint>}
       </Card>
+      <LinkRow label="오늘의 질문" onPress={() => nav.push({ name: 'daily' })} />
+      <LinkRow label="밸런스 게임" onPress={() => nav.push({ name: 'balance' })} />
+      <LinkRow label="나의 연애 사용설명서" onPress={() => nav.push({ name: 'manual' })} />
       {data.stats.participants_total != null && (
         <Hint>지금까지 {data.stats.participants_total}명이 참여했어요.</Hint>
       )}

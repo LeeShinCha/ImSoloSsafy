@@ -455,3 +455,174 @@ describe('가치관', () => {
     expect(screen()).toContain('아직 답한 사람이 적어요');
   });
 });
+
+describe('선택 기능', () => {
+  const choice = (more: object) => ({
+    id: 7,
+    body: '더 설레는 쪽은?',
+    options: [
+      { index: 0, label: '깜짝 데이트' },
+      { index: 1, label: '완벽한 계획' },
+    ],
+    my_choice: null,
+    choice_counts: null,
+    ...more,
+  });
+
+  test('밸런스 게임: 고르면 저장되고, 사람이 충분할 때만 비율이 보인다', async () => {
+    let counts: object | null = null;
+    server['GET /balance-games'] = () => ({ body: [choice({})] });
+    server['POST /balance-games/answer'] = body => ({
+      body: choice({ my_choice: body.choice, choice_counts: counts }),
+    });
+    await open();
+    await press('밸런스 게임');
+    await press('깜짝 데이트');
+    expect(last('POST', '/balance-games/answer')?.body).toEqual({ question_id: 7, choice: 0 });
+    expect(screen()).toContain('더 모이면 비율이 보여요');
+    counts = { 1: 12 };
+    await press('완벽한 계획');
+    expect(screen()).toContain('100%');
+    expect(screen()).toContain('0%'); // 아무도 안 고른 보기도 보인다
+  });
+
+  test('오늘의 질문: 없으면 안내하고, 있으면 답한다', async () => {
+    server['GET /daily-question'] = () => ({
+      status: 404,
+      body: { code: 'QUESTION_NOT_FOUND', message: '' },
+    });
+    await open();
+    await press('오늘의 질문');
+    expect(screen()).toContain('오늘의 질문이 아직 없어요');
+    await press('뒤로');
+    const day = { publish_date: '2026-12-13', participants_today: null };
+    server['GET /daily-question'] = () => ({ body: choice(day) });
+    server['POST /daily-question/answer'] = body => ({ body: choice({ ...day, my_choice: body.choice }) });
+    await press('오늘의 질문');
+    await press('완벽한 계획');
+    expect(last('POST', '/daily-question/answer')?.body).toEqual({ question_id: 7, choice: 1 });
+  });
+
+  test('이상형 TOP 5: 순서를 바꿔 저장한다', async () => {
+    server['GET /me/sanctions'] = () => ({ body: [] });
+    server['GET /me/match-settings'] = () => ({ body: SETTINGS });
+    server['GET /me/priorities'] = () => ({ body: { factors: [] } });
+    server['PUT /me/priorities'] = body => ({ body });
+    await open();
+    await press('내 정보');
+    await press('이상형 TOP 5');
+    await press('취미 위로');
+    await press('이 순서로 저장');
+    expect(last('PUT', '/me/priorities')?.body).toEqual({
+      factors: ['VALUES', 'IDEAL', 'LOVE_LANGUAGE', 'INTERESTS', 'LIFESTYLE'],
+    });
+  });
+
+  test('사용설명서: 내 유형 설명을 고치고 되돌린다', async () => {
+    const manual = (more: object) => ({
+      type_key: null,
+      love_language_type: 'GIFTS',
+      value_type: null,
+      sections: [
+        {
+          section: 'DO',
+          title: '이렇게 해 주세요',
+          body: '기본',
+          is_default: true,
+          is_edited: false,
+          ...more,
+        },
+      ],
+    });
+    server['GET /me/manual'] = () => ({ body: manual({}) });
+    server['PUT /me/manual'] = body => ({
+      body: manual(body.body ? { body: body.body, is_default: false, is_edited: true } : {}),
+    });
+    await open();
+    await press('나의 연애 사용설명서');
+    expect(screen()).toContain('편의점 간식이라도');
+    await press('‘이렇게 해 주세요’ 고치기');
+    await type('이렇게 해 주세요 내용', '꽃 한 송이면 충분해요');
+    await press('저장');
+    expect(last('PUT', '/me/manual')?.body).toEqual({ section: 'DO', body: '꽃 한 송이면 충분해요' });
+    expect(screen()).toContain('꽃 한 송이면 충분해요');
+    await press('‘이렇게 해 주세요’ 원래 문구로');
+    expect(screen()).toContain('편의점 간식이라도');
+  });
+
+  test('짝사랑: 추천 카드에서 고르고 목록에서 취소한다', async () => {
+    let items: object[] = [];
+    server['GET /recommendations'] = () => ({ body: feed([CARD]) });
+    server['GET /matches'] = () => ({ body: [] });
+    server['POST /crushes'] = () => {
+      items = [{ id: 3, target_id: PERSON.user_id, name: PERSON.name, created_at: '2026-12-13T00:00:00Z' }];
+      return { body: { matched: false, selection_id: 3 } };
+    };
+    server['GET /crushes'] = () => ({
+      body: {
+        items,
+        slots_total: 3,
+        slots_used: 1,
+        cooldown_until: items.length ? [] : ['2026-12-20T03:00:00Z'],
+      },
+    });
+    server['DELETE /crushes/3'] = () => {
+      items = [];
+      return { body: { slot_available_at: '2026-12-20T03:00:00Z' } };
+    };
+    await open();
+    await press('추천');
+    await press('짝사랑으로 고르기');
+    expect(last('POST', '/crushes')).toBeUndefined(); // 한 번 더 묻는다
+    await press('고르기');
+    expect(last('POST', '/crushes')?.body).toEqual({ target_id: PERSON.user_id });
+    expect(screen()).toContain('상대도 나를 고르면');
+    await press('매칭');
+    await press('짝사랑');
+    await press('김가상님 취소');
+    await press('취소하기');
+    expect(screen()).toContain('아직 고른 사람이 없어요');
+    expect(screen()).toContain('12월 20일부터');
+  });
+
+  test('궁합 리포트: AI 설명이 준비 전이어도 공통점과 유형 궁합이 보인다', async () => {
+    server['GET /matches'] = () => ({
+      body: [
+        {
+          match_id: 5,
+          source: 'LIKE',
+          created_at: '2026-12-01T00:00:00Z',
+          partner: { user_id: PERSON.user_id, name: PERSON.name, love_language_type: 'WORDS' },
+        },
+      ],
+    });
+    server['GET /matches/5'] = () => ({
+      body: {
+        match_id: 5,
+        source: 'LIKE',
+        created_at: '2026-12-01T00:00:00Z',
+        partner: PERSON,
+        my_contact: null,
+        partner_contact: null,
+      },
+    });
+    server['GET /matches/5/report'] = () => ({
+      body: {
+        match_id: 5,
+        status: 'preparing',
+        body: null,
+        value_match_rate: 80,
+        reasons: ['같은 취미: 등산'],
+        my_love_type: 'GIFTS',
+        partner_love_type: 'WORDS',
+      },
+    });
+    await open();
+    await press('매칭');
+    await press('김가상, 12월 1일');
+    await press('궁합 리포트 보기');
+    expect(screen()).toContain('가치관 일치율 80%');
+    expect(screen()).toContain('표현 방식이 잘 어울리는 편이에요');
+    expect(screen()).toContain('아직 준비 중이에요');
+  });
+});

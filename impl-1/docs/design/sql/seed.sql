@@ -131,7 +131,7 @@ SELECT u.id, q.id, ((hashtext(u.id::text || q.id::text) & 1) = 0)
 -- 절대 양보 불가 (T1-07): u1이 11번 문항을 절대 조건으로
 INSERT INTO value_dealbreaker (user_id, question_id) VALUES ('00000000-0000-4000-8000-000000000001', 11);
 
-INSERT INTO daily_answer (user_id, question_id, choice) VALUES
+INSERT INTO choice_answer (user_id, question_id, choice) VALUES
   ('00000000-0000-4000-8000-000000000001', 21, 2),
   ('00000000-0000-4000-8000-000000000002', 21, 0),
   ('00000000-0000-4000-8000-000000000005', 21, 2);

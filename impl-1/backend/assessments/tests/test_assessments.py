@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from assessments import selectors
 from assessments.constants import love_ratios, primary_love_type, primary_love_types, value_type
-from assessments.models import DailyAnswer, LoveLanguageResult, Question, ValueAnswer
+from assessments.models import ChoiceAnswer, LoveLanguageResult, Question, ValueAnswer
 from assessments.services import AssessmentService
 from core.config import set_config
 from matching.models import RecomputeRequest
@@ -120,7 +120,7 @@ def test_daily_answer_last_wins_and_only_today() -> None:
     assert r1.json()["participants_today"] == 1
     r2 = c.post("/api/v1/daily-question/answer", {"question_id": q.id, "choice": 1}, content_type="application/json")
     assert r2.json()["choice_counts"] == {"1": 1}
-    assert DailyAnswer.objects.get(user_id=user.id).choice == 1
+    assert ChoiceAnswer.objects.get(user_id=user.id).choice == 1
     assert MetricDaily.objects.get(metric="PARTICIPANTS:DAILY").value == 1
     bad = c.post(
         "/api/v1/daily-question/answer", {"question_id": future.id, "choice": 0}, content_type="application/json"
@@ -316,3 +316,41 @@ def test_my_value_answers_resume_and_private() -> None:
     Question.objects.filter(id=vq[0].id).update(is_active=False)  # 꺼진 문항의 답은 나오지 않는다
     body = client_for(me).get(url).json()
     assert [a["question_id"] for a in body["answers"]] == [vq[1].id] and body["total"] == 5
+
+
+# ---------- T1-13 오늘의 질문 돌려쓰기·밸런스 게임 ----------
+
+
+def _choice_question(kind: str, code: str) -> Question:
+    return Question.objects.create(kind=kind, code=code, body=code, options=[{"label": "가"}, {"label": "나"}])
+
+
+def test_undated_daily_questions_rotate_and_scheduled_wins() -> None:
+    make_questions()
+    pool = [_choice_question("DAILY", f"P{i}") for i in range(2)]
+    day = date(2026, 12, 1)
+    picked = [selectors.daily_question(day + timedelta(days=i)) for i in range(3)]
+    assert {q.id for q in picked[:2] if q} == {q.id for q in pool} and picked[2] == picked[0]
+    scheduled = _daily(day, "예약")
+    assert selectors.daily_question(day) == scheduled
+
+
+def test_balance_result_hidden_until_answered_and_enough_people() -> None:
+    set_config("STATS_MIN_SAMPLE", 2)
+    make_questions()
+    q = _choice_question("BALANCE", "B1")
+    a, b, c = (client_for(make_member(love=False)) for _ in range(3))
+
+    def answer(client: Any, choice: int, qid: int = q.id) -> Any:
+        body = {"question_id": qid, "choice": choice}
+        return client.post("/api/v1/balance-games/answer", body, content_type="application/json")
+
+    assert answer(a, 0).json()["choice_counts"] is None  # 아직 한 명
+    assert answer(b, 1).json()["choice_counts"] == {"0": 1, "1": 1}
+    unanswered = c.get("/api/v1/balance-games").json()[0]
+    assert (unanswered["my_choice"], unanswered["choice_counts"]) == (None, None)  # 고르기 전에는 결과를 안 보여 준다
+    assert answer(a, 1).json()["choice_counts"] == {"1": 2}  # 다시 고르면 마지막 답만
+    assert MetricDaily.objects.get(metric="PARTICIPANTS:BALANCE").value == 2
+    assert RecomputeRequest.objects.count() == 0  # 매칭에 쓰지 않는다
+    assert answer(a, 2).status_code == 422
+    assert answer(a, 0, _daily(timezone.localdate()).id).json()["code"] == "QUESTION_NOT_FOUND"

@@ -15,7 +15,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   USER_NOT_FOUND: '사용자를 찾을 수 없어요.',
   ANSWERS_INCOMPLETE: '모든 문항에 답해 주세요.',
   ASSESSMENT_UNAVAILABLE: '아직 문항이 준비되지 않았어요.',
-  QUESTION_NOT_FOUND: '오늘의 질문이 아직 없어요.',
+  QUESTION_NOT_FOUND: '질문이 바뀌었어요. 화면을 다시 열어 주세요.',
   DUPLICATE_FACTOR: '같은 항목을 두 번 고를 수 없어요.',
   INVALID_CURSOR: '목록을 처음부터 다시 불러올게요.',
   ALREADY_REACTED: '이미 반응한 사람이에요.',

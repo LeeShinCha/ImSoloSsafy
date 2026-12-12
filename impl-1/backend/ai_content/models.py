@@ -44,6 +44,17 @@ class ManualFragment(models.Model):
         ]
 
 
+class UserManual(models.Model):
+    """사용설명서에서 본인이 고친 문단 (T1-13). 본인만 본다. 고치지 않은 문단은 저장하지 않는다."""
+
+    user = models.OneToOneField("accounts.AppUser", on_delete=models.CASCADE, primary_key=True, related_name="+")
+    sections = models.JSONField()  # {section: body}
+    updated_at = models.DateTimeField(default=timezone.now, db_default=DbNow())
+
+    class Meta:
+        db_table = "user_manual"
+
+
 class CompatReport(models.Model):
     """상호 매칭 성사 쌍만."""
 

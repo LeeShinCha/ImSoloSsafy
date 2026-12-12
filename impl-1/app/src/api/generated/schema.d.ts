@@ -194,6 +194,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/balance-games": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 밸런스 게임 (매칭 점수에 쓰지 않음) */
+        get: operations["assessments_api_balance_games"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/balance-games/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 밸런스 게임 답하기 (다시 고르면 바뀜) */
+        post: operations["assessments_api_answer_balance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/blocks": {
         parameters: {
             query?: never;
@@ -515,7 +549,8 @@ export interface paths {
         };
         /** AI 연애 사용설명서 (검수 완료 문단만) */
         get: operations["ai_content_api_my_manual"];
-        put?: never;
+        /** 사용설명서 문단 고치기 (본인만 봄) */
+        put: operations["ai_content_api_edit_manual"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1062,6 +1097,31 @@ export interface components {
              */
             value_match_rate: number | null;
         };
+        /** ChoiceIn */
+        ChoiceIn: {
+            /** Choice */
+            choice: number;
+            /** Question Id */
+            question_id: number;
+        };
+        /** ChoiceQuestionOut */
+        ChoiceQuestionOut: {
+            /** Body */
+            body: string;
+            /**
+             * Choice Counts
+             * @description 보기별 사람 수. 내가 답하기 전이거나 답한 사람이 적으면 null
+             */
+            choice_counts: {
+                [key: string]: number;
+            } | null;
+            /** Id */
+            id: number;
+            /** My Choice */
+            my_choice: number | null;
+            /** Options */
+            options: components["schemas"]["OptionOut"][];
+        };
         /** ConsentErrorOut */
         ConsentErrorOut: {
             /** Code */
@@ -1142,33 +1202,17 @@ export interface components {
             /** Selection Id */
             selection_id: number | null;
         };
-        /** DailyAnswerIn */
-        DailyAnswerIn: {
-            /** Choice */
-            choice: number;
-            /** Question Id */
-            question_id: number;
-        };
-        /** DailyAnswerOut */
-        DailyAnswerOut: {
-            /** Choice */
-            choice: number;
-            /** Choice Counts */
-            choice_counts: {
-                [key: string]: number;
-            };
-            /**
-             * Participants Today
-             * @description 오늘 참여 인원. 10명 미만이면 null
-             */
-            participants_today: number | null;
-            /** Question Id */
-            question_id: number;
-        };
         /** DailyQuestionOut */
         DailyQuestionOut: {
             /** Body */
             body: string;
+            /**
+             * Choice Counts
+             * @description 보기별 사람 수. 내가 답하기 전이거나 답한 사람이 적으면 null
+             */
+            choice_counts: {
+                [key: string]: number;
+            } | null;
             /** Id */
             id: number;
             /** My Choice */
@@ -1355,6 +1399,19 @@ export interface components {
             scores: {
                 [key: string]: number;
             };
+        };
+        /** ManualEditIn */
+        ManualEditIn: {
+            /**
+             * Body
+             * @description 비우면 원래 문구로 돌아간다
+             */
+            body: string;
+            /**
+             * Section
+             * @enum {string}
+             */
+            section: "SUMMARY" | "DO" | "DONT" | "DATE_TIP";
         };
         /** ManualOut */
         ManualOut: {
@@ -1886,14 +1943,34 @@ export interface components {
              */
             target_type: "MATCH_PROFILE" | "PHOTO" | "FRIEND_PROFILE" | "FRIEND_REQUEST" | "FRIEND_INTRO" | "FRIEND_CHAT" | "GATHERING" | "PUBLIC_CASE" | "POST" | "COMMENT" | "USER";
         };
-        /** ReportOut */
+        /**
+         * ReportOut
+         * @description 일치하지 않은 문항 목록은 넣지 않는다.
+         */
         ReportOut: {
             /** Body */
             body: string | null;
             /** Match Id */
             match_id: number;
-            /** Status */
+            /** My Love Type */
+            my_love_type: string | null;
+            /** Partner Love Type */
+            partner_love_type: string | null;
+            /**
+             * Reasons
+             * @description 공통점 문구 (추천 카드와 같은 규칙)
+             */
+            reasons: string[];
+            /**
+             * Status
+             * @description AI 설명 상태: ready / preparing
+             */
             status: string;
+            /**
+             * Value Match Rate
+             * @description 가치관 일치율 %. 공통 응답이 적거나 계산 전이면 null
+             */
+            value_match_rate: number | null;
         };
         /** SanctionOut */
         SanctionOut: {
@@ -1925,6 +2002,11 @@ export interface components {
             body: string;
             /** Is Default */
             is_default: boolean;
+            /**
+             * Is Edited
+             * @description 내가 고친 문단
+             */
+            is_edited: boolean;
             /** Section */
             section: string;
             /** Title */
@@ -2468,6 +2550,68 @@ export interface operations {
             };
         };
     };
+    assessments_api_balance_games: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChoiceQuestionOut"][];
+                };
+            };
+        };
+    };
+    assessments_api_answer_balance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChoiceIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChoiceQuestionOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     safety_api_list_blocks: {
         parameters: {
             query?: never;
@@ -2679,7 +2823,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DailyAnswerIn"];
+                "application/json": components["schemas"]["ChoiceIn"];
             };
         };
         responses: {
@@ -2689,7 +2833,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DailyAnswerOut"];
+                    "application/json": components["schemas"]["DailyQuestionOut"];
                 };
             };
             /** @description Not Found */
@@ -3169,6 +3313,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ManualOut"];
+                };
+            };
+        };
+    };
+    ai_content_api_edit_manual: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualEditIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };

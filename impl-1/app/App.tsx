@@ -12,18 +12,23 @@ import { setOnAuthLost } from './src/api/client';
 import { secureStore } from './src/api/secureStore';
 import { tokens } from './src/api/tokens';
 import { NavProvider, useNav, type Tab } from './src/nav';
+import { Crushes } from './src/screens/Crushes';
 import { Dealbreakers } from './src/screens/Dealbreakers';
 import { FeedScreen } from './src/screens/Feed';
 import { Join } from './src/screens/Join';
 import { Login } from './src/screens/Login';
 import { LoveResult } from './src/screens/LoveResult';
 import { LoveTest } from './src/screens/LoveTest';
+import { Manual } from './src/screens/Manual';
 import { MatchDetail, Matches, SentLikes } from './src/screens/Matches';
 import { MatchSettings } from './src/screens/MatchSettings';
 import { Me } from './src/screens/Me';
 import { Photos } from './src/screens/Photos';
 import { Preferences } from './src/screens/Preferences';
+import { Priorities } from './src/screens/Priorities';
 import { Profile } from './src/screens/Profile';
+import { Balance, Daily } from './src/screens/Questions';
+import { Report } from './src/screens/Report';
 import { Tests } from './src/screens/Tests';
 import { Traits } from './src/screens/Traits';
 import { ValueStats } from './src/screens/ValueStats';
@@ -91,6 +96,18 @@ function Main({ onSignedOut }: { onSignedOut: () => void }) {
       return <MatchDetail matchId={route.matchId} />;
     case 'sentLikes':
       return <SentLikes />;
+    case 'report':
+      return <Report matchId={route.matchId} />;
+    case 'crushes':
+      return <Crushes />;
+    case 'daily':
+      return <Daily />;
+    case 'balance':
+      return <Balance />;
+    case 'priorities':
+      return <Priorities />;
+    case 'manual':
+      return <Manual />;
     case 'tabs':
       return (
         <>

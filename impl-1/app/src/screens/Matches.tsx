@@ -17,6 +17,7 @@ import {
   Screen,
   Title,
 } from '../ui/kit';
+import { CrushButton } from '../ui/CrushButton';
 import { Person } from '../ui/Person';
 import { ReportBlock } from '../ui/ReportBlock';
 
@@ -45,6 +46,7 @@ export function Matches() {
         />
       ))}
       <Button label="내가 보낸 관심" tone="plain" onPress={() => nav.push({ name: 'sentLikes' })} />
+      <Button label="짝사랑" tone="plain" onPress={() => nav.push({ name: 'crushes' })} />
     </Screen>
   );
 }
@@ -76,6 +78,7 @@ export function SentLikes() {
             disabled={action.busy}
             onPress={() => withdraw(l.user_id)}
           />
+          <CrushButton userId={l.user_id} name={l.name} />
         </Card>
       ))}
     </Screen>
@@ -124,6 +127,7 @@ export function MatchDetail({ matchId }: { matchId: number }) {
   return (
     <Screen title="매칭" onBack={nav.back}>
       {data.partner ? <Person person={data.partner} /> : <Body>지금은 상대의 프로필을 볼 수 없어요.</Body>}
+      <Button label="궁합 리포트 보기" onPress={() => nav.push({ name: 'report', matchId })} />
       <Card>
         <Title>상대의 연락 수단</Title>
         <Body>{data.partner_contact ?? '아직 공유하지 않았어요.'}</Body>

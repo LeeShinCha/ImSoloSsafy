@@ -94,15 +94,17 @@ export function ConfirmButton({
   question,
   confirmLabel,
   onConfirm,
+  tone = 'danger',
 }: {
   label: string;
   question: string;
   confirmLabel: string;
   onConfirm: () => void;
+  tone?: Tone;
 }) {
   const [asking, setAsking] = useState(false);
   if (!asking) {
-    return <Button label={label} tone="danger" onPress={() => setAsking(true)} />;
+    return <Button label={label} tone={tone} onPress={() => setAsking(true)} />;
   }
   return (
     <Card>
@@ -112,7 +114,7 @@ export function ConfirmButton({
         <Button
           grow
           label={confirmLabel}
-          tone="danger"
+          tone={tone}
           onPress={() => {
             setAsking(false);
             onConfirm();

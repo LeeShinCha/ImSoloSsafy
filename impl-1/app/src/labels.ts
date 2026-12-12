@@ -49,6 +49,13 @@ export const REPORT_REASONS = [
   ['SPAM', '광고·도배'],
   ['OTHER', '기타'],
 ] as const;
+export const PRIORITY_FACTORS = [
+  ['VALUES', '가치관', '괜찮다·안 괜찮다 답이 얼마나 같은지'],
+  ['IDEAL', '이상형', '내가 고른 선호에 얼마나 맞는지'],
+  ['LOVE_LANGUAGE', '사랑의 언어', '마음을 주고받는 방식이 맞는지'],
+  ['LIFESTYLE', '생활 습관', '생활 습관이 내 선호에 맞는지'],
+  ['INTERESTS', '취미', '같은 취미가 있는지'],
+] as const;
 export const VALUE_CATEGORY_FALLBACK = '가치관';
 export const CONSENTS: Record<string, string> = {
   TERMS: '이용약관',

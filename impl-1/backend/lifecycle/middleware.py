@@ -8,15 +8,17 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 from lifecycle.services import Phase, phase
 
 ALWAYS_OPEN = re.compile(r"^/api/v1/(health|service-status)$")
-# D-7 잠금 중에도 허용하는 쓰기: 로그인, 탈퇴, 차단, 신고, 기기 해제, 알림 읽음
+# D-7 잠금 중에도 허용하는 쓰기: 로그인, 안전(차단·신고·이의 제기), 알림 읽음, 공개 줄이기.
+# DELETE는 모두 허용한다 (탈퇴·철회·삭제·해제는 데이터를 줄이기만 한다).
 LOCK_EXEMPT = [
     ("POST", re.compile(r"^/api/v1/auth/(otp|verify|refresh|logout)$")),
-    ("DELETE", re.compile(r"^/api/v1/me$")),
-    ("DELETE", re.compile(r"^/api/v1/me/consents/[^/]+$")),  # 동의 철회는 언제나 가능
+    ("DELETE", re.compile(r"^/api/v1/")),
     ("POST", re.compile(r"^/api/v1/blocks$")),
-    ("DELETE", re.compile(r"^/api/v1/blocks/[^/]+$")),
-    ("POST", re.compile(r"^/api/v1/reports$")),
-    ("DELETE", re.compile(r"^/api/v1/me/devices$")),
+    ("POST", re.compile(r"^/api/v1/(reports|appeals)$")),
+    ("POST", re.compile(r"^/api/v1/matches/[^/]+/end$")),
+    ("POST", re.compile(r"^/api/v1/me/matching/leave$")),  # 매칭 참여 끄기
+    ("POST", re.compile(r"^/api/v1/intros/[^/]+/(hide|withdraw)$")),
+    ("POST", re.compile(r"^/api/v1/public-cases/[^/]+/withdraw$")),
     ("POST", re.compile(r"^/api/v1/notifications/read$")),
 ]
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}

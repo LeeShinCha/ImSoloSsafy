@@ -21,10 +21,11 @@ from accounts.models import (
     Consent,
     MemberIdentity,
     OtpCode,
+    RefreshToken,
     WithdrawnEmail,
 )
 from accounts.tokens import TokenPair, issue_pair, revoke_family, rotate
-from core.config import get_config
+from core.config import get_config, signups_locked
 from core.errors import ApiError, Conflict
 from core.hooks import emit
 from notifications.services import NotificationService
@@ -158,6 +159,8 @@ class AuthService:
             if user is None:
                 if not email_domain_allowed(address):
                     raise OtpInvalid
+                if signups_locked(now):
+                    raise ApiError("SIGNUP_CLOSED", "서비스 종료를 앞두고 새 가입을 받지 않아요", status=423)
                 if signup is None:
                     raise ApiError("SIGNUP_REQUIRED", "처음 오셨네요. 가입 정보를 입력해 주세요", status=409)
                 user = AuthService._create_user(address, signup, now)
@@ -311,6 +314,13 @@ def withdraw(user_id: UUID, sanctioned: bool = False) -> None:
         identity_id = user.identity_id
         user.delete()
         MemberIdentity.objects.filter(id=identity_id).delete()
+
+
+def close_all() -> int:
+    """종료 시각 이후: 모든 계정을 CLOSED로 바꾸고 refresh 토큰을 지운다. 바꾼 계정 수 (C-08)."""
+    with transaction.atomic():
+        RefreshToken.objects.all().delete()
+        return AppUser.objects.exclude(status=AppUser.Status.CLOSED).update(status=AppUser.Status.CLOSED)
 
 
 def set_status(user_id: UUID, status: str) -> None:

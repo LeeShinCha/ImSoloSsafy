@@ -1,8 +1,14 @@
 """운영 설정값(service_config) 읽기 (C-01). 비밀값은 여기 두지 않는다."""
 
+from datetime import datetime, timedelta
 from typing import Any
 
+from django.conf import settings
+from django.utils import timezone
+
 from core.models import ServiceConfig
+
+LOCK_DAYS = 7  # 종료 D-7부터 신규 가입·새 쓰기 잠금 (ADR-011)
 
 DEFAULTS: dict[str, Any] = {
     "SERVICE_END_AT": "2027-06-30T18:00:00+09:00",
@@ -12,6 +18,7 @@ DEFAULTS: dict[str, Any] = {
     "CASE_VOTE_MIN_SAMPLE": 10,
     "FRIEND_REVEAL_MIN_MESSAGES": 3,
     "ALLOWED_EMAIL_DOMAINS": [],
+    "MODERATION_THRESHOLDS": {},
 }
 
 
@@ -21,6 +28,10 @@ def get_config(key: str, default: Any = None) -> Any:
     if row is not None:
         return row
     return DEFAULTS.get(key, default)
+
+
+def signups_locked(now: datetime | None = None) -> bool:
+    return (now or timezone.now()) >= settings.SERVICE_END_AT - timedelta(days=LOCK_DAYS)
 
 
 def set_config(key: str, value: Any, actor: Any = None) -> None:

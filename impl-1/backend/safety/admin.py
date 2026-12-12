@@ -5,8 +5,8 @@ from django.db.models import Case, IntegerField, QuerySet, Value, When
 from django.http import HttpRequest, HttpResponse
 
 from core.audit import audit
-from safety.models import Appeal, BannedWord, Report, Sanction
-from safety.services import AppealService, ReportService, SanctionService
+from safety.models import Appeal, BannedWord, ModerationResult, Report, Sanction
+from safety.services import AppealService, ModerationService, ReportService, SanctionService
 
 
 @admin.register(Report)
@@ -88,7 +88,7 @@ class ReportAdmin(admin.ModelAdmin):
 
 @admin.register(BannedWord)
 class BannedWordAdmin(admin.ModelAdmin):
-    list_display = ("id", "word", "created_at")
+    list_display = ("id", "word", "severity", "created_at")
     search_fields = ("word",)
 
 
@@ -155,3 +155,37 @@ class AppealAdmin(admin.ModelAdmin):
     def reject(self, request: HttpRequest, queryset: QuerySet[Appeal]) -> None:
         for a in queryset:
             AppealService.decide(a.id, False, request.user.pk)
+
+
+@admin.register(ModerationResult)
+class ModerationResultAdmin(admin.ModelAdmin):
+    """검증 큐 (C-06): 운영자 확인이 필요한 결과. 원문은 저장하지 않으므로 여기서도 보이지 않는다."""
+
+    list_display = ("id", "content_type", "content_version", "decision", "reason_codes", "final_decision", "created_at")
+    list_filter = ("decision", "final_decision", "content_type")
+    ordering = ("-created_at",)
+    actions = ("allow", "block")
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        return False
+
+    def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        return False
+
+    def _review(self, request: HttpRequest, queryset: QuerySet[ModerationResult], allow: bool) -> None:
+        if not request.user.has_perm("safety.change_moderationresult"):
+            messages.error(request, "검증 결과를 바꿀 권한이 없습니다")
+            return
+        for r in queryset:
+            ModerationService.review(r.id, allow, request.user.pk)
+
+    @admin.action(description="허용으로 확정", permissions=["view"])
+    def allow(self, request: HttpRequest, queryset: QuerySet[ModerationResult]) -> None:
+        self._review(request, queryset, True)
+
+    @admin.action(description="차단으로 확정", permissions=["view"])
+    def block(self, request: HttpRequest, queryset: QuerySet[ModerationResult]) -> None:
+        self._review(request, queryset, False)

@@ -98,7 +98,8 @@ DO $$
 DECLARE n INT;
 BEGIN
   UPDATE report SET handled_at = now() - INTERVAL '31 days' WHERE id = 3;
-  PERFORM run_nightly_housekeeping();
+  PERFORM run_common_housekeeping();
+  PERFORM run_dating_housekeeping();
   SELECT count(*) INTO n FROM crush_slot_cooldown WHERE available_at <= now();
   IF n <> 0 THEN RAISE EXCEPTION 'FAIL: expired cooldown remains'; END IF;
   SELECT count(*) INTO n FROM crush_slot_cooldown WHERE user_id = '00000000-0000-4000-8000-000000000007';

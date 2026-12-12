@@ -2,14 +2,15 @@
 
 단계 (end = SERVICE_END_AT)
   NORMAL   now < end − 30일
-  NOTICE   end − 30일 ≤ now < end − 7일   앱 배너 + 이메일·푸시 고지 (한 번)
-  LOCKED   end − 7일 ≤ now < end          쓰기 잠금 (탈퇴·차단·신고·로그인·조회는 허용)
-  ENDED    end ≤ now < end + 1일          모든 API 410
+  NOTICE   end − 30일 ≤ now < end − 7일   앱 배너 + 이메일·푸시 고지 (END_NOTICE_DAYS: D-30, D-7, D-1)
+  LOCKED   end − 7일 ≤ now < end          신규 가입·쓰기 잠금 (로그인·조회·안전·공개 줄이기는 허용)
+  ENDED    end ≤ now < end + 1일          모든 API 410, 계정 CLOSED, refresh 토큰 삭제
   PURGE    now ≥ end + 1일                PII 삭제·백업 삭제·purge_record (그 뒤에도 410)
 D+2 수동 정리는 docs/runbook/shutdown.md.
 """
 
 import logging
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from enum import StrEnum
 
@@ -19,7 +20,10 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts import selectors as accounts
+from accounts import services as account_services
 from core.audit import audit
+from core.config import LOCK_DAYS, get_config
+from core.hooks import purge_steps
 from core.models import AuditLog, Job
 from iamsolossafy.pii import PII_MODELS
 from lifecycle.models import PurgeRecord
@@ -37,7 +41,6 @@ class Phase(StrEnum):
 
 
 NOTICE_DAYS = 30
-LOCK_DAYS = 7
 
 
 def phase(now: datetime | None = None, end_at: datetime | None = None) -> Phase:
@@ -64,7 +67,21 @@ def banner(p: Phase) -> str | None:
 
 
 def _record(step: str, ok: bool, note: str) -> None:
-    PurgeRecord.objects.create(step=step, executed_by="SYSTEM", result="OK" if ok else "FAILED", note=note[:300])
+    attempt = PurgeRecord.objects.filter(step=step).count() + 1
+    PurgeRecord.objects.create(
+        step=step, executed_by="SYSTEM", result="OK" if ok else "FAILED", note=note[:300], attempt=attempt
+    )
+
+
+def _run_step(step: str, fn: Callable[[], int]) -> None:
+    """파일 저장소 파기 단계. OK가 남을 때까지 매일 다시 시도한다."""
+    if PurgeRecord.objects.filter(step=step, result="OK").exists():
+        return
+    try:
+        _record(step, True, f"객체 {fn()}개 삭제")
+    except Exception as exc:  # 설정 없음·네트워크
+        logger.warning("purge step %s failed: %s", step, type(exc).__name__)
+        _record(step, False, f"{type(exc).__name__}: {exc}")
 
 
 class LifecycleService:
@@ -74,20 +91,30 @@ class LifecycleService:
     def run_daily(now: datetime | None = None) -> Phase:
         p = phase(now)
         if p in (Phase.NOTICE, Phase.LOCKED):
-            LifecycleService.send_notice()
+            LifecycleService.send_notice(now)
+        elif p == Phase.ENDED:
+            account_services.close_all()
         elif p == Phase.PURGE:
             LifecycleService.purge()
         return p
 
     @staticmethod
-    def send_notice() -> int:
-        """종료 고지 메일·푸시를 모든 사용자에게 한 번만 보낸다 (audit_log로 중복 방지)."""
-        if AuditLog.objects.filter(action="LIFECYCLE_NOTICE").exists():
+    def send_notice(now: datetime | None = None) -> int:
+        """종료 고지 메일·푸시. 시점(END_NOTICE_DAYS)마다 한 번씩 보낸다 (audit_log로 중복 방지).
+
+        늦게 켜졌으면 지난 고지를 몰아 보내지 않고 가장 가까운 시점 하나만 보낸다.
+        """
+        left = settings.SERVICE_END_AT - (now or timezone.now())
+        due = [int(d) for d in get_config("END_NOTICE_DAYS") if left <= timedelta(days=int(d))]
+        if not due:
+            return 0
+        key = f"{settings.SERVICE_END_AT:%Y-%m-%d}/D-{min(due)}"
+        if AuditLog.objects.filter(action="LIFECYCLE_NOTICE", target_id=key).exists():
             return 0
         end = timezone.localtime(settings.SERVICE_END_AT).strftime("%Y-%m-%d %H:%M")
         users = accounts.active_user_emails()
         with transaction.atomic():
-            audit(None, "LIFECYCLE_NOTICE", "service", end)
+            audit(None, "LIFECYCLE_NOTICE", "service", key)
             NotificationService.notify_all([uid for uid, _ in users], "SERVICE_ENDING")
         for _, email in users:
             NotificationService.email(email, "service_ending", {"end_at": end})
@@ -100,7 +127,7 @@ class LifecycleService:
         if not PurgeRecord.objects.filter(step="DB_PII", result="OK").exists():
             with transaction.atomic(), connection.cursor() as cursor:
                 # app_user 삭제 → DB의 ON DELETE CASCADE / SET NULL(+신고 원문 트리거)로 PII_MODELS 정리 (ADR-013)
-                for table in ("app_user", "member_identity", "otp_code", "withdrawn_email"):
+                for table in ("app_user", "member_identity", "otp_code", "withdrawn_email", "moderation_result"):
                     cursor.execute(f"DELETE FROM {table}")  # noqa: S608 (고정 테이블 이름)
                     counts[table] = cursor.rowcount
                 cursor.execute(
@@ -116,13 +143,8 @@ class LifecycleService:
                     "삭제 " + ", ".join(f"{k}={v}" for k, v in counts.items()) + f"; 남은 PII 행 {sum(left.values())}",
                 )
             _record("FCM", True, "device_token 행 0 (FCM 프로젝트 삭제는 D+2 수동)")
-        if not PurgeRecord.objects.filter(step="R2_BACKUP", result="OK").exists():
-            try:
-                n = delete_backups()
-                _record("R2_BACKUP", True, f"백업 객체 {n}개 삭제")
-            except Exception as exc:  # 설정 없음·네트워크
-                logger.warning("R2 backup purge failed: %s", type(exc).__name__)
-                _record("R2_BACKUP", False, f"{type(exc).__name__}: {exc}"[:300])
+        for step, fn in {**purge_steps(), "R2_BACKUP": delete_backups}.items():
+            _run_step(step, fn)
         return counts
 
     @staticmethod

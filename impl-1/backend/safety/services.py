@@ -1,18 +1,23 @@
-import re
-import unicodedata
+import hashlib
+import hmac
+import logging
 from datetime import timedelta
 from uuid import UUID
 
+from django.conf import settings
 from django.db import transaction
+from django.db.models import Max
 from django.utils import timezone
 
 from accounts import selectors as accounts
 from accounts import services as account_services
 from core import content
 from core.audit import audit
+from core.config import get_config
 from core.errors import ApiError, Conflict, NotFound
 from core.hooks import emit
 from notifications.services import NotificationService
+from safety import moderation
 from safety.models import (
     AUTO_BLOCK_TYPES,
     REASON_SEVERITY,
@@ -28,6 +33,8 @@ from safety.models import (
     Report,
     Sanction,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class SafetyService:
@@ -63,23 +70,117 @@ def resolve_user(viewer_id: UUID, target_id: str) -> content.ContentRef | None:
 
 # ---------------------------------------------------------------- T-18 신고·금칙어·제재
 
-_SEPARATORS = re.compile(r"[\s\W_]+", re.UNICODE)
-
-
-def normalize_text(text: str) -> str:
-    """금칙어 비교용: NFKC(전각·호환 문자 통일) → 소문자 → 공백·기호 제거. '비 속-어'도 '비속어'로 본다."""
-    return _SEPARATORS.sub("", unicodedata.normalize("NFKC", text).lower())
-
 
 def check_text(text: str) -> None:
-    """금칙어가 부분 일치하면 422 TEXT_REJECTED. 어떤 단어인지는 알려 주지 않는다 (우회 방지)."""
-    norm = normalize_text(text)
-    if not norm:
-        return
-    for word in BannedWord.objects.values_list("word", flat=True):
-        w = normalize_text(word)
-        if w and w in norm:
-            raise ApiError("TEXT_REJECTED", "사용할 수 없는 표현이 들어 있습니다", status=422)
+    """닉네임처럼 짧은 이름용. 금칙어·욕설이면 422 TEXT_REJECTED. 어떤 단어인지는 알려 주지 않는다 (우회 방지)."""
+    banned = list(BannedWord.objects.values_list("word", "severity"))
+    if any(moderation.contains(text, word) for word, _ in banned) or moderation.evaluate(text).decision != "ALLOW":
+        raise ApiError("TEXT_REJECTED", "사용할 수 없는 표현이 들어 있습니다", status=422)
+
+
+def _text_key(text: str) -> str:
+    """같은 글인지 비교하는 값. 비밀 키가 있어야 만들 수 있어 원문을 되짚을 수 없다."""
+    return hmac.new(settings.SECRET_KEY.encode(), text.strip().encode(), hashlib.sha256).hexdigest()
+
+
+class ModerationService:
+    @staticmethod
+    def check(content_type: str, content_id: str, version: int | None, text: str) -> ModerationResult:
+        """검증하고 결과를 기록한다. 같은 버전·같은 글이면 기존 결과를 그대로 돌려준다.
+
+        version이 None이면(버전이 없는 콘텐츠) 글이 바뀔 때마다 다음 번호를 매긴다.
+        """
+        key = _text_key(text)
+        rows = ModerationResult.objects.filter(content_type=content_type, content_id=content_id)
+        if version is None:
+            same = rows.filter(labels__text_key=key).order_by("-content_version").first()
+            # 운영자가 확정한 결과는 유지하고, 아니면 금칙어가 바뀌었을 수 있으니 다시 본다
+            if same is not None and same.final_decision:
+                return same
+            latest = rows.aggregate(v=Max("content_version"))["v"] or 0
+            version = same.content_version if same else latest + 1
+        else:
+            current = rows.filter(content_version=version).first()
+            if current is not None and current.final_decision and current.labels.get("text_key") == key:
+                return current
+
+        classifier = moderation.get_classifier()
+        scores: dict[str, float] = {}
+        failed = False
+        if classifier is not None:
+            try:
+                scores = classifier.predict(text)
+            except Exception as exc:
+                logger.warning("toxicity classifier failed: %s", type(exc).__name__)
+                failed = True
+        verdict = moderation.evaluate(
+            text,
+            BannedWord.objects.values_list("word", "severity"),
+            scores,
+            get_config("MODERATION_THRESHOLDS", {}),
+        )
+        if failed:  # 모델이 켜져 있는데 못 쓰면 통과시키지 않고 사람이 본다
+            verdict.rule_hits.append({"code": "MODEL_ERROR", "decision": "REVIEW", "count": 1})
+            verdict.decision = moderation.stricter(verdict.decision, "REVIEW")
+        result, _ = ModerationResult.objects.update_or_create(
+            content_type=content_type,
+            content_id=content_id,
+            content_version=version,
+            defaults={
+                "rule_hits": verdict.rule_hits,
+                "labels": {"text_key": key, "scores": scores},
+                "model_name": classifier.name if classifier else None,
+                "model_version": classifier.version if classifier else None,
+                "decision": verdict.decision,
+                "reason_codes": verdict.reason_codes,
+                "final_decision": None,
+                "reviewed_by": None,
+                "reviewed_at": None,
+                "created_at": timezone.now(),
+            },
+        )
+        return result
+
+    @staticmethod
+    def enforce(content_type: str, content_id: str, version: int | None, text: str, can_hold: bool = False) -> str:
+        """core.hooks.moderate의 구현. ALLOW(또는 보류 REVIEW)면 결정을 돌려주고, 아니면 422."""
+        result = ModerationService.check(content_type, content_id, version, text)
+        decision = result.final_decision or result.decision
+        if decision == "ALLOW" or (decision == "REVIEW" and can_hold):
+            return decision
+        if decision == "BLOCK":
+            raise ApiError(
+                "MODERATION_BLOCKED",
+                "등록할 수 없는 표현이 있어요. 잘못된 판단이라면 이의를 제기할 수 있어요",
+                status=422,
+                moderation_id=result.id,
+                reason_codes=result.reason_codes,
+            )
+        raise ApiError(
+            "MODERATION_SUGGEST_EDIT", "표현을 고친 뒤 다시 저장해 주세요", status=422, reason_codes=result.reason_codes
+        )
+
+    @staticmethod
+    def require_allowed(content_type: str, content_id: str, version: int) -> None:
+        """공개 직전 확인: 이 버전이 검증을 통과하지 않았으면 409 MODERATION_REQUIRED."""
+        row = ModerationResult.objects.filter(
+            content_type=content_type, content_id=content_id, content_version=version
+        ).first()
+        if row is None or (row.final_decision or row.decision) != "ALLOW":
+            raise Conflict("MODERATION_REQUIRED", "검증을 통과한 글만 공개할 수 있어요")
+
+    @staticmethod
+    def review(result_id: int, allow: bool, staff_id: UUID | None) -> None:
+        with transaction.atomic():
+            ModerationResult.objects.filter(id=result_id).update(
+                final_decision="ALLOW" if allow else "BLOCK", reviewed_by=staff_id, reviewed_at=timezone.now()
+            )
+            audit(staff_id, "REVIEW_MODERATION", "moderation_result", result_id)
+
+    @staticmethod
+    def on_withdraw(user_id: UUID) -> None:
+        """프로필 검증 결과는 content_id가 사용자 id라서 탈퇴할 때 함께 지운다."""
+        ModerationResult.objects.filter(content_type="PROFILE_BIO", content_id=str(user_id)).delete()
 
 
 class SanctionService:

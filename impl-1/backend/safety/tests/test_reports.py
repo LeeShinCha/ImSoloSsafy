@@ -4,14 +4,10 @@ from accounts.models import AppUser, WithdrawnEmail
 from accounts.services import email_hash
 from core.models import AuditLog
 from safety.models import BannedWord, Block, Report
-from safety.services import ReportService, normalize_text
+from safety.services import ReportService
 from tests_support.factories import client_for, make_member
 
 pytestmark = pytest.mark.django_db
-
-
-def test_normalize() -> None:
-    assert normalize_text("비 속-어 Ｓ") == "비속어s"
 
 
 def test_report_auto_blocks() -> None:

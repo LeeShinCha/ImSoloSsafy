@@ -7,7 +7,7 @@ from django.utils import timezone
 from accounts import selectors as accounts
 from core.content import ContentRef
 from core.errors import ApiError, Conflict
-from core.hooks import check_text, emit
+from core.hooks import check_text, emit, moderate
 from profiles.models import Interest, Profile, ProfileInterest
 
 MAX_INTERESTS = 10
@@ -30,8 +30,6 @@ class ProfileService:
         if not 2 <= len(nickname) <= 20:
             raise ApiError("VALIDATION_ERROR", "닉네임은 2~20자여야 합니다", status=422)
         check_text(nickname)
-        if intro is not None:
-            check_text(intro)
         campuses = sorted({c.strip().upper() for c in data.match_campuses if c.strip()})
         unknown = set(campuses) - accounts.known_campuses()
         if unknown:
@@ -41,6 +39,11 @@ class ProfileService:
             raise ApiError("VALIDATION_ERROR", f"관심사는 {MAX_INTERESTS}개까지 고를 수 있습니다", status=422)
         if Interest.objects.filter(id__in=interest_ids).count() != len(interest_ids):
             raise ApiError("VALIDATION_ERROR", "없는 관심사가 있습니다", status=422)
+        if (
+            intro is not None
+            and intro != Profile.objects.filter(user_id=user_id).values_list("intro", flat=True).first()
+        ):
+            moderate("PROFILE_BIO", str(user_id), intro)
 
         try:
             with transaction.atomic():
@@ -74,6 +77,11 @@ def resolve_profile(viewer_id: UUID, target_id: str) -> ContentRef | None:
     except ValueError:
         return None
     return ContentRef(profile.user_id, profile.intro) if profile else None
+
+
+def resolve_bio(viewer_id: UUID, target_id: str) -> ContentRef | None:
+    """검증 결과의 주인 찾기: content_id가 사용자 id다. 첫 저장이 거절돼 프로필이 없어도 이의를 제기할 수 있다."""
+    return ContentRef(viewer_id, None) if target_id == str(viewer_id) else None
 
 
 def set_profile_hidden(target_id: str, hidden: bool) -> None:

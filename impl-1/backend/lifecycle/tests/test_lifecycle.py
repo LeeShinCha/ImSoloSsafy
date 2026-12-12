@@ -83,3 +83,103 @@ def test_purge_twice_is_safe(settings: Any) -> None:
     assert PurgeRecord.objects.get(step="DB_PII").result == "OK"
     assert PurgeRecord.objects.filter(step="R2_BACKUP", result="FAILED").exists()  # 로컬엔 R2 설정 없음
     assert PurgeRecord.objects.count() >= first
+
+
+def test_notice_is_sent_once_per_configured_day(settings: Any) -> None:
+    make_member()
+    for days in (40, 20, 19, 5, 4, 0.5, 0.4):
+        _at(settings, 10)  # 종료일은 그대로 두고 오늘만 움직인다
+        end = settings.SERVICE_END_AT.replace(hour=12, minute=0, second=0, microsecond=0)
+        settings.SERVICE_END_AT = end
+        LifecycleService.send_notice(end - timedelta(days=days))
+    assert AuditLog.objects.filter(action="LIFECYCLE_NOTICE").count() == 3  # D-30, D-7, D-1
+
+
+def test_signup_closed_but_login_open_in_lock(settings: Any) -> None:
+    from accounts.services import AuthService, OtpCode, email_hash
+    from core.config import signups_locked
+    from core.errors import ApiError
+
+    _at(settings, 3)
+    assert signups_locked()
+    from accounts.services import _code_hash
+
+    for address, expected in (("new@ssafy.example", "SIGNUP_CLOSED"), (make_member().email, None)):
+        h = email_hash(address)
+        OtpCode.objects.create(
+            email_hash=h, code_hash=_code_hash(h, "123456"), expires_at=timezone.now() + timedelta(minutes=5)
+        )
+        code = None
+        try:
+            AuthService.verify_otp(address, "123456")
+        except ApiError as exc:
+            code = exc.code
+        assert code == expected
+
+
+def test_lock_allows_shrinking_only(settings: Any) -> None:
+    _at(settings, 3)
+    c = client_for(make_member())
+    other = make_member(campus="GUMI")
+    r = c.post("/api/v1/reactions", {"target_id": str(other.id), "kind": "LIKE"}, content_type="application/json")
+    assert r.status_code == 423
+    assert c.delete("/api/v1/me/consents/PUSH").status_code == 200
+    assert c.post("/api/v1/intros/1/hide").status_code == 404  # 잠금이 아니라 아직 없는 API
+
+
+def test_end_closes_accounts_and_tokens(settings: Any) -> None:
+    from accounts.models import RefreshToken
+    from accounts.services import issue_pair
+
+    user = make_member()
+    issue_pair(user)
+    _at(settings, -0.5)
+    LifecycleService.run_daily()
+    user.refresh_from_db()
+    assert user.status == "CLOSED" and not RefreshToken.objects.exists()
+
+
+def test_purge_runs_registered_steps_and_retries(settings: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from core import hooks
+
+    results = iter([RuntimeError("down"), 7])
+
+    def photos() -> int:
+        r = next(results)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    monkeypatch.setattr(hooks, "_purge_steps", {"PHOTOS": photos})
+    for _ in range(3):
+        LifecycleService.purge()
+    rows = PurgeRecord.objects.filter(step="PHOTOS").order_by("id").values_list("result", "attempt")
+    assert list(rows) == [("FAILED", 1), ("OK", 2)]
+
+
+def test_housekeeping_clears_old_report_evidence_and_notifications() -> None:
+    from lifecycle.jobs import housekeeping
+    from safety.models import Report
+
+    a, b = make_member(), make_member(campus="GUMI")
+    old = timezone.now() - timedelta(days=31)
+    closed = Report.objects.create(
+        reporter=a,
+        target_user=b,
+        target_type="USER",
+        target_id=str(b.id),
+        reason="ABUSE",
+        detail="원문",
+        evidence="사본",
+        status="DISMISSED",
+        handled_at=old,
+    )
+    opened = Report.objects.create(
+        reporter=b, target_user=a, target_type="USER", target_id=str(a.id), reason="ABUSE", evidence="사본"
+    )
+    Notification.objects.create(user=a, kind="MATCHED", created_at=old)
+    housekeeping({})
+    closed.refresh_from_db()
+    opened.refresh_from_db()
+    assert (closed.detail, closed.evidence) == (None, None) and opened.evidence == "사본"
+    assert not Notification.objects.exists()

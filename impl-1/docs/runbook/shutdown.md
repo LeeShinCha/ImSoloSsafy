@@ -4,9 +4,9 @@
 
 | 시점 | 자동으로 일어나는 일 | 확인 |
 |---|---|---|
-| D-30 | 앱 배너(`GET /api/v1/service-status`), 전체 이메일·푸시 고지 1회 | audit_log `LIFECYCLE_NOTICE` 1건 |
-| D-7 | 쓰기 잠금 423 `WRITE_LOCKED`. 허용: 로그인·탈퇴·차단·신고·조회·기기 해제 | 앱에서 좋아요가 막히는지 |
-| D-Day | 모든 API 410 `SERVICE_ENDED` (health, service-status 제외) | |
+| D-30 | 앱 배너(`GET /api/v1/service-status`), 전체 이메일·푸시 고지 (`END_NOTICE_DAYS`: D-30, D-7, D-1에 한 번씩) | audit_log `LIFECYCLE_NOTICE` 시점별 1건 |
+| D-7 | 신규 가입 423 `SIGNUP_CLOSED`, 쓰기 423 `WRITE_LOCKED`. 허용: 로그인·조회·차단·신고·이의 제기·모든 DELETE·공개 줄이기(매칭 끄기·숨기기·공개 철회) | 앱에서 좋아요가 막히는지 |
+| D-Day | 모든 API 410 `SERVICE_ENDED` (health, service-status 제외). 다음 `LIFECYCLE_DAILY`가 계정을 CLOSED로 바꾸고 refresh 토큰 삭제 | `refresh_token` 0행 |
 | D+1 | `LIFECYCLE_DAILY`가 파기: app_user·명단·OTP·탈퇴 해시·작업 큐 삭제, 신고 원문 비움, R2 백업 객체 삭제 | `purge_record`: DB_PII OK, FCM OK, R2_BACKUP OK |
 
 - cron: `infra/railway/cron-lifecycle.toml` (매일 00:05 KST)이 `LIFECYCLE_DAILY`를 넣는다.

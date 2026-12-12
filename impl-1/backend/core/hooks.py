@@ -22,6 +22,41 @@ def check_text(text: str) -> None:
         fn(text)
 
 
+# 콘텐츠 사전 검증 (C-06). safety가 등록한다.
+# (콘텐츠 종류, id, 버전, 문구, 보류 가능 여부) → 결정(ALLOW 또는 REVIEW). 거절이면 ApiError
+Moderator = Callable[[str, str, "int | None", str, bool], str]
+_moderators: list[Moderator] = []
+
+
+def register_moderator(fn: Moderator) -> None:
+    if fn not in _moderators:
+        _moderators.append(fn)
+
+
+def moderate(content_type: str, content_id: str, text: str, version: int | None = None, can_hold: bool = False) -> str:
+    """공개 전에 부른다. 저장하는 트랜잭션 밖에서 불러야 거절돼도 결과가 남아 이의를 제기할 수 있다.
+
+    can_hold: 운영자 확인이 끝날 때까지 비공개로 둘 수 있으면 True. False면 REVIEW도 수정 권고로 거절한다.
+    """
+    decision = "ALLOW"
+    for fn in _moderators:
+        decision = fn(content_type, content_id, version, text, can_hold)
+    return decision
+
+
+# 종료 후 파기 단계 (C-08). DB 밖에 파일을 둔 모듈이 등록한다. 지운 개수를 돌려주고, 실패하면 예외를 던진다.
+PurgeStep = Callable[[], int]
+_purge_steps: dict[str, PurgeStep] = {}
+
+
+def register_purge_step(step: str, fn: PurgeStep) -> None:
+    _purge_steps[step] = fn
+
+
+def purge_steps() -> dict[str, PurgeStep]:
+    return dict(_purge_steps)
+
+
 # 로그인한 사용자의 요청마다 부른다. accounts가 safety를 import하지 않고 제재를 확인하려고 쓴다 (C-03).
 AccessGuard = Callable[[UUID, str, str], None]  # (user_id, HTTP 메서드, 경로), 막으려면 ApiError
 _access_guards: list[AccessGuard] = []

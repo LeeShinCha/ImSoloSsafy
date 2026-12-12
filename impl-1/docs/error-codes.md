@@ -18,6 +18,10 @@
 | CONTENT_NOT_FOUND | 404 | 없거나 볼 수 없는 콘텐츠 (신고 대상 포함) | C-04 |
 | APPEAL_SUBJECT_NOT_FOUND | 404 | 이의 제기 대상이 없거나 본인 건이 아님 | C-05 |
 | APPEAL_DUPLICATE | 409 | 같은 건에 이미 이의를 제기함 | C-05 |
+| MODERATION_SUGGEST_EDIT | 422 | 표현 수정 권고 (`reason_codes[]`: ABUSE·THREAT·HATE·SEXUAL·SELF_HARM_RISK·BANNED_WORD·CONTACT_INFO·REPETITION) | C-06 |
+| MODERATION_BLOCKED | 422 | 등록 제한 (`moderation_id`, `reason_codes[]`, 이의 제기 가능) | C-06 |
+| MODERATION_REQUIRED | 409 | 검증을 통과하지 않은 버전을 공개하려 함 | C-06 |
+| SIGNUP_CLOSED | 423 | 종료 D-7 이후 신규 가입 시도 (기존 회원 로그인은 가능) | C-08 |
 | SANCTIONED | 403 | 해당 기능 제재 중 (`scope`, `until` 포함, 무기한이면 until=null) | C-03 |
 | EMAIL_DOMAIN_NOT_ALLOWED | (202) | 허용 도메인 아님. 내부 기록용이며 외부 응답은 일반 OTP 요청과 같다 | C-01 |
 | ACCOUNT_SUSPENDED | 403 | 계정 상태가 ACTIVE가 아님 (관리자가 직접 막음). 기간제 정지는 SANCTIONED | T-06, C-03 |

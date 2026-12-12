@@ -5,6 +5,7 @@ text_checker를 등록하고, profiles는 check_text()만 부른다. 등록이 �
 """
 
 from collections.abc import Callable
+from uuid import UUID
 
 TextChecker = Callable[[str], None]  # 문제가 있으면 core.errors.ApiError를 던진다
 
@@ -21,6 +22,21 @@ def check_text(text: str) -> None:
         fn(text)
 
 
+# 로그인한 사용자의 요청마다 부른다. accounts가 safety를 import하지 않고 제재를 확인하려고 쓴다 (C-03).
+AccessGuard = Callable[[UUID, str, str], None]  # (user_id, HTTP 메서드, 경로), 막으려면 ApiError
+_access_guards: list[AccessGuard] = []
+
+
+def register_access_guard(fn: AccessGuard) -> None:
+    if fn not in _access_guards:
+        _access_guards.append(fn)
+
+
+def check_access(user_id: UUID, method: str, path: str) -> None:
+    for fn in _access_guards:
+        fn(user_id, method, path)
+
+
 # ---------------------------------------------------------------- 이벤트 훅
 # 차단·탈퇴처럼 여러 모듈의 데이터를 같은 트랜잭션에서 정리해야 할 때 쓴다.
 # 받는 모듈이 AppConfig.ready()에서 on()으로 등록하고, 일으키는 모듈은 emit()만 부른다.
@@ -31,6 +47,7 @@ def check_text(text: str) -> None:
 #   USER_WITHDRAWING(user_id: UUID)                    T-07 (app_user 삭제 직전)
 #   RECOMPUTE_NEEDED(user_id: UUID)                    T-10~T-12 프로필·테스트·이상형 변경 → matching이 재계산 요청
 #   PARTICIPATED(kind: str, first_today: bool)         T-11 테스트·오늘의 질문 제출 → stats가 참여 인원 증가
+#   CONSENT_WITHDRAWN(user_id: UUID, kind: str)         C-02 동의 철회 → 그 동의로 저장한 데이터를 바로 정리
 #   MUTUAL_CRUSH(user_x: UUID, user_y: UUID)           T-17 서로 짝사랑 → matching이 match_pair(CRUSH) 생성·알림
 
 from typing import Any  # noqa: E402

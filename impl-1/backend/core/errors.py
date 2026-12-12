@@ -15,10 +15,12 @@ class ApiError(Exception):
 
     status: int = 400
 
-    def __init__(self, code: str, message: str, status: int | None = None) -> None:
+    def __init__(self, code: str, message: str, status: int | None = None, **extra: Any) -> None:
+        """extra는 응답에 그대로 붙는다 (예: kind, scope, missing). 개인정보를 넣지 않는다."""
         super().__init__(message)
         self.code = code
         self.message = message
+        self.extra = extra
         if status is not None:
             self.status = status
 
@@ -31,14 +33,14 @@ class Conflict(ApiError):
     status = 409
 
 
-def _body(code: str, message: str) -> dict[str, Any]:
-    return {"code": code, "message": message}
+def _body(code: str, message: str, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {"code": code, "message": message, **(extra or {})}
 
 
 def install_error_handlers(api: NinjaAPI) -> None:
     @api.exception_handler(ApiError)
     def _api_error(request: HttpRequest, exc: ApiError) -> HttpResponse:
-        return api.create_response(request, _body(exc.code, exc.message), status=exc.status)
+        return api.create_response(request, _body(exc.code, exc.message, exc.extra), status=exc.status)
 
     @api.exception_handler(ValidationError)
     def _validation(request: HttpRequest, exc: ValidationError) -> HttpResponse:

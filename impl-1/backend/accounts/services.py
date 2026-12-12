@@ -13,10 +13,19 @@ from django.conf import settings
 from django.db import connection, transaction
 from django.utils import timezone
 
-from accounts.models import CAMPUSES, SIGNUP_CONSENTS, AppUser, Consent, MemberIdentity, OtpCode, WithdrawnEmail
+from accounts.models import (
+    CAMPUSES,
+    CONSENT_KINDS,
+    SIGNUP_CONSENTS,
+    AppUser,
+    Consent,
+    MemberIdentity,
+    OtpCode,
+    WithdrawnEmail,
+)
 from accounts.tokens import TokenPair, issue_pair, revoke_family, rotate
 from core.config import get_config
-from core.errors import ApiError
+from core.errors import ApiError, Conflict
 from core.hooks import emit
 from notifications.services import NotificationService
 
@@ -163,7 +172,7 @@ class AuthService:
     def _create_user(address: str, signup: SignupInput, now: datetime) -> AppUser:
         if not (signup.terms_agreed and signup.privacy_agreed and signup.community_policy_agreed):
             raise ApiError(
-                "CONSENT_REQUIRED", "이용약관·개인정보 처리방침·커뮤니티 정책에 모두 동의해야 합니다", status=400
+                "CONSENT_REQUIRED", "이용약관·개인정보 처리방침·커뮤니티 정책에 모두 동의해야 합니다", status=403
             )
         if signup.gender not in AppUser.Gender.values:
             raise ApiError("VALIDATION_ERROR", "성별 값이 올바르지 않습니다", status=422)
@@ -206,6 +215,75 @@ class AuthService:
     @staticmethod
     def withdraw(user_id: UUID) -> None:
         withdraw(user_id)
+
+
+# ---------------------------------------------------------------- C-02 동의
+
+
+def is_adult(birth_year: int, now: datetime | None = None) -> bool:
+    """연 나이(올해 - 출생 연도) ADULT_MIN_KOREAN_AGE_YEAR 이상. 올해는 한국 시각 기준 (DB dating_eligible과 같음)."""
+    year = timezone.localtime(now).year
+    return year - birth_year >= int(get_config("ADULT_MIN_KOREAN_AGE_YEAR"))
+
+
+class ConsentService:
+    @staticmethod
+    def list(user_id: UUID) -> list[dict[str, object]]:
+        """모든 동의 항목의 현재 상태. 예전 버전에 동의했으면 needs_renewal=True."""
+        active = {c.kind: c for c in Consent.objects.filter(user_id=user_id, withdrawn_at__isnull=True)}
+        out: list[dict[str, object]] = []
+        for kind in CONSENT_KINDS:
+            c = active.get(kind)
+            out.append(
+                {
+                    "kind": kind,
+                    "required": kind in SIGNUP_CONSENTS,
+                    "agreed": c is not None,
+                    "version": c.version if c else None,
+                    "agreed_at": c.agreed_at if c else None,
+                    "current_version": CONSENT_VERSION,
+                    "needs_renewal": c is not None and c.version != CONSENT_VERSION,
+                }
+            )
+        return out
+
+    @staticmethod
+    def agree(user_id: UUID, kind: str) -> None:
+        """동의. 같은 버전에 이미 동의했으면 그대로 두고, 예전 버전이면 닫고 새 행을 만든다 (이력 보존)."""
+        if kind not in CONSENT_KINDS:
+            raise ApiError("VALIDATION_ERROR", "동의 종류가 올바르지 않습니다", status=422)
+        now = timezone.now()
+        with transaction.atomic():
+            user = AppUser.objects.select_for_update().get(id=user_id)
+            if kind == "DATING_ADULT" and not is_adult(user.birth_year, now):
+                raise ApiError("ADULT_ONLY", "연애 매칭은 성인만 이용할 수 있어요", status=403)
+            active = Consent.objects.filter(user_id=user_id, kind=kind, withdrawn_at__isnull=True)
+            if active.filter(version=CONSENT_VERSION).exists():
+                return
+            active.update(withdrawn_at=now)
+            Consent.objects.create(user_id=user_id, kind=kind, version=CONSENT_VERSION, agreed_at=now)
+
+    @staticmethod
+    def withdraw(user_id: UUID, kind: str) -> None:
+        """철회. 그 동의로 저장한 데이터는 CONSENT_WITHDRAWN을 받는 모듈이 같은 트랜잭션에서 정리한다."""
+        if kind not in CONSENT_KINDS:
+            raise ApiError("VALIDATION_ERROR", "동의 종류가 올바르지 않습니다", status=422)
+        if kind in SIGNUP_CONSENTS:
+            raise Conflict(
+                "CONSENT_NOT_WITHDRAWABLE", "필수 동의는 철회할 수 없어요. 탈퇴하면 모든 정보가 삭제돼요", kind=kind
+            )
+        with transaction.atomic():
+            AppUser.objects.select_for_update().get(id=user_id)
+            n = Consent.objects.filter(user_id=user_id, kind=kind, withdrawn_at__isnull=True).update(
+                withdrawn_at=timezone.now()
+            )
+            if n:
+                emit("CONSENT_WITHDRAWN", user_id, kind)
+
+    @staticmethod
+    def require(user_id: UUID, kind: str) -> None:
+        if not Consent.objects.filter(user_id=user_id, kind=kind, withdrawn_at__isnull=True).exists():
+            raise ApiError("CONSENT_REQUIRED", "이 기능을 쓰려면 먼저 동의가 필요해요", status=403, kind=kind)
 
 
 # ---------------------------------------------------------------- T-07 탈퇴

@@ -12,9 +12,12 @@
 | INTERNAL_ERROR | 500 | 예상하지 못한 서버 오류 (내용은 로그에만) | T-02 |
 | OTP_INVALID | 400 | 코드 불일치·만료·5회 오입력·이미 사용 | T-06 |
 | SIGNUP_REQUIRED | 409 | 첫 로그인: 같은 코드로 signup(실명·캠퍼스·반·기수·성별·출생연도·필수 동의 3종)을 붙여 다시 요청 | T-06, C-01 |
-| CONSENT_REQUIRED | 400 | 가입 시 이용약관·개인정보 처리방침·커뮤니티 정책 미동의 | T-06, C-01 |
+| CONSENT_REQUIRED | 403 | 필요한 동의 없음. 기능별 동의는 `kind` 포함, 가입 시에는 필수 3종 미동의 | T-06, C-02 |
+| CONSENT_NOT_WITHDRAWABLE | 409 | 필수 동의 철회 시도 (`kind` 포함, 탈퇴로만 가능) | C-02 |
+| ADULT_ONLY | 403 | 연 나이 19세 미만이 연애 매칭 동의(DATING_ADULT) 시도 | C-02 |
+| SANCTIONED | 403 | 해당 기능 제재 중 (`scope`, `until` 포함, 무기한이면 until=null) | C-03 |
 | EMAIL_DOMAIN_NOT_ALLOWED | (202) | 허용 도메인 아님. 내부 기록용이며 외부 응답은 일반 OTP 요청과 같다 | C-01 |
-| ACCOUNT_SUSPENDED | 403 | 정지된 계정 (로그인·모든 API, T-18 제재) | T-06 |
+| ACCOUNT_SUSPENDED | 403 | 계정 상태가 ACTIVE가 아님 (관리자가 직접 막음). 기간제 정지는 SANCTIONED | T-06, C-03 |
 | TOKEN_INVALID | 401 | Refresh 토큰 없음·만료·재사용(재사용이면 그 사용자 토큰 전부 폐기) | T-06 |
 | PROFILE_NOT_FOUND | 404 | 프로필을 아직 만들지 않음 | T-08 |
 | NICKNAME_TAKEN | 409 | 닉네임 중복 | T-08 |

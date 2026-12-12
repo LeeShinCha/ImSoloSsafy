@@ -12,6 +12,7 @@ ALWAYS_OPEN = re.compile(r"^/api/v1/(health|service-status)$")
 LOCK_EXEMPT = [
     ("POST", re.compile(r"^/api/v1/auth/(otp|verify|refresh|logout)$")),
     ("DELETE", re.compile(r"^/api/v1/me$")),
+    ("DELETE", re.compile(r"^/api/v1/me/consents/[^/]+$")),  # 동의 철회는 언제나 가능
     ("POST", re.compile(r"^/api/v1/blocks$")),
     ("DELETE", re.compile(r"^/api/v1/blocks/[^/]+$")),
     ("POST", re.compile(r"^/api/v1/reports$")),

@@ -120,7 +120,7 @@ def test_consent_is_required(roster: None) -> None:
     response = post(
         "/auth/verify", {"email": EMAIL, "code": last_code(), "signup": {**SIGNUP, "community_policy_agreed": False}}
     )
-    assert response.status_code == 400 and response.json()["code"] == "CONSENT_REQUIRED"
+    assert response.status_code == 403 and response.json()["code"] == "CONSENT_REQUIRED"
     assert not AppUser.objects.exists()
 
 

@@ -1,10 +1,11 @@
+from datetime import datetime
 from typing import Literal
 
 from django.http import HttpRequest
 from ninja import Router, Schema, Status
 from pydantic import Field
 
-from accounts.services import AuthService, SignupInput
+from accounts.services import AuthService, ConsentService, SignupInput
 from accounts.tokens import TokenPair
 
 router = Router(tags=["auth"])
@@ -13,6 +14,10 @@ router = Router(tags=["auth"])
 class ErrorOut(Schema):
     code: str
     message: str
+
+
+class ConsentErrorOut(ErrorOut):
+    kind: str | None = None
 
 
 class OtpIn(Schema):
@@ -92,3 +97,53 @@ def logout(request: HttpRequest, data: RefreshIn) -> Status[None]:
 def withdraw_me(request: HttpRequest) -> Status[None]:
     AuthService.withdraw(request.auth.id)  # type: ignore[attr-defined]
     return Status(204, None)
+
+
+ConsentKind = Literal[
+    "TERMS",
+    "PRIVACY",
+    "COMMUNITY_POLICY",
+    "DATING_ADULT",
+    "SENSITIVE_RELIGION",
+    "PHOTO_PROCESSING",
+    "CASE_AI_PROCESSING",
+    "CASE_PUBLIC",
+    "PUSH",
+]
+
+
+class ConsentIn(Schema):
+    kind: ConsentKind
+
+
+class ConsentOut(Schema):
+    kind: str
+    required: bool
+    agreed: bool
+    version: str | None
+    agreed_at: datetime | None
+    current_version: str
+    needs_renewal: bool
+
+
+@router.get("/me/consents", response=list[ConsentOut], summary="내 동의 상태")
+def list_consents(request: HttpRequest) -> list[dict[str, object]]:
+    return ConsentService.list(request.auth.id)  # type: ignore[attr-defined]
+
+
+@router.post(
+    "/me/consents", response={200: list[ConsentOut], 403: ErrorOut, 422: ErrorOut}, summary="동의 (현재 문서 버전)"
+)
+def agree_consent(request: HttpRequest, data: ConsentIn) -> list[dict[str, object]]:
+    ConsentService.agree(request.auth.id, data.kind)  # type: ignore[attr-defined]
+    return ConsentService.list(request.auth.id)  # type: ignore[attr-defined]
+
+
+@router.delete(
+    "/me/consents/{kind}",
+    response={200: list[ConsentOut], 409: ConsentErrorOut, 422: ErrorOut},
+    summary="동의 철회 (필수 동의는 탈퇴로만)",
+)
+def withdraw_consent(request: HttpRequest, kind: ConsentKind) -> list[dict[str, object]]:
+    ConsentService.withdraw(request.auth.id, kind)  # type: ignore[attr-defined]
+    return ConsentService.list(request.auth.id)  # type: ignore[attr-defined]

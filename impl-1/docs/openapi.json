@@ -192,6 +192,117 @@
         "title": "ConditionsIn",
         "type": "object"
       },
+      "ConsentErrorOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ConsentErrorOut",
+        "type": "object"
+      },
+      "ConsentIn": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "TERMS",
+              "PRIVACY",
+              "COMMUNITY_POLICY",
+              "DATING_ADULT",
+              "SENSITIVE_RELIGION",
+              "PHOTO_PROCESSING",
+              "CASE_AI_PROCESSING",
+              "CASE_PUBLIC",
+              "PUSH"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ConsentIn",
+        "type": "object"
+      },
+      "ConsentOut": {
+        "properties": {
+          "agreed": {
+            "title": "Agreed",
+            "type": "boolean"
+          },
+          "agreed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agreed At"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "needs_renewal": {
+            "title": "Needs Renewal",
+            "type": "boolean"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "kind",
+          "required",
+          "agreed",
+          "version",
+          "agreed_at",
+          "current_version",
+          "needs_renewal"
+        ],
+        "title": "ConsentOut",
+        "type": "object"
+      },
       "CrushIn": {
         "properties": {
           "target_id": {
@@ -2500,6 +2611,168 @@
           }
         ],
         "summary": "탈퇴 (모든 개인정보 즉시 삭제)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/me/consents": {
+      "get": {
+        "operationId": "accounts_api_list_consents",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConsentOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "내 동의 상태",
+        "tags": [
+          "auth"
+        ]
+      },
+      "post": {
+        "operationId": "accounts_api_agree_consent",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConsentOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "동의 (현재 문서 버전)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/me/consents/{kind}": {
+      "delete": {
+        "operationId": "accounts_api_withdraw_consent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "TERMS",
+                "PRIVACY",
+                "COMMUNITY_POLICY",
+                "DATING_ADULT",
+                "SENSITIVE_RELIGION",
+                "PHOTO_PROCESSING",
+                "CASE_AI_PROCESSING",
+                "CASE_PUBLIC",
+                "PUSH"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConsentOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "동의 철회 (필수 동의는 탈퇴로만)",
         "tags": [
           "auth"
         ]

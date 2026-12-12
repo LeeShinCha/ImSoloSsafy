@@ -7,7 +7,9 @@ import pytest
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from assessments.models import Question
 from assessments.services import AssessmentService
+from matching import engine
 from matching.models import (
     MatchCandidate,
     MatchContact,
@@ -16,7 +18,7 @@ from matching.models import (
     RecommendationExposure,
     RecomputeRequest,
 )
-from matching.services import MatchingService, create_match
+from matching.services import MatchingService, _similar_categories, create_match
 from notifications.models import Notification
 from profiles.models import Profile
 from safety.services import SafetyService
@@ -163,8 +165,23 @@ def test_card_shows_public_traits_and_common_points_only() -> None:
     card = client_for(a).get("/api/v1/recommendations").json()["items"][0]
     assert card["traits"] == [{"label": "흡연", "value": "흡연"}, {"label": "음주", "value": "안 마심"}]
     assert card["value_match_rate"] == 80
-    assert card["reasons"] == ["같은 취미: 공통취미", "가치관이 비슷해요"]
+    assert card["reasons"] == ["같은 취미: 공통취미", f"비슷한 가치관: {Question.Category.LIFESTYLE.label}"]
     assert "TATTOO" not in str(card) and "score_ab" not in card and "common_answers" not in card
+
+
+def test_similar_category_needs_three_answers_and_hides_exact_match() -> None:
+    def person(values: dict[int, bool]) -> engine.Person:
+        return engine.Person(id="x", age=25, gender="MALE", values=values)
+
+    categories = {1: "CONFLICT", 2: "CONFLICT", 3: "CONFLICT", 4: "MONEY", 5: "MONEY"}
+    me = person(dict.fromkeys(range(1, 6), True))
+    assert _similar_categories(me, me, categories) == ["CONFLICT"]  # MONEY는 2문항이라 드러나지 않게 뺀다
+    one_off = person({1: True, 2: True, 3: False, 4: True, 5: True})
+    assert _similar_categories(me, one_off, categories) == ["CONFLICT"]  # 하나 달라도 같은 문구
+    assert _similar_categories(me, person({1: True, 2: False, 3: False}), categories) == []
+    assert (
+        _similar_categories(me, person({1: True, 2: True}), categories) == []
+    )  # 상대가 답하지 않은 문항은 세지 않는다
 
 
 def test_exposure_counts_days_and_lowers_rank() -> None:

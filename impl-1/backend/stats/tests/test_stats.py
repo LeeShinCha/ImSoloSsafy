@@ -102,3 +102,15 @@ def test_aggregate_replaces_old_rows() -> None:
     AssessmentStat.objects.create(stat_key="VALUE_Q:1", segment="ALL", payload={"ok": 5}, n=50)
     StatsService.aggregate()
     assert not AssessmentStat.objects.filter(stat_key="VALUE_Q:1").exists()
+
+
+def test_all_value_stats_hide_small_questions() -> None:
+    set_config("STATS_MIN_SAMPLE", 2)
+    _, vq = make_questions(values=2)
+    a, b = make_member(), make_member()
+    AssessmentService.submit_values(a.id, {vq[0].id: True, vq[1].id: True})
+    AssessmentService.submit_values(b.id, {vq[0].id: False})
+    StatsService.aggregate()
+    first, second = client_for(a).get("/api/v1/stats/values").json()
+    assert (first["question_id"], first["ok_rate"], first["total"]) == (vq[0].id, 0.5, 2)
+    assert second["hidden"] is True and second["ok_rate"] is None and second["total"] is None

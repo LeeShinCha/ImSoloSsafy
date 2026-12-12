@@ -1517,6 +1517,53 @@
         "title": "MyProfileOut",
         "type": "object"
       },
+      "MyValuesOut": {
+        "description": "본인만 본다. 활성 문항의 답만 (문항이 바뀌었으면 다시 답해야 한다).",
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/ValueAnswerIn"
+            },
+            "title": "Answers",
+            "type": "array"
+          },
+          "total": {
+            "description": "활성 문항 수",
+            "title": "Total",
+            "type": "integer"
+          },
+          "value_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Type"
+          },
+          "value_type_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Type Label"
+          }
+        },
+        "required": [
+          "answers",
+          "total",
+          "value_type",
+          "value_type_label"
+        ],
+        "title": "MyValuesOut",
+        "type": "object"
+      },
       "NotReadyOut": {
         "properties": {
           "code": {
@@ -2187,6 +2234,18 @@
             ],
             "description": "가치관 카테고리 8개 중 하나. 가치관 외 문항은 null",
             "title": "Category"
+          },
+          "category_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "화면에 보일 카테고리 이름",
+            "title": "Category Label"
           },
           "code": {
             "description": "문항 안정 ID (예: V01). 내용이 바뀌어도 그대로",
@@ -3172,6 +3231,33 @@
           }
         ],
         "summary": "가치관 답 제출",
+        "tags": [
+          "assessments"
+        ]
+      }
+    },
+    "/api/v1/assessments/values/me": {
+      "get": {
+        "operationId": "assessments_api_my_values",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyValuesOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "내 가치관 답 (이어서 하기·수정용, 본인만)",
         "tags": [
           "assessments"
         ]
@@ -5558,6 +5644,37 @@
           }
         ],
         "summary": "오늘 참여 인원 (숫자만)",
+        "tags": [
+          "stats"
+        ]
+      }
+    },
+    "/api/v1/stats/values": {
+      "get": {
+        "operationId": "stats_api_all_value_stats",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ValueStatOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "가치관 문항 전체 통계 (1시간마다 갱신)",
         "tags": [
           "stats"
         ]

@@ -29,6 +29,9 @@ beforeEach(async () => {
     'POST /stats/heartbeat': () => ({ body: { active: null } }),
     'GET /assessments/love-language/me': () => ({ body: [] }),
     'GET /stats/overview': () => ({ body: STATS }),
+    'GET /assessments/values/me': () => ({
+      body: { answers: [], total: 2, value_type: null, value_type_label: null },
+    }),
     'GET /me/consents': () => ({ body: [] }),
   };
   await tokens.clear();
@@ -232,6 +235,8 @@ test('사랑의 언어: 답을 골라야 넘어가고 결과에 공동 대표 �
       { question_id: 2, choice: 0 },
     ],
   });
+  expect(screen()).toContain('다정한 응원단장');
+  expect(screen()).toContain('함께하는 시간, 선물 유형과도 잘 어울려요');
   expect(screen()).toContain('대표 유형이 두 개예요');
   expect(screen()).not.toContain('words');
   expect(screen()).toContain('10명 이상 참여하면');
@@ -377,4 +382,76 @@ test('불러오기에 실패하면 이유와 다시 시도가 보인다', async 
   server['GET /matches'] = () => ({ body: [] });
   await press('다시 시도');
   expect(screen()).toContain('아직 매칭이 없어요');
+});
+
+describe('가치관', () => {
+  const question = (id: number) => ({
+    id,
+    code: `V0${id}`,
+    version: 1,
+    category: 'MONEY',
+    category_label: '금전',
+    body: `상황 ${id}`,
+    options: [],
+  });
+  beforeEach(() => {
+    server['GET /assessments/values/questions'] = () => ({ body: [question(1), question(2)] });
+    server['GET /assessments/values/me'] = () => ({
+      body: {
+        answers: [{ question_id: 1, is_ok: true }],
+        total: 2,
+        value_type: null,
+        value_type_label: null,
+      },
+    });
+    server['POST /assessments/values'] = () => ({
+      body: { value_type: null, value_type_label: null, answered: 2, participants_today: null },
+    });
+  });
+  const checked = (label: string) =>
+    tree.root
+      .findAll(n => n.props.accessibilityLabel === label && typeof n.props.onPress === 'function')
+      .map(n => n.props.accessibilityState.checked);
+
+  test('전에 고른 답이 보이고 바꾼 답만 보낸다', async () => {
+    await open();
+    expect(screen()).toContain('2개 중 1개에 답했어요');
+    await press('이어서 답하기');
+    expect(screen()).toContain('금전');
+    expect(screen()).not.toContain('MONEY');
+    expect(checked('괜찮다')).toContain(true);
+    await press('안 괜찮다'); // 첫 문항을 바꿨다가
+    await press('괜찮다'); // 되돌리면 바뀐 답이 아니다
+    await expect(press('바뀐 답이 없어요')).rejects.toThrow('꺼져 있음');
+    await press('안 괜찮다');
+    await press('1개 저장하기');
+    expect(last('POST', '/assessments/values')?.body).toEqual({
+      answers: [{ question_id: 1, is_ok: false }],
+    });
+    await press('확인');
+    expect(sent.filter(s => s.method === 'POST' && s.path === '/assessments/values')).toHaveLength(1);
+  });
+
+  test('저장하지 않고 나가도 고른 답은 저장된다', async () => {
+    await open();
+    await press('이어서 답하기');
+    await press('안 괜찮다');
+    await press('뒤로');
+    expect(last('POST', '/assessments/values')?.body).toEqual({
+      answers: [{ question_id: 1, is_ok: false }],
+    });
+  });
+
+  test('문항별 통계는 사람이 적으면 숨긴다', async () => {
+    server['GET /stats/values'] = () => ({
+      body: [
+        { question_id: 1, segment: 'ALL', hidden: false, ok_rate: 0.625, total: 16 },
+        { question_id: 2, segment: 'ALL', hidden: true, ok_rate: null, total: null },
+      ],
+    });
+    await open();
+    await press('다른 사람들의 답 보기');
+    expect(screen()).toContain('63%');
+    expect(screen()).toContain('아직 답한 사람이 적어요');
+  });
 });

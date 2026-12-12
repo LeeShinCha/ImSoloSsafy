@@ -40,8 +40,20 @@ def _percent(payload: dict[str, int], names: list[str]) -> dict[str, float]:
     return {name: round(100 * payload.get(name, 0) / total, 1) if total else 0.0 for name in names}
 
 
+def value_stats() -> list[dict[str, object]]:
+    """활성 가치관 문항 전체의 통계 (문항 순서대로)."""
+    ids = assessments.value_question_ids()
+    keys = [f"VALUE_Q:{i}" for i in ids]
+    rows = {r.stat_key: r for r in AssessmentStat.objects.filter(stat_key__in=keys, segment="ALL")}
+    shown = {k: r for k, r in rows.items() if _visible(r.n) is not None}
+    return [_value_out(i, "ALL", shown.get(f"VALUE_Q:{i}")) for i in ids]
+
+
 def value_stat(question_id: int, segment: str) -> dict[str, object]:
-    stat = _stat(f"VALUE_Q:{question_id}", segment)
+    return _value_out(question_id, segment, _stat(f"VALUE_Q:{question_id}", segment))
+
+
+def _value_out(question_id: int, segment: str, stat: AssessmentStat | None) -> dict[str, object]:
     return {
         "question_id": question_id,
         "segment": segment,

@@ -5,7 +5,7 @@ from ninja import Router, Schema
 from pydantic import Field
 
 from assessments import selectors
-from assessments.constants import LOVE_AXES, LOVE_TYPE_LABELS, VALUE_TYPES, love_ratios
+from assessments.constants import LOVE_AXES, LOVE_TYPE_LABELS, VALUE_TYPES, love_ratios, value_type
 from assessments.models import LoveLanguageResult, Question
 from assessments.services import AssessmentService
 from core.errors import ApiError, NotFound
@@ -29,6 +29,7 @@ class QuestionOut(Schema):
     code: str = Field(description="문항 안정 ID (예: V01). 내용이 바뀌어도 그대로")
     version: int
     category: str | None = Field(description="가치관 카테고리 8개 중 하나. 가치관 외 문항은 null")
+    category_label: str | None = Field(None, description="화면에 보일 카테고리 이름")
     body: str
     options: list[OptionOut] = Field(default_factory=list)
 
@@ -76,6 +77,15 @@ class ValuesOut(Schema):
     participants_today: int | None = Field(description="오늘 참여 인원. 10명 미만이면 null")
 
 
+class MyValuesOut(Schema):
+    """본인만 본다. 활성 문항의 답만 (문항이 바뀌었으면 다시 답해야 한다)."""
+
+    answers: list[ValueAnswerIn]
+    total: int = Field(description="활성 문항 수")
+    value_type: str | None
+    value_type_label: str | None
+
+
 class DailyQuestionOut(Schema):
     id: int
     body: str
@@ -121,6 +131,7 @@ def _question(q: Question, *, with_options: bool = True) -> dict[str, object]:
         "code": q.code,
         "version": q.version,
         "category": q.category,
+        "category_label": q.get_category_display() if q.category else None,
         "body": q.body,
         "options": _options(q) if with_options else [],
     }
@@ -174,6 +185,19 @@ def submit_values(request: HttpRequest, data: ValuesIn) -> dict[str, object]:
         "value_type_label": VALUE_TYPES.get(result.value_type or ""),
         "answered": result.answered,
         "participants_today": participants_today("VALUE"),
+    }
+
+
+@router.get("/assessments/values/me", response=MyValuesOut, summary="내 가치관 답 (이어서 하기·수정용, 본인만)")
+def my_values(request: HttpRequest) -> dict[str, object]:
+    answers = selectors.active_value_answers(request.auth.id)  # type: ignore[attr-defined]
+    ids = selectors.value_question_ids()
+    kind = value_type(sum(answers.values()), len(answers))
+    return {
+        "answers": [{"question_id": q, "is_ok": answers[q]} for q in ids if q in answers],
+        "total": len(ids),
+        "value_type": kind,
+        "value_type_label": VALUE_TYPES.get(kind or ""),
     }
 
 

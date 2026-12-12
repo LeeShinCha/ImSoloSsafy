@@ -76,6 +76,11 @@ def participation(request: HttpRequest) -> dict[str, object]:
     }
 
 
+@router.get("/stats/values", response=list[ValueStatOut], summary="가치관 문항 전체 통계 (1시간마다 갱신)")
+def all_value_stats(request: HttpRequest) -> list[dict[str, object]]:
+    return selectors.value_stats()
+
+
 @router.get("/stats/values/{question_id}", response={200: ValueStatOut, 422: ErrorOut}, summary="가치관 문항 통계")
 def value_stats(request: HttpRequest, question_id: int, segment: str = "ALL") -> dict[str, object]:
     kind, _, value = segment.partition(":")

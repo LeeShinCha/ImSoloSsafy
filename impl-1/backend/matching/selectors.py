@@ -137,14 +137,15 @@ def _percent(rate: Decimal | None) -> int | None:
 
 
 def _reason_texts(reasons: list[dict[str, Any]], names: dict[int, str]) -> list[str]:
-    out = []
+    out, labels = [], assessments.category_labels()
     for r in reasons:
         if r["type"] == "COMMON_INTERESTS":
             common = [names[i] for i in r["interest_ids"] if i in names]
             if common:
                 out.append(f"같은 취미: {', '.join(common)}")
         elif r["type"] == "SIMILAR_VALUES":
-            out.append("가치관이 비슷해요")
+            close = [labels[c] for c in r.get("categories", []) if c in labels]
+            out.append(f"비슷한 가치관: {', '.join(close)}" if close else "가치관이 비슷해요")
     return out
 
 

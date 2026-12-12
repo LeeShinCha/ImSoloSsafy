@@ -2,14 +2,18 @@ import { api, unwrap } from '../api/client';
 import { LOVE_TYPES } from '../content/loveTypes';
 import { useNav } from '../nav';
 import { useLoad } from '../ui/hooks';
+import { valuesSaved } from './ValueTest';
 import { Body, Button, Card, Hint, Loading, Screen, Title } from '../ui/kit';
 
 const load = async () => {
-  const [love, stats] = await Promise.all([
+  await Promise.resolve(); // 떠난 화면의 정리(저장 보내기)가 먼저 끝나게 한다
+  await valuesSaved();
+  const [love, stats, values] = await Promise.all([
     unwrap(api.GET('/api/v1/assessments/love-language/me')),
     unwrap(api.GET('/api/v1/stats/overview')),
+    unwrap(api.GET('/api/v1/assessments/values/me')),
   ]);
-  return { love, stats };
+  return { love, stats, values };
 };
 
 export function Tests() {
@@ -21,6 +25,9 @@ export function Tests() {
   const receive = data.love.find(r => r.perspective === 'RECEIVE');
   const give = data.love.find(r => r.perspective === 'GIVE');
   const active = data.stats.active_now;
+  const answered = data.values.answers.length;
+  const valueAction =
+    answered === 0 ? '답하기' : answered < data.values.total ? '이어서 답하기' : '답 수정하기';
   return (
     <Screen title="테스트">
       <Card>
@@ -53,7 +60,20 @@ export function Tests() {
       <Card>
         <Title>가치관</Title>
         <Body>괜찮은지 아닌지만 골라요. 내 답은 다른 사람에게 보이지 않고, 일치율 계산에만 써요.</Body>
-        <Button label="답하기" onPress={() => nav.push({ name: 'valueTest' })} />
+        {answered > 0 && (
+          <Body>
+            {data.values.value_type_label ? `${data.values.value_type_label}이에요. ` : ''}
+            {data.values.total}개 중 {answered}개에 답했어요.
+          </Body>
+        )}
+        <Button label={valueAction} onPress={() => nav.push({ name: 'valueTest' })} />
+        {answered > 0 && (
+          <Button
+            label="다른 사람들의 답 보기"
+            tone="plain"
+            onPress={() => nav.push({ name: 'valueStats' })}
+          />
+        )}
         {active.VALUE != null && <Hint>지금 {active.VALUE}명이 하고 있어요</Hint>}
       </Card>
       {data.stats.participants_total != null && (

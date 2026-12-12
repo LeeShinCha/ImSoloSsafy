@@ -9,6 +9,7 @@ from django.utils import timezone
 from assessments import selectors
 from assessments.constants import love_ratios, primary_love_type, primary_love_types, value_type
 from assessments.models import DailyAnswer, LoveLanguageResult, Question, ValueAnswer
+from assessments.services import AssessmentService
 from core.config import set_config
 from matching.models import RecomputeRequest
 from stats.models import MetricDaily
@@ -165,6 +166,7 @@ def test_question_api_shows_code_version_category() -> None:
         "code": "TV00",
         "version": 1,
         "category": "LIFESTYLE",
+        "category_label": Question.Category.LIFESTYLE.label,
         "body": "가치 0",
         "options": [],
     }
@@ -299,3 +301,18 @@ def test_give_only_user_is_not_completed() -> None:
     )
     assert user.id not in selectors.vectors([user.id])
     assert user.id not in selectors.completed_users()
+
+
+def test_my_value_answers_resume_and_private() -> None:
+    _, vq = make_questions(values=6)
+    me, other = make_member(), make_member()
+    url = "/api/v1/assessments/values/me"
+    assert client_for(me).get(url).json() == {"answers": [], "total": 6, "value_type": None, "value_type_label": None}
+    AssessmentService.submit_values(me.id, {q.id: True for q in vq[:2]})
+    AssessmentService.submit_values(me.id, {vq[1].id: False})
+    body = client_for(me).get(url).json()
+    assert body["answers"] == [{"question_id": vq[0].id, "is_ok": True}, {"question_id": vq[1].id, "is_ok": False}]
+    assert client_for(other).get(url).json()["answers"] == []
+    Question.objects.filter(id=vq[0].id).update(is_active=False)  # 꺼진 문항의 답은 나오지 않는다
+    body = client_for(me).get(url).json()
+    assert [a["question_id"] for a in body["answers"]] == [vq[1].id] and body["total"] == 5

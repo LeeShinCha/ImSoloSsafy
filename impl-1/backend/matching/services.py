@@ -36,6 +36,7 @@ class World:
     people: dict[UUID, engine.Person]
     visibility: safety.VisibilitySnapshot
     question_weights: dict[int, float]
+    question_categories: dict[int, str]
 
 
 def load_world() -> World:
@@ -70,20 +71,39 @@ def load_world() -> World:
             excludes=frozenset((f, v) for f, d in levels.items() for v, lv in d.items() if lv == "EXCLUDE"),
             value_dealbreakers=frozenset(prefs.dealbreakers.get(uid, ())),
         )
-    return World(people, vis, assessments.value_weights())
+    return World(people, vis, assessments.value_weights(), assessments.value_categories())
 
 
-def _reasons(a: engine.Person, b: engine.Person, scored: engine.Scored) -> list[dict[str, Any]]:
+MIN_CATEGORY_ANSWERS = 3  # 이보다 적으면 분야 이름만으로 상대의 답을 알 수 있다
+MAX_REASON_CATEGORIES = 2
+
+
+def _similar_categories(a: engine.Person, b: engine.Person, categories: dict[int, str]) -> list[str]:
+    """둘이 3문항 이상 함께 답했고 2/3 이상 같은 분야.
+
+    '모두 같다'와 '하나 다르다'를 구분하지 않고, 일치율 순이 아니라 이름 순으로 골라 상대의 답을 짐작하지 못하게 한다.
+    """
+    same: dict[str, list[bool]] = {}
+    for qid, ok in a.values.items():
+        if qid in b.values and qid in categories:
+            same.setdefault(categories[qid], []).append(ok == b.values[qid])
+    close = [c for c, hits in same.items() if len(hits) >= MIN_CATEGORY_ANSWERS and sum(hits) * 3 >= len(hits) * 2]
+    return sorted(close)[:MAX_REASON_CATEGORIES]
+
+
+def _reasons(
+    a: engine.Person, b: engine.Person, scored: engine.Scored, categories: dict[int, str]
+) -> list[dict[str, Any]]:
     """카드에 보여도 되는 추천 이유만. 상대의 비공개 응답을 짐작할 수 있는 항목은 넣지 않는다."""
     out: list[dict[str, Any]] = []
     if common := sorted(a.interests & b.interests):
         out.append({"type": "COMMON_INTERESTS", "interest_ids": common[:3]})
     if scored.value_match_rate is not None and scored.value_match_rate >= 70:
-        out.append({"type": "SIMILAR_VALUES"})
+        out.append({"type": "SIMILAR_VALUES", "categories": _similar_categories(a, b, categories)})
     return out
 
 
-def _row(user: engine.Person, other: engine.Person, s: engine.Scored, now: datetime) -> MatchCandidate:
+def _row(user: engine.Person, other: engine.Person, s: engine.Scored, w: World, now: datetime) -> MatchCandidate:
     return MatchCandidate(
         user_id=UUID(user.id),
         candidate_id=UUID(other.id),
@@ -92,13 +112,13 @@ def _row(user: engine.Person, other: engine.Person, s: engine.Scored, now: datet
         score_ba=Decimal(f"{s.score_ba:.4f}"),
         value_match_rate=None if s.value_match_rate is None else Decimal(f"{s.value_match_rate:.2f}"),
         common_answers=s.common_answers,
-        reasons=_reasons(user, other, s),
+        reasons=_reasons(user, other, s, w.question_categories),
         computed_at=now,
     )
 
 
 def _rows(user: engine.Person, ranked: list[engine.Scored], w: World, now: datetime) -> list[MatchCandidate]:
-    return [_row(user, w.people[UUID(s.candidate_id)], s, now) for s in ranked if s.score > 0]
+    return [_row(user, w.people[UUID(s.candidate_id)], s, w, now) for s in ranked if s.score > 0]
 
 
 _TRIM_SQL = """
@@ -154,7 +174,7 @@ class MatchingService:
                 # 상대 쪽: 그 사람 목록의 나를 새 점수로 바꾼 뒤 상위 K만 남긴다
                 MatchCandidate.objects.filter(candidate_id=uid).delete()
                 reverse = [
-                    _row(w.people[cid], me, s, now)
+                    _row(w.people[cid], me, s, w, now)
                     for cid in their_side
                     if (s := engine.score_pair(w.people[cid], me, w.question_weights)).score > 0
                 ]

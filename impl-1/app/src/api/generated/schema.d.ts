@@ -89,6 +89,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assessments/values/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 가치관 답 (이어서 하기·수정용, 본인만) */
+        get: operations["assessments_api_my_values"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assessments/values/questions": {
         parameters: {
             query?: never;
@@ -886,6 +903,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stats/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 가치관 문항 전체 통계 (1시간마다 갱신) */
+        get: operations["stats_api_all_value_stats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stats/values/{question_id}": {
         parameters: {
             query?: never;
@@ -1519,6 +1553,23 @@ export interface components {
             /** Sns Visibility */
             sns_visibility: string;
         };
+        /**
+         * MyValuesOut
+         * @description 본인만 본다. 활성 문항의 답만 (문항이 바뀌었으면 다시 답해야 한다).
+         */
+        MyValuesOut: {
+            /** Answers */
+            answers: components["schemas"]["ValueAnswerIn"][];
+            /**
+             * Total
+             * @description 활성 문항 수
+             */
+            total: number;
+            /** Value Type */
+            value_type: string | null;
+            /** Value Type Label */
+            value_type_label: string | null;
+        };
         /** NotReadyOut */
         NotReadyOut: {
             /** Code */
@@ -1764,6 +1815,11 @@ export interface components {
              * @description 가치관 카테고리 8개 중 하나. 가치관 외 문항은 null
              */
             category: string | null;
+            /**
+             * Category Label
+             * @description 화면에 보일 카테고리 이름
+             */
+            category_label?: string | null;
             /**
              * Code
              * @description 문항 안정 ID (예: V01). 내용이 바뀌어도 그대로
@@ -2220,6 +2276,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    assessments_api_my_values: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyValuesOut"];
                 };
             };
         };
@@ -3937,6 +4013,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ParticipationOut"];
+                };
+            };
+        };
+    };
+    stats_api_all_value_stats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValueStatOut"][];
                 };
             };
         };

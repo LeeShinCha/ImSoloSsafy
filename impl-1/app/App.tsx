@@ -26,6 +26,7 @@ import { Preferences } from './src/screens/Preferences';
 import { Profile } from './src/screens/Profile';
 import { Tests } from './src/screens/Tests';
 import { Traits } from './src/screens/Traits';
+import { ValueStats } from './src/screens/ValueStats';
 import { ValueTest } from './src/screens/ValueTest';
 import { color } from './src/ui/theme';
 
@@ -70,6 +71,8 @@ function Main({ onSignedOut }: { onSignedOut: () => void }) {
       return <LoveResult />;
     case 'valueTest':
       return <ValueTest />;
+    case 'valueStats':
+      return <ValueStats />;
     case 'join':
       return <Join />;
     case 'matchSettings':

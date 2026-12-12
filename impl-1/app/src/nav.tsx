@@ -9,6 +9,7 @@ export type Route =
   | { name: 'loveTest'; perspective: Perspective }
   | { name: 'loveResult' }
   | { name: 'valueTest' }
+  | { name: 'valueStats' }
   | { name: 'join' }
   | { name: 'matchSettings' }
   | { name: 'profile' }

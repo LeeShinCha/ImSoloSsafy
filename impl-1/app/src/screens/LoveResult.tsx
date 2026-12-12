@@ -32,6 +32,24 @@ function Scores({ result }: { result: Schemas['LoveLanguageResultOut'] }) {
   );
 }
 
+/** 잘 맞는 유형과 맞춰 가면 좋은 유형 (주 대표 유형 기준). */
+function Fit({ type }: { type: string }) {
+  const mine = LOVE_TYPES[type];
+  return (
+    <Card>
+      <Title>{mine.label} 유형과 잘 맞는 유형</Title>
+      <Body>같은 {mine.label} 유형끼리는 마음이 쉽게 전해져요.</Body>
+      <Body>{mine.good.map(t => LOVE_TYPES[t].label).join(', ')} 유형과도 잘 어울려요.</Body>
+      <Title>맞춰 가면 좋은 유형</Title>
+      {mine.adjust.map(t => (
+        <Body key={t}>
+          {LOVE_TYPES[t].label}: {LOVE_TYPES[t].tip}
+        </Body>
+      ))}
+    </Card>
+  );
+}
+
 export function LoveResult() {
   const nav = useNav();
   const { data, error, reload } = useLoad(load);
@@ -62,8 +80,10 @@ export function LoveResult() {
           info && (
             <Card key={type}>
               <Title>{info.label}</Title>
+              <Body>{info.character}</Body>
               <Hint>{info.tags.join(' ')}</Hint>
               <Body>{info.summary}</Body>
+              <Body>연애 스타일: {info.style}</Body>
               <Body>좋은 점: {info.strength}</Body>
               <Body>살펴볼 점: {info.caution}</Body>
               <Body>이렇게 해 주면 좋아요: {info.tip}</Body>
@@ -71,6 +91,7 @@ export function LoveResult() {
           )
         );
       })}
+      {LOVE_TYPES[main.primary_types[0]] && <Fit type={main.primary_types[0]} />}
       {main.primary_types.length > 1 && <Hint>점수가 같아서 대표 유형이 두 개예요.</Hint>}
       {results.map(r => (
         <Scores key={r.perspective} result={r} />

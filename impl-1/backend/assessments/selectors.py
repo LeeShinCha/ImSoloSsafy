@@ -131,6 +131,15 @@ def value_weights() -> dict[int, float]:
     return {qid: float(w) for qid, w in rows}
 
 
+def value_categories() -> dict[int, str]:
+    """활성 가치관 문항의 카테고리 {문항 id: 카테고리}."""
+    return {q.id: q.category for q in value_questions() if q.category}
+
+
+def category_labels() -> dict[str, str]:
+    return {str(k): str(v) for k, v in Question.Category.choices}
+
+
 def active_value_answers(user_id: UUID) -> dict[int, bool]:
     rows = ValueAnswer.objects.filter(user_id=user_id, question__is_active=True)
     return dict(rows.values_list("question_id", "is_ok"))

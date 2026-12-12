@@ -64,7 +64,7 @@ def test_response_never_contains_real_name_email_or_class(interests: list[Intere
     user = make_user(class_group="7")
     response = put(client_for(user), {"nickname": "라떼한잔"})
     text = response.content.decode()
-    assert user.email not in text and user.roster.real_name not in text
+    assert user.email not in text and user.identity.real_name not in text
     assert "class_group" not in text and "email" not in text and "real_name" not in text
 
 

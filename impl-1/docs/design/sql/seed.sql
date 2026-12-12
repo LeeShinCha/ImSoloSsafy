@@ -12,9 +12,9 @@ CREATE FUNCTION seed_hmac(p_from UUID, p_to UUID) RETURNS CHAR(64)
 CREATE FUNCTION seed_enc(p_to UUID) RETURNS BYTEA
   LANGUAGE sql IMMUTABLE AS $$ SELECT convert_to('seed-enc:' || p_to, 'UTF8') $$;
 
--- ---------- 명단·사용자 ----------
--- u1·u3은 같은 반(SEOUL 1반) → 서로 추천 대상에서 제외되어야 한다.
-INSERT INTO roster_entry (id, email, real_name, campus, class_group, generation) VALUES
+-- ---------- 신원 정보(본인 입력, C-01)·사용자 ----------
+-- u1·u3은 같은 반(14기 SEOUL 1반) → 서로 추천 대상에서 제외되어야 한다.
+INSERT INTO member_identity (id, email, real_name, campus, class_group, generation) VALUES
   (1, 'kim.minjun@ssafy.example',  '김민준', 'SEOUL',   '1', 14),
   (2, 'lee.seoyeon@ssafy.example', '이서연', 'SEOUL',   '2', 14),
   (3, 'park.jiwoo@ssafy.example',  '박지우', 'SEOUL',   '1', 14),
@@ -22,19 +22,22 @@ INSERT INTO roster_entry (id, email, real_name, campus, class_group, generation)
   (5, 'jung.haeun@ssafy.example',  '정하은', 'DAEJEON', '2', 14),
   (6, 'kang.doyun@ssafy.example',  '강도윤', 'GUMI',    '1', 14),
   (7, 'yoon.sua@ssafy.example',    '윤수아', 'GWANGJU', '1', 14),
-  (8, 'admin@ssafy.example',       '운영자', 'BUSAN',   '1', 14),
-  (9, 'han.notjoined@ssafy.example','한미가입','SEOUL',  '3', 14);   -- 명단에만 있고 미가입
-SELECT setval('roster_entry_id_seq', 9);
+  (8, 'admin@ssafy.example',       '운영자', 'BUSAN',   '1', 14);
+SELECT setval('member_identity_id_seq', 8);
 
-INSERT INTO app_user (id, roster_id, email, gender, birth_year, is_staff, terms_agreed_at, privacy_agreed_at) VALUES
-  ('00000000-0000-4000-8000-000000000001', 1, 'kim.minjun@ssafy.example',   'MALE',   2000, FALSE, now(), now()),
-  ('00000000-0000-4000-8000-000000000002', 2, 'lee.seoyeon@ssafy.example',  'FEMALE', 2001, FALSE, now(), now()),
-  ('00000000-0000-4000-8000-000000000003', 3, 'park.jiwoo@ssafy.example',   'FEMALE', 1999, FALSE, now(), now()),
-  ('00000000-0000-4000-8000-000000000004', 4, 'choi.hyunwoo@ssafy.example', 'MALE',   1998, FALSE, now(), now()),
-  ('00000000-0000-4000-8000-000000000005', 5, 'jung.haeun@ssafy.example',   'FEMALE', 2000, FALSE, now(), now()),
-  ('00000000-0000-4000-8000-000000000006', 6, 'kang.doyun@ssafy.example',   'MALE',   2001, FALSE, now(), now()),
-  ('00000000-0000-4000-8000-000000000007', 7, 'yoon.sua@ssafy.example',     'FEMALE', 2002, FALSE, now(), now()),
-  ('00000000-0000-4000-8000-000000000008', 8, 'admin@ssafy.example',        'MALE',   1999, TRUE,  now(), now());
+INSERT INTO app_user (id, identity_id, email, gender, birth_year, role) VALUES
+  ('00000000-0000-4000-8000-000000000001', 1, 'kim.minjun@ssafy.example',   'MALE',   2000, 'USER'),
+  ('00000000-0000-4000-8000-000000000002', 2, 'lee.seoyeon@ssafy.example',  'FEMALE', 2001, 'USER'),
+  ('00000000-0000-4000-8000-000000000003', 3, 'park.jiwoo@ssafy.example',   'FEMALE', 1999, 'USER'),
+  ('00000000-0000-4000-8000-000000000004', 4, 'choi.hyunwoo@ssafy.example', 'MALE',   1998, 'USER'),
+  ('00000000-0000-4000-8000-000000000005', 5, 'jung.haeun@ssafy.example',   'FEMALE', 2000, 'USER'),
+  ('00000000-0000-4000-8000-000000000006', 6, 'kang.doyun@ssafy.example',   'MALE',   2001, 'USER'),
+  ('00000000-0000-4000-8000-000000000007', 7, 'yoon.sua@ssafy.example',     'FEMALE', 2002, 'USER'),
+  ('00000000-0000-4000-8000-000000000008', 8, 'admin@ssafy.example',        'MALE',   1999, 'ADMIN');
+
+-- 가입 필수 동의 3종 (모든 사용자)
+INSERT INTO consent (user_id, kind, version)
+SELECT u.id, k, '2026-12-10' FROM app_user u CROSS JOIN unnest(ARRAY['TERMS','PRIVACY','COMMUNITY_POLICY']) k;
 
 -- 이전에 탈퇴한 제재 대상자 (원문 없이 해시만)
 INSERT INTO withdrawn_email (email_hash, sanctioned) VALUES (email_digest('banned.user@ssafy.example'), TRUE);
@@ -110,7 +113,7 @@ INSERT INTO love_language_result (user_id, perspective, words, quality_time, gif
 INSERT INTO value_answer (user_id, question_id, is_ok)
 SELECT u.id, q.id, ((hashtext(u.id::text || q.id::text) & 1) = 0)
   FROM app_user u CROSS JOIN question q
- WHERE q.kind = 'VALUE' AND NOT u.is_staff AND u.id <> '00000000-0000-4000-8000-000000000003';
+ WHERE q.kind = 'VALUE' AND u.role = 'USER' AND u.id <> '00000000-0000-4000-8000-000000000003';
 
 -- 절대 양보 불가 (T1-07): u1이 11번 문항을 절대 조건으로
 INSERT INTO value_dealbreaker (user_id, question_id) VALUES ('00000000-0000-4000-8000-000000000001', 11);
@@ -182,14 +185,18 @@ INSERT INTO crush_slot_cooldown (user_id, available_at) VALUES
 INSERT INTO block (blocker_id, blocked_id) VALUES
   ('00000000-0000-4000-8000-000000000005','00000000-0000-4000-8000-000000000006');
 
-INSERT INTO report (id, reporter_id, target_user_id, reason, detail, status, action, handled_by, handled_at, created_at) VALUES
-  (1, '00000000-0000-4000-8000-000000000005','00000000-0000-4000-8000-000000000006','HARASSMENT',
-      '매칭 후 반복적으로 불쾌한 메시지를 보냈습니다.', 'OPEN', NULL, NULL, NULL, now()),
-  (2, '00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000004','SPAM',
-      '자기소개에 외부 홍보 링크가 있습니다.', 'ACTIONED', 'WARN',
+INSERT INTO report (id, reporter_id, target_user_id, target_type, target_id, reason, detail, evidence,
+                    status, action, handled_by, handled_at, created_at) VALUES
+  (1, '00000000-0000-4000-8000-000000000005','00000000-0000-4000-8000-000000000006',
+      'USER', '00000000-0000-4000-8000-000000000006', 'ABUSE',
+      '매칭 후 반복적으로 불쾌한 메시지를 보냈습니다.', NULL, 'OPEN', NULL, NULL, NULL, now()),
+  (2, '00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000004',
+      'MATCH_PROFILE', '00000000-0000-4000-8000-000000000004', 'SPAM',
+      '자기소개에 외부 홍보 링크가 있습니다.', '가짜 홍보 링크 문구', 'ACTIONED', 'WARN',
       '00000000-0000-4000-8000-000000000008', now() - INTERVAL '40 days', now() - INTERVAL '41 days'),
-  (3, '00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000007','FAKE',
-      '프로필 사진이 연예인 사진 같습니다.', 'DISMISSED', NULL,
+  (3, '00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000007',
+      'PHOTO', '1', 'FAKE',
+      '프로필 사진이 연예인 사진 같습니다.', NULL, 'DISMISSED', NULL,
       '00000000-0000-4000-8000-000000000008', now() - INTERVAL '3 days', now() - INTERVAL '4 days');
 SELECT setval('report_id_seq', 3);
 

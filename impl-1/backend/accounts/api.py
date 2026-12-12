@@ -24,10 +24,17 @@ class MessageOut(Schema):
 
 
 class SignupIn(Schema):
+    """처음 가입할 때 본인이 입력 (C-01). 명단 대조·진위 확인은 하지 않는다. 반은 화면에 보이지 않는다."""
+
+    real_name: str = Field(min_length=1, max_length=50)
+    campus: Literal["SEOUL", "DAEJEON", "GUMI", "GWANGJU", "BUSAN"]
+    class_group: str = Field(min_length=1, max_length=20)
+    generation: int = Field(ge=1, le=99)
     gender: Literal["MALE", "FEMALE"]
     birth_year: int
     terms_agreed: bool
     privacy_agreed: bool
+    community_policy_agreed: bool
 
 
 class VerifyIn(Schema):
@@ -53,9 +60,9 @@ def _tokens(pair: TokenPair, is_new_user: bool = False) -> dict[str, object]:
 
 @router.post("/auth/otp", response={202: MessageOut, 422: ErrorOut}, auth=None, summary="인증 코드 메일 요청")
 def request_otp(request: HttpRequest, data: OtpIn) -> Status[dict[str, str]]:
-    """명단에 있든 없든 같은 응답을 준다 (명단 포함 여부를 알 수 없게)."""
+    """허용 도메인이든 아니든, 가입했든 아니든 같은 응답을 준다 (가입 가능 여부를 알 수 없게)."""
     AuthService.request_otp(data.email)
-    return Status(202, {"message": "SSAFY 메일함을 확인해 주세요. 메일이 오지 않으면 1분 뒤 다시 요청해 주세요."})
+    return Status(202, {"message": "메일함을 확인해 주세요. 메일이 오지 않으면 1분 뒤 다시 요청해 주세요."})
 
 
 @router.post(

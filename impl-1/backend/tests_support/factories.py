@@ -6,21 +6,28 @@ from typing import Any
 from django.test import Client
 from django.utils import timezone
 
-from accounts.models import AppUser, RosterEntry
+from accounts.models import SIGNUP_CONSENTS, AppUser, Consent, MemberIdentity
 from core.auth import issue_access_token
 
 _seq = itertools.count(1)
 
 
-def make_user(campus: str = "SEOUL", class_group: str = "1", **kwargs: Any) -> AppUser:
+def make_user(campus: str = "SEOUL", class_group: str = "1", generation: int = 14, **kwargs: Any) -> AppUser:
     n = next(_seq)
-    roster = RosterEntry.objects.create(
-        email=f"user{n}@ssafy.example", real_name=f"가짜{n}", campus=campus, class_group=class_group, generation=14
+    identity = MemberIdentity.objects.create(
+        email=f"user{n}@ssafy.example",
+        real_name=f"가짜{n}",
+        campus=campus,
+        class_group=class_group,
+        generation=generation,
     )
-    now = timezone.now()
-    defaults: dict[str, Any] = {"gender": "MALE", "birth_year": 2000, "terms_agreed_at": now, "privacy_agreed_at": now}
+    defaults: dict[str, Any] = {"gender": "MALE", "birth_year": 2000}
+    consents = kwargs.pop("consents", SIGNUP_CONSENTS)
     defaults.update(kwargs)
-    return AppUser.objects.create(roster=roster, email=roster.email, **defaults)
+    user = AppUser.objects.create(identity=identity, email=identity.email, **defaults)
+    now = timezone.now()
+    Consent.objects.bulk_create([Consent(user=user, kind=k, version="test", agreed_at=now) for k in consents])
+    return user
 
 
 def client_for(user: AppUser) -> Client:

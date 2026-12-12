@@ -100,10 +100,13 @@ class LifecycleService:
         if not PurgeRecord.objects.filter(step="DB_PII", result="OK").exists():
             with transaction.atomic(), connection.cursor() as cursor:
                 # app_user 삭제 → DB의 ON DELETE CASCADE / SET NULL(+신고 원문 트리거)로 PII_MODELS 정리 (ADR-013)
-                for table in ("app_user", "roster_entry", "otp_code", "withdrawn_email"):
+                for table in ("app_user", "member_identity", "otp_code", "withdrawn_email"):
                     cursor.execute(f"DELETE FROM {table}")  # noqa: S608 (고정 테이블 이름)
                     counts[table] = cursor.rowcount
-                cursor.execute("UPDATE report SET detail = NULL, detail_purged_at = now() WHERE detail IS NOT NULL")
+                cursor.execute(
+                    "UPDATE report SET detail = NULL, evidence = NULL, detail_purged_at = now() "
+                    "WHERE detail IS NOT NULL OR evidence IS NOT NULL"
+                )
                 Job.objects.all().delete()  # payload에 사용자 id가 있을 수 있다
                 left = LifecycleService.pii_rows()
                 ok = sum(left.values()) == 0
@@ -131,12 +134,12 @@ class LifecycleService:
         for label, fields, mode in PII_MODELS:
             qs = apps.get_model(label).objects.all()
             if mode == "ANONYMIZE":
-                linked = Q(detail__isnull=False)
+                linked = Q(detail__isnull=False) | Q(evidence__isnull=False)
                 for f in fields:
                     linked |= Q(**{f"{f}__isnull": False})
                 qs = qs.filter(linked)
             out[label] = qs.count()
-        out["accounts.RosterEntry"] = apps.get_model("accounts.RosterEntry").objects.count()
+        out["accounts.MemberIdentity"] = apps.get_model("accounts.MemberIdentity").objects.count()
         return out
 
 

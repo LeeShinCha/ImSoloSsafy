@@ -2,6 +2,9 @@
 -- 기준: ADR-001~012. 실제 테이블은 Django 마이그레이션으로 생성하며, 이 파일은 설계 검토용이다.
 -- 함수·트리거(맨 아래 '정합성·파기' 절)는 Django 마이그레이션의 RunSQL로 그대로 옮긴다.
 -- 규칙: 개인정보 테이블은 app_user FK + ON DELETE CASCADE (탈퇴 = 물리 삭제, ADR-010)
+-- C-01 (설계 v3 00_common.sql, 2026-12-10): roster_entry → member_identity(본인 입력), app_user.role·consent,
+--   신고 일반화(target_type·target_id·evidence·severity·temp_hidden), sanction·moderation_result·appeal,
+--   service_config·metric_daily, audit_log.purpose. 열 순서는 Django 마이그레이션 순서를 따른다.
 -- v2.1 변경 (2026-11-30 검증 결과 반영)
 --   1) report.detail : 신고자·대상자 중 한 명이라도 탈퇴하면 트리거가 즉시 NULL로 비움, 처리 완료 30일 후에도 비움
 --   2) otp_code      : 이메일 원문 대신 email_hash 저장, 탈퇴 시 트리거로 즉시 삭제, 1시간마다 24시간 지난 행 삭제
@@ -16,7 +19,7 @@ CREATE TABLE job (
   kind          VARCHAR(50)  NOT NULL,          -- RECOMPUTE_MATCH, SEND_PUSH, SEND_EMAIL, AGGREGATE_STATS, PURGE ...
   payload       JSONB        NOT NULL DEFAULT '{}',
   run_after     TIMESTAMPTZ  NOT NULL DEFAULT now(),
-  status        VARCHAR(20)  NOT NULL DEFAULT 'PENDING',  -- PENDING, RUNNING, DONE, FAILED
+  status        VARCHAR(20)  NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','RUNNING','DONE','FAILED')),
   attempts      SMALLINT     NOT NULL DEFAULT 0,
   locked_at     TIMESTAMPTZ,
   last_error    TEXT,
@@ -27,10 +30,20 @@ CREATE INDEX job_pick_idx ON job (status, run_after);
 CREATE TABLE audit_log (
   id            BIGSERIAL PRIMARY KEY,
   actor_id      UUID,                           -- 관리자 user id (PII 없음)
-  action        VARCHAR(50)  NOT NULL,          -- VIEW_REPORT, SANCTION_USER, IMPORT_ROSTER, APPROVE_CONTENT ...
+  action        VARCHAR(50)  NOT NULL,          -- VIEW_REPORT, VIEW_IDENTITY, SANCTION_USER, REVIEW_CONTENT ...
   target_type   VARCHAR(50)  NOT NULL,
   target_id     VARCHAR(64)  NOT NULL,
-  created_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
+  created_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  purpose       VARCHAR(100),                   -- 열람 목적 (VIEW_IDENTITY 등 민감 열람은 필수)
+  CHECK (action NOT IN ('VIEW_IDENTITY','VIEW_CASE_RAW') OR purpose IS NOT NULL)
+);
+CREATE INDEX audit_log_target_idx ON audit_log (target_type, target_id);
+
+CREATE TABLE service_config (               -- 운영자가 바꾸는 값 (종료 시각, 한도, 임계값 등). 비밀값은 두지 않는다
+  key           VARCHAR(60) PRIMARY KEY,
+  value         JSONB       NOT NULL,
+  updated_by    UUID,
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- ========== accounts ==========
@@ -38,37 +51,56 @@ CREATE TABLE audit_log (
 CREATE FUNCTION email_digest(p_email TEXT) RETURNS CHAR(64)
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
   AS $$ SELECT encode(sha256(convert_to(lower(btrim(p_email)), 'UTF8')), 'hex') $$;
+-- (C-01 함수 email_domain_allowed·has_consent·is_blocked_between·same_class·user_can_use는 맨 아래 [0] 절)
 
-CREATE TABLE roster_entry (                     -- SSAFY 명단 (관리자 업로드)
+-- 가입 시 본인이 입력한 실명·캠퍼스·반·기수 (C-01, 2026-12-10 확정: 명단 대조·진위 확인 없음).
+-- 교육생 확인은 이메일 OTP로만 한다. 허용 도메인은 service_config.ALLOWED_EMAIL_DOMAINS. 탈퇴 시 서비스가 함께 지운다.
+CREATE TABLE member_identity (
   id            BIGSERIAL PRIMARY KEY,
   email         VARCHAR(255) NOT NULL UNIQUE,   -- 소문자 정규화
   real_name     VARCHAR(50)  NOT NULL,
-  campus        VARCHAR(20)  NOT NULL,          -- SEOUL, DAEJEON, GUMI, GWANGJU, BUSAN ...
-  class_group   VARCHAR(20)  NOT NULL,          -- 반 (같은 반 매칭 제외에 사용)
+  campus        VARCHAR(20)  NOT NULL,          -- SEOUL, DAEJEON, GUMI, GWANGJU, BUSAN
+  class_group   VARCHAR(20)  NOT NULL,          -- 반 (같은 반 제외·숨김에만 사용, 화면에 표시 안 함)
   generation    SMALLINT     NOT NULL,          -- 기수
-  imported_at   TIMESTAMPTZ  NOT NULL DEFAULT now()
+  created_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
 CREATE TABLE app_user (
   id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  roster_id     BIGINT       NOT NULL UNIQUE REFERENCES roster_entry(id),
+  identity_id   BIGINT       NOT NULL UNIQUE REFERENCES member_identity(id),
   email         VARCHAR(255) NOT NULL UNIQUE,
   gender        VARCHAR(10)  NOT NULL CHECK (gender IN ('MALE','FEMALE')),
-  birth_year    SMALLINT     NOT NULL,
-  status        VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE',   -- ACTIVE, SUSPENDED
-  is_staff      BOOLEAN      NOT NULL DEFAULT FALSE,
-  terms_agreed_at   TIMESTAMPTZ NOT NULL,
-  privacy_agreed_at TIMESTAMPTZ NOT NULL,
+  birth_year    SMALLINT     NOT NULL CHECK (birth_year BETWEEN 1950 AND 2015),  -- 생년월일 대신 출생 연도만
+  status        VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','SUSPENDED','CLOSED')),  -- CLOSED: 종료 후 파기 대기
   last_login_at TIMESTAMPTZ,
-  created_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
+  created_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  role          VARCHAR(20)  NOT NULL DEFAULT 'USER' CHECK (role IN ('USER','MODERATOR','ADMIN'))
 );
+
+-- 동의 이력: 약관·개인정보·커뮤니티 정책 필수, 민감·선택 항목은 기능별 별도 동의
+CREATE TABLE consent (
+  id            BIGSERIAL PRIMARY KEY,
+  user_id       UUID        NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  kind          VARCHAR(30) NOT NULL CHECK (kind IN (
+                  'TERMS','PRIVACY','COMMUNITY_POLICY',          -- 가입 필수
+                  'DATING_ADULT',                                -- 연애 매칭: 성인 확인·매칭 참여
+                  'SENSITIVE_RELIGION',                          -- 종교 입력 (선택)
+                  'PHOTO_PROCESSING',                            -- 사진 업로드·검사
+                  'CASE_AI_PROCESSING',                          -- 사연을 AI로 분석
+                  'CASE_PUBLIC',                                 -- 사연 공개 투표
+                  'PUSH')),
+  version       VARCHAR(20) NOT NULL,       -- 동의한 문서 버전
+  agreed_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  withdrawn_at  TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX consent_active_uq ON consent (user_id, kind) WHERE withdrawn_at IS NULL;
 
 CREATE TABLE otp_code (                       -- 이메일 원문 저장 안 함 (발송은 요청 본문의 주소로 즉시 처리)
   id            BIGSERIAL PRIMARY KEY,
   email_hash    CHAR(64)     NOT NULL,          -- email_digest(email)
   code_hash     CHAR(64)     NOT NULL,
   expires_at    TIMESTAMPTZ  NOT NULL,          -- 발급 + 5분
-  attempts      SMALLINT     NOT NULL DEFAULT 0, -- 5회 초과 시 무효
+  attempts      SMALLINT     NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 5), -- 5회 초과 시 무효
   consumed_at   TIMESTAMPTZ,
   created_at    TIMESTAMPTZ  NOT NULL DEFAULT now()  -- 24시간 지나면 purge_otp()로 삭제 (하루 10회 한도 계산에만 필요)
 );
@@ -265,28 +297,92 @@ CREATE TABLE block (
 );
 CREATE INDEX block_blocked_idx ON block (blocked_id);
 
+-- 신고 (C-01 일반화): 대상 콘텐츠 종류 + 신고 시점 문구 사본(evidence). target_user는 서버가 작성자로 채운다
 CREATE TABLE report (
   id            BIGSERIAL PRIMARY KEY,
   reporter_id   UUID REFERENCES app_user(id) ON DELETE SET NULL,
   target_user_id UUID REFERENCES app_user(id) ON DELETE SET NULL,
   reason        VARCHAR(30) NOT NULL    -- 사유 코드는 파기 후에도 남는다 (제재 이력·통계용, PII 없음)
-                CHECK (reason IN ('HARASSMENT','FAKE','SEXUAL','SPAM','OTHER')),
+                CHECK (reason IN ('TARGETING_PRIVACY','ABUSE','SEXUAL_HATE','THREAT_HARASSMENT','SPAM','FAKE','OTHER')),
   detail        VARCHAR(1000),          -- 신고 내용 원문. 당사자 탈퇴 즉시 / 처리 완료 30일 후 NULL
-  detail_purged_at TIMESTAMPTZ,         -- detail을 비운 시각 (비웠다는 사실만 남김)
+  detail_purged_at TIMESTAMPTZ,         -- detail·evidence를 비운 시각 (비웠다는 사실만 남김)
   status        VARCHAR(20) NOT NULL DEFAULT 'OPEN'
                 CHECK (status IN ('OPEN','IN_REVIEW','ACTIONED','DISMISSED')),
-  action        VARCHAR(20) CHECK (action IN ('WARN','SUSPEND','BAN')),
+  action        VARCHAR(20) CHECK (action IN ('RESTORE','EDIT_REQUEST','DELETE','WARN','RESTRICT','SUSPEND','BAN')),
   handled_by    UUID,
   handled_at    TIMESTAMPTZ,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  target_type   VARCHAR(20) NOT NULL CHECK (target_type IN (
+                  'MATCH_PROFILE','PHOTO','FRIEND_PROFILE','FRIEND_REQUEST','FRIEND_INTRO','FRIEND_CHAT','GATHERING',
+                  'PUBLIC_CASE','POST','COMMENT','USER')),
+  target_id     VARCHAR(64) NOT NULL,
+  evidence      VARCHAR(2000),          -- 신고 시점 대상 문구 사본 (원본이 지워져도 검토 가능)
+  severity      VARCHAR(10) NOT NULL DEFAULT 'NORMAL' CHECK (severity IN ('NORMAL','HIGH','CRITICAL')),
+  temp_hidden   BOOLEAN     NOT NULL DEFAULT FALSE,   -- 임시 숨김 적용 여부
   CHECK (reporter_id <> target_user_id)  -- 둘 중 하나가 NULL(탈퇴)이면 통과
 );
-CREATE INDEX report_status_idx ON report (status, created_at);
+CREATE INDEX report_status_idx ON report (status, severity, created_at);
+CREATE UNIQUE INDEX report_once_uq ON report (reporter_id, target_type, target_id) WHERE status IN ('OPEN','IN_REVIEW');
 
+-- 제재: 기능 범위별 (게시판만 제한 등). 신고 횟수만으로 자동 부과하지 않는다
+CREATE TABLE sanction (
+  id            BIGSERIAL PRIMARY KEY,
+  user_id       UUID        NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  scope         VARCHAR(10) NOT NULL CHECK (scope IN ('ALL','DATING','FRIENDS','CASE','BOARD')),
+  kind          VARCHAR(10) NOT NULL CHECK (kind IN ('WARN','RESTRICT','SUSPEND','BAN')),
+  reason        VARCHAR(30) NOT NULL,
+  report_id     BIGINT REFERENCES report(id) ON DELETE SET NULL,
+  starts_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  ends_at       TIMESTAMPTZ,                -- NULL = 무기한 (BAN)
+  revoked_at    TIMESTAMPTZ,                -- 이의 제기 인용 등
+  created_by    UUID,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (kind = 'BAN' OR kind = 'WARN' OR ends_at IS NOT NULL),
+  CHECK (ends_at IS NULL OR ends_at > starts_at)
+);
+CREATE INDEX sanction_user_idx ON sanction (user_id, scope);
+
+-- 금칙어 (1차 규칙 검사). 정규표현식 패턴(전화번호·메일 등)은 앱 코드 상수로 둔다
 CREATE TABLE banned_word (
   id            SERIAL PRIMARY KEY,
   word          VARCHAR(50) NOT NULL UNIQUE,
-  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  severity      VARCHAR(10) NOT NULL DEFAULT 'BLOCK' CHECK (severity IN ('SUGGEST','BLOCK'))
+);
+
+-- 콘텐츠 사전 검증 결과 (공통 재사용): 자기소개·친구 소개·모집·공개 사연·게시글·댓글
+CREATE TABLE moderation_result (
+  id              BIGSERIAL PRIMARY KEY,
+  content_type    VARCHAR(20) NOT NULL CHECK (content_type IN (
+                    'PROFILE_BIO','FRIEND_BIO','FRIEND_INTRO','GATHERING','PUBLIC_CASE','POST','COMMENT','REQUEST_MESSAGE')),
+  content_id      VARCHAR(64) NOT NULL,
+  content_version INT         NOT NULL DEFAULT 1,     -- 수정할 때마다 +1, 다시 검증
+  rule_hits       JSONB       NOT NULL DEFAULT '[]',  -- 1차: 정규화 후 걸린 규칙 코드 (원문 조각은 저장 안 함)
+  labels          JSONB       NOT NULL DEFAULT '{}',  -- 2차: 다중 레이블 점수 (사용자에게 공개 안 함)
+  model_name      VARCHAR(60),
+  model_version   VARCHAR(30),
+  decision        VARCHAR(15) NOT NULL CHECK (decision IN ('ALLOW','SUGGEST_EDIT','BLOCK','REVIEW')),
+  reason_codes    VARCHAR(30)[] NOT NULL DEFAULT '{}'::VARCHAR(30)[], -- 사용자에게 보여 줄 표현 유형
+  final_decision  VARCHAR(15) CHECK (final_decision IN ('ALLOW','BLOCK')),  -- 관리자 검토·이의 제기 결과
+  reviewed_by     UUID,
+  reviewed_at     TIMESTAMPTZ,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (content_type, content_id, content_version)
+);
+CREATE INDEX moderation_review_idx ON moderation_result (decision, created_at) WHERE final_decision IS NULL;
+
+-- 이의 제기: AI 오탐·제재·신고 처리 결과에 대해, 같은 건에 한 번
+CREATE TABLE appeal (
+  id            BIGSERIAL PRIMARY KEY,
+  user_id       UUID        NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  subject_type  VARCHAR(15) NOT NULL CHECK (subject_type IN ('MODERATION','SANCTION','REPORT_ACTION')),
+  subject_id    BIGINT      NOT NULL,
+  body          VARCHAR(1000) NOT NULL,
+  status        VARCHAR(10) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','UPHELD','REJECTED')),  -- UPHELD = 인용
+  decided_by    UUID,
+  decided_at    TIMESTAMPTZ,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (user_id, subject_type, subject_id)
 );
 
 -- ========== stats ==========
@@ -306,10 +402,17 @@ CREATE TABLE value_stat (                    -- 집계 결과만 저장, n < 10�
   PRIMARY KEY (question_id, segment)
 );
 
+CREATE TABLE metric_daily (                  -- 일 단위 집계 (C-01, 개인 식별 없음)
+  day           DATE        NOT NULL,       -- Asia/Seoul
+  metric        VARCHAR(50) NOT NULL,       -- 예: LL_COMPLETED, VALUES_COMPLETED, MATCH_OPT_IN ...
+  value         INT         NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, metric)
+);
+
 -- ========== ai_content (ADR-009) ==========
 CREATE TABLE content_batch (
   id            BIGSERIAL PRIMARY KEY,
-  kind          VARCHAR(30) NOT NULL,   -- MANUAL_FRAGMENT, COMPAT_REPORT, DAILY_QUESTION
+  kind          VARCHAR(30) NOT NULL CHECK (kind IN ('MANUAL_FRAGMENT','COMPAT_REPORT','DAILY_QUESTION','TYPE_DESCRIPTION','COACHING_TEMPLATE')),
   model_name    VARCHAR(100) NOT NULL,
   model_license VARCHAR(50)  NOT NULL,
   prompt_version VARCHAR(20) NOT NULL,
@@ -353,11 +456,13 @@ CREATE TABLE device_token (
 CREATE TABLE notification (
   id            BIGSERIAL PRIMARY KEY,
   user_id       UUID NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
-  kind          VARCHAR(30) NOT NULL,   -- MATCHED, CRUSH_MATCHED, REPORT_READY, SERVICE_ENDING
+  kind          VARCHAR(40) NOT NULL,   -- MATCHED, CRUSH_MATCHED, SANCTIONED, SERVICE_ENDING ... 본문에 이름·메시지 없음
   ref_id        VARCHAR(64),
   read_at       TIMESTAMPTZ,
-  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  ref_type      VARCHAR(30)
 );
+CREATE INDEX notification_user_idx ON notification (user_id, created_at DESC);
 
 -- ========== lifecycle (ADR-011) ==========
 CREATE TABLE purge_record (                  -- 파기 기록 (PII 없음)
@@ -365,11 +470,64 @@ CREATE TABLE purge_record (                  -- 파기 기록 (PII 없음)
   step          VARCHAR(40) NOT NULL,   -- DB_PII, R2_BACKUP, BACKUP_KEY, FCM, EMAIL_LOG, RAILWAY ...
   executed_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
   executed_by   VARCHAR(40) NOT NULL,   -- SYSTEM 또는 담당자 역할명
-  result        VARCHAR(20) NOT NULL,   -- OK, FAILED
-  note          VARCHAR(300)
+  result        VARCHAR(20) NOT NULL CHECK (result IN ('OK','FAILED','RETRY')),
+  note          VARCHAR(300),
+  attempt       SMALLINT    NOT NULL DEFAULT 1
 );
 
 -- ========== 정합성·파기 (v2.1) ==========
+-- [0] C-01 공통 함수 (설계 v3 00_common.sql)
+-- 가입 이메일 도메인 검사: ALLOWED_EMAIL_DOMAINS 가 비어 있으면(도메인 미확정) 통과
+CREATE FUNCTION email_domain_allowed(p_email TEXT) RETURNS BOOLEAN
+  LANGUAGE sql STABLE AS $$
+  SELECT COALESCE(jsonb_array_length(value) = 0, TRUE)
+      OR split_part(lower(btrim(p_email)), '@', 2) IN (SELECT lower(jsonb_array_elements_text(value)))
+    FROM (SELECT (SELECT value FROM service_config WHERE key = 'ALLOWED_EMAIL_DOMAINS') AS value) c
+$$;
+
+CREATE FUNCTION signup_email_check() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT email_domain_allowed(NEW.email) THEN
+    RAISE EXCEPTION 'EMAIL_DOMAIN_NOT_ALLOWED' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER member_identity_email_trg BEFORE INSERT OR UPDATE OF email ON member_identity
+  FOR EACH ROW EXECUTE FUNCTION signup_email_check();
+
+CREATE FUNCTION has_consent(p_user UUID, p_kind TEXT) RETURNS BOOLEAN
+  LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (SELECT 1 FROM consent WHERE user_id = p_user AND kind = p_kind AND withdrawn_at IS NULL)
+$$;
+
+CREATE FUNCTION is_blocked_between(p_a UUID, p_b UUID) RETURNS BOOLEAN
+  LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (SELECT 1 FROM block
+                  WHERE (blocker_id = p_a AND blocked_id = p_b) OR (blocker_id = p_b AND blocked_id = p_a))
+$$;
+
+-- 같은 반: 기수·캠퍼스·반이 모두 같다
+CREATE FUNCTION same_class(p_a UUID, p_b UUID) RETURNS BOOLEAN
+  LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM app_user a JOIN member_identity ra ON ra.id = a.identity_id,
+           app_user b JOIN member_identity rb ON rb.id = b.identity_id
+     WHERE a.id = p_a AND b.id = p_b
+       AND ra.generation = rb.generation AND ra.campus = rb.campus AND ra.class_group = rb.class_group)
+$$;
+
+-- 지금 이 기능을 쓸 수 있는가: 계정 ACTIVE + 해당 범위·전체에 유효한 RESTRICT/SUSPEND/BAN 없음
+CREATE FUNCTION user_can_use(p_user UUID, p_scope TEXT, p_now TIMESTAMPTZ DEFAULT now()) RETURNS BOOLEAN
+  LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (SELECT 1 FROM app_user WHERE id = p_user AND status = 'ACTIVE')
+     AND NOT EXISTS (SELECT 1 FROM sanction s
+                      WHERE s.user_id = p_user AND s.scope IN ('ALL', p_scope)
+                        AND s.kind IN ('RESTRICT','SUSPEND','BAN') AND s.revoked_at IS NULL
+                        AND s.starts_at <= p_now AND (s.ends_at IS NULL OR s.ends_at > p_now))
+$$;
+
 -- [1] 탈퇴 시 OTP 즉시 삭제. app_user 행이 지워지기 직전에 같은 트랜잭션에서 실행된다.
 CREATE FUNCTION app_user_before_delete() RETURNS trigger
   LANGUAGE plpgsql AS $$
@@ -389,9 +547,8 @@ CREATE FUNCTION report_scrub_on_party_removed() RETURNS trigger
 BEGIN
   IF (OLD.reporter_id IS NOT NULL AND NEW.reporter_id IS NULL)
      OR (OLD.target_user_id IS NOT NULL AND NEW.target_user_id IS NULL) THEN
-    IF NEW.detail IS NOT NULL THEN
-      NEW.detail := NULL;
-      NEW.detail_purged_at := now();
+    IF NEW.detail IS NOT NULL OR NEW.evidence IS NOT NULL THEN
+      NEW.detail := NULL; NEW.evidence := NULL; NEW.detail_purged_at := now();
     END IF;
     IF NEW.status IN ('OPEN','IN_REVIEW') THEN   -- 원문이 없어진 미처리 신고는 더 검토할 수 없으므로 종결
       NEW.status := 'DISMISSED';
@@ -472,3 +629,13 @@ BEGIN
 
   item := 'otp_code'; affected := purge_otp(p_now); RETURN NEXT;
 END $$;
+
+-- 기본 설정값 (C-01 제안값, 운영 중 변경 가능. Django는 core 0003 데이터 마이그레이션)
+INSERT INTO service_config (key, value) VALUES
+  ('SERVICE_END_AT',            '"2027-06-30T18:00:00+09:00"'),
+  ('END_NOTICE_DAYS',           '[30, 7, 1]'),
+  ('ADULT_MIN_KOREAN_AGE_YEAR', '19'),
+  ('STATS_MIN_SAMPLE',          '10'),
+  ('CASE_VOTE_MIN_SAMPLE',      '10'),
+  ('FRIEND_REVEAL_MIN_MESSAGES','3'),
+  ('ALLOWED_EMAIL_DOMAINS',     '[]');

@@ -26,3 +26,15 @@ class ValueStat(models.Model):
 
     class Meta:
         db_table = "value_stat"
+
+
+class MetricDaily(models.Model):
+    """일 단위 집계 (C-01, 개인 식별 없음). day는 Asia/Seoul 날짜. 예: LL_COMPLETED, MATCH_OPT_IN, POST_CREATED."""
+
+    pk = models.CompositePrimaryKey("day", "metric")
+    day = models.DateField()
+    metric = models.CharField(max_length=50)
+    value = models.IntegerField(default=0, db_default=0)
+
+    class Meta:
+        db_table = "metric_daily"

@@ -66,8 +66,18 @@ class ReportService:
             raise ApiError("VALIDATION_ERROR", "자기 자신은 신고할 수 없습니다", status=422)
         with transaction.atomic():
             SafetyService.block(reporter_id, target_id)  # 없는 사용자면 404
+            open_report = Report.objects.filter(
+                reporter_id=reporter_id, target_type="USER", target_id=str(target_id), status__in=["OPEN", "IN_REVIEW"]
+            ).first()
+            if open_report is not None:  # 처리 전 같은 대상 중복 신고는 기존 건으로 본다 (report_once_uq)
+                return open_report
             return Report.objects.create(
-                reporter_id=reporter_id, target_user_id=target_id, reason=reason, detail=(detail or "").strip() or None
+                reporter_id=reporter_id,
+                target_user_id=target_id,
+                target_type="USER",
+                target_id=str(target_id),
+                reason=reason,
+                detail=(detail or "").strip() or None,
             )
 
     @staticmethod

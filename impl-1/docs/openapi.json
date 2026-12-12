@@ -1250,7 +1250,7 @@
             "title": "Detail"
           },
           "reason": {
-            "description": "HARASSMENT / FAKE / SEXUAL / SPAM / OTHER",
+            "description": "TARGETING_PRIVACY / ABUSE / SEXUAL_HATE / THREAT_HARASSMENT / SPAM / FAKE / OTHER",
             "title": "Reason",
             "type": "string"
           },
@@ -1362,10 +1362,32 @@
         "type": "object"
       },
       "SignupIn": {
+        "description": "처음 가입할 때 본인이 입력 (C-01). 명단 대조·진위 확인은 하지 않는다. 반은 화면에 보이지 않는다.",
         "properties": {
           "birth_year": {
             "title": "Birth Year",
             "type": "integer"
+          },
+          "campus": {
+            "enum": [
+              "SEOUL",
+              "DAEJEON",
+              "GUMI",
+              "GWANGJU",
+              "BUSAN"
+            ],
+            "title": "Campus",
+            "type": "string"
+          },
+          "class_group": {
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Class Group",
+            "type": "string"
+          },
+          "community_policy_agreed": {
+            "title": "Community Policy Agreed",
+            "type": "boolean"
           },
           "gender": {
             "enum": [
@@ -1375,9 +1397,21 @@
             "title": "Gender",
             "type": "string"
           },
+          "generation": {
+            "maximum": 99,
+            "minimum": 1,
+            "title": "Generation",
+            "type": "integer"
+          },
           "privacy_agreed": {
             "title": "Privacy Agreed",
             "type": "boolean"
+          },
+          "real_name": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Real Name",
+            "type": "string"
           },
           "terms_agreed": {
             "title": "Terms Agreed",
@@ -1385,10 +1419,15 @@
           }
         },
         "required": [
+          "real_name",
+          "campus",
+          "class_group",
+          "generation",
           "gender",
           "birth_year",
           "terms_agreed",
-          "privacy_agreed"
+          "privacy_agreed",
+          "community_policy_agreed"
         ],
         "title": "SignupIn",
         "type": "object"
@@ -1827,7 +1866,7 @@
     },
     "/api/v1/auth/otp": {
       "post": {
-        "description": "명단에 있든 없든 같은 응답을 준다 (명단 포함 여부를 알 수 없게).",
+        "description": "허용 도메인이든 아니든, 가입했든 아니든 같은 응답을 준다 (가입 가능 여부를 알 수 없게).",
         "operationId": "accounts_api_request_otp",
         "parameters": [],
         "requestBody": {

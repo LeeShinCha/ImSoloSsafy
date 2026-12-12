@@ -13,7 +13,7 @@ BEGIN
         RAISE EXCEPTION 'FAIL: self block allowed'; EXCEPTION WHEN check_violation THEN NULL; END;
   BEGIN INSERT INTO match_candidate (user_id, candidate_id, score) VALUES (u, u, 1);
         RAISE EXCEPTION 'FAIL: self candidate allowed'; EXCEPTION WHEN check_violation THEN NULL; END;
-  BEGIN INSERT INTO report (reporter_id, target_user_id, reason) VALUES (u, u, 'SPAM');
+  BEGIN INSERT INTO report (reporter_id, target_user_id, target_type, target_id, reason) VALUES (u, u, 'USER', u::text, 'SPAM');
         RAISE EXCEPTION 'FAIL: self report allowed'; EXCEPTION WHEN check_violation THEN NULL; END;
   BEGIN INSERT INTO ideal_priority VALUES (u, 1, 'HEIGHT');
         RAISE EXCEPTION 'FAIL: unknown TOP5 factor allowed'; EXCEPTION WHEN check_violation OR unique_violation THEN NULL; END;
@@ -56,7 +56,7 @@ BEGIN
   IF n <> 0 THEN RAISE EXCEPTION 'FAIL: OTP of withdrawn user remains (%)', n; END IF;
 
   SELECT count(*) INTO n FROM report WHERE id = 1 AND detail IS NULL AND detail_purged_at IS NOT NULL
-                                       AND target_user_id IS NULL AND status = 'DISMISSED' AND reason = 'HARASSMENT';
+                                       AND target_user_id IS NULL AND status = 'DISMISSED' AND reason = 'ABUSE';
   IF n <> 1 THEN RAISE EXCEPTION 'FAIL: report detail not scrubbed'; END IF;
 
   SELECT count(*) INTO n FROM crush_selection WHERE target_enc = seed_enc(x) OR from_user = x;
@@ -197,6 +197,67 @@ BEGIN
   RAISE NOTICE 'ok 10: value_dealbreaker limit 5, answered only';
 END $$;
 
+-- 11) 공통 기반 (C-01): 도메인 검사, 동의, 범위별 제재, 같은 반, 차단, 중복 신고, 열람 목적
+DO $$
+DECLARE
+  u1 UUID := '00000000-0000-4000-8000-000000000001';
+  u9 UUID := '00000000-0000-4000-8000-000000000009';
+  u5 UUID := '00000000-0000-4000-8000-000000000005';
+BEGIN
+  -- 허용 도메인이 비어 있으면 통과, 정하면 다른 도메인 거부
+  INSERT INTO member_identity (email, real_name, campus, class_group, generation) VALUES ('any@other.example', '가짜', 'SEOUL', '9', 14);
+  UPDATE service_config SET value = '["ssafy.example"]' WHERE key = 'ALLOWED_EMAIL_DOMAINS';
+  BEGIN
+    INSERT INTO member_identity (email, real_name, campus, class_group, generation) VALUES ('x@other.example', '가짜', 'SEOUL', '9', 14);
+    RAISE EXCEPTION 'FAIL: email domain not checked';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  INSERT INTO member_identity (email, real_name, campus, class_group, generation) VALUES ('ok@SSAFY.example', '가짜', 'SEOUL', '1', 14);
+  INSERT INTO app_user (id, identity_id, email, gender, birth_year)
+  SELECT u9, id, email, 'FEMALE', 2000 FROM member_identity WHERE email = 'ok@SSAFY.example';
+  UPDATE service_config SET value = '[]' WHERE key = 'ALLOWED_EMAIL_DOMAINS';
+
+  -- 동의: 유효한 동의는 종류별 1개, 철회하면 has_consent = FALSE
+  IF NOT has_consent(u1, 'TERMS') OR has_consent(u1, 'DATING_ADULT') THEN RAISE EXCEPTION 'FAIL: has_consent'; END IF;
+  BEGIN
+    INSERT INTO consent (user_id, kind, version) VALUES (u1, 'TERMS', 'x');
+    RAISE EXCEPTION 'FAIL: two active consents';
+  EXCEPTION WHEN unique_violation THEN NULL; END;
+  UPDATE consent SET withdrawn_at = now() WHERE user_id = u1 AND kind = 'TERMS';
+  IF has_consent(u1, 'TERMS') THEN RAISE EXCEPTION 'FAIL: withdrawn consent still valid'; END IF;
+  INSERT INTO consent (user_id, kind, version) VALUES (u1, 'TERMS', 'v2');
+
+  -- 범위별 제재: 게시판 제한은 연애에 영향 없음, 전체 정지는 모두 막음, 철회하면 풀림
+  INSERT INTO sanction (user_id, scope, kind, reason, ends_at) VALUES (u5, 'BOARD', 'RESTRICT', 'ABUSE', now() + INTERVAL '7 days');
+  IF user_can_use(u5, 'BOARD') OR NOT user_can_use(u5, 'DATING') THEN RAISE EXCEPTION 'FAIL: scoped sanction'; END IF;
+  INSERT INTO sanction (user_id, scope, kind, reason, ends_at) VALUES (u5, 'ALL', 'SUSPEND', 'ABUSE', now() + INTERVAL '1 day');
+  IF user_can_use(u5, 'DATING') THEN RAISE EXCEPTION 'FAIL: ALL sanction'; END IF;
+  UPDATE sanction SET revoked_at = now() WHERE user_id = u5 AND scope = 'ALL';
+  IF NOT user_can_use(u5, 'DATING') THEN RAISE EXCEPTION 'FAIL: revoked sanction still applies'; END IF;
+  BEGIN
+    INSERT INTO sanction (user_id, scope, kind, reason) VALUES (u5, 'ALL', 'SUSPEND', 'ABUSE');
+    RAISE EXCEPTION 'FAIL: SUSPEND without end';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+
+  -- 같은 반(기수·캠퍼스·반), 차단 양방향
+  IF NOT same_class(u1, u9) OR same_class(u1, u5) THEN RAISE EXCEPTION 'FAIL: same_class'; END IF;
+  INSERT INTO block (blocker_id, blocked_id) VALUES (u9, u1);
+  IF NOT is_blocked_between(u1, u9) OR is_blocked_between(u1, u5) THEN RAISE EXCEPTION 'FAIL: is_blocked_between'; END IF;
+
+  -- 처리 전 같은 대상 중복 신고 금지
+  INSERT INTO report (reporter_id, target_user_id, target_type, target_id, reason) VALUES (u1, u5, 'USER', u5::text, 'SPAM');
+  BEGIN
+    INSERT INTO report (reporter_id, target_user_id, target_type, target_id, reason) VALUES (u1, u5, 'USER', u5::text, 'ABUSE');
+    RAISE EXCEPTION 'FAIL: duplicate open report';
+  EXCEPTION WHEN unique_violation THEN NULL; END;
+
+  -- 민감 열람은 목적 필수
+  BEGIN
+    INSERT INTO audit_log (action, target_type, target_id) VALUES ('VIEW_IDENTITY', 'member_identity', '1');
+    RAISE EXCEPTION 'FAIL: VIEW_IDENTITY without purpose';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  RAISE NOTICE 'ok 11: common base (domain, consent, sanction scope, same_class, report once, audit purpose)';
+END $$;
+
 -- 7) 기존 보장 유지: 같은 쌍 중복 매칭 방지, 같은 반 후보 없음
 DO $$
 DECLARE n INT;
@@ -208,8 +269,8 @@ BEGIN
   EXCEPTION WHEN check_violation THEN NULL; END;
   SELECT count(*) INTO n
     FROM match_candidate mc
-    JOIN app_user a ON a.id = mc.user_id      JOIN roster_entry ra ON ra.id = a.roster_id
-    JOIN app_user b ON b.id = mc.candidate_id JOIN roster_entry rb ON rb.id = b.roster_id
+    JOIN app_user a ON a.id = mc.user_id      JOIN member_identity ra ON ra.id = a.identity_id
+    JOIN app_user b ON b.id = mc.candidate_id JOIN member_identity rb ON rb.id = b.identity_id
    WHERE ra.campus = rb.campus AND ra.class_group = rb.class_group;
   IF n <> 0 THEN RAISE EXCEPTION 'FAIL: same-class candidate in seed'; END IF;
   RAISE NOTICE 'ok 7: match_pair order, same-class exclusion in seed';

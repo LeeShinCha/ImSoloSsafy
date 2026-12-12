@@ -44,7 +44,9 @@ def fill_everything(x: AppUser, other: AppUser) -> None:
     a, b = sorted([x, other], key=lambda u: u.id)
     MatchPair.objects.create(user_a=a, user_b=b, source="LIKE")
     Block.objects.create(blocker=other, blocked=x)
-    Report.objects.create(reporter=other, target_user=x, reason="HARASSMENT", detail="원문")
+    Report.objects.create(
+        reporter=other, target_user=x, target_type="USER", target_id=str(x.id), reason="ABUSE", detail="원문"
+    )
     DeviceToken.objects.create(user=x, token="fcm-token")
     Notification.objects.create(user=x, kind="MATCHED")
     CrushSelection.objects.create(from_user=x, pair_hmac=pair_hmac(x.id, other.id), target_enc=b"x")
@@ -76,7 +78,7 @@ def test_withdraw_leaves_no_rows_in_any_pii_model() -> None:
     assert not CrushSelection.objects.filter(pair_hmac=pair_hmac(other.id, x.id)).exists()  # 나를 지정한 짝사랑
     assert not OtpCode.objects.filter(email_hash=email_hash(x.email)).exists()
     report = Report.objects.get()
-    assert report.detail is None and report.status == "DISMISSED" and report.reason == "HARASSMENT"
+    assert report.detail is None and report.status == "DISMISSED" and report.reason == "ABUSE"
     assert WithdrawnEmail.objects.filter(email_hash=email_hash(x.email), sanctioned=False).exists()
     with connection.cursor() as cur:  # 이메일 원문이 DB 어디에도 없음 (명단 제외)
         cur.execute("SELECT count(*) FROM app_user WHERE email = %s", [x.email])

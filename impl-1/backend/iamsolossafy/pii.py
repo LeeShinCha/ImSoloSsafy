@@ -11,6 +11,7 @@ app_user를 가리키는 모든 모델은 여기 등록한다. 탈퇴·파기 �
 PII_MODELS: list[tuple[str, tuple[str, ...], str]] = [
     ("accounts.AppUser", ("id",), "DELETE"),
     ("accounts.RefreshToken", ("user",), "DELETE"),
+    ("accounts.Consent", ("user",), "DELETE"),
     ("profiles.Profile", ("user",), "DELETE"),
     ("profiles.ProfileInterest", ("user",), "DELETE"),
     ("assessments.LoveLanguageResult", ("user",), "DELETE"),
@@ -27,9 +28,12 @@ PII_MODELS: list[tuple[str, tuple[str, ...], str]] = [
     ("crush.CrushSlotCooldown", ("user",), "DELETE"),
     ("safety.Block", ("blocker", "blocked"), "DELETE"),
     ("safety.Report", ("reporter", "target_user"), "ANONYMIZE"),
+    ("safety.Sanction", ("user",), "DELETE"),
+    ("safety.Appeal", ("user",), "DELETE"),
     ("notifications.DeviceToken", ("user",), "DELETE"),
     ("notifications.Notification", ("user",), "DELETE"),
 ]
 
 # 이메일 해시로만 연결되는 데이터: otp_code(트리거로 삭제). withdrawn_email은 재가입 제한용으로 의도적으로 남긴다.
-# accounts.RosterEntry(명단)는 운영자가 올린 원본 명단이라 탈퇴로 지우지 않고, 서비스 종료 시 파기한다 (T-23).
+# accounts.MemberIdentity(본인 입력 신원 정보)는 app_user가 가리키는 쪽이라 CASCADE가 아니고,
+# withdraw()가 함께 지운다 (C-01).

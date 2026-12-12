@@ -21,7 +21,7 @@ django.setup()
 from django.db import transaction  # noqa: E402
 from django.utils import timezone  # noqa: E402
 
-from accounts.models import AppUser, RosterEntry  # noqa: E402
+from accounts.models import SIGNUP_CONSENTS, AppUser, Consent, MemberIdentity  # noqa: E402
 from assessments.constants import LOVE_AXES, primary_love_types  # noqa: E402
 from assessments.models import LoveLanguageResult, Question, ValueAnswer  # noqa: E402
 from core.auth import issue_access_token  # noqa: E402
@@ -46,9 +46,9 @@ def main() -> None:
     run = uuid.uuid4().hex[:6]
     users: list[AppUser] = []
     with transaction.atomic():
-        rosters = RosterEntry.objects.bulk_create(
+        identities = MemberIdentity.objects.bulk_create(
             [
-                RosterEntry(
+                MemberIdentity(
                     email=f"fake{run}-{i}@fake.example",
                     real_name=f"가짜{i}",
                     campus=rnd.choice(CAMPUSES),
@@ -62,15 +62,16 @@ def main() -> None:
             [
                 AppUser(
                     id=uuid.uuid4(),
-                    roster=r,
+                    identity=r,
                     email=r.email,
                     gender=rnd.choice(["MALE", "FEMALE"]),
                     birth_year=rnd.randint(1994, 2003),
-                    terms_agreed_at=now,
-                    privacy_agreed_at=now,
                 )
-                for r in rosters
+                for r in identities
             ]
+        )
+        Consent.objects.bulk_create(
+            [Consent(user=u, kind=k, version="fake", agreed_at=now) for u in users for k in SIGNUP_CONSENTS]
         )
         Profile.objects.bulk_create(
             [

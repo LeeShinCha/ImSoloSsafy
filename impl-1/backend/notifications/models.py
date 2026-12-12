@@ -16,11 +16,14 @@ class DeviceToken(models.Model):
 
 class Notification(models.Model):
     id = models.BigAutoField(primary_key=True)
-    user = models.ForeignKey("accounts.AppUser", on_delete=models.CASCADE, related_name="+")
-    kind = models.CharField(max_length=30)  # MATCHED, CRUSH_MATCHED, REPORT_READY, SERVICE_ENDING
+    user = models.ForeignKey("accounts.AppUser", on_delete=models.CASCADE, related_name="+", db_index=False)
+    # MATCHED, CRUSH_MATCHED, REPORT_READY, SANCTIONED, SERVICE_ENDING ... 본문에 이름·메시지를 넣지 않는다
+    kind = models.CharField(max_length=40)
     ref_id = models.CharField(max_length=64, null=True, blank=True)
     read_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now, db_default=DbNow())
+    ref_type = models.CharField(max_length=30, null=True, blank=True)
 
     class Meta:
         db_table = "notification"
+        indexes = [models.Index(fields=["user", "-created_at"], name="notification_user_idx")]

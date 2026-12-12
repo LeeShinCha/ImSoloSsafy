@@ -35,7 +35,7 @@ def test_banned_words_rejected_in_profile() -> None:
 
 def test_suspend_is_403_and_audited() -> None:
     a, b = make_member(), make_member(campus="GUMI")
-    report = ReportService.report(a.id, b.id, "HARASSMENT", "x")
+    report = ReportService.report(a.id, b.id, "ABUSE", "x")
     ReportService.sanction(report.id, "SUSPEND", staff_id=a.id)
     r = client_for(b).get("/api/v1/me/profile")
     assert r.status_code == 403 and r.json()["code"] == "ACCOUNT_SUSPENDED"

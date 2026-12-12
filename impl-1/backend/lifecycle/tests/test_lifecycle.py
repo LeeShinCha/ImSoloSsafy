@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 from django.utils import timezone
 
-from accounts.models import AppUser, RosterEntry
+from accounts.models import AppUser, MemberIdentity
 from core.models import AuditLog
 from lifecycle.models import PurgeRecord
 from lifecycle.services import LifecycleService, Phase, phase
@@ -76,7 +76,7 @@ def test_purge_twice_is_safe(settings: Any) -> None:
     assert LifecycleService.run_daily() == Phase.PURGE
     rows = LifecycleService.pii_rows()
     assert sum(rows.values()) == 0, rows
-    assert not AppUser.objects.exists() and not RosterEntry.objects.exists()
+    assert not AppUser.objects.exists() and not MemberIdentity.objects.exists()
     first = PurgeRecord.objects.count()
     LifecycleService.purge()
     assert PurgeRecord.objects.filter(step="DB_PII").count() == 1

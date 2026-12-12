@@ -51,7 +51,7 @@ def test_nc_batch_rejected() -> None:
 
 def _typed_user() -> Any:
     _, vq = make_questions(values=5)
-    u = make_member()
+    u = make_member(love=False)
     LoveLanguageResult.objects.create(
         user=u,
         perspective="RECEIVE",

@@ -250,7 +250,7 @@
                 "type": "null"
               }
             ],
-            "description": "가치관 일치율 0~1. 공통 문항이 부족하면 null",
+            "description": "가치관 일치율 %. 공통 응답이 10개 미만이면 null",
             "title": "Value Match Rate"
           }
         },
@@ -274,48 +274,6 @@
           "campus"
         ],
         "title": "CardOut",
-        "type": "object"
-      },
-      "ConditionIO": {
-        "properties": {
-          "factor": {
-            "description": "AGE_RANGE / GENDER / CAMPUS / LOVE_LANGUAGE / INTEREST / VALUE_QUESTION",
-            "title": "Factor",
-            "type": "string"
-          },
-          "is_dealbreaker": {
-            "default": false,
-            "description": "true면 조건에 안 맞는 사람은 추천에서 빠짐 (양쪽 모두)",
-            "title": "Is Dealbreaker",
-            "type": "boolean"
-          },
-          "target": {
-            "additionalProperties": true,
-            "title": "Target",
-            "type": "object"
-          }
-        },
-        "required": [
-          "factor",
-          "target"
-        ],
-        "title": "ConditionIO",
-        "type": "object"
-      },
-      "ConditionsIn": {
-        "properties": {
-          "conditions": {
-            "items": {
-              "$ref": "#/components/schemas/ConditionIO"
-            },
-            "title": "Conditions",
-            "type": "array"
-          }
-        },
-        "required": [
-          "conditions"
-        ],
-        "title": "ConditionsIn",
         "type": "object"
       },
       "ConsentErrorOut": {
@@ -680,7 +638,7 @@
                 "type": "null"
               }
             ],
-            "description": "첫 페이지가 비었을 때: PROFILE_REQUIRED / TEST_INCOMPLETE / PREPARING / NO_CANDIDATES / ALL_SEEN",
+            "description": "첫 페이지가 비었을 때: NOT_JOINED / PAUSED / NOT_READY / PREPARING / NO_CANDIDATES / ALL_SEEN",
             "title": "Empty Reason"
           },
           "items": {
@@ -1007,6 +965,174 @@
         "title": "MatchOut",
         "type": "object"
       },
+      "MatchSettingsIn": {
+        "properties": {
+          "age_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Max"
+          },
+          "age_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "연 나이 19~60",
+            "title": "Age Min"
+          },
+          "exclude_same_class": {
+            "default": true,
+            "description": "같은 반 제외. 둘 중 한 명이라도 켜면 서로 안 보인다",
+            "title": "Exclude Same Class",
+            "type": "boolean"
+          },
+          "match_campuses": {
+            "description": "추천받을 캠퍼스. 비우면 전체",
+            "items": {
+              "type": "string"
+            },
+            "title": "Match Campuses",
+            "type": "array"
+          },
+          "mode": {
+            "description": "TEST_ONLY면 추천에 나오지 않는다",
+            "enum": [
+              "TEST_ONLY",
+              "MATCHING"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "paused": {
+            "default": false,
+            "description": "일시 중지: 추천에서 빠지고 기존 매칭은 유지",
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "want_genders": {
+            "description": "MATCHING이면 1개 이상",
+            "items": {
+              "enum": [
+                "MALE",
+                "FEMALE"
+              ],
+              "type": "string"
+            },
+            "title": "Want Genders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "MatchSettingsIn",
+        "type": "object"
+      },
+      "MatchSettingsOut": {
+        "properties": {
+          "age_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Max"
+          },
+          "age_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "연 나이 19~60",
+            "title": "Age Min"
+          },
+          "exclude_same_class": {
+            "default": true,
+            "description": "같은 반 제외. 둘 중 한 명이라도 켜면 서로 안 보인다",
+            "title": "Exclude Same Class",
+            "type": "boolean"
+          },
+          "match_campuses": {
+            "description": "추천받을 캠퍼스. 비우면 전체",
+            "items": {
+              "type": "string"
+            },
+            "title": "Match Campuses",
+            "type": "array"
+          },
+          "missing": {
+            "description": "참여에 아직 필요한 것: ADULT, DATING_ADULT_CONSENT, WANT_GENDERS, PROFILE, PRIMARY_PHOTO, PHOTO_REVIEW, TRAIT_<요인>, INTERESTS, LOVE_LANGUAGE",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "mode": {
+            "description": "TEST_ONLY면 추천에 나오지 않는다",
+            "enum": [
+              "TEST_ONLY",
+              "MATCHING"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "opted_in_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opted In At"
+          },
+          "paused": {
+            "default": false,
+            "description": "일시 중지: 추천에서 빠지고 기존 매칭은 유지",
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "want_genders": {
+            "description": "MATCHING이면 1개 이상",
+            "items": {
+              "enum": [
+                "MALE",
+                "FEMALE"
+              ],
+              "type": "string"
+            },
+            "title": "Want Genders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "mode",
+          "opted_in_at",
+          "missing"
+        ],
+        "title": "MatchSettingsOut",
+        "type": "object"
+      },
       "MessageOut": {
         "properties": {
           "message": {
@@ -1151,13 +1277,6 @@
             "title": "Interest Ids",
             "type": "array"
           },
-          "match_campuses": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Match Campuses",
-            "type": "array"
-          },
           "mbti": {
             "anyOf": [
               {
@@ -1213,7 +1332,6 @@
           "campus",
           "bio",
           "hide_campus",
-          "match_campuses",
           "interest_ids",
           "mbti",
           "religion",
@@ -1225,6 +1343,31 @@
           "photos"
         ],
         "title": "MyProfileOut",
+        "type": "object"
+      },
+      "NotReadyOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "NotReadyOut",
         "type": "object"
       },
       "NotificationOut": {
@@ -1391,10 +1534,59 @@
         "title": "PhotoUrlOut",
         "type": "object"
       },
+      "PreferenceIO": {
+        "properties": {
+          "factor": {
+            "description": "GET /traits의 code",
+            "title": "Factor",
+            "type": "string"
+          },
+          "level": {
+            "description": "EXCLUDE면 서로 추천에서 빠짐",
+            "enum": [
+              "PREFER",
+              "OK",
+              "NEUTRAL",
+              "DISLIKE",
+              "EXCLUDE"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "value_code": {
+            "description": "상대의 특성 값",
+            "title": "Value Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "factor",
+          "value_code",
+          "level"
+        ],
+        "title": "PreferenceIO",
+        "type": "object"
+      },
+      "PreferencesIn": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PreferenceIO"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PreferencesIn",
+        "type": "object"
+      },
       "PrioritiesIO": {
         "properties": {
           "factors": {
-            "description": "1위부터 순서대로 5개 (VALUES, LOVE_LANGUAGE, INTERESTS, IDEAL_CONDITIONS, AGE). 빈 목록이면 균등",
+            "description": "1위부터 순서대로 5개 (VALUES, IDEAL, LOVE_LANGUAGE, LIFESTYLE, INTERESTS). 빈 목록이면 기본",
             "items": {
               "type": "string"
             },
@@ -1406,31 +1598,6 @@
           "factors"
         ],
         "title": "PrioritiesIO",
-        "type": "object"
-      },
-      "PrioritiesOut": {
-        "properties": {
-          "factors": {
-            "description": "1위부터 순서대로 5개 (VALUES, LOVE_LANGUAGE, INTERESTS, IDEAL_CONDITIONS, AGE). 빈 목록이면 균등",
-            "items": {
-              "type": "string"
-            },
-            "title": "Factors",
-            "type": "array"
-          },
-          "weights": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "title": "Weights",
-            "type": "object"
-          }
-        },
-        "required": [
-          "factors",
-          "weights"
-        ],
-        "title": "PrioritiesOut",
         "type": "object"
       },
       "ProfileIn": {
@@ -1484,14 +1651,6 @@
               "type": "integer"
             },
             "title": "Interest Ids",
-            "type": "array"
-          },
-          "match_campuses": {
-            "description": "추천받을 캠퍼스. 비우면 전체",
-            "items": {
-              "type": "string"
-            },
-            "title": "Match Campuses",
             "type": "array"
           },
           "mbti": {
@@ -2000,6 +2159,96 @@
           "expires_in"
         ],
         "title": "TokenOut",
+        "type": "object"
+      },
+      "TraitFactorOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "group_code": {
+            "title": "Group Code",
+            "type": "string"
+          },
+          "is_public": {
+            "description": "true면 내 값이 추천 카드에 보인다",
+            "title": "Is Public",
+            "type": "boolean"
+          },
+          "is_required": {
+            "description": "true면 매칭 참여에 꼭 필요하다",
+            "title": "Is Required",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "needs_consent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needs Consent"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/TraitOptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "label",
+          "group_code",
+          "options",
+          "is_public",
+          "is_required",
+          "needs_consent"
+        ],
+        "title": "TraitFactorOut",
+        "type": "object"
+      },
+      "TraitOptionOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label"
+        ],
+        "title": "TraitOptionOut",
+        "type": "object"
+      },
+      "TraitsIO": {
+        "properties": {
+          "traits": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "{\"SMOKING\": \"NON\", ...}. 보내지 않은 항목은 미입력이 된다",
+            "title": "Traits",
+            "type": "object"
+          }
+        },
+        "required": [
+          "traits"
+        ],
+        "title": "TraitsIO",
         "type": "object"
       },
       "ValueAnswerIn": {
@@ -3443,6 +3692,115 @@
         ]
       }
     },
+    "/api/v1/me/match-settings": {
+      "get": {
+        "operationId": "preferences_api_get_match_settings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchSettingsOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "내 매칭 설정과 참여 준비 상태",
+        "tags": [
+          "preferences"
+        ]
+      },
+      "put": {
+        "operationId": "preferences_api_put_match_settings",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchSettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchSettingsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotReadyOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "매칭 설정 저장 (MATCHING으로 바꾸면 참여 조건 검사)",
+        "tags": [
+          "preferences"
+        ]
+      }
+    },
+    "/api/v1/me/matching/leave": {
+      "post": {
+        "operationId": "preferences_api_leave_matching",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchSettingsOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "매칭 참여 끄기 (종료 잠금 중에도 가능)",
+        "tags": [
+          "preferences"
+        ]
+      }
+    },
     "/api/v1/me/photos": {
       "get": {
         "operationId": "profiles_api_list_my_photos",
@@ -3656,9 +4014,9 @@
         ]
       }
     },
-    "/api/v1/me/preferences/conditions": {
+    "/api/v1/me/preferences": {
       "get": {
-        "operationId": "preferences_api_get_conditions",
+        "operationId": "preferences_api_get_preferences",
         "parameters": [],
         "responses": {
           "200": {
@@ -3666,7 +4024,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/ConditionIO"
+                    "$ref": "#/components/schemas/PreferenceIO"
                   },
                   "title": "Response",
                   "type": "array"
@@ -3681,19 +4039,19 @@
             "UserAuth": []
           }
         ],
-        "summary": "내 이상형 조건 (본인만)",
+        "summary": "내가 원하는 특성 (본인만)",
         "tags": [
           "preferences"
         ]
       },
       "put": {
-        "operationId": "preferences_api_put_conditions",
+        "operationId": "preferences_api_put_preferences",
         "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ConditionsIn"
+                "$ref": "#/components/schemas/PreferencesIn"
               }
             }
           },
@@ -3705,7 +4063,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/ConditionIO"
+                    "$ref": "#/components/schemas/PreferenceIO"
                   },
                   "title": "Response",
                   "type": "array"
@@ -3714,7 +4072,7 @@
             },
             "description": "OK"
           },
-          "400": {
+          "403": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3722,7 +4080,7 @@
                 }
               }
             },
-            "description": "Bad Request"
+            "description": "Forbidden"
           },
           "422": {
             "content": {
@@ -3740,13 +4098,13 @@
             "UserAuth": []
           }
         ],
-        "summary": "내 이상형 조건 전체 바꾸기",
+        "summary": "원하는 특성 전체 바꾸기 (보내지 않은 값은 상관없음)",
         "tags": [
           "preferences"
         ]
       }
     },
-    "/api/v1/me/preferences/priorities": {
+    "/api/v1/me/priorities": {
       "get": {
         "operationId": "preferences_api_get_priorities",
         "parameters": [],
@@ -3755,7 +4113,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PrioritiesOut"
+                  "$ref": "#/components/schemas/PrioritiesIO"
                 }
               }
             },
@@ -3767,7 +4125,7 @@
             "UserAuth": []
           }
         ],
-        "summary": "내 이상형 우선순위 TOP5",
+        "summary": "내 우선순위 TOP5",
         "tags": [
           "preferences"
         ]
@@ -3790,7 +4148,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PrioritiesOut"
+                  "$ref": "#/components/schemas/PrioritiesIO"
                 }
               }
             },
@@ -3822,7 +4180,7 @@
             "UserAuth": []
           }
         ],
-        "summary": "TOP5 정하기 (5·4·3·2·1 가중치)",
+        "summary": "TOP5 정하기 (1위 2배 ~ 5위 1배 가중치)",
         "tags": [
           "preferences"
         ]
@@ -3948,6 +4306,88 @@
         "summary": "내 제재와 이의 제기 상태",
         "tags": [
           "safety"
+        ]
+      }
+    },
+    "/api/v1/me/traits": {
+      "get": {
+        "operationId": "profiles_api_get_traits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraitsIO"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "내 특성",
+        "tags": [
+          "profiles"
+        ]
+      },
+      "put": {
+        "operationId": "profiles_api_put_traits",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TraitsIO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraitsIO"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "내 특성 전체 바꾸기",
+        "tags": [
+          "profiles"
         ]
       }
     },
@@ -4328,6 +4768,37 @@
         "summary": "가치관 문항 통계",
         "tags": [
           "stats"
+        ]
+      }
+    },
+    "/api/v1/traits": {
+      "get": {
+        "operationId": "profiles_api_list_traits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TraitFactorOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "특성 항목과 보기",
+        "tags": [
+          "profiles"
         ]
       }
     }

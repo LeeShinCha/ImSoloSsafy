@@ -218,7 +218,7 @@ BEGIN
   UPDATE service_config SET value = '[]' WHERE key = 'ALLOWED_EMAIL_DOMAINS';
 
   -- 동의: 유효한 동의는 종류별 1개, 철회하면 has_consent = FALSE
-  IF NOT has_consent(u1, 'TERMS') OR has_consent(u1, 'DATING_ADULT') THEN RAISE EXCEPTION 'FAIL: has_consent'; END IF;
+  IF NOT has_consent(u1, 'TERMS') OR has_consent(u1, 'SENSITIVE_RELIGION') THEN RAISE EXCEPTION 'FAIL: has_consent'; END IF;
   BEGIN
     INSERT INTO consent (user_id, kind, version) VALUES (u1, 'TERMS', 'x');
     RAISE EXCEPTION 'FAIL: two active consents';
@@ -257,6 +257,38 @@ BEGIN
     RAISE EXCEPTION 'FAIL: VIEW_IDENTITY without purpose';
   EXCEPTION WHEN check_violation THEN NULL; END;
   RAISE NOTICE 'ok 11: common base (domain, consent, sanction scope, same_class, report once, audit purpose)';
+END $$;
+
+-- 12) 추천 Hard Filter (T1-09): 참여·상호 희망·제외 특성·절대 문항·같은 반 설정, 캠퍼스는 보는 사람 기준
+DO $$
+DECLARE
+  u1 UUID := '00000000-0000-4000-8000-000000000001';   -- 남, 서울 1반
+  u2 UUID := '00000000-0000-4000-8000-000000000002';   -- 여, 서울 2반
+  u4 UUID := '00000000-0000-4000-8000-000000000004';   -- 남, 대전, 흡연
+  u5 UUID := '00000000-0000-4000-8000-000000000005';   -- 여, 대전, 흡연자 제외
+BEGIN
+  DELETE FROM value_dealbreaker WHERE user_id IN (u1, u2, u4, u5);
+  IF NOT dating_pair_allowed(u1, u2) OR NOT dating_pair_allowed(u2, u1) THEN RAISE EXCEPTION 'FAIL: allowed pair'; END IF;
+  IF dating_pair_allowed(u1, u4) THEN RAISE EXCEPTION 'FAIL: unwanted gender'; END IF;
+  IF dating_pair_allowed(u5, u4) OR dating_pair_allowed(u4, u5) THEN RAISE EXCEPTION 'FAIL: EXCLUDE trait'; END IF;
+  -- 절대 문항: 답이 다르면 서로 탈락
+  UPDATE value_answer SET is_ok = TRUE  WHERE user_id = u1 AND question_id = 12;
+  UPDATE value_answer SET is_ok = FALSE WHERE user_id = u2 AND question_id = 12;
+  INSERT INTO value_dealbreaker (user_id, question_id) VALUES (u1, 12);
+  IF dating_pair_allowed(u1, u2) OR dating_pair_allowed(u2, u1) THEN RAISE EXCEPTION 'FAIL: dealbreaker'; END IF;
+  DELETE FROM value_answer WHERE user_id = u2 AND question_id = 12;
+  IF NOT dating_pair_allowed(u1, u2) THEN RAISE EXCEPTION 'FAIL: unanswered must not exclude'; END IF;
+  -- 희망 캠퍼스는 보는 사람 것만
+  UPDATE match_settings SET match_campuses = '{BUSAN}' WHERE user_id = u1;
+  IF dating_pair_allowed(u1, u2) OR NOT dating_pair_allowed(u2, u1) THEN RAISE EXCEPTION 'FAIL: campus is viewer only'; END IF;
+  UPDATE match_settings SET match_campuses = '{}', paused = TRUE WHERE user_id = u1;
+  IF dating_pair_allowed(u2, u1) THEN RAISE EXCEPTION 'FAIL: paused user visible'; END IF;
+  BEGIN
+    UPDATE match_settings SET want_genders = '{}' WHERE user_id = u1;
+    RAISE EXCEPTION 'FAIL: MATCHING without wanted gender';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  IF reciprocal_score(0, 0.9) <> 0 OR reciprocal_score(0.8, 0.6) <> 0.6857 THEN RAISE EXCEPTION 'FAIL: reciprocal'; END IF;
+  RAISE NOTICE 'ok 12: dating hard filter';
 END $$;
 
 -- 7) 기존 보장 유지: 같은 쌍 중복 매칭 방지, 같은 반 후보 없음

@@ -103,7 +103,13 @@ def test_service_maps_trigger_error(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _p(pid: str, values: dict[int, bool], deal: set[int] | None = None) -> engine.Person:
-    return engine.Person(id=pid, birth_year=2000, values=values, value_dealbreakers=frozenset(deal or ()))
+    return engine.Person(
+        id=pid,
+        gender="MALE",
+        want_genders=frozenset({"MALE"}),
+        values=values,
+        value_dealbreakers=frozenset(deal or ()),
+    )
 
 
 def test_engine_excludes_when_both_answered_differently() -> None:
@@ -111,12 +117,12 @@ def test_engine_excludes_when_both_answered_differently() -> None:
     differ = _p("b", {1: False, 2: False})
     same = _p("c", {1: True, 2: True})
     unanswered = _p("d", {2: True})
-    assert engine.mutually_allowed(a, differ) is False
-    assert engine.mutually_allowed(differ, a) is False  # 양방향: 절대 조건을 건 쪽이 누구든 서로 빠진다
-    assert engine.mutually_allowed(a, same) is True
-    assert engine.mutually_allowed(a, unanswered) is True  # 미응답은 탈락 아님
+    assert engine.allowed(a, differ) is False
+    assert engine.allowed(differ, a) is False  # 양방향: 절대 조건을 건 쪽이 누구든 서로 빠진다
+    assert engine.allowed(a, same) is True
+    assert engine.allowed(a, unanswered) is True  # 미응답은 탈락 아님
     # 절대 조건이 아닌 문항(2)의 불일치는 점수에만 영향
-    assert engine.mutually_allowed(_p("x", {2: True}, {1}), _p("y", {2: False})) is True
+    assert engine.allowed(_p("x", {2: True}, {1}), _p("y", {2: False})) is True
     assert {s.candidate_id for s in engine.rank_candidates(a, [differ, same, unanswered])} == {"c", "d"}
 
 

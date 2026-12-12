@@ -32,7 +32,7 @@ def test_value_type_thresholds() -> None:
 
 def test_love_language_submit_overwrite_and_recompute() -> None:
     lq, _ = make_questions(love=3)
-    user = make_member()
+    user = make_member(love=False)
     c = client_for(user)
     qs = c.get("/api/v1/assessments/love-language/questions").json()
     assert [q["id"] for q in qs] == [q.id for q in lq]
@@ -54,7 +54,7 @@ def test_love_language_submit_overwrite_and_recompute() -> None:
 
 def test_love_language_requires_all_questions() -> None:
     lq, _ = make_questions(love=3)
-    c = client_for(make_member())
+    c = client_for(make_member(love=False))
     r = c.post(
         "/api/v1/assessments/love-language",
         {"answers": [{"question_id": lq[0].id, "choice": 0}]},
@@ -66,7 +66,7 @@ def test_love_language_requires_all_questions() -> None:
 
 def test_values_last_answer_wins() -> None:
     _, vq = make_questions(values=5)
-    user = make_member()
+    user = make_member(love=False)
     c = client_for(user)
     answers = [{"question_id": q.id, "is_ok": True} for q in vq]
     r = c.post("/api/v1/assessments/values", {"answers": answers}, content_type="application/json").json()
@@ -91,7 +91,7 @@ def test_daily_question_changes_at_seoul_midnight(settings: Any) -> None:
     seoul_today = date(2026, 12, 1)
     _daily(seoul_today, "12월 1일")
     _daily(seoul_today + timedelta(days=1), "미래")
-    c = client_for(make_member())
+    c = client_for(make_member(love=False))
     # UTC 11-30 15:30 = 서울 12-01 00:30 → 12월 1일 질문
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(timezone, "now", lambda: datetime(2026, 11, 30, 15, 30, tzinfo=UTC))
@@ -107,7 +107,7 @@ def test_daily_answer_last_wins_and_only_today() -> None:
     today = timezone.localdate()
     q = _daily(today)
     future = _daily(today + timedelta(days=1), "미래")
-    user = make_member()
+    user = make_member(love=False)
     c = client_for(user)
     r1 = c.post("/api/v1/daily-question/answer", {"question_id": q.id, "choice": 0}, content_type="application/json")
     assert r1.json()["participants_today"] == 1
@@ -152,7 +152,7 @@ def test_seed_migration_replaces_values_with_v3_originals() -> None:
 
 def test_question_api_shows_code_version_category() -> None:
     _, vq = make_questions(love=2, values=2)
-    c = client_for(make_member())
+    c = client_for(make_member(love=False))
     values = c.get("/api/v1/assessments/values/questions").json()
     assert values[0] == {
         "id": vq[0].id,
@@ -181,7 +181,7 @@ def test_one_active_version_per_code() -> None:
 def test_answers_are_per_version() -> None:
     """문항이 새 버전으로 바뀌면 이전 버전 응답은 남아 있지만 점수·유형 계산에서 빠진다."""
     _, vq = make_questions(values=5)
-    user = make_member()
+    user = make_member(love=False)
     c = client_for(user)
     c.post(
         "/api/v1/assessments/values",
@@ -231,7 +231,7 @@ def _love_body(questions: list[Any], choices: list[int], perspective: str | None
 def test_love_language_tie_via_api() -> None:
     # make_questions 축: 문항0 = words/quality_time, 문항1 = quality_time/gifts
     lq, _ = make_questions(love=2)
-    c = client_for(make_member())
+    c = client_for(make_member(love=False))
     r = c.post("/api/v1/assessments/love-language", _love_body(lq, [0, 1]), content_type="application/json")
     assert r.status_code == 200, r.content
     body = r.json()
@@ -243,7 +243,7 @@ def test_love_language_tie_via_api() -> None:
 
 def test_give_requires_receive_first() -> None:
     lq, _ = make_questions(love=2)
-    user = make_member()
+    user = make_member(love=False)
     c = client_for(user)
     r = c.post("/api/v1/assessments/love-language", _love_body(lq, [0, 0], "GIVE"), content_type="application/json")
     assert r.status_code == 409 and r.json()["code"] == "LOVE_RECEIVE_REQUIRED"
@@ -252,7 +252,7 @@ def test_give_requires_receive_first() -> None:
 
 def test_receive_and_give_are_separate_results() -> None:
     lq, vq = make_questions(love=2, values=5)
-    user = make_member()
+    user = make_member(love=False)
     c = client_for(user)
     assert c.get("/api/v1/assessments/love-language/me").json() == []
     c.post("/api/v1/assessments/love-language", _love_body(lq, [0, 0]), content_type="application/json")
@@ -279,7 +279,7 @@ def test_receive_and_give_are_separate_results() -> None:
 
 def test_give_only_user_is_not_completed() -> None:
     """GIVE 행만 남는 경우는 없지만(받는 방식 먼저), 있더라도 점수 엔진 입력에는 들어가지 않는다."""
-    user = make_member()
+    user = make_member(love=False)
     LoveLanguageResult.objects.create(
         user=user,
         perspective="GIVE",

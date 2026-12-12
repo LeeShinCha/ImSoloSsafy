@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 from uuid import UUID
 
-from django.db.models import Count, Q
+from django.db.models import Count, Q, QuerySet
 from django.utils import timezone
 
 from assessments.constants import LOVE_AXES, value_type
@@ -110,3 +110,34 @@ def completed_users() -> "set[UUID]":
     loved = set(LoveLanguageResult.objects.filter(perspective="RECEIVE").values_list("user_id", flat=True))
     valued = set(ValueAnswer.objects.filter(Q(question__is_active=True)).values_list("user_id", flat=True).distinct())
     return loved & valued
+
+
+def value_weights() -> dict[int, float]:
+    """활성 가치관 문항의 중요도 {문항 id: 가중치}."""
+    rows = Question.objects.filter(kind=Question.Kind.VALUE, is_active=True).values_list("id", "weight")
+    return {qid: float(w) for qid, w in rows}
+
+
+def active_value_answers(user_id: UUID) -> dict[int, bool]:
+    rows = ValueAnswer.objects.filter(user_id=user_id, question__is_active=True)
+    return dict(rows.values_list("question_id", "is_ok"))
+
+
+def value_answers_of(user_ids: set[UUID], question_ids: set[int]) -> dict[tuple[UUID, int], bool]:
+    rows = ValueAnswer.objects.filter(user_id__in=user_ids, question_id__in=question_ids)
+    return {(u, q): ok for u, q, ok in rows.values_list("user_id", "question_id", "is_ok")}
+
+
+def conflicting_ids(question_ids: list[int], answers: dict[int, bool]) -> "QuerySet[ValueAnswer, UUID]":
+    """이 문항 중 하나라도 나와 다르게 답한 사람. 답하지 않은 사람은 들어가지 않는다."""
+    match = Q()
+    for qid in question_ids:
+        if qid in answers:
+            match |= Q(question_id=qid, is_ok=not answers[qid])
+    qs = ValueAnswer.objects.filter(match) if match else ValueAnswer.objects.none()
+    return qs.values_list("user_id", flat=True)
+
+
+def received_ids() -> "QuerySet[LoveLanguageResult, UUID]":
+    """사랑의 언어(받고 싶은 방식)를 마친 사람."""
+    return LoveLanguageResult.objects.filter(perspective="RECEIVE").values_list("user_id", flat=True)

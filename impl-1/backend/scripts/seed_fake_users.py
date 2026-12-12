@@ -25,8 +25,8 @@ from accounts.models import SIGNUP_CONSENTS, AppUser, Consent, MemberIdentity  #
 from assessments.constants import LOVE_AXES, primary_love_types  # noqa: E402
 from assessments.models import LoveLanguageResult, Question, ValueAnswer  # noqa: E402
 from core.auth import issue_access_token  # noqa: E402
-from preferences.models import PRIORITY_FACTORS, IdealCondition, IdealPriority  # noqa: E402
-from profiles.models import Interest, Profile, ProfileInterest  # noqa: E402
+from preferences.models import PRIORITY_FACTORS, IdealPreference, IdealPriority, MatchSettings  # noqa: E402
+from profiles.models import Interest, Profile, ProfileInterest, ProfilePhoto, SelfTrait, TraitFactor  # noqa: E402
 
 CAMPUSES = ["SEOUL", "DAEJEON", "GUMI", "GWANGJU", "BUSAN"]
 
@@ -71,10 +71,31 @@ def main() -> None:
             ]
         )
         Consent.objects.bulk_create(
-            [Consent(user=u, kind=k, version="fake", agreed_at=now) for u in users for k in SIGNUP_CONSENTS]
+            [
+                Consent(user=u, kind=k, version="fake", agreed_at=now)
+                for u in users
+                for k in (*SIGNUP_CONSENTS, "DATING_ADULT")
+            ]
         )
-        Profile.objects.bulk_create(
-            [Profile(user=u, match_campuses=rnd.sample(CAMPUSES, rnd.choice([0, 0, 1, 2]))) for u in users]
+        Profile.objects.bulk_create([Profile(user=u) for u in users])
+        ProfilePhoto.objects.bulk_create(
+            [
+                ProfilePhoto(
+                    user=u,
+                    storage_key=f"fake/{u.id.hex}",  # 실제 파일은 없다 (사진 주소는 404)
+                    is_primary=True,
+                    mime="image/jpeg",
+                    bytes=1,
+                    exif_stripped=True,
+                    review_status="APPROVED",
+                )
+                for u in users
+            ]
+        )
+        factors = {f.code: [o["code"] for o in f.options] for f in TraitFactor.objects.filter(needs_consent=None)}
+        SelfTrait.objects.bulk_create(
+            [SelfTrait(user=u, factor_id=f, value_code=rnd.choice(v)) for u in users for f, v in factors.items()],
+            batch_size=10000,
         )
         ProfileInterest.objects.bulk_create(
             [
@@ -103,13 +124,25 @@ def main() -> None:
                 for i, f in enumerate(rnd.sample(list(PRIORITY_FACTORS), 5))
             ]
         )
-        IdealCondition.objects.bulk_create(
+        IdealPreference.objects.bulk_create(
             [
-                IdealCondition(
+                IdealPreference(
+                    user=u, factor_id=f, value_code=v, level=rnd.choice(["PREFER", "OK", "NEUTRAL", "DISLIKE"])
+                )
+                for u in users
+                for f, codes in factors.items()
+                for v in codes
+            ],
+            batch_size=10000,
+        )
+        MatchSettings.objects.bulk_create(
+            [
+                MatchSettings(
                     user=u,
-                    factor="GENDER",
-                    target={"in": ["FEMALE" if u.gender == "MALE" else "MALE"]},
-                    is_dealbreaker=True,
+                    mode="MATCHING",
+                    opted_in_at=now,
+                    want_genders=["FEMALE" if u.gender == "MALE" else "MALE"],
+                    match_campuses=rnd.sample(CAMPUSES, rnd.choice([0, 0, 1, 2])),
                 )
                 for u in users
             ]

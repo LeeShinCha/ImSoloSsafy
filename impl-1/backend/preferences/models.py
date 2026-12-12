@@ -1,22 +1,69 @@
+from django.contrib.postgres.fields import ArrayField
 from django.db import models
-from django.db.models import Q
+from django.db.models import F, Q
+from django.utils import timezone
 
-# 점수 요소 5개 (v2.1 확정): 가치관·사랑의 언어·관심사·이상형 조건·나이 근접도
-PRIORITY_FACTORS = ("VALUES", "LOVE_LANGUAGE", "INTERESTS", "IDEAL_CONDITIONS", "AGE")
+from core.db import DbNow
+
+# 추천 평가 항목 5개 (설계 v3): 가치관·이상형·사랑의 언어·생활 방식·취미
+PRIORITY_FACTORS = ("VALUES", "IDEAL", "LOVE_LANGUAGE", "LIFESTYLE", "INTERESTS")
+PREFERENCE_LEVELS = ("PREFER", "OK", "NEUTRAL", "DISLIKE", "EXCLUDE")
+AGE_MIN, AGE_MAX = 19, 60
 
 
-class IdealCondition(models.Model):
-    """비공개 이상형 조건. 본인 외 어떤 API로도 읽을 수 없다 (T-12)."""
+class IdealPreference(models.Model):
+    """원하는 특성 값별 5단계 (T1-03). 본인 외 어떤 API로도 읽을 수 없다."""
 
-    id = models.BigAutoField(primary_key=True)
+    pk = models.CompositePrimaryKey("user_id", "factor_id", "value_code")
     user = models.ForeignKey("accounts.AppUser", on_delete=models.CASCADE, related_name="+", db_index=False)
-    factor = models.CharField(max_length=30)  # AGE_RANGE, CAMPUS, LOVE_LANGUAGE, INTEREST, VALUE_QUESTION ...
-    target = models.JSONField()  # 예: {"min":1998,"max":2002}
-    is_dealbreaker = models.BooleanField(default=False, db_default=False)  # True → Hard Filter
+    factor = models.ForeignKey(
+        "profiles.TraitFactor", on_delete=models.PROTECT, related_name="+", db_column="factor", db_index=False
+    )
+    value_code = models.CharField(max_length=30)
+    level = models.CharField(max_length=10)  # EXCLUDE는 하드 필터
 
     class Meta:
-        db_table = "ideal_condition"
-        constraints = [models.UniqueConstraint(fields=["user", "factor"], name="ideal_condition_user_factor_uq")]
+        db_table = "ideal_preference"
+        constraints = [
+            models.CheckConstraint(condition=Q(level__in=PREFERENCE_LEVELS), name="ideal_preference_level_check")
+        ]
+
+
+class MatchSettings(models.Model):
+    """매칭 참여·희망 조건 (T1-04). 행이 없으면 테스트만 하는 사람이다."""
+
+    user = models.OneToOneField("accounts.AppUser", on_delete=models.CASCADE, primary_key=True, related_name="+")
+    mode = models.CharField(max_length=10, default="TEST_ONLY", db_default="TEST_ONLY")
+    paused = models.BooleanField(default=False, db_default=False)
+    want_genders = ArrayField(models.CharField(max_length=10), default=list, db_default=models.Value("{}"))
+    age_min = models.SmallIntegerField(null=True, blank=True)  # 연 나이
+    age_max = models.SmallIntegerField(null=True, blank=True)
+    match_campuses = ArrayField(
+        models.CharField(max_length=20), default=list, db_default=models.Value("{}")
+    )  # 빈 배열 = 전체
+    exclude_same_class = models.BooleanField(default=True, db_default=True)
+    opted_in_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(default=timezone.now, db_default=DbNow())
+
+    class Meta:
+        db_table = "match_settings"
+        constraints = [
+            models.CheckConstraint(condition=Q(mode__in=["TEST_ONLY", "MATCHING"]), name="match_settings_mode_check"),
+            models.CheckConstraint(
+                condition=Q(age_min__gte=AGE_MIN, age_min__lte=AGE_MAX), name="match_settings_age_min_check"
+            ),
+            models.CheckConstraint(
+                condition=Q(age_max__gte=AGE_MIN, age_max__lte=AGE_MAX), name="match_settings_age_max_check"
+            ),
+            models.CheckConstraint(
+                condition=Q(age_min__isnull=True) | Q(age_max__isnull=True) | Q(age_min__lte=F("age_max")),
+                name="match_settings_age_order_check",
+            ),
+            models.CheckConstraint(
+                condition=Q(mode="TEST_ONLY") | Q(want_genders__len__gte=1, opted_in_at__isnull=False),
+                name="match_settings_ready_check",
+            ),
+        ]
 
 
 class IdealPriority(models.Model):

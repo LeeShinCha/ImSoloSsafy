@@ -45,7 +45,7 @@ def image_with_gps() -> bytes:
 
 
 def member(**kw: Any) -> AppUser:
-    user = make_member(**kw)
+    user = make_member(photo=False, **kw)
     ConsentService.agree(user.id, "PHOTO_PROCESSING")
     return user
 

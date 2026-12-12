@@ -39,7 +39,7 @@ class CardOut(Schema):
     love_language_type: str | None
     love_language_label: str | None
     interests: list[str]
-    value_match_rate: float | None = Field(description="가치관 일치율 0~1. 공통 문항이 부족하면 null")
+    value_match_rate: float | None = Field(description="가치관 일치율 %. 공통 응답이 10개 미만이면 null")
     score: float
     campus: str | None = Field(description="상대가 캠퍼스를 숨겼으면 null")
 
@@ -48,7 +48,7 @@ class FeedOut(Schema):
     items: list[CardOut]
     next_cursor: str | None
     empty_reason: str | None = Field(
-        description="첫 페이지가 비었을 때: PROFILE_REQUIRED / TEST_INCOMPLETE / PREPARING / NO_CANDIDATES / ALL_SEEN"
+        description="첫 페이지가 비었을 때: NOT_JOINED / PAUSED / NOT_READY / PREPARING / NO_CANDIDATES / ALL_SEEN"
     )
 
 

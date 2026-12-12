@@ -34,17 +34,70 @@ def client_for(user: AppUser) -> Client:
     return Client(headers={"Authorization": f"Bearer {issue_access_token(user.id)}"})
 
 
+def ensure_traits() -> None:
+    """특성 기준 데이터. 마이그레이션이 넣지만 트랜잭션 테스트가 지웠을 수 있다."""
+    from profiles.models import TraitFactor
+    from profiles.trait_seed import seed
+
+    if not TraitFactor.objects.exists():
+        seed(TraitFactor)
+
+
 def make_member(
     campus: str = "SEOUL",
     class_group: str = "1",
     match_campuses: list[str] | None = None,
+    settings: dict[str, Any] | None = None,
+    traits: dict[str, str] | None = None,
+    photo: bool = True,
+    love: bool = True,
     **kwargs: Any,
 ) -> AppUser:
-    """프로필까지 만든 사용자."""
-    from profiles.models import Profile
+    """매칭 참여 조건을 모두 채운 사용자 (희망 성별은 모두, 나머지 희망 조건 없음).
 
+    photo·love=False면 대표 사진·사랑의 언어 결과를 비워 둔다.
+    """
+    from assessments.models import LoveLanguageResult
+    from preferences.models import MatchSettings
+    from profiles.models import Interest, Profile, ProfileInterest, ProfilePhoto, SelfTrait
+
+    ensure_traits()
+    kwargs.setdefault("consents", (*SIGNUP_CONSENTS, "DATING_ADULT"))
     user = make_user(campus, class_group, **kwargs)
-    Profile.objects.create(user=user, match_campuses=match_campuses or [])
+    Profile.objects.create(user=user)
+    if photo:
+        ProfilePhoto.objects.create(
+            user=user,
+            storage_key=f"photos/{user.id.hex}",
+            is_primary=True,
+            mime="image/jpeg",
+            bytes=1,
+            exif_stripped=True,
+            review_status="APPROVED",
+        )
+    hobby, _ = Interest.objects.get_or_create(name="공통취미", defaults={"category": "테스트"})
+    ProfileInterest.objects.create(user=user, interest=hobby)
+    for factor, value in {"SMOKING": "NON", "DRINKING": "NONE", **(traits or {})}.items():
+        SelfTrait.objects.create(user=user, factor_id=factor, value_code=value)
+    if love:
+        LoveLanguageResult.objects.create(
+            user=user,
+            perspective="RECEIVE",
+            words=4,
+            quality_time=3,
+            gifts=1,
+            service=1,
+            touch=1,
+            primary_types=["WORDS"],
+            answers={},
+        )
+    MatchSettings.objects.create(
+        user=user,
+        mode="MATCHING",
+        opted_in_at=timezone.now(),
+        match_campuses=match_campuses or [],
+        **{"want_genders": ["MALE", "FEMALE"], **(settings or {})},
+    )
     return user
 
 

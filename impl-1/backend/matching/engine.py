@@ -1,183 +1,182 @@
-"""매칭 점수 엔진 (ADR-007, T-13). Django·DB를 모르는 순수 함수만 둔다.
+"""매칭 점수 엔진 (ADR-007, T1-08). Django·DB를 모르는 순수 함수만 둔다.
 
-점수 = 두 방향 점수의 조화 평균.
-  directed_score(a→b) = Σ w_a[f] · sim_f(a, b)   (f = 5개 요소, w_a = a의 TOP5 가중치, 합 1)
-  S(a, b) = 2·s_ab·s_ba / (s_ab + s_ba),  한쪽이 0이면 0
+방향 점수 a→b = Σ w·s / Σ w   (비교할 수 있는 항목만. 자료가 없는 항목은 분모에서도 뺀다)
 
-요소별 유사도 (0~1). 한쪽에 자료가 없으면 NEUTRAL(0.5)로 본다.
-  VALUES           가치관 일치율 = 공통 문항 중 같은 답 비율 (해밍). 공통 문항이 MIN_COMMON_VALUES개 미만이면 자료 없음
-  LOVE_LANGUAGE    사랑의 언어 5축 가중 유사도 Σ w·min(a,b) / Σ w·max(a,b) (축 가중치 기본 1)
-  INTERESTS        관심사 자카드 |A∩B| / |A∪B|
-  IDEAL_CONDITIONS a의 이상형 조건 중 b가 맞는 비율. 조건이 없으면 1. b 쪽 자료가 없는 조건은 안 맞는 것으로 본다
-  AGE              나이 근접도 max(0, 1 − |출생연도 차| / AGE_SPAN)
+  항목            기본 가중치  s (0~1)
+  VALUES          40  두 사람이 모두 답한 문항의 가중 일치율. 공통 응답이 MIN_COMMON_VALUES개 미만이면 뺀다
+  IDEAL           25  a의 선호 단계를 b의 특성 값에 적용한 평균 (생활 요인은 LIFESTYLE에서만 센다)
+  LOVE_LANGUAGE   20  a의 받고 싶은 방식과 b의 표현하는 방식(없으면 받는 방식)의 코사인 유사도
+  LIFESTYLE       10  생활 요인(is_lifestyle)의 선호 단계 평균
+  INTERESTS        5  취미 자카드
 
-절대 조건(is_dealbreaker)은 점수 전에 양쪽 모두 확인해 하나라도 안 맞으면 후보에서 뺀다 (하드 필터).
-절대 양보 불가 가치관 문항(value_dealbreakers, T1-07)도 하드 필터다: 두 사람 모두 그 문항(같은 버전)에 답했는데
-답이 다르면 뺀다. 상대가 안 답했으면 빼지 않는다.
-자세한 규칙과 예시는 docs/scoring.md, 사람이 손으로 계산한 사례는 matching/tests/golden/*.json.
+TOP5를 정하면 1~5위에 2.0·1.75·1.5·1.25·1.0배를 곱한다.
+최종 점수 = 두 방향의 조화평균 2ab/(a+b), 합이 0이면 0. 하드 필터(allowed)는 점수 전에 양쪽 모두 확인한다.
+규칙과 예시는 docs/scoring.md, 손으로 계산한 사례는 matching/tests/golden/pairs.json.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from math import sqrt
 
-FACTORS: tuple[str, ...] = ("VALUES", "LOVE_LANGUAGE", "INTERESTS", "IDEAL_CONDITIONS", "AGE")
-NEUTRAL = 0.5
-MIN_COMMON_VALUES = 3
-AGE_SPAN = 10
+FACTORS: tuple[str, ...] = ("VALUES", "IDEAL", "LOVE_LANGUAGE", "LIFESTYLE", "INTERESTS")
+BASE_WEIGHTS: Mapping[str, float] = {
+    "VALUES": 40.0,
+    "IDEAL": 25.0,
+    "LOVE_LANGUAGE": 20.0,
+    "LIFESTYLE": 10.0,
+    "INTERESTS": 5.0,
+}
+RANK_MULTIPLIERS = (2.0, 1.75, 1.5, 1.25, 1.0)  # 1위 → 5위
+LEVEL_SCORES: Mapping[str, float] = {"PREFER": 1.0, "OK": 0.75, "NEUTRAL": 0.5, "DISLIKE": 0.0}  # EXCLUDE는 하드 필터
+MIN_COMMON_VALUES = 10
 DEFAULT_K = 100
-UNIFORM_WEIGHTS: Mapping[str, float] = {f: 1 / len(FACTORS) for f in FACTORS}
 
-
-@dataclass(frozen=True)
-class Condition:
-    factor: str
-    target: Mapping[str, Any]
-    is_dealbreaker: bool = False
+Prefs = Mapping[str, Mapping[str, float]]  # {요인: {상대 특성 값: 단계 점수}}
 
 
 @dataclass(frozen=True)
 class Person:
     id: str
-    birth_year: int
+    age: int = 0
     gender: str = ""
-    campus: str = ""
-    love: tuple[float, ...] | None = None  # (words, quality_time, gifts, service, touch)
-    love_type: str | None = None
+    love: tuple[float, ...] | None = None  # 받고 싶은 방식 (words, quality_time, gifts, service, touch)
+    love_give: tuple[float, ...] | None = None  # 표현하는 방식
     values: Mapping[int, bool] = field(default_factory=dict)
     interests: frozenset[int] = frozenset()
-    weights: Mapping[str, float] = field(default_factory=lambda: UNIFORM_WEIGHTS)
-    conditions: tuple[Condition, ...] = ()
-    value_dealbreakers: frozenset[int] = frozenset()  # 절대 양보 불가 가치관 문항 id
+    traits: Mapping[str, str] = field(default_factory=dict)  # 내 특성 {요인: 값}
+    ideal: Prefs = field(default_factory=dict)  # 원하는 특성 (생활 요인 제외)
+    lifestyle: Prefs = field(default_factory=dict)  # 원하는 특성 (생활 요인)
+    weights: Mapping[str, float] = field(default_factory=lambda: BASE_WEIGHTS)
+    # 하드 필터
+    want_genders: frozenset[str] = frozenset()
+    age_min: int | None = None
+    age_max: int | None = None
+    excludes: frozenset[tuple[str, str]] = frozenset()  # (요인, 값)
+    value_dealbreakers: frozenset[int] = frozenset()
 
 
 @dataclass(frozen=True)
 class Scored:
     candidate_id: str
     score: float  # 소수점 4자리
-    value_match_rate: float | None
-    s_ab: float
-    s_ba: float
-    contributions: Mapping[str, float]  # a→b 방향 요소별 기여도 w·sim (합 = s_ab)
+    score_ab: float
+    score_ba: float
+    value_match_rate: float | None  # %, 소수점 2자리. 공통 응답이 부족하면 None
+    common_answers: int
 
 
-# ---------------------------------------------------------------- 요소별 유사도
+# ---------------------------------------------------------------- 하드 필터
 
 
-def hamming(a: Mapping[int, bool], b: Mapping[int, bool], min_common: int = MIN_COMMON_VALUES) -> float | None:
-    """가치관 일치율. 공통 문항이 min_common개 미만이면 None."""
+def wants(a: Person, b: Person) -> bool:
+    """a의 희망 조건을 b가 충족하는가 (한 방향). 캠퍼스·차단·같은 반은 safety의 노출 규칙이 본다."""
+    if b.gender not in a.want_genders:
+        return False
+    if (a.age_min is not None and b.age < a.age_min) or (a.age_max is not None and b.age > a.age_max):
+        return False
+    if any(b.traits.get(factor) == value for factor, value in a.excludes):
+        return False
+    # 둘 다 답했는데 답이 다른 절대 문항이 있으면 탈락. 상대가 답하지 않았으면 탈락이 아니다
+    return all(q not in a.values or q not in b.values or a.values[q] == b.values[q] for q in a.value_dealbreakers)
+
+
+def allowed(a: Person, b: Person) -> bool:
+    return wants(a, b) and wants(b, a)
+
+
+# ---------------------------------------------------------------- 항목별 점수 (비교할 자료가 없으면 None)
+
+
+def value_similarity(
+    a: Mapping[int, bool],
+    b: Mapping[int, bool],
+    question_weights: Mapping[int, float] | None = None,
+    min_common: int = MIN_COMMON_VALUES,
+) -> tuple[float | None, int]:
+    """(가중 일치율 0~1, 공통 응답 수)."""
     common = a.keys() & b.keys()
     if len(common) < min_common:
-        return None
-    return sum(1 for q in common if a[q] == b[q]) / len(common)
+        return None, len(common)
+    if not question_weights:
+        return sum(a[q] == b[q] for q in common) / len(common), len(common)
+    total = sum(question_weights.get(q, 1.0) for q in common)
+    same = sum(question_weights.get(q, 1.0) for q in common if a[q] == b[q])
+    return (same / total if total > 0 else None), len(common)
 
 
-def weighted_similarity(a: Sequence[float], b: Sequence[float], w: Sequence[float] | None = None) -> float:
-    """가중 루지치카 유사도 Σ w·min / Σ w·max. 둘 다 0이면 0."""
+def preference_fit(prefs: Prefs, traits: Mapping[str, str]) -> float | None:
+    """선호를 정한 요인마다 상대 값의 단계 점수를 평균한다. 상대가 입력하지 않은 요인은 뺀다."""
+    scores = [levels.get(traits[factor], 0.5) for factor, levels in prefs.items() if factor in traits]
+    return sum(scores) / len(scores) if scores else None
+
+
+def cosine(a: Sequence[float], b: Sequence[float]) -> float | None:
     if len(a) != len(b):
         raise ValueError("vector length mismatch")
-    weights = w if w is not None else [1.0] * len(a)
-    top = sum(wi * min(x, y) for wi, x, y in zip(weights, a, b, strict=True))
-    bottom = sum(wi * max(x, y) for wi, x, y in zip(weights, a, b, strict=True))
-    return top / bottom if bottom else 0.0
+    na, nb = sqrt(sum(x * x for x in a)), sqrt(sum(x * x for x in b))
+    return min(1.0, sum(x * y for x, y in zip(a, b, strict=True)) / (na * nb)) if na and nb else None
 
 
-def jaccard(a: Iterable[int], b: Iterable[int]) -> float:
-    sa, sb = set(a), set(b)
-    union = sa | sb
-    return len(sa & sb) / len(union) if union else 0.0
+def love_fit(a: Person, b: Person) -> float | None:
+    theirs = b.love_give if b.love_give is not None else b.love
+    return None if a.love is None or theirs is None else cosine(a.love, theirs)
 
 
-def age_closeness(a_year: int, b_year: int, span: int = AGE_SPAN) -> float:
-    return max(0.0, 1 - abs(a_year - b_year) / span)
+def jaccard(a: frozenset[int], b: frozenset[int]) -> float | None:
+    return len(a & b) / len(a | b) if a and b else None
 
 
-def satisfies(cond: Condition, b: Person) -> bool:
-    """b가 조건 하나를 만족하는가. b에게 그 자료가 없으면 False."""
-    t = cond.target
-    if cond.factor == "AGE_RANGE":
-        return bool(t["min"] <= b.birth_year <= t["max"])
-    if cond.factor == "GENDER":
-        return b.gender in t["in"]
-    if cond.factor == "CAMPUS":
-        return b.campus in t["in"]
-    if cond.factor == "LOVE_LANGUAGE":
-        return b.love_type is not None and b.love_type in t["in"]
-    if cond.factor == "INTEREST":
-        return bool(b.interests & set(t["any"]))
-    if cond.factor == "VALUE_QUESTION":
-        return b.values.get(int(t["question_id"])) is bool(t["is_ok"])
-    return False  # 모르는 조건은 맞지 않는 것으로
+# ---------------------------------------------------------------- 결합
 
 
-def ideal_fit(a: Person, b: Person) -> float:
-    if not a.conditions:
-        return 1.0
-    return sum(1 for c in a.conditions if satisfies(c, b)) / len(a.conditions)
+def personal_weights(ranked: Sequence[str]) -> Mapping[str, float]:
+    """TOP5 순위(1위부터) → 개인 가중치. 정하지 않았으면 기본값."""
+    if not ranked:
+        return BASE_WEIGHTS
+    multiplier = dict(zip(ranked, RANK_MULTIPLIERS, strict=False))
+    return {f: w * multiplier.get(f, 1.0) for f, w in BASE_WEIGHTS.items()}
 
 
-def value_dealbreaker_conflict(a: Person, b: Person) -> bool:
-    """a의 절대 양보 불가 문항 중 두 사람 모두 답했는데 답이 다른 것이 있는가."""
-    return any(q in a.values and q in b.values and a.values[q] != b.values[q] for q in a.value_dealbreakers)
-
-
-def passes_dealbreakers(a: Person, b: Person) -> bool:
-    """a의 절대 조건과 절대 양보 불가 문항을 b가 모두 통과하는가 (한 방향)."""
-    return all(satisfies(c, b) for c in a.conditions if c.is_dealbreaker) and not value_dealbreaker_conflict(a, b)
-
-
-def mutually_allowed(a: Person, b: Person) -> bool:
-    return passes_dealbreakers(a, b) and passes_dealbreakers(b, a)
-
-
-# ---------------------------------------------------------------- 점수
-
-
-def similarities(a: Person, b: Person) -> dict[str, float]:
-    """a 입장에서 본 b의 요소별 유사도. IDEAL_CONDITIONS만 방향이 있다."""
-    vmr = hamming(a.values, b.values)
-    return {
-        "VALUES": NEUTRAL if vmr is None else vmr,
-        "LOVE_LANGUAGE": NEUTRAL if a.love is None or b.love is None else weighted_similarity(a.love, b.love),
-        "INTERESTS": NEUTRAL if not a.interests or not b.interests else jaccard(a.interests, b.interests),
-        "IDEAL_CONDITIONS": ideal_fit(a, b),
-        "AGE": age_closeness(a.birth_year, b.birth_year),
+def directed(a: Person, b: Person, values: float | None, interests: float | None) -> float:
+    """a→b 방향 점수. 방향이 없는 두 항목(가치관·취미)은 한 번만 계산해 넘겨받는다."""
+    parts = {
+        "VALUES": values,
+        "IDEAL": preference_fit(a.ideal, b.traits),
+        "LOVE_LANGUAGE": love_fit(a, b),
+        "LIFESTYLE": preference_fit(a.lifestyle, b.traits),
+        "INTERESTS": interests,
     }
+    total = score = 0.0
+    for factor, s in parts.items():
+        if s is not None:
+            w = a.weights[factor]
+            total += w
+            score += w * s
+    return score / total if total else 0.0
 
 
-def contributions(a: Person, b: Person, weights: Mapping[str, float] | None = None) -> dict[str, float]:
-    w = weights if weights is not None else a.weights
-    sims = similarities(a, b)
-    return {f: w.get(f, 0.0) * sims[f] for f in FACTORS}
+def reciprocal(ab: float, ba: float) -> float:
+    return 2 * ab * ba / (ab + ba) if ab + ba > 0 else 0.0
 
 
-def directed_score(a: Person, b: Person, weights: Mapping[str, float] | None = None) -> float:
-    return sum(contributions(a, b, weights).values())
-
-
-def reciprocal(s_ab: float, s_ba: float) -> float:
-    """조화 평균. 한쪽이라도 0이면 0."""
-    if s_ab <= 0 or s_ba <= 0:
-        return 0.0
-    return 2 * s_ab * s_ba / (s_ab + s_ba)
-
-
-def score_pair(a: Person, b: Person) -> Scored:
-    contrib = contributions(a, b)
-    s_ab = sum(contrib.values())
-    s_ba = directed_score(b, a)
+def score_pair(a: Person, b: Person, question_weights: Mapping[int, float] | None = None) -> Scored:
+    values, common = value_similarity(a.values, b.values, question_weights)
+    interests = jaccard(a.interests, b.interests)
+    ab, ba = directed(a, b, values, interests), directed(b, a, values, interests)
     return Scored(
         candidate_id=b.id,
-        score=round(reciprocal(s_ab, s_ba), 4),
-        value_match_rate=None if (v := hamming(a.values, b.values)) is None else round(v, 4),
-        s_ab=s_ab,
-        s_ba=s_ba,
-        contributions=contrib,
+        score=round(reciprocal(ab, ba), 4),
+        score_ab=round(ab, 4),
+        score_ba=round(ba, 4),
+        value_match_rate=None if values is None else round(100 * values, 2),
+        common_answers=common,
     )
 
 
-def rank_candidates(user: Person, pool: Iterable[Person], k: int = DEFAULT_K) -> list[Scored]:
-    """하드 필터(양쪽 절대 조건) 후 점수 내림차순 상위 k. 동점이면 id 오름차순 (항상 같은 결과)."""
-    scored = [score_pair(user, c) for c in pool if c.id != user.id and mutually_allowed(user, c)]
+def rank_candidates(
+    user: Person, pool: Iterable[Person], k: int = DEFAULT_K, question_weights: Mapping[int, float] | None = None
+) -> list[Scored]:
+    """하드 필터 후 점수 내림차순 상위 k. 동점이면 id 오름차순 (항상 같은 결과)."""
+    scored = [score_pair(user, c, question_weights) for c in pool if c.id != user.id and allowed(user, c)]
     scored.sort(key=lambda s: (-s.score, s.candidate_id))
     return scored[:k]

@@ -10,7 +10,7 @@ from matching.models import MatchPair, Reaction
 from matching.services import MatchingService, ReactionService
 from notifications.models import Notification
 from safety.services import SafetyService
-from tests_support.factories import client_for, make_member
+from tests_support.factories import client_for, make_member, make_user
 
 pytestmark = pytest.mark.django_db
 FORBIDDEN = {"real_name", "email", "class_group", "conditions", "ideal", "target", "birth_year", "gender"}
@@ -56,9 +56,19 @@ def test_hidden_campus_is_null() -> None:
 
 
 def test_empty_feed_reason() -> None:
+    from profiles.models import ProfilePhoto
+
+    def reason(u: Any) -> Any:
+        body = client_for(u).get("/api/v1/recommendations").json()
+        assert body["items"] == []
+        return body["empty_reason"]
+
     me = make_member()
-    body = client_for(me).get("/api/v1/recommendations").json()
-    assert body["items"] == [] and body["empty_reason"] == "TEST_INCOMPLETE"
+    assert reason(make_user()) == "NOT_JOINED"
+    assert reason(make_member(settings={"paused": True})) == "PAUSED"
+    assert reason(me) == "NO_CANDIDATES"
+    ProfilePhoto.objects.filter(user=me).update(review_status="REJECTED")
+    assert reason(me) == "NOT_READY"
 
 
 def test_mutual_like_creates_one_match_and_jobs() -> None:

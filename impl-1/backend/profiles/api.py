@@ -10,7 +10,7 @@ from accounts.auth import requires_consent
 from core.errors import ApiError, NotFound
 from profiles import selectors
 from profiles.models import MAX_PHOTO_BYTES
-from profiles.services import PhotoService, ProfileInput, ProfileService
+from profiles.services import PhotoService, ProfileInput, ProfileService, TraitService
 
 router = Router(tags=["profiles"])
 
@@ -28,7 +28,6 @@ class ProfileIn(Schema):
 
     bio: str | None = Field(default=None, max_length=300)
     hide_campus: bool = False
-    match_campuses: list[str] = Field(default_factory=list, description="추천받을 캠퍼스. 비우면 전체")
     interest_ids: list[int] = Field(default_factory=list)
     mbti: str | None = Field(default=None, max_length=4)
     religion: Religion | None = Field(default=None, description="SENSITIVE_RELIGION 동의가 있어야 저장된다")
@@ -54,7 +53,6 @@ class MyProfileOut(Schema):
     campus: str | None = Field(description="내 캠퍼스 (가입 정보, 수정 불가)")
     bio: str | None
     hide_campus: bool
-    match_campuses: list[str]
     interest_ids: list[int]
     mbti: str | None
     religion: str | None
@@ -82,7 +80,6 @@ def _out(user_id: object) -> dict[str, object]:
         "campus": accounts.campus_of(uid),
         "bio": profile.bio,
         "hide_campus": profile.hide_campus,
-        "match_campuses": profile.match_campuses,
         "interest_ids": selectors.interest_ids_of(uid),
         "mbti": profile.mbti,
         "religion": profile.religion,
@@ -114,6 +111,45 @@ def put_my_profile(request: HttpRequest, data: ProfileIn) -> dict[str, object]:
 @router.get("/interests", response=list[InterestOut], summary="관심사 목록")
 def list_interests(request: HttpRequest) -> list[object]:
     return list(selectors.all_interests())
+
+
+# ---------------------------------------------------------------- 내 특성 (T1-03)
+
+
+class TraitOptionOut(Schema):
+    code: str
+    label: str
+
+
+class TraitFactorOut(Schema):
+    code: str
+    label: str
+    group_code: str
+    options: list[TraitOptionOut]
+    is_public: bool = Field(description="true면 내 값이 추천 카드에 보인다")
+    is_required: bool = Field(description="true면 매칭 참여에 꼭 필요하다")
+    needs_consent: str | None
+
+
+class TraitsIO(Schema):
+    traits: dict[str, str] = Field(description='{"SMOKING": "NON", ...}. 보내지 않은 항목은 미입력이 된다')
+
+
+@router.get("/traits", response=list[TraitFactorOut], summary="특성 항목과 보기")
+def list_traits(request: HttpRequest) -> list[object]:
+    return list(selectors.trait_catalog().values())
+
+
+@router.get("/me/traits", response=TraitsIO, summary="내 특성")
+def get_traits(request: HttpRequest) -> dict[str, object]:
+    return {"traits": selectors.my_traits(request.auth.id)}  # type: ignore[attr-defined]
+
+
+@router.put("/me/traits", response={200: TraitsIO, 403: ErrorOut, 422: ErrorOut}, summary="내 특성 전체 바꾸기")
+def put_traits(request: HttpRequest, data: TraitsIO) -> dict[str, object]:
+    user_id = request.auth.id  # type: ignore[attr-defined]
+    TraitService.save(user_id, data.traits)
+    return {"traits": selectors.my_traits(user_id)}
 
 
 # ---------------------------------------------------------------- 사진 (T1-02)

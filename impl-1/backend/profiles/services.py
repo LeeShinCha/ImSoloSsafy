@@ -14,7 +14,7 @@ from core.content import ContentRef
 from core.errors import ApiError, Conflict, NotFound
 from core.hooks import can_view_profile, check_text, emit, moderate
 from core.jobs import enqueue
-from profiles import photos
+from profiles import photos, selectors
 from profiles.models import (
     DATE_STYLES,
     MAX_HASHTAGS,
@@ -24,6 +24,7 @@ from profiles.models import (
     Profile,
     ProfileInterest,
     ProfilePhoto,
+    SelfTrait,
 )
 
 MAX_INTERESTS = 10
@@ -33,7 +34,6 @@ MAX_INTERESTS = 10
 class ProfileInput:
     bio: str | None = None
     hide_campus: bool = False
-    match_campuses: list[str] = field(default_factory=list)
     interest_ids: list[int] = field(default_factory=list)
     mbti: str | None = None
     religion: str | None = None
@@ -78,9 +78,6 @@ class ProfileService:
         styles = list(dict.fromkeys(data.date_styles))
         if set(styles) - set(DATE_STYLES):
             raise _bad("없는 데이트 스타일이 있습니다")
-        campuses = sorted({c.strip().upper() for c in data.match_campuses if c.strip()})
-        if set(campuses) - accounts.known_campuses():
-            raise _bad("없는 캠퍼스가 있습니다")
         interest_ids = sorted(set(data.interest_ids))
         if len(interest_ids) > MAX_INTERESTS:
             raise _bad(f"관심사는 {MAX_INTERESTS}개까지 고를 수 있습니다")
@@ -102,7 +99,6 @@ class ProfileService:
                 defaults={
                     "bio": bio,
                     "hide_campus": data.hide_campus,
-                    "match_campuses": campuses,
                     "mbti": mbti,
                     "religion": data.religion,
                     "height_cm": data.height_cm,
@@ -122,8 +118,29 @@ class ProfileService:
         return profile
 
 
+class TraitService:
+    @staticmethod
+    def save(user_id: UUID, traits: dict[str, str]) -> None:
+        """내 특성 전체를 바꾼다 (보내지 않은 요인은 지움 = 미입력)."""
+        catalog = selectors.trait_catalog()
+        for factor, value in traits.items():
+            if factor not in catalog or value not in catalog[factor].codes:
+                raise _bad("없는 특성이나 값이 있습니다")
+        for kind in sorted({c for f in traits if (c := catalog[f].needs_consent)}):
+            ConsentService.require(user_id, kind)
+        with transaction.atomic():
+            accounts.lock_user(user_id)
+            SelfTrait.objects.filter(user_id=user_id).delete()
+            SelfTrait.objects.bulk_create(
+                [SelfTrait(user_id=user_id, factor_id=f, value_code=v) for f, v in traits.items()]
+            )
+            emit("RECOMPUTE_NEEDED", user_id)
+
+
 def on_consent_withdrawn(user_id: UUID, kind: str) -> None:
     """동의를 철회하면 그 동의로 저장한 것을 바로 지운다 (같은 트랜잭션)."""
+    if SelfTrait.objects.filter(user_id=user_id, factor__needs_consent=kind).delete()[0]:
+        emit("RECOMPUTE_NEEDED", user_id)
     if kind == "SENSITIVE_RELIGION":
         Profile.objects.filter(user_id=user_id).update(religion=None)
     elif kind == "PHOTO_PROCESSING":

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from datetime import time as dtime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from django.conf import settings
@@ -32,47 +33,70 @@ class World:
 
     people: dict[UUID, engine.Person]
     visibility: safety.VisibilitySnapshot
+    question_weights: dict[int, float]
 
 
 def load_world() -> World:
     rows = accounts.matching_rows()
-    campuses, interests = profiles.matching_inputs()
+    interests, traits = profiles.matching_inputs()
     vecs = assessments.vectors()
-    weights, conditions = preferences.matching_inputs()
-    dealbreakers = preferences.matching_dealbreakers()
-    vis = safety.visibility_snapshot(rows, campuses)
+    prefs = preferences.matching_inputs()
+    lifestyle = {f.code for f in profiles.trait_catalog().values() if f.is_lifestyle}
+    vis = safety.VisibilitySnapshot({uid: r[2] for uid, r in rows.items()}, prefs.settings)
     people: dict[UUID, engine.Person] = {}
     for uid in vis.eligible:
-        gender, birth_year, campus, _ = rows[uid]
-        vec = vecs.get(uid)
+        gender, age, _ = rows[uid]
+        vec, wish = vecs.get(uid), prefs.settings[uid]
+        levels = prefs.levels.get(uid, {})
+        # 제외(EXCLUDE)는 하드 필터라 점수에는 넣지 않는다
+        scores = {f: {v: engine.LEVEL_SCORES[lv] for v, lv in d.items() if lv != "EXCLUDE"} for f, d in levels.items()}
         people[uid] = engine.Person(
             id=str(uid),
-            birth_year=birth_year,
+            age=age,
             gender=gender,
-            campus=campus,
             love=vec.love if vec else None,
-            love_type=vec.love_type if vec else None,
+            love_give=vec.love_give if vec else None,
             values=vec.values if vec else {},
             interests=interests.get(uid, frozenset()),
-            weights=weights.get(uid, engine.UNIFORM_WEIGHTS),
-            conditions=tuple(engine.Condition(f, t, d) for f, t, d in conditions.get(uid, [])),
-            value_dealbreakers=dealbreakers.get(uid, frozenset()),
+            traits=traits.get(uid, {}),
+            ideal={f: d for f, d in scores.items() if d and f not in lifestyle},
+            lifestyle={f: d for f, d in scores.items() if d and f in lifestyle},
+            weights=engine.personal_weights(prefs.priorities.get(uid, [])),
+            want_genders=frozenset(wish.want_genders),
+            age_min=wish.age_min,
+            age_max=wish.age_max,
+            excludes=frozenset((f, v) for f, d in levels.items() for v, lv in d.items() if lv == "EXCLUDE"),
+            value_dealbreakers=frozenset(prefs.dealbreakers.get(uid, ())),
         )
-    return World(people, vis)
+    return World(people, vis, assessments.value_weights())
 
 
-def _rows(user_id: UUID, ranked: list[engine.Scored], now: datetime) -> list[MatchCandidate]:
-    return [
-        MatchCandidate(
-            user_id=user_id,
-            candidate_id=UUID(s.candidate_id),
-            score=Decimal(f"{s.score:.4f}"),
-            value_match_rate=None if s.value_match_rate is None else Decimal(f"{s.value_match_rate:.4f}"),
-            computed_at=now,
-        )
-        for s in ranked
-        if s.score > 0
-    ]
+def _reasons(a: engine.Person, b: engine.Person, scored: engine.Scored) -> list[dict[str, Any]]:
+    """카드에 보여도 되는 추천 이유만. 상대의 비공개 응답을 짐작할 수 있는 항목은 넣지 않는다."""
+    out: list[dict[str, Any]] = []
+    if common := sorted(a.interests & b.interests):
+        out.append({"type": "COMMON_INTERESTS", "interest_ids": common[:3]})
+    if scored.value_match_rate is not None and scored.value_match_rate >= 70:
+        out.append({"type": "SIMILAR_VALUES"})
+    return out
+
+
+def _row(user: engine.Person, other: engine.Person, s: engine.Scored, now: datetime) -> MatchCandidate:
+    return MatchCandidate(
+        user_id=UUID(user.id),
+        candidate_id=UUID(other.id),
+        score=Decimal(f"{s.score:.4f}"),
+        score_ab=Decimal(f"{s.score_ab:.4f}"),
+        score_ba=Decimal(f"{s.score_ba:.4f}"),
+        value_match_rate=None if s.value_match_rate is None else Decimal(f"{s.value_match_rate:.2f}"),
+        common_answers=s.common_answers,
+        reasons=_reasons(user, other, s),
+        computed_at=now,
+    )
+
+
+def _rows(user: engine.Person, ranked: list[engine.Scored], w: World, now: datetime) -> list[MatchCandidate]:
+    return [_row(user, w.people[UUID(s.candidate_id)], s, now) for s in ranked if s.score > 0]
 
 
 _TRIM_SQL = """
@@ -106,7 +130,7 @@ class MatchingService:
         now = timezone.now()
         done = 0
         with transaction.atomic():
-            gone = [u for u in user_ids if u not in w.people]  # 정지·프로필 없음
+            gone = [u for u in user_ids if u not in w.people]  # 정지·참여 중지·필수 항목 없음
             if gone:
                 MatchCandidate.objects.filter(user_id__in=gone).delete()
                 MatchCandidate.objects.filter(candidate_id__in=gone).delete()
@@ -116,27 +140,21 @@ class MatchingService:
                     continue
                 own_pool, their_side = [], []
                 for cid, other in w.people.items():
-                    if cid == uid or not engine.mutually_allowed(me, other):
+                    if cid == uid or not engine.allowed(me, other):
                         continue
                     if w.visibility.can_see(uid, cid):
                         own_pool.append(other)
                     if w.visibility.can_see(cid, uid):
                         their_side.append(cid)
-                ranked = engine.rank_candidates(me, own_pool, k)
+                ranked = engine.rank_candidates(me, own_pool, k, w.question_weights)
                 MatchCandidate.objects.filter(user_id=uid).delete()
-                MatchCandidate.objects.bulk_create(_rows(uid, ranked, now))
+                MatchCandidate.objects.bulk_create(_rows(me, ranked, w, now))
                 # 상대 쪽: 그 사람 목록의 나를 새 점수로 바꾼 뒤 상위 K만 남긴다
                 MatchCandidate.objects.filter(candidate_id=uid).delete()
                 reverse = [
-                    MatchCandidate(
-                        user_id=cid,
-                        candidate_id=uid,
-                        score=Decimal(f"{s.score:.4f}"),
-                        value_match_rate=None if s.value_match_rate is None else Decimal(f"{s.value_match_rate:.4f}"),
-                        computed_at=now,
-                    )
+                    _row(w.people[cid], me, s, now)
                     for cid in their_side
-                    if (s := engine.score_pair(w.people[cid], me)).score > 0
+                    if (s := engine.score_pair(w.people[cid], me, w.question_weights)).score > 0
                 ]
                 MatchCandidate.objects.bulk_create(reverse, batch_size=2000)
                 if reverse:
@@ -158,9 +176,9 @@ class MatchingService:
             for uid in users:
                 me = w.people[uid]
                 pool = [p for cid, p in w.people.items() if w.visibility.can_see(uid, cid)]
-                ranked = engine.rank_candidates(me, pool, k)
+                ranked = engine.rank_candidates(me, pool, k, w.question_weights)
                 MatchCandidate.objects.filter(user_id=uid).delete()
-                MatchCandidate.objects.bulk_create(_rows(uid, ranked, now))
+                MatchCandidate.objects.bulk_create(_rows(me, ranked, w, now))
             RecomputeRequest.objects.filter(requested_at__lte=now).delete()
         elapsed = time.perf_counter() - started
         logger.info("recompute_all users=%s elapsed=%.1fs", len(users), elapsed)

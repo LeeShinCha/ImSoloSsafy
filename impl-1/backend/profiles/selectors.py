@@ -1,10 +1,11 @@
+from dataclasses import dataclass, fields
 from uuid import UUID
 
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 
 from accounts import selectors as accounts
 from core.hooks import can_view_profile
-from profiles.models import Interest, Profile, ProfileInterest, ProfilePhoto
+from profiles.models import Interest, Profile, ProfileInterest, ProfilePhoto, SelfTrait, TraitFactor
 from profiles.photos import photo_links, read_token, store, thumb_key
 
 
@@ -22,22 +23,79 @@ def all_interests() -> list[Interest]:
     return list(Interest.objects.order_by("category", "id"))
 
 
-def profile_user_ids() -> "QuerySet[Profile, UUID]":
-    """프로필을 만든 사용자 id (닉네임이 없으면 카드에 보일 수 없다)."""
-    return Profile.objects.values_list("user_id", flat=True)
+@dataclass(frozen=True)
+class Factor:
+    code: str
+    label: str
+    group_code: str
+    options: list[dict[str, str]]
+    is_public: bool
+    is_required: bool
+    is_lifestyle: bool
+    needs_consent: str | None
+
+    @property
+    def codes(self) -> set[str]:
+        return {o["code"] for o in self.options}
 
 
-def matching_inputs(user_ids: list[UUID] | None = None) -> tuple[dict[UUID, list[str]], dict[UUID, frozenset[int]]]:
-    """(추천 캠퍼스, 관심사). 프로필이 있는 사용자만. 점수 계산·노출 판단 전용."""
-    profiles = Profile.objects.all() if user_ids is None else Profile.objects.filter(user_id__in=user_ids)
-    campuses = {uid: list(c) for uid, c in profiles.values_list("user_id", "match_campuses")}
-    rows = (
-        ProfileInterest.objects.filter(user_id__in=list(campuses)) if user_ids is not None else ProfileInterest.objects
-    )
+def trait_catalog() -> dict[str, Factor]:
+    names = [f.name for f in fields(Factor)]
+    rows = TraitFactor.objects.order_by("sort_order", "code").values(*names)
+    return {r["code"]: Factor(**r) for r in rows}
+
+
+def my_traits(user_id: UUID) -> dict[str, str]:
+    return dict(SelfTrait.objects.filter(user_id=user_id).values_list("factor", "value_code"))
+
+
+def ids_with_any_trait(pairs: list[tuple[str, str]]) -> "QuerySet[SelfTrait, UUID]":
+    """(요인, 값) 중 하나라도 가진 사람. 이상형 '제외' 하드 필터용."""
+    match = Q()
+    for factor, value in pairs:
+        match |= Q(factor=factor, value_code=value)
+    qs = SelfTrait.objects.filter(match) if pairs else SelfTrait.objects.none()
+    return qs.values_list("user_id", flat=True)
+
+
+def missing_for_matching(user_id: UUID) -> list[str]:
+    """매칭 프로필에 아직 없는 것 (DB dating_profile_complete와 같은 조건)."""
+    out = []
+    if not Profile.objects.filter(user_id=user_id).exists():
+        out.append("PROFILE")
+    photo = ProfilePhoto.objects.filter(user_id=user_id, is_primary=True).first()
+    if photo is None or photo.review_status == "REJECTED":
+        out.append("PRIMARY_PHOTO")
+    elif photo.review_status == "PENDING":
+        out.append("PHOTO_REVIEW")
+    have = my_traits(user_id)
+    out += [f"TRAIT_{f.code}" for f in trait_catalog().values() if f.is_required and f.code not in have]
+    if not ProfileInterest.objects.filter(user_id=user_id).exists():
+        out.append("INTERESTS")
+    return out
+
+
+def complete_profile_ids() -> "QuerySet[Profile, UUID]":
+    """missing_for_matching이 비어 있는 사람들."""
+    qs = Profile.objects.filter(
+        user_id__in=ProfilePhoto.objects.filter(is_primary=True, review_status="APPROVED").values("user_id")
+    ).filter(user_id__in=ProfileInterest.objects.values("user_id"))
+    for code in TraitFactor.objects.filter(is_required=True).values_list("code", flat=True):
+        qs = qs.filter(user_id__in=SelfTrait.objects.filter(factor=code).values("user_id"))
+    return qs.values_list("user_id", flat=True)
+
+
+def matching_inputs() -> tuple[dict[UUID, frozenset[int]], dict[UUID, dict[str, str]]]:
+    """(취미, 내 특성). 점수 계산 전용."""
     interests: dict[UUID, set[int]] = {}
-    for uid, iid in rows.values_list("user_id", "interest_id").iterator(chunk_size=5000):
+    for uid, iid in ProfileInterest.objects.values_list("user_id", "interest_id").iterator(chunk_size=5000):
         interests.setdefault(uid, set()).add(iid)
-    return campuses, {uid: frozenset(s) for uid, s in interests.items()}
+    traits: dict[UUID, dict[str, str]] = {}
+    for uid, factor, value in SelfTrait.objects.values_list("user_id", "factor", "value_code").iterator(
+        chunk_size=5000
+    ):
+        traits.setdefault(uid, {})[factor] = value
+    return {uid: frozenset(s) for uid, s in interests.items()}, traits
 
 
 def cards(user_ids: list[UUID]) -> dict[UUID, dict[str, object]]:
@@ -53,6 +111,7 @@ def cards(user_ids: list[UUID]) -> dict[UUID, dict[str, object]]:
             "date_styles": p.date_styles,
             "hashtags": p.hashtags,
             "interests": [],
+            "traits": [],
         }
         for p in Profile.objects.filter(user_id__in=user_ids)
     }
@@ -60,6 +119,12 @@ def cards(user_ids: list[UUID]) -> dict[UUID, dict[str, object]]:
     for uid, name in rows.values_list("user_id", "interest__name"):
         if uid in out:
             out[uid]["interests"].append(name)  # type: ignore[attr-defined]
+    public = {c: f for c, f in trait_catalog().items() if f.is_public}
+    values = SelfTrait.objects.filter(user_id__in=user_ids, factor__in=list(public)).order_by("factor__sort_order")
+    for uid, code, value in values.values_list("user_id", "factor", "value_code"):
+        if uid in out:
+            label = next((o["label"] for o in public[code].options if o["code"] == value), value)
+            out[uid]["traits"].append({"label": public[code].label, "value": label})  # type: ignore[attr-defined]
     return out
 
 

@@ -7,7 +7,9 @@ from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from accounts import selectors as accounts
+from assessments import selectors as assessments
 from core.errors import NotFound
+from preferences import selectors as preferences
 from profiles import selectors as profiles
 from safety.models import Appeal, Block, Report, Sanction
 
@@ -43,30 +45,56 @@ def restricted_user_ids(scope: str) -> QuerySet[Any, UUID]:
     return _active().filter(scope__in=["ALL", scope]).values_list("user_id", flat=True)
 
 
-def visible_to(viewer_id: UUID) -> QuerySet[Any]:
-    """viewer에게 보여도 되는 사용자.
+def dating_eligible_ids() -> QuerySet[Any, Any]:
+    """추천에 나올 수 있는 사람 (DB dating_eligible과 같은 규칙, 전 사용자 일치 테스트가 있다).
 
-    제외: 본인, 양방향 차단, 탈퇴·정지(ACTIVE 아님), 연애 범위 제재 중, 프로필 없음, 같은 캠퍼스·같은 반,
-          viewer가 고른 추천 캠퍼스 밖. 상대의 추천 캠퍼스 설정은 보지 않는다 (2026-11-30 상욱 결정:
-          내가 서울을 고르면 서울 사람은 상대 설정과 무관하게 모두 보인다).
+    성인·연애 동의·정상 계정·연애 제재 없음·매칭 참여 중(중지 아님)·필수 프로필·사랑의 언어 완료.
     """
-    viewer_class = accounts.class_of(viewer_id)
-    viewer_profile = profiles.get_profile(viewer_id)
-    if viewer_class is None or viewer_profile is None or not user_can_use(viewer_id, "DATING"):
-        return accounts.active_users().none()
-    campus, class_group = viewer_class
-    mine = Block.objects.filter(blocker_id=viewer_id).values("blocked_id")
-    theirs = Block.objects.filter(blocked_id=viewer_id).values("blocker_id")
-    qs = (
+    return (
         accounts.active_users()
-        .exclude(id=viewer_id)
-        .exclude(Q(id__in=mine) | Q(id__in=theirs))
+        .filter(id__in=accounts.dating_adult_ids())
+        .filter(id__in=preferences.participating_ids())
+        .filter(id__in=profiles.complete_profile_ids())
+        .filter(id__in=assessments.received_ids())
         .exclude(id__in=restricted_user_ids("DATING"))
-        .exclude(id__in=hidden_profile_ids())
-        .filter(id__in=profiles.profile_user_ids())
     )
-    qs = accounts.exclude_class(qs, campus, class_group)
-    return accounts.filter_campuses(qs, list(viewer_profile.match_campuses))
+
+
+def visible_to(viewer_id: UUID) -> QuerySet[Any]:
+    """viewer에게 연애 추천으로 보여도 되는 사용자 (DB dating_pair_allowed와 같은 규칙 + 임시 숨김 제외).
+
+    두 사람 모두 추천 대상이고, 차단이 없고, 같은 반 제외를 아무도 켜지 않았고(같은 반일 때), 서로의 희망 성별·나이·
+    이상형 제외·절대 문항을 통과해야 한다. 희망 캠퍼스만은 보는 사람 것만 본다 (2026-11-30 상욱 결정:
+    내가 서울을 고르면 서울 사람은 상대 설정과 무관하게 모두 보인다).
+    """
+    everyone = accounts.active_users()
+    me = dating_eligible_ids().filter(id=viewer_id).first()
+    my_class = accounts.class_of(viewer_id)
+    if me is None or my_class is None:
+        return everyone.none()
+    wish = preferences.my_settings(viewer_id)
+    answers = assessments.active_value_answers(viewer_id)
+    age = accounts.ages([viewer_id])[viewer_id]
+
+    qs = dating_eligible_ids().exclude(id=viewer_id).exclude(id__in=hidden_profile_ids())
+    qs = qs.exclude(id__in=Block.objects.filter(blocker_id=viewer_id).values("blocked_id"))
+    qs = qs.exclude(id__in=Block.objects.filter(blocked_id=viewer_id).values("blocker_id"))
+    classmates = accounts.classmate_ids(my_class)
+    if wish.exclude_same_class:
+        qs = qs.exclude(id__in=classmates)
+    else:
+        qs = qs.exclude(Q(id__in=classmates) & Q(id__in=preferences.hiding_from_class_ids()))
+    # 내 희망 → 상대
+    qs = accounts.filter_wanted(qs, wish.want_genders, wish.age_min, wish.age_max)
+    qs = accounts.filter_campuses(qs, list(wish.match_campuses))
+    qs = qs.exclude(id__in=profiles.ids_with_any_trait(preferences.excluded_values(viewer_id)))
+    qs = qs.exclude(id__in=assessments.conflicting_ids(preferences.my_dealbreakers(viewer_id), answers))
+    # 상대 희망 → 나
+    return (
+        qs.filter(id__in=preferences.accepting_ids(me.gender, age))
+        .exclude(id__in=preferences.excluding_ids(profiles.my_traits(viewer_id)))
+        .exclude(id__in=preferences.dealbroken_ids(answers))
+    )
 
 
 def is_visible(viewer_id: UUID, target_id: UUID) -> bool:
@@ -90,46 +118,27 @@ def block_pairs() -> set[frozenset[UUID]]:
 
 
 class VisibilitySnapshot:
-    """visible_to()와 같은 규칙을 메모리에서 판단한다 (재계산처럼 수천 명을 한 번에 볼 때).
+    """visible_to()의 규칙 중 사람 사이의 희망 조건(engine.allowed)을 뺀 나머지를 메모리에서 판단한다.
 
-    rows: accounts.matching_rows() (ACTIVE만), campuses: profiles.matching_inputs()[0] (프로필 있는 사람만).
-    test_visibility_snapshot_matches_queryset 이 visible_to와 결과가 같은지 확인한다.
+    재계산처럼 수천 명을 한 번에 볼 때 쓴다. 둘을 합치면 visible_to와 같다는 것을 테스트가 확인한다.
     """
 
-    def __init__(
-        self,
-        rows: dict[UUID, tuple[str, int, str, str]],
-        campuses: dict[UUID, list[str]],
-        blocks: set[frozenset[UUID]],
-        restricted: set[UUID],
-        hidden: set[UUID],
-    ) -> None:
-        self.rows = rows
-        self.campuses = campuses
-        self.blocks = blocks
-        self.eligible = (set(rows) & set(campuses)) - restricted
-        self.hidden = hidden
+    def __init__(self, classes: dict[UUID, tuple[str, str, int]], settings: dict[UUID, Any]) -> None:
+        self.eligible: set[UUID] = set(dating_eligible_ids().values_list("id", flat=True)) & set(classes)
+        self.hidden: set[UUID] = set(hidden_profile_ids())
+        self.blocks = block_pairs()
+        self.classes = classes
+        self.settings = settings
 
     def can_see(self, viewer: UUID, target: UUID) -> bool:
-        if viewer == target or viewer not in self.eligible or target not in self.eligible:
+        if viewer == target or viewer not in self.eligible or target not in self.eligible or target in self.hidden:
             return False
-        if target in self.hidden:
+        mine, theirs = self.settings[viewer], self.settings[target]
+        if mine.match_campuses and self.classes[target][0] not in mine.match_campuses:
             return False
-        if frozenset((viewer, target)) in self.blocks:
+        if self.classes[viewer] == self.classes[target] and (mine.exclude_same_class or theirs.exclude_same_class):
             return False
-        v, t = self.rows[viewer], self.rows[target]
-        if v[2] == t[2] and v[3] == t[3]:  # 같은 캠퍼스·같은 반
-            return False
-        wanted = self.campuses[viewer]
-        return not wanted or t[2] in wanted
-
-
-def visibility_snapshot(
-    rows: dict[UUID, tuple[str, int, str, str]], campuses: dict[UUID, list[str]]
-) -> VisibilitySnapshot:
-    return VisibilitySnapshot(
-        rows, campuses, block_pairs(), set(restricted_user_ids("DATING")), set(hidden_profile_ids())
-    )
+        return not self.blocks or frozenset((viewer, target)) not in self.blocks
 
 
 def my_sanctions(user_id: UUID) -> list[dict[str, object]]:

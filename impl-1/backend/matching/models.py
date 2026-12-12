@@ -12,12 +12,19 @@ class MatchCandidate(models.Model):
     user = models.ForeignKey("accounts.AppUser", on_delete=models.CASCADE, related_name="+", db_index=False)
     candidate = models.ForeignKey("accounts.AppUser", on_delete=models.CASCADE, related_name="+")
     score = models.DecimalField(max_digits=5, decimal_places=4)  # 양방향 조화평균 0~1
-    value_match_rate = models.DecimalField(max_digits=5, decimal_places=4, null=True, blank=True)
+    value_match_rate = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)  # %
     computed_at = models.DateTimeField(default=timezone.now, db_default=DbNow())
+    score_ab = models.DecimalField(max_digits=5, decimal_places=4, default=0, db_default=0)  # user → candidate
+    score_ba = models.DecimalField(max_digits=5, decimal_places=4, default=0, db_default=0)  # API 응답 금지
+    common_answers = models.SmallIntegerField(default=0, db_default=0)
+    reasons = models.JSONField(default=list, db_default=models.Value([], models.JSONField()))  # 공개 가능한 사유만
 
     class Meta:
         db_table = "match_candidate"
-        constraints = [models.CheckConstraint(condition=~Q(user=F("candidate")), name="match_candidate_not_self")]
+        constraints = [
+            models.CheckConstraint(condition=~Q(user=F("candidate")), name="match_candidate_not_self"),
+            models.CheckConstraint(condition=Q(score__gte=0, score__lte=1), name="match_candidate_score_check"),
+        ]
         indexes = [models.Index(fields=["user", "-score"], name="match_candidate_rank_idx")]
 
 

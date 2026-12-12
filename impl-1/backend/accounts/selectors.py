@@ -6,6 +6,7 @@ from django.db.models import QuerySet
 from django.utils import timezone
 
 from accounts.models import CAMPUSES, AppUser, Consent, MemberIdentity
+from core.config import get_config
 
 
 def campus_of(user_id: UUID) -> str | None:
@@ -39,13 +40,36 @@ def active_users() -> "QuerySet[AppUser]":
     return AppUser.objects.filter(status=AppUser.Status.ACTIVE)
 
 
-def class_of(user_id: UUID) -> tuple[str, str] | None:
-    row = MemberIdentity.objects.filter(user__id=user_id).values_list("campus", "class_group").first()
-    return (row[0], row[1]) if row else None
+def class_of(user_id: UUID) -> tuple[str, str, int] | None:
+    """(캠퍼스, 반, 기수). 셋이 모두 같아야 같은 반이다 (DB same_class)."""
+    row = MemberIdentity.objects.filter(user__id=user_id).values_list("campus", "class_group", "generation").first()
+    return (row[0], row[1], row[2]) if row else None
 
 
-def exclude_class(qs: "QuerySet[AppUser]", campus: str, class_group: str) -> "QuerySet[AppUser]":
-    return qs.exclude(identity__campus=campus, identity__class_group=class_group)
+def classmate_ids(of: tuple[str, str, int]) -> "QuerySet[AppUser, UUID]":
+    campus, class_group, generation = of
+    return AppUser.objects.filter(
+        identity__campus=campus, identity__class_group=class_group, identity__generation=generation
+    ).values_list("id", flat=True)
+
+
+def dating_adult_ids() -> "QuerySet[AppUser, UUID]":
+    """성인이고 연애 매칭 동의가 유효한 ACTIVE 계정."""
+    latest = timezone.localdate().year - int(get_config("ADULT_MIN_KOREAN_AGE_YEAR"))
+    agreed = Consent.objects.filter(kind="DATING_ADULT", withdrawn_at__isnull=True).values("user_id")
+    return active_users().filter(birth_year__lte=latest, id__in=agreed).values_list("id", flat=True)
+
+
+def filter_wanted(
+    qs: "QuerySet[AppUser]", genders: list[str], age_min: int | None, age_max: int | None
+) -> "QuerySet[AppUser]":
+    year = timezone.localdate().year
+    qs = qs.filter(gender__in=genders)
+    if age_min is not None:
+        qs = qs.filter(birth_year__lte=year - age_min)
+    if age_max is not None:
+        qs = qs.filter(birth_year__gte=year - age_max)
+    return qs
 
 
 def filter_campuses(qs: "QuerySet[AppUser]", campuses: list[str]) -> "QuerySet[AppUser]":
@@ -71,15 +95,13 @@ def birth_years(user_ids: list[UUID] | None = None) -> dict[UUID, int]:
     return dict(qs.values_list("id", "birth_year"))
 
 
-def matching_rows(user_ids: list[UUID] | None = None) -> dict[UUID, tuple[str, int, str, str]]:
-    """ACTIVE 사용자의 (성별, 출생연도, 캠퍼스, 반). 점수 계산·노출 판단 전용, 밖으로 내보내지 않는다."""
-    qs = active_users() if user_ids is None else active_users().filter(id__in=user_ids)
-    return {
-        uid: (g, by, c, cg)
-        for uid, g, by, c, cg in qs.values_list(
-            "id", "gender", "birth_year", "identity__campus", "identity__class_group"
-        )
-    }
+def matching_rows() -> dict[UUID, tuple[str, int, tuple[str, str, int]]]:
+    """ACTIVE 사용자의 (성별, 연 나이, (캠퍼스, 반, 기수)). 추천 계산 전용, 밖으로 내보내지 않는다."""
+    year = timezone.localdate().year
+    rows = active_users().values_list(
+        "id", "gender", "birth_year", "identity__campus", "identity__class_group", "identity__generation"
+    )
+    return {uid: (g, year - by, (c, cg, gen)) for uid, g, by, c, cg, gen in rows}
 
 
 def lock_user(user_id: UUID) -> None:

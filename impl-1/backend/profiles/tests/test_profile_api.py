@@ -43,7 +43,6 @@ def test_create_and_update_profile(interests: list[Interest]) -> None:
     body = {
         "bio": " 주말엔 등산 ",
         "hide_campus": True,
-        "match_campuses": ["seoul", "DAEJEON", "SEOUL"],
         "interest_ids": [interests[0].id, interests[1].id],
         "mbti": "enfp",
         "height_cm": 172,
@@ -59,7 +58,6 @@ def test_create_and_update_profile(interests: list[Interest]) -> None:
         "campus": "SEOUL",
         "bio": "주말엔 등산",
         "hide_campus": True,
-        "match_campuses": ["DAEJEON", "SEOUL"],
         "interest_ids": [interests[0].id, interests[1].id],
         "mbti": "ENFP",
         "religion": None,
@@ -100,7 +98,6 @@ def test_religion_needs_consent_and_is_erased_on_withdrawal() -> None:
 @pytest.mark.parametrize(
     "body",
     [
-        {"match_campuses": ["MARS"]},
         {"interest_ids": [9999]},
         {"mbti": "ABCD"},
         {"height_cm": 90},

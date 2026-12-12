@@ -1,89 +1,203 @@
+"""T1-03 비공개 이상형, T1-04 매칭 설정·참여, TOP5."""
+
 from typing import Any
 
 import pytest
 
+from accounts.models import Consent
+from accounts.services import ConsentService
+from assessments.models import LoveLanguageResult
 from matching.models import RecomputeRequest
-from preferences.models import IdealCondition
-from preferences.services import PreferenceService
-from tests_support.factories import client_for, make_member
+from preferences.models import IdealPreference, MatchSettings
+from profiles.models import ProfileInterest, ProfilePhoto, SelfTrait, TraitFactor
+from safety import selectors as safety
+from tests_support.factories import client_for, ensure_traits, make_member, make_user
 
 pytestmark = pytest.mark.django_db
-FACTORS = ["VALUES", "LOVE_LANGUAGE", "INTERESTS", "IDEAL_CONDITIONS", "AGE"]
+TOP5 = ["LOVE_LANGUAGE", "VALUES", "INTERESTS", "IDEAL", "LIFESTYLE"]
+
+
+@pytest.fixture(autouse=True)
+def traits(db: None) -> None:
+    ensure_traits()
 
 
 def put(c: Any, path: str, body: dict[str, Any]) -> Any:
-    return c.put(path, body, content_type="application/json")
+    return c.put(f"/api/v1/me/{path}", body, content_type="application/json")
 
 
-def test_priorities_weights_and_duplicates() -> None:
+# ---------------------------------------------------------------- 특성·이상형
+
+
+def test_trait_catalog_has_labels() -> None:
+    rows = client_for(make_user()).get("/api/v1/traits").json()
+    assert len(rows) == 13
+    assert [r["code"] for r in rows if r["is_public"]] == ["SMOKING", "DRINKING"]
+    assert all(o["label"] for r in rows for o in r["options"])
+
+
+def test_save_traits_and_preferences() -> None:
     user = make_member()
     c = client_for(user)
-    assert PreferenceService.get_weights(user.id) == pytest.approx(dict.fromkeys(FACTORS, 0.2))  # 균등
-    r = put(c, "/api/v1/me/preferences/priorities", {"factors": FACTORS})
-    assert r.status_code == 200
-    assert r.json()["weights"]["VALUES"] == pytest.approx(5 / 15)
-    assert r.json()["weights"]["AGE"] == pytest.approx(1 / 15)
+    assert put(c, "traits", {"traits": {"SMOKING": "NON", "TATTOO": "NONE"}}).status_code == 200
+    assert c.get("/api/v1/me/traits").json() == {"traits": {"SMOKING": "NON", "TATTOO": "NONE"}}
+    assert put(c, "traits", {"traits": {"SMOKING": "MAYBE"}}).status_code == 422
+    assert put(c, "traits", {"traits": {"UNKNOWN": "NON"}}).status_code == 422
+
+    items = [
+        {"factor": "SMOKING", "value_code": "NON", "level": "PREFER"},
+        {"factor": "SMOKING", "value_code": "YES", "level": "EXCLUDE"},
+        {"factor": "TATTOO", "value_code": "HAS", "level": "DISLIKE"},
+    ]
+    r = put(c, "preferences", {"items": items})
+    assert r.status_code == 200 and r.json() == items == c.get("/api/v1/me/preferences").json()
     assert RecomputeRequest.objects.filter(user_id=user.id).exists()
-    dup = put(
-        c, "/api/v1/me/preferences/priorities", {"factors": ["VALUES", "VALUES", "AGE", "INTERESTS", "LOVE_LANGUAGE"]}
-    )
-    assert dup.status_code == 400 and dup.json()["code"] == "DUPLICATE_FACTOR"
-    assert put(c, "/api/v1/me/preferences/priorities", {"factors": ["VALUES"]}).status_code == 422
-    assert put(c, "/api/v1/me/preferences/priorities", {"factors": []}).json()["weights"]["AGE"] == pytest.approx(0.2)
+    assert put(c, "preferences", {"items": items[:1]}).json() == items[:1]  # 통째로 교체
 
 
-def test_conditions_validate_and_replace() -> None:
+@pytest.mark.parametrize(
+    "items",
+    [
+        [("SMOKING", "NON", "PREFER"), ("SMOKING", "NON", "OK")],  # 같은 값 두 번
+        [("SMOKING", "BLUE", "OK")],
+        [("HEIGHT", "TALL", "PREFER")],
+        [("TATTOO", "HAS", "EXCLUDE"), ("TATTOO", "NONE", "EXCLUDE")],  # 모든 값 제외
+        [("TATTOO", "HAS", "LOVE_IT")],
+    ],
+)
+def test_bad_preferences_are_rejected(items: list[tuple[str, str, str]]) -> None:
+    body = {"items": [dict(zip(("factor", "value_code", "level"), i, strict=True)) for i in items]}
+    assert put(client_for(make_member()), "preferences", body).status_code == 422
+
+
+def test_religion_trait_needs_consent_and_is_erased_on_withdrawal() -> None:
     user = make_member()
     c = client_for(user)
-    body = {
-        "conditions": [
-            {"factor": "AGE_RANGE", "target": {"min": 1998, "max": 2002}, "is_dealbreaker": True},
-            {"factor": "GENDER", "target": {"in": ["FEMALE"]}, "is_dealbreaker": True},
-            {"factor": "CAMPUS", "target": {"in": ["SEOUL"]}},
-        ]
-    }
-    r = put(c, "/api/v1/me/preferences/conditions", body)
-    assert r.status_code == 200, r.content
-    assert len(r.json()) == 3
-    r = put(
-        c,
-        "/api/v1/me/preferences/conditions",
-        {"conditions": [{"factor": "AGE_RANGE", "target": {"min": 2003, "max": 1999}}]},
-    )
-    assert r.status_code == 422
-    r = put(
-        c,
-        "/api/v1/me/preferences/conditions",
-        {
-            "conditions": [
-                {"factor": "CAMPUS", "target": {"in": ["SEOUL"]}},
-                {"factor": "CAMPUS", "target": {"in": ["SEOUL"]}},
-            ]
-        },
-    )
-    assert r.status_code == 400
-    assert (
-        put(
-            c,
-            "/api/v1/me/preferences/conditions",
-            {"conditions": [{"factor": "LOVE_LANGUAGE", "target": {"in": ["WORDS"]}}]},
-        ).status_code
-        == 200
-    )
-    assert IdealCondition.objects.filter(user_id=user.id).count() == 1  # 통째로 교체
+    pref = {"items": [{"factor": "RELIGION", "value_code": "HAS", "level": "EXCLUDE"}]}
+    traits = {"traits": {"RELIGION": "NONE", "SMOKING": "NON"}}
+    for r in (put(c, "traits", traits), put(c, "preferences", pref)):
+        assert r.status_code == 403 and r.json()["kind"] == "SENSITIVE_RELIGION"
+    ConsentService.agree(user.id, "SENSITIVE_RELIGION")
+    assert put(c, "traits", traits).status_code == put(c, "preferences", pref).status_code == 200
+    ConsentService.withdraw(user.id, "SENSITIVE_RELIGION")
+    assert list(SelfTrait.objects.filter(user=user).values_list("factor", flat=True)) == ["SMOKING"]
+    assert not IdealPreference.objects.filter(user=user).exists()
 
 
-def test_others_conditions_are_never_exposed() -> None:
-    """다른 사람의 조건을 읽는 API가 없다: 경로 목록과 응답 스키마 어디에도 상대 조건 필드가 없음."""
+def test_others_preferences_are_never_exposed() -> None:
+    """이상형·설정을 다루는 경로는 모두 /me 아래에 있고, 다른 사람의 값이 내 응답에 섞이지 않는다."""
     from iamsolossafy.api import api
 
-    schema = api.get_openapi_schema()
-    paths = [p for p in schema["paths"] if "preferences" in p]
-    assert all(p.startswith("/api/v1/me/") for p in paths)
+    words = ("preferences", "priorities", "dealbreakers", "match-settings")
+    paths = [p for p in api.get_openapi_schema()["paths"] if any(w in p for w in words)]
+    assert paths and all(p.startswith("/api/v1/me/") for p in paths)
     me, other = make_member(), make_member(campus="DAEJEON")
-    put(
-        client_for(other),
-        "/api/v1/me/preferences/conditions",
-        {"conditions": [{"factor": "CAMPUS", "target": {"in": ["SEOUL"]}}]},
-    )
-    assert client_for(me).get("/api/v1/me/preferences/conditions").json() == []
+    put(client_for(other), "preferences", {"items": [{"factor": "TATTOO", "value_code": "HAS", "level": "EXCLUDE"}]})
+    assert client_for(me).get("/api/v1/me/preferences").json() == []
+
+
+# ---------------------------------------------------------------- 매칭 설정·참여
+
+
+def test_new_user_is_test_only_and_checklist_shows_what_is_missing() -> None:
+    body = client_for(make_user()).get("/api/v1/me/match-settings").json()
+    assert body["mode"] == "TEST_ONLY" and body["exclude_same_class"] is True
+    assert body["missing"] == [
+        "DATING_ADULT_CONSENT",
+        "WANT_GENDERS",
+        "PROFILE",
+        "PRIMARY_PHOTO",
+        "TRAIT_SMOKING",
+        "TRAIT_DRINKING",
+        "INTERESTS",
+        "LOVE_LANGUAGE",
+    ]
+
+
+def test_joining_is_blocked_until_everything_is_ready() -> None:
+    user = make_member()
+    MatchSettings.objects.filter(user=user).delete()
+    c = client_for(user)
+    join = {"mode": "MATCHING", "want_genders": ["FEMALE"]}
+
+    def missing() -> list[str]:
+        r = put(c, "match-settings", join)
+        assert r.status_code == 409 and r.json()["code"] == "MATCHING_NOT_READY"
+        assert not MatchSettings.objects.filter(user=user).exists()
+        return list(r.json()["missing"])
+
+    photo = ProfilePhoto.objects.filter(user=user)
+    photo.update(review_status="PENDING")
+    assert missing() == ["PHOTO_REVIEW"]
+    photo.update(review_status="APPROVED")
+    LoveLanguageResult.objects.filter(user=user).update(perspective="GIVE")
+    assert missing() == ["LOVE_LANGUAGE"]  # 표현하는 방식만으로는 참여할 수 없다
+    LoveLanguageResult.objects.filter(user=user).update(perspective="RECEIVE")
+    Consent.objects.filter(user=user, kind="DATING_ADULT").delete()
+    assert missing() == ["DATING_ADULT_CONSENT"]
+    ConsentService.agree(user.id, "DATING_ADULT")
+    ProfileInterest.objects.filter(user=user).delete()
+    SelfTrait.objects.filter(user=user, factor="SMOKING").delete()
+    assert missing() == ["TRAIT_SMOKING", "INTERESTS"]
+    # 조건이 안 돼도 '테스트만' 설정은 저장할 수 있다
+    r = put(c, "match-settings", {"mode": "TEST_ONLY", "want_genders": ["FEMALE"]})
+    assert r.status_code == 200 and r.json()["opted_in_at"] is None
+
+
+def test_save_normalizes_and_keeps_join_time() -> None:
+    c = client_for(make_member())
+    body = {
+        "mode": "MATCHING",
+        "want_genders": ["FEMALE", "FEMALE"],
+        "age_min": 23,
+        "age_max": 29,
+        "match_campuses": ["seoul", "DAEJEON", "SEOUL"],
+        "exclude_same_class": False,
+    }
+    first = put(c, "match-settings", body).json()
+    assert first["want_genders"] == ["FEMALE"] and first["match_campuses"] == ["DAEJEON", "SEOUL"]
+    assert first["missing"] == [] and first["opted_in_at"]
+    assert put(c, "match-settings", {**body, "paused": True}).json()["opted_in_at"] == first["opted_in_at"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [{"age_min": 18}, {"age_max": 61}, {"age_min": 30, "age_max": 25}, {"match_campuses": ["MARS"]}, {"mode": "X"}],
+)
+def test_bad_settings_are_rejected(bad: dict[str, Any]) -> None:
+    body = {"mode": "MATCHING", "want_genders": ["MALE"], **bad}
+    assert put(client_for(make_member()), "match-settings", body).status_code == 422
+
+
+def test_leaving_hides_me_right_away() -> None:
+    me, other = make_member(), make_member(campus="GUMI")
+    assert safety.is_visible(other.id, me.id)
+    r = client_for(me).post("/api/v1/me/matching/leave")
+    assert r.status_code == 200 and r.json()["mode"] == "TEST_ONLY"
+    assert not safety.is_visible(other.id, me.id) and not safety.is_visible(me.id, other.id)
+
+
+def test_withdrawing_dating_consent_leaves_matching() -> None:
+    user = make_member()
+    ConsentService.withdraw(user.id, "DATING_ADULT")
+    assert MatchSettings.objects.get(user=user).mode == "TEST_ONLY"
+
+
+# ---------------------------------------------------------------- TOP5
+
+
+def test_priorities_order_and_errors() -> None:
+    user = make_member()
+    c = client_for(user)
+    assert c.get("/api/v1/me/priorities").json() == {"factors": []}
+    assert put(c, "priorities", {"factors": TOP5}).json() == {"factors": TOP5}
+    assert RecomputeRequest.objects.filter(user_id=user.id).exists()
+    dup = put(c, "priorities", {"factors": [*TOP5[:4], TOP5[0]]})
+    assert dup.status_code == 400 and dup.json()["code"] == "DUPLICATE_FACTOR"
+    assert put(c, "priorities", {"factors": ["VALUES"]}).status_code == 422
+    assert put(c, "priorities", {"factors": [*TOP5[:4], "AGE"]}).status_code == 422
+    assert put(c, "priorities", {"factors": []}).json() == {"factors": []}
+
+
+def test_seed_is_complete() -> None:
+    assert TraitFactor.objects.filter(is_required=True).count() == 2

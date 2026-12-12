@@ -15,6 +15,7 @@ from assessments import selectors as assessments
 from assessments.constants import LOVE_TYPE_LABELS
 from core.errors import ApiError
 from matching.models import MatchCandidate, MatchPair, Reaction, RecomputeRequest
+from preferences import selectors as preferences
 from profiles import selectors as profiles
 from safety import selectors as safety
 
@@ -92,11 +93,13 @@ class RecommendationSelector:
 
 
 def _empty_reason(viewer_id: UUID) -> str:
-    if profiles.get_profile(viewer_id) is None:
-        return "PROFILE_REQUIRED"
-    love_type, _ = assessments.type_key(viewer_id)
-    if love_type is None or not assessments.my_value_answers(viewer_id):
-        return "TEST_INCOMPLETE"
+    wish = preferences.my_settings(viewer_id)
+    if wish.mode != "MATCHING":
+        return "NOT_JOINED"
+    if wish.paused:
+        return "PAUSED"
+    if not safety.dating_eligible_ids().filter(id=viewer_id).exists():
+        return "NOT_READY"  # 사진 반려·동의 철회 등. GET /me/match-settings의 missing으로 안내한다
     if RecomputeRequest.objects.filter(user_id=viewer_id).exists():
         return "PREPARING"
     if not MatchCandidate.objects.filter(user_id=viewer_id).exists():

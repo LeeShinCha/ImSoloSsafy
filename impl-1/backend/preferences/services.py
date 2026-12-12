@@ -1,118 +1,96 @@
-"""이상형 조건·절대 조건·TOP5 (T-12), 절대 양보 불가 가치관 문항 (T1-07).
+"""비공개 이상형 5단계(T1-03), 매칭 설정·참여(T1-04), 절대 양보 불가 문항(T1-07), TOP5.
 
-이 데이터는 본인 API와 점수 엔진 말고는 아무도 읽지 않는다.
+이 데이터는 본인 API와 추천 계산 말고는 아무도 읽지 않는다.
 """
 
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 
 from accounts import selectors as accounts
+from accounts.services import ConsentService, is_adult
 from assessments import selectors as assessments
-from assessments.constants import LOVE_TYPES
 from core.errors import ApiError, Conflict
 from core.hooks import emit
 from preferences.models import (
+    AGE_MAX,
+    AGE_MIN,
     MAX_VALUE_DEALBREAKERS,
+    PREFERENCE_LEVELS,
     PRIORITY_FACTORS,
-    IdealCondition,
+    IdealPreference,
     IdealPriority,
+    MatchSettings,
     ValueDealbreaker,
 )
 from profiles import selectors as profiles
 
-# 조건 종류와 target 형식
-CONDITION_FACTORS: dict[str, str] = {
-    "AGE_RANGE": '{"min": 출생연도, "max": 출생연도}',
-    "GENDER": '{"in": ["MALE" | "FEMALE", ...]}',
-    "CAMPUS": '{"in": [캠퍼스, ...]}',
-    "LOVE_LANGUAGE": '{"in": ["WORDS" | "QUALITY_TIME" | "GIFTS" | "SERVICE" | "TOUCH", ...]}',
-    "INTEREST": '{"any": [관심사 id, ...]}',
-    "VALUE_QUESTION": '{"question_id": 가치관 문항 id, "is_ok": true | false}',
-}
-
-
-@dataclass
-class ConditionInput:
-    factor: str
-    target: dict[str, Any]
-    is_dealbreaker: bool = False
+GENDERS = ("MALE", "FEMALE")
 
 
 def _bad(message: str) -> ApiError:
     return ApiError("VALIDATION_ERROR", message, status=422)
 
 
-def _str_list(target: dict[str, Any], key: str, allowed: set[str]) -> list[str]:
-    values = target.get(key)
-    if not isinstance(values, list) or not values or not all(isinstance(v, str) for v in values):
-        raise _bad(f"{key}는 비어 있지 않은 문자열 목록이어야 합니다")
-    if set(values) - allowed:
-        raise _bad("허용되지 않는 값이 있습니다")
-    return sorted(set(values))
+@dataclass
+class PreferenceInput:
+    factor: str
+    value_code: str
+    level: str
 
 
-def normalize_target(factor: str, target: dict[str, Any]) -> dict[str, Any]:
-    if factor == "AGE_RANGE":
-        lo, hi = target.get("min"), target.get("max")
-        if not all(isinstance(v, int) and 1950 <= v <= 2020 for v in (lo, hi)) or lo > hi:  # type: ignore[operator]
-            raise _bad("AGE_RANGE는 min ≤ max인 출생연도여야 합니다")
-        return {"min": lo, "max": hi}
-    if factor == "GENDER":
-        return {"in": _str_list(target, "in", {"MALE", "FEMALE"})}
-    if factor == "CAMPUS":
-        return {"in": _str_list(target, "in", accounts.known_campuses())}
-    if factor == "LOVE_LANGUAGE":
-        return {"in": _str_list(target, "in", set(LOVE_TYPES.values()))}
-    if factor == "INTEREST":
-        ids = target.get("any")
-        if not isinstance(ids, list) or not ids or not all(isinstance(i, int) for i in ids):
-            raise _bad("INTEREST는 관심사 id 목록이어야 합니다")
-        known = {i.id for i in profiles.all_interests()}
-        if set(ids) - known:
-            raise _bad("없는 관심사가 있습니다")
-        return {"any": sorted(set(ids))}
-    if factor == "VALUE_QUESTION":
-        qid, ok = target.get("question_id"), target.get("is_ok")
-        if not isinstance(qid, int) or not isinstance(ok, bool) or qid not in assessments.value_question_ids():
-            raise _bad("VALUE_QUESTION은 가치관 문항 id와 is_ok가 필요합니다")
-        return {"question_id": qid, "is_ok": ok}
-    raise _bad(f"알 수 없는 조건입니다: {factor}")
+@dataclass
+class MatchSettingsInput:
+    mode: str = "TEST_ONLY"
+    paused: bool = False
+    want_genders: list[str] = field(default_factory=list)
+    age_min: int | None = None
+    age_max: int | None = None
+    match_campuses: list[str] = field(default_factory=list)
+    exclude_same_class: bool = True
 
 
 class PreferenceService:
     @staticmethod
-    def set_conditions(user_id: UUID, conditions: list[ConditionInput]) -> list[IdealCondition]:
-        """조건 전체를 바꾼다 (보내지 않은 조건은 지움)."""
-        factors = [c.factor for c in conditions]
-        if len(factors) != len(set(factors)):
-            raise ApiError("DUPLICATE_FACTOR", "같은 조건을 두 번 넣었습니다", status=400)
-        rows = [
-            IdealCondition(
-                user_id=user_id,
-                factor=c.factor,
-                target=normalize_target(c.factor, c.target),
-                is_dealbreaker=c.is_dealbreaker,
-            )
-            for c in conditions
-        ]
+    def set_preferences(user_id: UUID, items: list[PreferenceInput]) -> None:
+        """원하는 특성 전체를 바꾼다 (보내지 않은 값은 지움 = 상관없음)."""
+        keys = [(i.factor, i.value_code) for i in items]
+        if len(keys) != len(set(keys)):
+            raise _bad("같은 항목을 두 번 넣었습니다")
+        catalog = profiles.trait_catalog()
+        for item in items:
+            factor = catalog.get(item.factor)
+            if factor is None or item.value_code not in factor.codes or item.level not in PREFERENCE_LEVELS:
+                raise _bad("없는 특성이나 단계가 있습니다")
+        for item in items:
+            # 그 요인의 모든 값을 제외하면 아무도 추천되지 않는다
+            codes = catalog[item.factor].codes
+            if codes == {i.value_code for i in items if i.factor == item.factor and i.level == "EXCLUDE"}:
+                raise _bad("한 항목의 모든 값을 제외할 수는 없습니다")
+        for kind in sorted({c for i in items if (c := catalog[i.factor].needs_consent)}):
+            ConsentService.require(user_id, kind)
         with transaction.atomic():
-            IdealCondition.objects.filter(user_id=user_id).delete()
-            IdealCondition.objects.bulk_create(rows)
+            accounts.lock_user(user_id)
+            IdealPreference.objects.filter(user_id=user_id).delete()
+            IdealPreference.objects.bulk_create(
+                [
+                    IdealPreference(user_id=user_id, factor_id=i.factor, value_code=i.value_code, level=i.level)
+                    for i in items
+                ]
+            )
             emit("RECOMPUTE_NEEDED", user_id)
-        return rows
 
     @staticmethod
     def set_priorities(user_id: UUID, factors: list[str]) -> None:
-        """TOP5 순서. 5개 요소를 모두 순서대로 주거나, 빈 목록으로 지운다(균등 가중치)."""
+        """TOP5 순서. 5개 요소를 모두 순서대로 주거나, 빈 목록으로 지운다(기본 가중치)."""
         if len(factors) != len(set(factors)):
             raise ApiError("DUPLICATE_FACTOR", "TOP5에 같은 항목이 두 번 있습니다", status=400)
         if set(factors) - set(PRIORITY_FACTORS):
-            raise ApiError("VALIDATION_ERROR", "알 수 없는 항목이 있습니다", status=422)
+            raise _bad("알 수 없는 항목이 있습니다")
         if factors and len(factors) != len(PRIORITY_FACTORS):
-            raise ApiError("VALIDATION_ERROR", "5개 항목을 모두 순서대로 골라 주세요", status=422)
+            raise _bad("5개 항목을 모두 순서대로 골라 주세요")
         with transaction.atomic():
             IdealPriority.objects.filter(user_id=user_id).delete()
             IdealPriority.objects.bulk_create(
@@ -148,17 +126,77 @@ class PreferenceService:
             raise
         return wanted
 
+
+class MatchSettingsService:
     @staticmethod
-    def get_weights(user_id: UUID) -> dict[str, float]:
-        return weights_from(
-            list(IdealPriority.objects.filter(user_id=user_id).order_by("rank").values_list("factor", flat=True))
-        )
+    def missing(user_id: UUID, want_genders: list[str]) -> list[str]:
+        """매칭 참여에 아직 필요한 것. 비어 있으면 참여할 수 있다 (DB dating_eligible과 같은 조건)."""
+        out = []
+        birth_year = accounts.birth_years([user_id]).get(user_id)
+        if birth_year is None or not is_adult(birth_year):
+            out.append("ADULT")
+        if not accounts.has_consent(user_id, "DATING_ADULT"):
+            out.append("DATING_ADULT_CONSENT")
+        if not want_genders:
+            out.append("WANT_GENDERS")
+        out += profiles.missing_for_matching(user_id)
+        if assessments.love_result(user_id) is None:
+            out.append("LOVE_LANGUAGE")
+        return out
+
+    @staticmethod
+    def save(user_id: UUID, data: MatchSettingsInput) -> MatchSettings:
+        if data.mode not in ("TEST_ONLY", "MATCHING"):
+            raise _bad("mode는 TEST_ONLY 또는 MATCHING입니다")
+        genders = sorted(set(data.want_genders))
+        if set(genders) - set(GENDERS):
+            raise _bad("희망 성별 값이 올바르지 않습니다")
+        for age in (data.age_min, data.age_max):
+            if age is not None and not AGE_MIN <= age <= AGE_MAX:
+                raise _bad(f"나이는 {AGE_MIN}~{AGE_MAX}세로 정해 주세요")
+        if data.age_min is not None and data.age_max is not None and data.age_min > data.age_max:
+            raise _bad("최소 나이가 최대 나이보다 클 수 없습니다")
+        campuses = sorted({c.strip().upper() for c in data.match_campuses if c.strip()})
+        if set(campuses) - accounts.known_campuses():
+            raise _bad("없는 캠퍼스가 있습니다")
+        with transaction.atomic():
+            accounts.lock_user(user_id)
+            if data.mode == "MATCHING" and (missing := MatchSettingsService.missing(user_id, genders)):
+                raise Conflict("MATCHING_NOT_READY", "매칭에 참여하려면 아직 필요한 항목이 있어요", missing=missing)
+            old = MatchSettings.objects.filter(user_id=user_id).first()
+            joined = old.opted_in_at if old and old.mode == "MATCHING" else timezone.now()
+            settings, _ = MatchSettings.objects.update_or_create(
+                user_id=user_id,
+                defaults={
+                    "mode": data.mode,
+                    "paused": data.paused,
+                    "want_genders": genders,
+                    "age_min": data.age_min,
+                    "age_max": data.age_max,
+                    "match_campuses": campuses,
+                    "exclude_same_class": data.exclude_same_class,
+                    "opted_in_at": joined if data.mode == "MATCHING" else None,
+                    "updated_at": timezone.now(),
+                },
+            )
+            emit("RECOMPUTE_NEEDED", user_id)
+        return settings
+
+    @staticmethod
+    def leave(user_id: UUID) -> None:
+        """매칭 참여 끄기 (D-7 잠금 중에도 가능). 바로 추천에서 빠지고 이미 된 매칭은 유지된다."""
+        with transaction.atomic():
+            n = MatchSettings.objects.filter(user_id=user_id, mode="MATCHING").update(
+                mode="TEST_ONLY", opted_in_at=None, updated_at=timezone.now()
+            )
+            if n:
+                emit("RECOMPUTE_NEEDED", user_id)
 
 
-def weights_from(ranked: list[str]) -> dict[str, float]:
-    """순위 1~5 → 5·4·3·2·1을 합 1로 정규화. TOP5가 없으면 균등(각 0.2)."""
-    if not ranked:
-        return {f: 1 / len(PRIORITY_FACTORS) for f in PRIORITY_FACTORS}
-    points = {f: len(PRIORITY_FACTORS) - i for i, f in enumerate(ranked)}
-    total = sum(points.values())
-    return {f: points.get(f, 0) / total for f in PRIORITY_FACTORS}
+def on_consent_withdrawn(user_id: UUID, kind: str) -> None:
+    if kind == "DATING_ADULT":
+        MatchSettingsService.leave(user_id)
+        return
+    factors = [f.code for f in profiles.trait_catalog().values() if f.needs_consent == kind]
+    if factors and IdealPreference.objects.filter(user_id=user_id, factor_id__in=factors).delete()[0]:
+        emit("RECOMPUTE_NEEDED", user_id)

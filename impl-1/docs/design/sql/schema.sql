@@ -129,7 +129,6 @@ CREATE TABLE profile (
   user_id       UUID PRIMARY KEY REFERENCES app_user(id) ON DELETE CASCADE,
   bio           VARCHAR(300),                    -- 자기소개, 콘텐츠 검증 통과 필수
   hide_campus   BOOLEAN      NOT NULL DEFAULT FALSE,  -- 내 캠퍼스를 카드에 숨김
-  match_campuses VARCHAR(20)[] NOT NULL DEFAULT '{}', -- 매칭 받을 캠퍼스 (빈 배열 = 전체)
   updated_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
   mbti          VARCHAR(4)  CHECK (mbti ~ '^[EI][NS][TF][JP]$'),
   religion      VARCHAR(20) CHECK (religion IN ('NONE','CHRISTIAN','CATHOLIC','BUDDHIST','OTHER')),  -- SENSITIVE_RELIGION 동의 필요
@@ -199,6 +198,26 @@ CREATE TABLE profile_interest (
   PRIMARY KEY (user_id, interest_id)
 );
 
+-- T1-03: 특성 기준 데이터. 같은 요인을 '내 특성'과 '원하는 특성'이 함께 쓴다 (값은 profiles/trait_seed.py)
+CREATE TABLE trait_factor (
+  code          VARCHAR(30) PRIMARY KEY,
+  label         VARCHAR(40) NOT NULL,
+  group_code    VARCHAR(20) NOT NULL CHECK (group_code IN ('USER_PROPOSED','LIFESTYLE','RELATIONSHIP','CONTACT_DATE','APPEARANCE','VALUES')),
+  options       JSONB       NOT NULL,               -- [{"code":"NON","label":"비흡연"}, ...]
+  is_public     BOOLEAN     NOT NULL DEFAULT FALSE, -- TRUE면 내 특성이 추천 카드에 표시됨 (흡연·음주)
+  is_required   BOOLEAN     NOT NULL DEFAULT FALSE, -- 매칭 참여 필수
+  is_lifestyle  BOOLEAN     NOT NULL DEFAULT FALSE, -- '생활 방식' 점수에 쓰는 요인
+  needs_consent VARCHAR(30),                        -- 예: SENSITIVE_RELIGION
+  sort_order    SMALLINT    NOT NULL DEFAULT 0
+);
+
+CREATE TABLE self_trait (
+  user_id       UUID        NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  factor        VARCHAR(30) NOT NULL REFERENCES trait_factor(code),
+  value_code    VARCHAR(30) NOT NULL,
+  PRIMARY KEY (user_id, factor)
+);
+
 -- ========== assessments ==========
 -- T1-05 (설계 v3 10_impl1.sql): code·version·category·weight, BALANCE. 열 순서는 Django 마이그레이션 순서를 따른다.
 -- 문항 내용이 바뀌면 같은 code로 version을 올린 새 행을 만들고 이전 행은 is_active=FALSE. 응답은 question.id(버전)를 가리킨다.
@@ -256,20 +275,37 @@ CREATE TABLE daily_answer (
 );
 
 -- ========== preferences (본인 외 비공개) ==========
-CREATE TABLE ideal_condition (
-  id            BIGSERIAL PRIMARY KEY,
+-- T1-03: 원하는 특성 값별 5단계. 본인 외 비공개. EXCLUDE = Hard Filter (점수 계산 전에 제외)
+-- 점수: PREFER 1.0 · OK 0.75 · NEUTRAL 0.5 · DISLIKE 0.0
+CREATE TABLE ideal_preference (
   user_id       UUID        NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
-  factor        VARCHAR(30) NOT NULL,   -- AGE_RANGE, CAMPUS, LOVE_LANGUAGE, INTEREST, VALUE_QUESTION ...
-  target        JSONB       NOT NULL,   -- 예: {"min":1998,"max":2002}
-  is_dealbreaker BOOLEAN    NOT NULL DEFAULT FALSE,  -- 절대 양보 불가 → Hard Filter
-  UNIQUE (user_id, factor)
+  factor        VARCHAR(30) NOT NULL REFERENCES trait_factor(code),
+  value_code    VARCHAR(30) NOT NULL,   -- 상대의 특성 값
+  level         VARCHAR(10) NOT NULL CHECK (level IN ('PREFER','OK','NEUTRAL','DISLIKE','EXCLUDE')),
+  PRIMARY KEY (user_id, factor, value_code)
+);
+
+-- T1-04: 매칭 참여·희망 조건. 행이 없으면 테스트만 하는 사람이다
+CREATE TABLE match_settings (
+  user_id         UUID PRIMARY KEY REFERENCES app_user(id) ON DELETE CASCADE,
+  mode            VARCHAR(10) NOT NULL DEFAULT 'TEST_ONLY' CHECK (mode IN ('TEST_ONLY','MATCHING')),
+  paused          BOOLEAN     NOT NULL DEFAULT FALSE,
+  want_genders    VARCHAR(10)[] NOT NULL DEFAULT '{}',    -- MATCHING이면 1개 이상
+  age_min         SMALLINT CHECK (age_min BETWEEN 19 AND 60),   -- 연 나이
+  age_max         SMALLINT CHECK (age_max BETWEEN 19 AND 60),
+  match_campuses  VARCHAR(20)[] NOT NULL DEFAULT '{}',    -- 빈 배열 = 전체
+  exclude_same_class BOOLEAN  NOT NULL DEFAULT TRUE,      -- 둘 중 한 명이라도 켜면 같은 반끼리 안 보인다
+  opted_in_at     TIMESTAMPTZ,
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (age_min IS NULL OR age_max IS NULL OR age_min <= age_max),
+  CHECK (mode = 'TEST_ONLY' OR (cardinality(want_genders) >= 1 AND opted_in_at IS NOT NULL))
 );
 
 CREATE TABLE ideal_priority (                 -- 이상형 우선순위 TOP 5 → 개인별 가중치
   user_id       UUID        NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
   rank          SMALLINT    NOT NULL CHECK (rank BETWEEN 1 AND 5),
-  factor        VARCHAR(30) NOT NULL    -- 점수 요소 5개: 가치관·사랑의 언어·관심사·이상형 조건·나이 근접도
-                CHECK (factor IN ('VALUES','LOVE_LANGUAGE','INTERESTS','IDEAL_CONDITIONS','AGE')),
+  factor        VARCHAR(30) NOT NULL    -- 추천 평가 항목 5개 (설계 v3)
+                CHECK (factor IN ('VALUES','IDEAL','LOVE_LANGUAGE','LIFESTYLE','INTERESTS')),
   PRIMARY KEY (user_id, rank),
   UNIQUE (user_id, factor)
 );
@@ -286,9 +322,13 @@ CREATE TABLE value_dealbreaker (
 CREATE TABLE match_candidate (               -- 사용자별 상위 K(기본 100)만 저장 (ADR-007)
   user_id       UUID NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
   candidate_id  UUID NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
-  score         NUMERIC(5,4) NOT NULL,       -- 양방향 조화평균 0~1
-  value_match_rate NUMERIC(5,4),             -- 가치관 일치율 (Hamming), 공통 문항 부족 시 NULL
+  score         NUMERIC(5,4) NOT NULL CHECK (score BETWEEN 0 AND 1),  -- 양방향 조화평균
+  value_match_rate NUMERIC(5,2),             -- 가치관 일치율 %, 공통 응답 부족 시 NULL
   computed_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  score_ab      NUMERIC(5,4) NOT NULL DEFAULT 0,  -- user가 candidate를 선호하는 정도
+  score_ba      NUMERIC(5,4) NOT NULL DEFAULT 0,  -- 반대 방향 (API 응답 금지)
+  common_answers SMALLINT NOT NULL DEFAULT 0,
+  reasons       JSONB NOT NULL DEFAULT '[]',      -- 공개 가능한 추천 사유만
   PRIMARY KEY (user_id, candidate_id),
   CHECK (user_id <> candidate_id)
 );
@@ -580,6 +620,93 @@ CREATE FUNCTION user_can_use(p_user UUID, p_scope TEXT, p_now TIMESTAMPTZ DEFAUL
                       WHERE s.user_id = p_user AND s.scope IN ('ALL', p_scope)
                         AND s.kind IN ('RESTRICT','SUSPEND','BAN') AND s.revoked_at IS NULL
                         AND s.starts_at <= p_now AND (s.ends_at IS NULL OR s.ends_at > p_now))
+$$;
+
+-- ---------- 추천 판정 (T1-08, T1-09): 파이썬 safety.visible_to·matching.engine과 결과가 같아야 한다 ----------
+-- 연 나이 = 올해 - 출생 연도
+CREATE FUNCTION korean_year_age(p_birth_year SMALLINT, p_now TIMESTAMPTZ DEFAULT now()) RETURNS INT
+  LANGUAGE sql STABLE AS $$ SELECT EXTRACT(YEAR FROM p_now AT TIME ZONE 'Asia/Seoul')::INT - p_birth_year $$;
+
+-- 매칭 프로필 완성: 대표 사진(검사 통과) + 필수 특성(흡연·음주) + 취미 1개 이상 + 사랑의 언어(받고 싶은 방식)
+CREATE FUNCTION dating_profile_complete(p_user UUID) RETURNS BOOLEAN
+  LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (SELECT 1 FROM profile WHERE user_id = p_user)
+     AND EXISTS (SELECT 1 FROM profile_photo WHERE user_id = p_user AND is_primary AND review_status = 'APPROVED')
+     AND NOT EXISTS (SELECT 1 FROM trait_factor f WHERE f.is_required
+                      AND NOT EXISTS (SELECT 1 FROM self_trait t WHERE t.user_id = p_user AND t.factor = f.code))
+     AND EXISTS (SELECT 1 FROM profile_interest WHERE user_id = p_user)
+     AND EXISTS (SELECT 1 FROM love_language_result WHERE user_id = p_user AND perspective = 'RECEIVE')
+$$;
+
+-- 추천 대상이 될 수 있는가: 매칭 참여·미중지·성인 동의·정상 계정·연애 제재 없음·프로필 완성
+CREATE FUNCTION dating_eligible(p_user UUID) RETURNS BOOLEAN
+  LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM app_user u JOIN match_settings s ON s.user_id = u.id
+     WHERE u.id = p_user AND s.mode = 'MATCHING' AND NOT s.paused
+       AND korean_year_age(u.birth_year) >= COALESCE((SELECT (value)::TEXT::INT FROM service_config WHERE key = 'ADULT_MIN_KOREAN_AGE_YEAR'), 19))
+     AND has_consent(p_user, 'DATING_ADULT')
+     AND user_can_use(p_user, 'DATING')
+     AND dating_profile_complete(p_user)
+$$;
+
+-- viewer의 희망 조건을 target이 충족하는가 (한 방향). 희망 캠퍼스는 여기 넣지 않는다 (dating_pair_allowed 참고)
+CREATE FUNCTION dating_wants(p_viewer UUID, p_target UUID) RETURNS BOOLEAN
+  LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM match_settings s, app_user t
+     WHERE s.user_id = p_viewer AND t.id = p_target
+       AND t.gender = ANY (s.want_genders)
+       AND (s.age_min IS NULL OR korean_year_age(t.birth_year) >= s.age_min)
+       AND (s.age_max IS NULL OR korean_year_age(t.birth_year) <= s.age_max))
+   -- 이상형 EXCLUDE: target의 특성 값이 viewer의 제외 값이면 탈락
+   AND NOT EXISTS (SELECT 1 FROM ideal_preference p JOIN self_trait t
+                      ON t.user_id = p_target AND t.factor = p.factor AND t.value_code = p.value_code
+                    WHERE p.user_id = p_viewer AND p.level = 'EXCLUDE')
+   -- 가치관 절대 조건: 두 사람 모두 같은 (활성) 문항 버전에 답했는데 응답이 다르면 탈락 (미응답은 탈락 아님)
+   AND NOT EXISTS (SELECT 1 FROM value_dealbreaker d
+                     JOIN question q ON q.id = d.question_id AND q.is_active
+                     JOIN value_answer va ON va.user_id = p_viewer AND va.question_id = d.question_id
+                     JOIN value_answer vb ON vb.user_id = p_target AND vb.question_id = d.question_id
+                    WHERE d.user_id = p_viewer AND va.is_ok <> vb.is_ok)
+$$;
+
+-- Hard Filter: p_viewer에게 p_target을 보여도 되는가. 추천·관심 표현·짝사랑 모두 통과해야 한다.
+-- 희망 캠퍼스만 보는 사람 기준이고(2026-11-30 결정) 나머지는 양방향이라, 캠퍼스가 다르면 결과가 비대칭일 수 있다.
+CREATE FUNCTION dating_pair_allowed(p_viewer UUID, p_target UUID) RETURNS BOOLEAN
+  LANGUAGE sql STABLE AS $$
+  SELECT p_viewer <> p_target
+     AND dating_eligible(p_viewer) AND dating_eligible(p_target)
+     AND NOT is_blocked_between(p_viewer, p_target)
+     AND NOT (same_class(p_viewer, p_target)
+              AND ((SELECT exclude_same_class FROM match_settings WHERE user_id = p_viewer)
+                OR (SELECT exclude_same_class FROM match_settings WHERE user_id = p_target)))
+     AND EXISTS (SELECT 1 FROM match_settings s, app_user t JOIN member_identity r ON r.id = t.identity_id
+                  WHERE s.user_id = p_viewer AND t.id = p_target
+                    AND (cardinality(s.match_campuses) = 0 OR r.campus = ANY (s.match_campuses)))
+     AND dating_wants(p_viewer, p_target) AND dating_wants(p_target, p_viewer)
+$$;
+
+-- 가치관 일치율: 공통 응답(활성 문항)만, 가중 평균 ×100. 공통 응답 < p_min 이면 NULL (점수 미표시)
+CREATE FUNCTION value_similarity(p_a UUID, p_b UUID, p_min INT DEFAULT 10)
+  RETURNS TABLE (rate NUMERIC, common INT)
+  LANGUAGE sql STABLE AS $$
+  WITH c AS (
+    SELECT q.weight, (va.is_ok = vb.is_ok) AS same
+      FROM value_answer va
+      JOIN value_answer vb ON vb.question_id = va.question_id AND vb.user_id = p_b
+      JOIN question q ON q.id = va.question_id AND q.kind = 'VALUE' AND q.is_active
+     WHERE va.user_id = p_a)
+  SELECT CASE WHEN count(*) >= p_min AND sum(weight) > 0
+              THEN round(100 * sum(CASE WHEN same THEN weight ELSE 0 END) / sum(weight), 2) END,
+         count(*)::INT
+    FROM c
+$$;
+
+-- 양방향 결합: 조화평균, a+b = 0 이면 0
+CREATE FUNCTION reciprocal_score(p_ab NUMERIC, p_ba NUMERIC) RETURNS NUMERIC
+  LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE WHEN p_ab + p_ba = 0 THEN 0 ELSE round(2 * p_ab * p_ba / (p_ab + p_ba), 4) END
 $$;
 
 -- [1] 탈퇴 시 OTP 즉시 삭제. app_user 행이 지워지기 직전에 같은 트랜잭션에서 실행된다.

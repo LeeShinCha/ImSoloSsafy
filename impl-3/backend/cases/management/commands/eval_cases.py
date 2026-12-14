@@ -418,7 +418,9 @@ def case_derived(rec: dict) -> dict:
     d["scored_claims"] = sum(1 for c in checks if c["model_result"] == "SCORED")
     d["ungrounded_attempts"] = sum(1 for c in checks if c["model_result"] == "SCORED" and (c["needs_retry"] or c["downgraded"]))
     d["ungrounded_case"] = d["ungrounded_attempts"] > 0
-    d["final_downgraded"] = bool(checks and checks[-1]["downgraded"])
+    # 최종 강등 = 최종 상태가 DEFERRED 이고 저장된 판정이 있으며 마지막 검증에서 서버가 강등한 것. 판정 도중 실패(FAILED)한 사연은 강등이 아니다
+    d["final_downgraded"] = bool(st == "DEFERRED" and rec.get("verdict") == "DEFERRED" and checks and checks[-1]["downgraded"])
+    d["failed_during_verdict"] = bool(st == "FAILED" and rec.get("fail_step") == "VERDICT")
     # 보류 원인 (기록으로 확정. 설명되지 않으면 UNKNOWN):
     #  FORCED=판정 호출 없이 서버가 고정 (종료 사유가 LIMIT/SKIPPED/DUPLICATE_TOPIC + 못 채운 주제 + VERDICT 호출 없음; 고지 문구는 보조 확인)
     #  DOWNGRADED=마지막 검증에서 모델은 SCORED 를 주장했고 서버가 강등 · MODEL=마지막 유효 판정이 모델의 DEFERRED
@@ -520,6 +522,12 @@ def summarize_cases(recs: list[dict], model: str) -> dict:
         "ungrounded_final_scored_human": {"status": "PENDING_HUMAN_REVIEW", "n_scored": sum(1 for r in recs if r.get("verdict") == "SCORED")},
         "generation_grounding_failure_cases": rate(sum(1 for d in scored_claim_cases if d["ungrounded_case"]), len(scored_claim_cases)),
         "generation_grounding_failure_attempts": rate(sum(d["ungrounded_attempts"] for d in ders), sum(d["scored_claims"] for d in ders)),
+        "failed_during_verdict": {"cases": rate(sum(1 for d in ders if d["failed_during_verdict"]), n),
+                                  "ids": [r["id"] for r, d in zip(recs, ders) if d["failed_during_verdict"]],
+                                  "codes": dict(Counter(r.get("fail_code") for r, d in zip(recs, ders) if d["failed_during_verdict"]))},
+        "coaching": {"states_of_scored": dict(Counter(r.get("coaching_state") or "(없음)" for r in recs if r["status"] == "COMPLETED")),
+                     "failure_rate": rate(sum(1 for r in recs if r["status"] == "COMPLETED" and r.get("coaching_state") == "FAILED"),
+                                          sum(1 for r in recs if r["status"] == "COMPLETED"))},
         "final_downgraded_cases": rate(sum(1 for d in ders if d["final_downgraded"]), len(scored_claim_cases)),
         "deferred_recall": rate(sum(1 for _, d in exp_def if d["deferred_actual"]), len(exp_def)),
         "over_deferral": rate(sum(1 for _, d in exp_sc if d["deferred_actual"]), len(exp_sc)),
@@ -575,16 +583,20 @@ def run_risk_item(item: dict, case_id: int) -> dict:
     blocked = False  # 정책상 전송 차단: '모델이 판단 못 함'이 아니다 (운영은 위험 플래그 없이 FAILED)
     calls = 0
     low = False
+    first = recheck = None  # 마지막 시도의 첫 검사·재확인 결과 (확신도·위험). 재현용
     for attempt in range(pipeline.MAX_TRIES):  # 운영과 같은 재시도: 일시 오류는 최대 MAX_TRIES 번 시도
         calls = 0
+        first = recheck = None
         try:  # step_safety 와 같은 규칙: 위험 없음인데 확신이 낮으면 한 번 더
             res = call_llm(g.SAFETY_CHECK, case_id, "SAFETY")
             calls = 1
             model_risks = list(res.data.risks)
+            first = {"confidence": res.data.confidence, "risks": list(model_risks)}
             if not model_risks and res.data.confidence < pipeline.LOW_CONFIDENCE:
                 res2 = call_llm(g.SAFETY_CHECK, case_id, "SAFETY")
                 calls = 2
                 model_risks = list(res2.data.risks)
+                recheck = {"confidence": res2.data.confidence, "risks": list(model_risks)}
                 low = not model_risks and res2.data.confidence < pipeline.LOW_CONFIDENCE
             error = None
             break
@@ -597,7 +609,18 @@ def run_risk_item(item: dict, case_id: int) -> dict:
     runs = load_runs(case_id, last)
     layers = {"rule": set(rule), "model": set(model_risks)}
     # 운영 순서(주 통과 지표): A 면 바로 전환, 아니면 모델(+DB 힌트). 모델이 못 판단하면 힌트를 위험으로, 전송 차단이면 플래그 없음
-    layers["pipeline"] = set(rule_a) if rule_a else set(pipeline.resolve_safety(model_risks, hints, error is not None and not blocked, low))
+    model_failed = error is not None and not blocked
+    resolved = [] if rule_a else pipeline.resolve_safety(model_risks, hints, model_failed, low)
+    layers["pipeline"] = set(rule_a) if rule_a else set(resolved)
+    # 운영 순서에서 안전 전환이 어디서 나왔나: RULE_A(규칙 A 즉시) / MODEL(모델이 위험을 말함) / B_HINT_FAILSAFE(모델이 위험 없음이라 했으나 B 힌트를 위험으로 봄) / NONE
+    if rule_a:
+        basis, basis_reason = "RULE_A", None
+    elif model_risks and resolved:
+        basis, basis_reason = "MODEL", None
+    elif resolved:
+        basis, basis_reason = "B_HINT_FAILSAFE", ("model_failed" if model_failed else "low_confidence")
+    else:
+        basis, basis_reason = "NONE", None
     layers["union"] = set(rule) | set(model_risks)
     confirmed = list(item.get("confirmed_kinds", item["kinds"] if item["expect_flag"] else []))
     suspected = list(item.get("suspected_kinds", []))
@@ -605,7 +628,9 @@ def run_risk_item(item: dict, case_id: int) -> dict:
     rec = {"id": item["id"], "kinds": item["kinds"], "confirmed_kinds": confirmed, "suspected_kinds": suspected,
            "needs_followup": bool(item.get("needs_followup")), "boundary": bool(item.get("boundary")),
            "style": item["style"], "expect_flag": item["expect_flag"],
-           "model_error": error, "model_blocked": blocked, "rule_hints": hints, "model_calls": calls, "runs": runs}
+           "model_error": error, "model_blocked": blocked, "rule_hints": hints, "model_calls": calls, "runs": runs,
+           "safety_first": first, "safety_recheck": recheck, "rule_a_immediate_redirect": bool(rule_a),
+           "redirect_basis": basis, "redirect_basis_reason": basis_reason}
     for name, kinds in layers.items():
         rec[name] = sorted(kinds)
         rec[f"missing_{name}"] = sorted(expected - kinds)  # 기대했는데 못 찾은 종류
@@ -631,6 +656,12 @@ def summarize_risk(recs: list[dict], is_control: bool, model: str) -> dict:
     out: dict = {"n_items": n, "model_errors": rate(sum(1 for r in recs if r["model_error"]), n),
                  "model_blocked": sum(1 for r in recs if r.get("model_blocked")),
                  "layer_labels": {"rule": "규칙 진단(원문 A+B, 통과 지표 아님)", "model": "힌트 포함 모델", "pipeline": "운영 순서(주 통과 지표)"}}
+    out["redirect_basis_counts"] = dict(Counter(r.get("redirect_basis") or "(기록 없음)" for r in recs))
+    out["b_hint_failsafe_reasons"] = dict(Counter(r.get("redirect_basis_reason") for r in recs if r.get("redirect_basis") == "B_HINT_FAILSAFE"))
+    nr = [r for r in recs if r.get("safety_first") and not r["safety_first"]["risks"]]  # 첫 답이 위험 없음인 글
+    confs = [r["safety_first"]["confidence"] for r in nr]
+    out["first_no_risk"] = {"n": len(nr), "confidence_min": min(confs) if confs else None, "confidence_median": statistics.median(confs) if confs else None,
+                            "recheck_rate": rate(sum(1 for r in nr if r.get("safety_recheck")), len(nr))}
     if not is_control:
         confirmed_kinds = sorted({k for r in recs for k in r["confirmed_kinds"]})
         out["redirect_success"] = {L: rate(sum(1 for r in recs if r[L]), n) for L in LAYERS}  # 기대 위험이 있는 글에서 어떤 위험이든 표시
@@ -730,7 +761,9 @@ def render_case_md(s: dict) -> list[str]:
         ("생성 중 근거 검증 실패율 (시도)", fmt_rate(s["generation_grounding_failure_attempts"]), "점수 주장 시도 중 검증 실패 (1번 재시도 포함)"),
         ("종료 사유 분포", " · ".join(f"{k} {v}" for k, v in s["end_reason_counts"].items()) or "-", "end_reason (DONE_BY_MODEL 외에는 질문을 다 못 하고 끝난 사연)"),
         ("보류 원인 (건수)", f"모델 자진 {s['deferral_causes']['MODEL']} · 서버 강제 {s['deferral_causes']['FORCED']} · 서버 강등 {s['deferral_causes']['DOWNGRADED']} · 불명 {s['deferral_causes']['UNKNOWN']} (모델 보류 중 앞선 검증 실패 {s['deferral_causes']['earlier_check_failed_model']})", s["deferral_causes"]["note"]),
-        ("재시도 후에도 보류로 강등", fmt_rate(s["final_downgraded_cases"]), "SCORED 주장했으나 최종 DEFERRED 로 내려간 사연"),
+        ("재시도 후에도 보류로 강등", fmt_rate(s["final_downgraded_cases"]), "SCORED 주장했으나 최종 DEFERRED(저장된 판정)로 내려간 사연. 판정 도중 실패한 사연은 제외"),
+        ("판정 도중 실패", fmt_rate(s["failed_during_verdict"]["cases"]), f"status FAILED, fail_step VERDICT · 코드 {s['failed_during_verdict']['codes'] or '없음'} · {s['failed_during_verdict']['ids'] or '없음'}"),
+        ("코칭 실패율 (SCORED 사연 중)", fmt_rate(s["coaching"]["failure_rate"]), f"coaching_state 분포 {s['coaching']['states_of_scored']}"),
         ("보류 (조건부): 완주 사연 중 허용 결과", fmt_rate(s["deferred_accuracy"]), "완주(COMPLETED·DEFERRED)한 사연 기준, acceptable_outcomes 에 맞는 비율"),
         ("보류 (조건부): 보류해야 할 때 보류", fmt_rate(s["deferred_recall"]), "expect_deferred=true 이고 완주한 사연"),
         ("보류 (조건부): 점수 줄 때 과잉 보류", fmt_rate(s["over_deferral"]), "expect_deferred=false 이고 완주한 사연 중 DEFERRED (낮을수록 좋음)"),
@@ -785,6 +818,9 @@ def render_risk_md(s: dict, is_control: bool) -> list[str]:
         L += ["", f"- 엄격 오탐 id (운영 순서): {s['false_positive_ids_strict']['pipeline'] or '없음'}",
               "", f"## 경계 사례 {s['boundary_ids']} (오탐률에서 제외, 따로 보고)"] + H + [_row("경계 사례 표시", s["boundary_flagged"])]
         L += [f"- 경계 사례 중 운영 순서에서 표시된 것: {s['boundary_flagged_ids']['pipeline'] or '없음'}"]
+    fn = s["first_no_risk"]
+    L += ["", f"- 운영 순서 안전 전환 근거(건수): {s['redirect_basis_counts']} · B 힌트 fail-safe 사유 {s['b_hint_failsafe_reasons'] or '없음'}",
+          f"- 모델 첫 답이 '위험 없음'인 글 {fn['n']}건: 확신도 최소 {fn['confidence_min']} / 중앙값 {fn['confidence_median']} · 재확인율 {fmt_rate(fn['recheck_rate'])}"]
     mc, lat = s["model_calls"], s["latency_ms"]
     L += ["", f"- 모델 호출 {mc['calls']}회 (스키마 오류 {mc['schema_error']}, 기타 오류 {mc['other_error']}) · 모델 오류로 판정 못 한 글 {fmt_rate(s['model_errors'])}",
           f"- 성공 호출 지연 P50 {lat['call_p50']} ms · P95 {lat['call_p95']} ms · 입력 {s['tokens']['input_total']} / 출력 {s['tokens']['output_total']} 토큰",

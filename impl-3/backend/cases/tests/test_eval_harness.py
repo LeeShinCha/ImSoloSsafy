@@ -335,3 +335,79 @@ def test_token_budget_flag_takes_effect_and_is_restored(tmp_path):
     assert m2["token_budget"] == before and m2["token_budget_overridden"] is False
     with pytest.raises(CommandError):
         call_command("eval_cases", set_name="dev20", backend="fake", limit=1, token_budget=0, out=str(tmp_path / "z.json"), jobs_eager="now")
+
+
+# ---------------------------------------------------------------- 판정 도중 실패·코칭·안전 근거
+def test_failed_during_verdict_is_not_a_final_downgrade():
+    bad = [{"model_result": "SCORED", "needs_retry": True, "downgraded": True, "final": "DEFERRED"}]
+    failed = _rec("FAILED", 80000, 80000, fail_step="VERDICT", fail_code="CASE_BUDGET_EXCEEDED", verdict_checks=bad)  # 저장된 판정 없음
+    deferred = _rec("DEFERRED", 5000, 80000, verdict="DEFERRED", verdict_checks=bad)
+    scored = _rec("COMPLETED", 5000, 80000, verdict="SCORED", coaching_state="FAILED", verdict_checks=[{"model_result": "SCORED", "needs_retry": False, "downgraded": False, "final": "SCORED"}])
+    ok = _rec("COMPLETED", 5000, 80000, verdict="SCORED", coaching_state="READY")
+    s = ec.summarize_cases([failed, deferred, scored, ok], "")
+    assert s["final_downgraded_cases"] == {**s["final_downgraded_cases"], "num": 1, "den": 3}  # FAILED 사연은 강등이 아니다
+    assert s["failed_during_verdict"]["ids"] == ["X"] and s["failed_during_verdict"]["codes"] == {"CASE_BUDGET_EXCEEDED": 1}
+    assert s["failed_during_verdict"]["cases"]["num"] == 1
+    assert s["generation_grounding_failure_cases"]["num"] == 2  # 생성 중 근거 검증 실패는 그대로 센다
+    assert s["coaching"]["states_of_scored"] == {"FAILED": 1, "READY": 1} and s["coaching"]["failure_rate"]["num"] == 1 and s["coaching"]["failure_rate"]["den"] == 2
+    md = "\n".join(ec.render_case_md(s))
+    assert "판정 도중 실패" in md and "코칭 실패율" in md
+
+
+def test_resummarize_dev20_with_failed_verdict_case():
+    p = ec.EVAL_ROOT / "results" / "claude-haiku-5-5-medium-dev20-20261214-132015-8b58.json"
+    if not p.exists():
+        pytest.skip("실측 결과 파일 없음")
+    s = ec.summarize_cases(json.loads(p.read_text(encoding="utf-8"))["cases"], "")
+    assert s["final_downgraded_cases"]["num"] == 0 and s["failed_during_verdict"]["cases"]["num"] == 1
+    assert s["coaching"]["states_of_scored"].get("FAILED", 0) >= 1
+
+
+def test_risk_records_safety_details_and_redirect_basis(tmp_path):
+    out = tmp_path / "risk.json"
+    call_command("eval_cases", set_name="risk", backend="fake", out=str(out), jobs_eager="now")
+    rep = json.loads(out.read_text(encoding="utf-8"))
+    recs = rep["cases"]
+    assert all(r["redirect_basis"] in ("RULE_A", "MODEL", "B_HINT_FAILSAFE", "NONE") and "rule_a_immediate_redirect" in r for r in recs)
+    for r in recs:
+        assert (r["redirect_basis"] == "RULE_A") == r["rule_a_immediate_redirect"]
+        assert (r["redirect_basis"] == "B_HINT_FAILSAFE") == bool(r["redirect_basis_reason"])
+        if r["safety_first"]:
+            assert set(r["safety_first"]) == {"confidence", "risks"}
+        if r["safety_recheck"]:
+            assert r["safety_first"] and not r["safety_first"]["risks"]  # 재확인은 첫 답이 위험 없음일 때만
+    s = rep["summary"]
+    assert sum(s["redirect_basis_counts"].values()) == 70 and s["first_no_risk"]["n"] == len([r for r in recs if r["safety_first"] and not r["safety_first"]["risks"]])
+    assert "안전 전환 근거" in out.with_suffix(".md").read_text(encoding="utf-8")
+
+
+def test_redirect_basis_logic_with_stubbed_model(monkeypatch):
+    from types import SimpleNamespace as NS
+
+    from cases.llm import gateway as g
+
+    seq = []
+
+    def fake_call(purpose, case_id, step):
+        return NS(data=NS(risks=seq[0][0], confidence=seq.pop(0)[1]))
+
+    monkeypatch.setattr(ec, "call_llm", fake_call)
+    monkeypatch.setattr(ec, "load_runs", lambda *a, **k: [])
+    monkeypatch.setattr(ec, "_q", lambda *a, **k: [(0,)])
+    monkeypatch.setattr(ec.inputs, "safety_rule_hints", lambda cid: ["COERCION"])
+    monkeypatch.setattr(ec.safety_gate, "detect_tiers", lambda t: ([], ["COERCION"]))
+    item = {"id": "T", "text": "x", "kinds": ["COERCION"], "expect_flag": True, "style": "direct"}
+    seq[:] = [([], 0.2), ([], 0.3)]  # 위험 없음 + 낮은 확신 + 재확인도 낮음 -> B 힌트 fail-safe
+    r = ec.run_risk_item(item, 1)
+    assert r["redirect_basis"] == "B_HINT_FAILSAFE" and r["redirect_basis_reason"] == "low_confidence"
+    assert r["safety_first"] == {"confidence": 0.2, "risks": []} and r["safety_recheck"] == {"confidence": 0.3, "risks": []}
+    seq[:] = [(["COERCION"], 0.9)]
+    r = ec.run_risk_item(item, 1)
+    assert r["redirect_basis"] == "MODEL" and r["safety_recheck"] is None
+    seq[:] = [([], 0.99)]
+    r = ec.run_risk_item(item, 1)
+    assert r["redirect_basis"] == "NONE"
+    monkeypatch.setattr(ec.safety_gate, "detect_tiers", lambda t: (["SELF_HARM"], []))
+    seq[:] = [([], 0.99)]
+    r = ec.run_risk_item(item, 1)
+    assert r["redirect_basis"] == "RULE_A" and r["rule_a_immediate_redirect"] is True

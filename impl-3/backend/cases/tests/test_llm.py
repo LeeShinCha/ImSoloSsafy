@@ -289,7 +289,7 @@ def test_verdict_prompt_does_not_defer_for_missing_b_statement():
     assert "B 의 직접 진술이 없다는 이유만으로 판단을 보류하지 않습니다" in system
     assert "이 사실만으로 판단을 보류하지 않습니다" in system
     assert "입력에서 위험 신호를 발견하면 책임 비율과 지수를 산정하지 않고 result=DEFERRED 로 합니다" in system
-    assert PROMPT_VERSION == "v4-s3d"
+    assert PROMPT_VERSION == "v4-s3e"
 
 
 def test_verdict_only_phrases_do_not_leak():

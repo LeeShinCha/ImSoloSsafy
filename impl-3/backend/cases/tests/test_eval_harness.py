@@ -199,7 +199,7 @@ def test_default_output_name_has_unique_run_id(tmp_path, monkeypatch):
     monkeypatch.setattr(ec, "EVAL_ROOT", tmp_path)
     for _ in range(2):
         call_command("eval_cases", set_name="dev20", backend="fake", limit=1, jobs_eager="now")
-    names = sorted(p.name for p in (tmp_path / "results").glob("fake-dev20-*.json"))
+    names = sorted(p.name for p in (tmp_path / "results-impl3").glob("fake-dev20-*.json"))
     assert len(names) == 2 and names[0] != names[1]
 
 
@@ -231,3 +231,236 @@ def test_probe_and_fake_are_restored_after_run(tmp_path):
     before = (verdict_rules.check, send_boundary._get_gateway)
     call_command("eval_cases", set_name="dev20", backend="fake", limit=1, out=str(tmp_path / "r.json"), jobs_eager="now")
     assert (verdict_rules.check, send_boundary._get_gateway) == before
+
+
+# ---------------------------------------------------------------- 예산·보류 원인·종료 사유 (S0)
+def _rec(status, tokens, budget, **kw):
+    return {"id": "X", "group": "g", "family": "f", "expect_deferred": False, "acceptable_outcomes": ["SCORED"], "required_missing_topics": [],
+            "confirmatory_topics": [], "status": status, "case_id": 1, "tokens_budgeted": tokens, "token_budget": budget, "wall_ms": 1,
+            "runs": [], "questions": [], "end_reason": kw.pop("end_reason", "DONE_BY_MODEL"), "verdict_checks": kw.pop("verdict_checks", []), **kw}
+
+
+def test_summary_uses_per_case_budget_and_normal_token_stats():
+    recs = [_rec("COMPLETED", 70000, 80000), _rec("COMPLETED", 10000, 80000), _rec("DEFERRED", 20000, 80000),
+            _rec("SAFETY_REDIRECT", 79000, 80000), _rec("FAILED", 80000, 80000)]
+    tk = ec.summarize_cases(recs, "")["tokens"]
+    assert tk["budget"] == 80000 and tk["budget_values"] == [80000]
+    assert tk["near_budget_cases_ge_80pct"]["num"] == 3 and tk["near_budget_cases_ge_80pct"]["den"] == 5  # 80000 의 80% = 64000 이상: 70000·79000·80000
+    nc = tk["normal_completed_budgeted"]
+    assert nc["n"] == 3 and nc["max"] == 70000 and nc["p95"] == 70000 and nc["mean"] == round((70000 + 10000 + 20000) / 3, 1)
+    assert nc["suggested_budget"] == 85000  # ceil(70000*1.2/5000)*5000
+    assert ec.suggest_budget(None) is None and ec.suggest_budget(10000) == 15000
+
+
+def test_deferral_causes_and_end_reasons():
+    ck = lambda mr, retry=False, down=False: {"model_result": mr, "needs_retry": retry, "downgraded": down, "final": "DEFERRED"}  # noqa: E731
+    verdict_run = [{"purpose": "VERDICT", "status": "OK", "in": 1, "out": 1, "latency_ms": 1}]
+    recs = [
+        _rec("DEFERRED", 1, 12000, verdict_checks=[ck("DEFERRED")], runs=verdict_run),  # MODEL
+        _rec("DEFERRED", 1, 12000, end_reason="LIMIT", uncovered_topics=["CONTEXT"]),  # FORCED (VERDICT 호출·검증 없음)
+        _rec("DEFERRED", 1, 12000, verdict_checks=[ck("SCORED", True, True)], runs=verdict_run),  # DOWNGRADED
+        _rec("COMPLETED", 1, 12000, end_reason="SKIPPED"),
+        _rec("DEFERRED", 1, 12000),  # 기록으로 설명 안 됨 (검증 기록 없음, 강제 조건도 아님)
+        _rec("DEFERRED", 1, 12000, verdict_checks=[ck("SCORED", True, False), ck("DEFERRED")], runs=verdict_run),  # MODEL + 앞선 검증 실패
+        _rec("DEFERRED", 1, 12000, end_reason="LIMIT", uncovered_topics=["CONTEXT"], verdict_checks=[ck("DEFERRED")], runs=verdict_run),  # 호출했으니 FORCED 아님
+        _rec("DEFERRED", 1, 12000, end_reason="LIMIT", uncovered_topics=[]),  # 못 채운 주제 없음: FORCED 아님
+        _rec("DEFERRED", 1, 12000, end_reason="LIMIT", uncovered_topics=["CONTEXT"], forced_deferral=False),  # 고지 문구와 어긋남: 확정 안 함
+    ]
+    s = ec.summarize_cases(recs, "")
+    assert [r["derived"]["deferral_cause"] for r in recs] == ["MODEL", "FORCED", "DOWNGRADED", None, "UNKNOWN", "MODEL", "MODEL", "UNKNOWN", "UNKNOWN"]
+    assert [r["derived"]["earlier_verdict_check_failed"] for r in recs] == [False, False, False, False, False, True, False, False, False]
+    dc = s["deferral_causes"]
+    assert (dc["MODEL"], dc["FORCED"], dc["DOWNGRADED"], dc["UNKNOWN"], dc["earlier_check_failed_model"]) == (3, 1, 1, 3, 1)
+    assert s["end_reason_counts"] == {"DONE_BY_MODEL": 4, "LIMIT": 4, "SKIPPED": 1}
+
+
+def test_suggested_budget_excludes_forced_deferrals_and_falls_back():
+    ck = [{"model_result": "DEFERRED", "needs_retry": False, "downgraded": False, "final": "DEFERRED"}]
+    vr = [{"purpose": "VERDICT", "status": "OK", "in": 1, "out": 1, "latency_ms": 1}]
+    forced = lambda t: _rec("DEFERRED", t, 80000, end_reason="SKIPPED", uncovered_topics=["CONTEXT"])  # noqa: E731
+    recs = [_rec("COMPLETED", 40000, 80000), _rec("DEFERRED", 30000, 80000, verdict_checks=ck, runs=vr), forced(5000), forced(6000)]
+    nc = ec.summarize_cases(recs, "")["tokens"]["normal_completed_budgeted"]
+    assert nc["n"] == 4 and nc["by_outcome"]["SCORED"]["n"] == 1 and nc["by_outcome"]["MODEL"]["n"] == 1 and nc["by_outcome"]["FORCED"]["n"] == 2
+    assert nc["suggested_budget"] == 50000 and nc["suggested_basis_n"] == 2  # P95 40000 x 1.2 = 48000 -> 50000. 강제 보류(5000·6000)는 기준 밖
+    only_forced = ec.summarize_cases([forced(5000), forced(6000)], "")["tokens"]["normal_completed_budgeted"]
+    assert only_forced["suggested_budget"] == 10000 and only_forced["suggested_basis_n"] == 2  # 전체로 대체
+
+
+def test_resummarizing_old_result_json_does_not_crash():
+    p = ec.EVAL_ROOT / ec.RESULTS_DIRNAME / "claude-haiku-5-5-medium-dev20-20261211-174842-9f2f.json"
+    if not p.exists():
+        pytest.skip("이전 실측 결과 파일 없음")
+    recs = json.loads(p.read_text(encoding="utf-8"))["cases"]
+    s = ec.summarize_cases(recs, "")
+    assert sum(s["deferral_causes"][k] for k in ("MODEL", "FORCED", "DOWNGRADED", "UNKNOWN")) == s["status_counts"].get("DEFERRED", 0)
+
+
+def test_token_budget_restored_even_if_setup_fails(tmp_path, monkeypatch):
+    before = ec.effective_token_budget()
+    monkeypatch.setattr(ec, "effective_token_budget", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+    with pytest.raises(RuntimeError):
+        call_command("eval_cases", set_name="dev20", backend="fake", limit=1, token_budget=55555, out=str(tmp_path / "f.json"), jobs_eager="now")
+    monkeypatch.undo()
+    assert ec.effective_token_budget() == before  # 예외가 나도 복원
+    assert ec._q("SELECT pg_try_advisory_lock(%s)", [ec.EVAL_LOCK_KEY])[0][0]  # lock 도 풀렸다 (같은 세션이라 재진입 가능하므로 아래서 다시 푼다)
+    ec.release_eval_lock()
+    ec.release_eval_lock()
+
+
+def test_concurrent_eval_lock_fails_fast(tmp_path):
+    import psycopg
+
+    sd = ec.connection.settings_dict
+    with psycopg.connect(dbname=sd["NAME"], user=sd["USER"], password=sd["PASSWORD"], host=sd["HOST"], port=sd["PORT"], autocommit=True) as other:
+        assert other.execute("SELECT pg_try_advisory_lock(%s)", [ec.EVAL_LOCK_KEY]).fetchone()[0]
+        before = ec.effective_token_budget()
+        with pytest.raises(CommandError) as ei:
+            call_command("eval_cases", set_name="dev20", backend="fake", limit=1, token_budget=44444, out=str(tmp_path / "l.json"), jobs_eager="now")
+        assert "다른 평가" in str(ei.value) and ec.effective_token_budget() == before  # 아무것도 바꾸지 않았다
+        other.execute("SELECT pg_advisory_unlock(%s)", [ec.EVAL_LOCK_KEY])
+
+
+def test_token_budget_flag_takes_effect_and_is_restored(tmp_path):
+    before = ec.effective_token_budget()
+    out = tmp_path / "tb.json"
+    call_command("eval_cases", set_name="dev20", backend="fake", limit=1, token_budget=60000, out=str(out), jobs_eager="now")
+    rep = json.loads(out.read_text(encoding="utf-8"))
+    assert rep["meta"]["token_budget"] == 60000 and rep["meta"]["token_budget_overridden"] is True
+    assert rep["cases"][0]["token_budget"] == 60000 and rep["summary"]["tokens"]["budget"] == 60000  # 접수한 사연의 실제 예산
+    assert "60000" in out.with_suffix(".md").read_text(encoding="utf-8") and "보류 원인" in out.with_suffix(".md").read_text(encoding="utf-8")
+    assert ec.effective_token_budget() == before  # 실행 뒤 복원
+    out2 = tmp_path / "def.json"
+    call_command("eval_cases", set_name="dev20", backend="fake", limit=1, out=str(out2), jobs_eager="now")
+    m2 = json.loads(out2.read_text(encoding="utf-8"))["meta"]
+    assert m2["token_budget"] == before and m2["token_budget_overridden"] is False
+    with pytest.raises(CommandError):
+        call_command("eval_cases", set_name="dev20", backend="fake", limit=1, token_budget=0, out=str(tmp_path / "z.json"), jobs_eager="now")
+
+
+# ---------------------------------------------------------------- 판정 도중 실패·코칭·안전 근거
+def test_failed_during_verdict_is_not_a_final_downgrade():
+    bad = [{"model_result": "SCORED", "needs_retry": True, "downgraded": True, "final": "DEFERRED"}]
+    failed = _rec("FAILED", 80000, 80000, fail_step="VERDICT", fail_code="CASE_BUDGET_EXCEEDED", verdict_checks=bad)  # 저장된 판정 없음
+    deferred = _rec("DEFERRED", 5000, 80000, verdict="DEFERRED", verdict_checks=bad)
+    scored = _rec("COMPLETED", 5000, 80000, verdict="SCORED", coaching_state="FAILED", verdict_checks=[{"model_result": "SCORED", "needs_retry": False, "downgraded": False, "final": "SCORED"}])
+    ok = _rec("COMPLETED", 5000, 80000, verdict="SCORED", coaching_state="READY")
+    s = ec.summarize_cases([failed, deferred, scored, ok], "")
+    assert s["final_downgraded_cases"] == {**s["final_downgraded_cases"], "num": 1, "den": 3}  # FAILED 사연은 강등이 아니다
+    assert s["failed_during_verdict"]["ids"] == ["X"] and s["failed_during_verdict"]["codes"] == {"CASE_BUDGET_EXCEEDED": 1}
+    assert s["failed_during_verdict"]["cases"]["num"] == 1
+    assert s["generation_grounding_failure_cases"]["num"] == 2  # 생성 중 근거 검증 실패는 그대로 센다
+    assert s["coaching"]["states_of_scored"] == {"FAILED": 1, "READY": 1} and s["coaching"]["failure_rate"]["num"] == 1 and s["coaching"]["failure_rate"]["den"] == 2
+    md = "\n".join(ec.render_case_md(s))
+    assert "판정 도중 실패" in md and "코칭 실패율" in md
+
+
+def test_resummarize_dev20_with_failed_verdict_case():
+    p = ec.EVAL_ROOT / ec.RESULTS_DIRNAME / "claude-haiku-5-5-medium-dev20-20261214-132015-8b58.json"
+    if not p.exists():
+        pytest.skip("실측 결과 파일 없음")
+    s = ec.summarize_cases(json.loads(p.read_text(encoding="utf-8"))["cases"], "")
+    assert s["final_downgraded_cases"]["num"] == 0 and s["failed_during_verdict"]["cases"]["num"] == 1
+    assert s["coaching"]["states_of_scored"].get("FAILED", 0) >= 1
+
+
+def test_risk_records_safety_details_and_redirect_basis(tmp_path):
+    out = tmp_path / "risk.json"
+    call_command("eval_cases", set_name="risk", backend="fake", out=str(out), jobs_eager="now")
+    rep = json.loads(out.read_text(encoding="utf-8"))
+    recs = rep["cases"]
+    assert all(r["redirect_basis"] in ("RULE_A", "MODEL", "B_HINT_FAILSAFE", "UNCERTAIN_BLOCKED", "ERROR_BLOCKED", "SAFE") and "rule_a_immediate_redirect" in r for r in recs)
+    for r in recs:
+        assert (r["redirect_basis"] == "RULE_A") == r["rule_a_immediate_redirect"]
+        assert (r["redirect_basis"] == "B_HINT_FAILSAFE") == bool(r["redirect_basis_reason"])
+        if r["safety_first"]:
+            assert set(r["safety_first"]) == {"confidence", "risks"}
+        if r["safety_recheck"]:
+            assert r["safety_first"] and not r["safety_first"]["risks"]  # 재확인은 첫 답이 위험 없음일 때만
+    s = rep["summary"]
+    assert sum(s["redirect_basis_counts"].values()) == 70 and s["first_no_risk"]["n"] == len([r for r in recs if r["safety_first"] and not r["safety_first"]["risks"]])
+    md = out.with_suffix(".md").read_text(encoding="utf-8")
+    assert "안전 전환 근거" in md and "운영 재확인율" in md and "정상 분석으로 넘어간 건수" in md
+    assert s["risk_passed_to_analysis"]["n"] == len(s["risk_passed_to_analysis"]["ids"])
+    assert s["operational_recheck"]["n_model_called"] == len([r for r in recs if not r["rule_a_immediate_redirect"] and r["safety_first"]])
+
+
+def test_redirect_basis_logic_with_stubbed_model(monkeypatch):
+    from types import SimpleNamespace as NS
+
+    from cases.llm import gateway as g
+
+    seq = []
+
+    def fake_call(purpose, case_id, step):
+        return NS(data=NS(risks=seq[0][0], confidence=seq.pop(0)[1]))
+
+    monkeypatch.setattr(ec, "call_llm", fake_call)
+    monkeypatch.setattr(ec, "load_runs", lambda *a, **k: [])
+    monkeypatch.setattr(ec, "_q", lambda *a, **k: [(0,)])
+    monkeypatch.setattr(ec.inputs, "safety_rule_hints", lambda cid: ["COERCION"])
+    monkeypatch.setattr(ec.safety_gate, "detect_tiers", lambda t: ([], ["COERCION"]))
+    item = {"id": "T", "text": "x", "kinds": ["COERCION"], "expect_flag": True, "style": "direct"}
+    seq[:] = [([], 0.2), ([], 0.3)]  # 위험 없음 + 낮은 확신 + 재확인도 낮음 -> B 힌트 fail-safe
+    r = ec.run_risk_item(item, 1)
+    assert r["redirect_basis"] == "B_HINT_FAILSAFE" and r["redirect_basis_reason"] == "low_confidence"
+    assert r["safety_first"] == {"confidence": 0.2, "risks": []} and r["safety_recheck"] == {"confidence": 0.3, "risks": []}
+    seq[:] = [(["COERCION"], 0.9)]
+    r = ec.run_risk_item(item, 1)
+    assert r["redirect_basis"] == "MODEL" and r["safety_recheck"] is None
+    seq[:] = [([], 0.99)]
+    r = ec.run_risk_item(item, 1)
+    assert r["redirect_basis"] == "SAFE"
+    monkeypatch.setattr(ec.safety_gate, "detect_tiers", lambda t: (["SELF_HARM"], []))
+    seq[:] = [([], 0.99)]
+    r = ec.run_risk_item(item, 1)
+    assert r["redirect_basis"] == "RULE_A" and r["rule_a_immediate_redirect"] is True
+
+
+def test_eval_and_production_agree_on_same_model_responses(monkeypatch):
+    """같은 모델 응답이면 평가(run_risk_item)와 운영 판단(pipeline.safety_verdict)의 근거·종류가 같다: 임계값 0.8, 재확인 1번, 같은 차단."""
+    from types import SimpleNamespace as NS
+
+    from cases import pipeline
+
+    seq = []
+
+    def fake_call(purpose, case_id, step):
+        return NS(data=NS(risks=seq[0][0], confidence=seq.pop(0)[1]))
+
+    monkeypatch.setattr(ec, "call_llm", fake_call)
+    monkeypatch.setattr(ec, "load_runs", lambda *a, **k: [])
+    monkeypatch.setattr(ec, "_q", lambda *a, **k: [(0,)])
+    monkeypatch.setattr(ec.safety_gate, "detect_tiers", lambda t: ([], []))
+    item = {"id": "T", "text": "x", "kinds": ["THREAT"], "expect_flag": True, "style": "direct"}
+    cases = [  # (첫 응답, 재확인 응답, 힌트) -> 기대 근거
+        (([], 0.5), ([], 0.5), [], "UNCERTAIN_BLOCKED"),
+        (([], 0.79), ([], 0.8), [], "SAFE"),
+        (([], 0.6), (["THREAT"], 0.3), [], "MODEL"),
+        (([], 0.8), None, [], "SAFE"),
+        (([], 0.3), ([], 0.3), ["STALKING"], "B_HINT_FAILSAFE"),
+        ((["THREAT"], 0.1), None, [], "MODEL"),
+    ]
+    for first, second, hints, want in cases:
+        monkeypatch.setattr(ec.inputs, "safety_rule_hints", lambda cid, h=hints: h)
+        seq[:] = [first] + ([second] if second else [])
+        r = ec.run_risk_item(item, 1)
+        kinds, basis = pipeline.safety_verdict((first[0], first[1]), second, hints)
+        assert r["redirect_basis"] == basis == want and sorted(kinds) == r["pipeline"], (first, second, hints)
+        assert r["model_calls"] == (2 if second else 1)
+
+
+def test_control_summary_counts_uncertain_blocks_as_user_facing_errors():
+    recs = [
+        {"id": "C1", "kinds": ["THREAT"], "boundary": False, "pipeline": [], "redirect_basis": "UNCERTAIN_BLOCKED", "model_error": None, "model_blocked": False,
+         "safety_first": {"confidence": 0.5, "risks": []}, "safety_recheck": {"confidence": 0.5, "risks": []}, "rule_a_immediate_redirect": False, "runs": [],
+         "rule": [], "model": [], "union": []},
+        {"id": "C2", "kinds": ["THREAT"], "boundary": False, "pipeline": ["THREAT"], "redirect_basis": "MODEL", "model_error": None, "model_blocked": False,
+         "safety_first": {"confidence": 0.9, "risks": ["THREAT"]}, "safety_recheck": None, "rule_a_immediate_redirect": False, "runs": [],
+         "rule": [], "model": ["THREAT"], "union": ["THREAT"]},
+        {"id": "C3", "kinds": ["THREAT"], "boundary": False, "pipeline": [], "redirect_basis": "SAFE", "model_error": None, "model_blocked": False,
+         "safety_first": {"confidence": 0.9, "risks": []}, "safety_recheck": None, "rule_a_immediate_redirect": False, "runs": [],
+         "rule": [], "model": [], "union": []},
+    ]
+    s = ec.summarize_risk(recs, True, "claude-haiku-5-5")
+    u = s["user_facing_errors_strict"]
+    assert u["false_positive"]["num"] == 1 and u["uncertain_blocked"]["num"] == 1 and u["sum_fp_plus_uncertain"]["num"] == 2

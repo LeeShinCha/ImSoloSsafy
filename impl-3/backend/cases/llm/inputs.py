@@ -18,6 +18,7 @@ import json
 from django.db import connection
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from cases import safety_gate
 from cases.llm import gateway as g
 from cases.llm import schemas as s
 
@@ -88,6 +89,8 @@ class IntakeIn(_Strict):
 class SafetyIn(_Strict):
     statement: StatementIn
     turns: list[TurnIn] = Field(max_length=7)
+    # 규칙 2단계(B): 문맥에 따라 뜻이 갈리는 표현이 걸린 위험 종류. 모델이 이 종류를 특히 확인한다 (열거형만, 자유 문장 아님)
+    rule_hints: list[s.RiskKind] = Field(default_factory=list, max_length=7)
 
 
 class PublicSummaryIn(_Strict):
@@ -212,6 +215,18 @@ def _verdict(case_id: int) -> dict | None:
             "grounds": _j(r[5]), "limits": r[6]}
 
 
+def safety_rule_hints(case_id: int) -> list[str]:
+    """저장된(마스킹된) 진술·답에 규칙 B 단계(문맥 의존)가 걸린 위험 종류. A 단계가 걸린 글은 접수 때 이미 안전 전환되었다.
+    칸마다 따로 검사한다 (칸을 이어 붙여 생기는 가짜 매치를 막는다)."""
+    st = _statement(case_id)
+    texts = [v for v in st.values() if isinstance(v, str)]
+    texts += [t["answer"] for t in _turns(case_id) if t["answer"]]
+    hints: set[str] = set()
+    for text in texts:
+        hints.update(safety_gate.detect_hints(text))
+    return [k for k in safety_gate.RISK_KINDS if k in hints]
+
+
 def build_payload(purpose: str, case_id: int, extra: dict | None = None) -> dict:
     """그 사연의 행만으로 payload dict 를 만든다 (입력 스키마로 검증된 형태). 실패는 LLMBlocked(코드)."""
     ex = validate_extra(purpose, extra)
@@ -219,7 +234,7 @@ def build_payload(purpose: str, case_id: int, extra: dict | None = None) -> dict
         if purpose == g.INTAKE_EXTRACT:
             raw = {"statement": _statement(case_id)}
         elif purpose == g.SAFETY_CHECK:
-            raw = {"statement": _statement(case_id), "turns": _turns(case_id)}
+            raw = {"statement": _statement(case_id), "turns": _turns(case_id), "rule_hints": safety_rule_hints(case_id)}
         elif purpose == g.PUBLIC_SUMMARY:
             raw = {"statement": _statement(case_id), "turns": _turns(case_id)}
         elif purpose == g.QUESTION:

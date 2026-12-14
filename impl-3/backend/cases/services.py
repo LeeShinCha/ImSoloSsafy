@@ -73,6 +73,9 @@ def case_detail(c: RelationCase) -> dict:
         from cases import pipeline
 
         d["failure"] = pipeline.failure_info(c.id)
+        if d["failure"] and d["failure"]["code"] == "SAFETY_UNCERTAIN":  # 안전 확인을 못 마침: 위험 종류는 만들지 않고 안내만 보여 준다
+            d["failure"] = {**d["failure"], "message": "안전 확인을 마치지 못해 분석을 멈췄어요"}
+            d["safety"] = safety_payload()
     return d
 
 

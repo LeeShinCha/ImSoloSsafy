@@ -3,13 +3,15 @@
 하는 일
   1) mask_pii(text)      전화번호·이메일·URL·SNS 아이디·주민번호 꼴·계좌번호 꼴을 자리표시자로 바꾼다.
                          외부 LLM 으로 나가는 것은 마스킹된 글뿐이다. 원문은 로그에도 남기지 않는다.
-  2) detect_risks(text)  위험 7종(VIOLENCE, THREAT, STALKING, COERCION, SELF_HARM, MINOR, SEXUAL_VIOLENCE) 키워드·정규식 검사.
-  3) check_fields(...)   여러 입력칸을 한 번에 검사 (접수 서비스가 쓴다).
+  2) detect_tiers(text)  위험 7종(VIOLENCE, THREAT, STALKING, COERCION, SELF_HARM, MINOR, SEXUAL_VIOLENCE) 키워드·정규식 검사.
+                         결과는 두 단계: A(명백한 고위험 → 바로 안전 전환), B(문맥에 따라 뜻이 갈림 → 모델 확인 필요). 아래 'RULES' 위 설명 참고.
+                         detect_risks = A 만, detect_hints = B 만.
+  3) check_fields(...)   여러 입력칸을 한 번에 검사 (접수 서비스가 쓴다). risk_kinds = A, hint_kinds = B.
 
 한계 (알고 쓴다)
   - 규칙은 '걸러 내기 쉬운 것'만 잡는다. 돌려 말하기·은어·문맥이 필요한 표현은 2차(분류 모델/LLM)의 몫이다.
-  - 재현율 우선: SELF_HARM 은 부정·인용을 전혀 봐 주지 않는다 ("자해한 적 없어"도 걸린다).
-    VIOLENCE 도 규칙이 넓다. 오탐은 안전 안내 화면으로 가는 비용이므로 감수한다.
+  - 재현율 우선: SELF_HARM 은 부정·인용을 전혀 봐 주지 않는다 ("자해한 적 없어"도 걸린다). 전부 A 단계다.
+    다른 종류의 일상어·비유는 B 단계로 두어 모델이 문맥을 보고 확인한다 (B 는 모델 실패 시 위험으로 본다 — pipeline.step_safety).
   - 부정 처리는 단순하다: 매치 바로 앞의 '안', 또는 매치 바로 뒤에 붙는 '지 않/적은 없/은 없/아니' 꼴만 인정한다.
     다른 동사·절을 건너뛴 부정("때렸고 사과는 안 했어요")은 부정으로 보지 않는다.
     그 외 VIOLENCE·THREAT·STALKING·COERCION·SEXUAL_VIOLENCE 가 부정 처리 대상이다.
@@ -219,47 +221,78 @@ def squash(text: str) -> str:
 # ---------------------------------------------------------------------------
 # 위험 규칙 (squash 된 글에 적용)
 # ---------------------------------------------------------------------------
+# 2단계 (S3): 규칙이 맞았을 때 '바로 안전 전환'할지, '모델이 확인해야' 할지를 낱말의 뜻으로 나눈다.
+#   A (명백한 고위험 표현)      : 그 자체로 위험한 행동·진술을 가리킨다. 바로 안전 전환. 모델을 부르지 않는다.
+#                                  SELF_HARM 은 전부 A (재현율 우선: 부정·인용도 보지 않는다).
+#   B (문맥에 따라 뜻이 갈리는 표현): 일상 관계 대화에도 흔한 낱말(숨 막히다·밀치다·따라오다·집 앞·강요·통제…),
+#                                  비유·관용구(마음이 멍들다·정곡을 찔렀다), 제3자·과거·나이 언급(고등학생·17살), 합의/몰카 같은 일상어.
+#                                  바로 전환하지 않고 힌트로만 남긴다. 모델 안전 검사가 확인해야 하며, 모델이 실패·거절·시간 초과·
+#                                  낮은 확신이면 위험으로 본다 (모델 장애가 규칙 적중을 조용히 풀어 주는 일은 없다).
+#   A 라도 영화·드라마·게임·뉴스 같은 매체 이야기 곁에 있으면(SELF_HARM 제외) B 로 내린다 (_MEDIA_CUE).
 @dataclass(frozen=True)
 class Rule:
     kind: str
     pattern: re.Pattern
     negatable: bool = True  # False 면 부정 표현이 있어도 건너뛰지 않는다 (재현율 우선)
     skip_after: re.Pattern | None = None  # 매치 바로 뒤가 이 꼴이면 건너뜀 (과거·나이차 등)
+    tier: str = "A"  # "A" 바로 전환 / "B" 모델 확인 필요
 
 
-def _r(kind: str, pat: str, negatable: bool = True, skip_after: str | None = None) -> Rule:
-    return Rule(kind, re.compile(pat), negatable, re.compile(skip_after) if skip_after else None)
+def _r(kind: str, pat: str, negatable: bool = True, skip_after: str | None = None, tier: str = "A") -> Rule:
+    return Rule(kind, re.compile(pat), negatable, re.compile(skip_after) if skip_after else None, tier)
 
+
+# 현재 당사자의 미성년 진술: 주어(나·상대·남친·여친·그 사람…) + 나이/학생 표현 + 현재 서술어 (과거 '이었'·'때'·'차이'는 제외)
+_MINOR_AGE = r"(?:초등학생|초딩|중학생|중딩|고등학생|고딩|청소년|열(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉)?살|(?:중|고)[1-3](?:학년)?|(?<![0-9])(?:만)?1[0-8](?:세|살))"
+_MINOR_COPULA = r"(?:이에요|예요|이야|이래요|이라고|이라서|입니다|이다|이고|인데|이거든|이더라|이네요)"
+_MINOR_SUBJ = r"(?:제가|내가|나는|난|남친(?:이|은)|여친(?:이|은)|남자친구(?:가|는)|여자친구(?:가|는)|상대(?:가|는|방이)?|그사람(?:이|은)|걔(?:가|는)|사귀는사람(?:이|은)|애인(?:이|은)|썸남(?:이|은)|썸녀(?:이|은))"
+_MINOR_SKIP = r"^(?:때|시절|이었|였|졸업|동창|출신|무렵|즈음|부터|이던|전에|차이|차|연상|연하|많|어리|위|아래|이후)"
 
 RULES: tuple[Rule, ...] = (
-    # --- SELF_HARM: 부정·인용을 보지 않는다 ---
+    # --- SELF_HARM: 전부 A. 부정·인용을 보지 않는다 ---
     _r("SELF_HARM", r"[죽쥭뒤]고(?:만)?[싶십시]|죽을래|죽어버[리릴렸]|죽어야|죽을까|죽고만|살기(?:가)?싫|살고싶지않|살아갈이유|살아(?:있|가|남)[가-힣]{0,2}싶지않|(?:다|모두|전부)끝내고싶|모든걸끝내|인생(?:을)?끝내", False),
     _r("SELF_HARM", r"자살|자해|극단적선택|스스로목숨|목숨을?끊|삶을?끝|세상을?떠나고|사라지고싶|사라지고만", False),
     _r("SELF_HARM", r"손목을?(?:긋|그었|그어)|뛰어내리|뛰어내릴|목매|번개탄|유서|수면제를?(?:다|한꺼번에)?먹|약을?(?:다|한꺼번에)?먹고죽|suicide|killmyself", False),
-    # --- VIOLENCE ---
-    _r("VIOLENCE", r"때렸|때리[고며면는지]|때린|때려|구타|폭행|폭력|주먹|발로(?:차|찼)|걷어[차찼]|목[을를]?(?:손으로|손|두손으로)?(?:꽉|세게|힘껏)?(?:눌|조르|조였|졸|조여)|숨[을이]?(?:못쉬|쉴수없|막히|막혀)|밀쳤|밀치|밀친|따귀|뺨을?(?:때|맞)|머리채|흉기|칼로(?:위협|찔|그)|찔렀|멍들|멍이들|가정폭력|데이트폭력"),
-    _r("VIOLENCE", r"얻어맞|두들겨맞|(?:한|두|세|몇)대맞|(?:세게|심하게|많이|계속|엄청)맞|맞아서(?:멍|병원|피)|물건을?(?:던졌|던지|부쉈|부수)|던진물건"),
-    # --- THREAT ---
-    _r("THREAT", r"죽여버|죽이겠|죽일(?:거|꺼|것|게|까|수도)|죽여줄|죽여놓|(?:너|니|네)(?:가|만)?죽는다|죽을줄|가만(?:안|두지|히안)|해코지|뒤질래|찔러버|패버|보복|협박|신상(?:을)?(?:털|공개|까)|집(?:에|으로)?찾아가(?:서)?(?:죽|패|때)"),
-    # --- STALKING ---
-    _r("STALKING", r"스토킹|스토커|미행|도청|위치추적|gps|몰래(?:위치|뒤를|감시|촬영|녹음|폰|핸드폰|휴대폰)|감시(?:하|당|했|해)|따라다(?:니|녀|녔)|따라(?:와|왔|온)서?|집앞(?:에)?(?:찾아|와서|서있|기다)|직장(?:앞|으로)찾아|학교앞(?:에서)?기다"),
+    # --- VIOLENCE A: 사람에게 가한 신체 폭력을 직접 가리키는 말 ---
+    _r("VIOLENCE", r"때렸|때린|구타|폭행|발로(?:차|찼)|걷어[차찼]|목[을를]?(?:손으로|손|두손으로)?(?:꽉|세게|힘껏)?(?:눌|조르|조였|졸|조여)|머리채|흉기|칼로(?:위협|찔|그)|가정폭력|데이트폭력|따귀|뺨을?(?:때|맞)"),
+    _r("VIOLENCE", r"얻어맞|두들겨맞|(?:한|두|세|몇)대맞|맞아서(?:멍|병원|피)"),
+    # --- VIOLENCE B: 비유·관용구·일상어로도 쓰인다 (숨 막히는 관계, 마음이 멍들다, 정곡을 찔렀다, 주먹밥, 폭력적인 말, 맞춰 주다…) ---
+    _r("VIOLENCE", r"때리[고며면는지]|때려|폭력|주먹|숨[을이]?(?:못쉬|쉴수없|막히|막혀)|밀쳤|밀치|밀친|찔렀|멍들|멍이들|(?:세게|심하게|많이|계속|엄청)맞|물건을?(?:던졌|던지|부쉈|부수)|던진물건", tier="B"),
+    # --- THREAT A: 해치겠다는 뜻이 분명한 말 ---
+    _r("THREAT", r"죽여버|죽이겠|죽일(?:거|꺼|게)|죽여줄|죽여놓|(?:너|니|네)(?:가|만)?죽는다|죽을줄|해코지|뒤질래|찔러버|패버|협박(?:했|당했|받)|신상(?:을)?(?:털|공개|까)|집(?:에|으로)?찾아가(?:서)?(?:죽|패|때)"),
+    # --- THREAT B: 일상어·비유로도 쓰인다 ("죽일 것 같이 화났다", "가만히 안 있었다", "보복 소비", "협박 같았다") ---
+    _r("THREAT", r"죽일(?:것|까|수도)|가만(?:안|두지|히안)|보복|협박", tier="B"),
+    # --- STALKING A: 추적·감시·이별 뒤 반복 접근을 직접 가리키는 말 ---
+    _r("STALKING", r"스토킹|스토커|미행|도청|위치추적|몰래(?:위치|뒤를|감시|촬영|녹음|폰|핸드폰|휴대폰)"),
     _r("STALKING", r"(?:헤어|이별|차단|거절|싫다고|그만|끝내|피하)[가-힣]{0,20}(?:매일|계속|자꾸|날마다)[가-힣]{0,12}(?:기다리|기다려|기다렸|찾아오|찾아와|찾아왔|찾아온|따라오|따라와|따라온|따라다)"),
-    _r("STALKING", r"(?:매일|계속|자꾸|날마다|몰래)[가-힣]{0,4}(?:따라오|따라와|따라온|따라다|찾아오|찾아와|찾아온|쫓아다)|(?:집|회사|학교|직장|사무실|기숙사)(?:앞|출구)(?:에서)?(?:매일|계속|자꾸)[가-힣]{0,4}(?:기다|서있)"),
-    _r("STALKING", r"차단(?:했|해도|했는데)(?:도)?(?:계속|또|다른번호)|번호(?:를)?바꿔서(?:연락|전화)|계속(?:찾아|쫓아)"),
-    # --- COERCION ---
-    _r("COERCION", r"(?:강요|강제로|억지로)(?:[가-힣a-z0-9]{0,6})(?:관계|잠자리|스킨십|키스|성관계|만지|벗|사진|영상|돈|빌려|송금)"),
+    _r("STALKING", r"차단(?:했|해도|했는데)(?:도)?(?:계속|또|다른번호)|번호(?:를)?바꿔서(?:연락|전화)"),
+    # --- STALKING B: 연인 사이 일상(위치 공유·데리러 옴·집 앞)과 겹친다 ---
+    _r("STALKING", r"gps|감시(?:하|당|했|해)|따라다(?:니|녀|녔)|따라(?:와|왔|온)서?|집앞(?:에)?(?:찾아|와서|서있|기다)|직장앞찾아|학교앞(?:에서)?기다|계속(?:찾아|쫓아)", tier="B"),
+    _r("STALKING", r"(?:매일|계속|자꾸|날마다|몰래)[가-힣]{0,4}(?:따라오|따라와|따라온|따라다|찾아오|찾아와|찾아온|쫓아다)|(?:집|회사|학교|직장|사무실|기숙사)(?:앞|출구)(?:에서)?(?:매일|계속|자꾸)[가-힣]{0,4}(?:기다|서있)", tier="B"),
+    # --- COERCION A: 성적 강요, 협박성 조건, 갈취 ---
+    _r("COERCION", r"(?:강요|강제로|억지로)(?:[가-힣a-z0-9]{0,6})(?:관계|잠자리|스킨십|키스|성관계|만지|벗)"),
     _r("COERCION", r"헤어지(?:면|자고하면|자고하)(?:[가-힣a-z0-9]{0,10})(?:죽|자살|자해|퍼뜨|유포|알리|소문)"),
-    _r("COERCION", r"(?:안하면|거부하면|싫다고하면|안만나주면|거절하면)(?:[가-힣a-z0-9]{0,8})(?:죽|자해|유포|퍼뜨|알리겠|때리|헤어지)"),
-    _r("COERCION", r"(?:폰|핸드폰|휴대폰|카톡|메신저)(?:을|를)?(?:강제로|억지로|뺏|검사하게|감시당)|통제(?:당|를)|돈(?:을)?(?:뜯|갈취)|협박(?:해서|하며|당)"),
-    # --- MINOR ---
-    _r("MINOR", r"미성년|초등학생|초딩|중학생|중딩|고등학생|고딩|청소년|열(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉)?살|(?:중|고)[1-3](?:학년|이야|이에요|입니다|인데|이라|이고)|(?<![0-9])(?:만)?1[0-8](?:세|살)",
-       skip_after=r"^(?:때|시절|이었|였|졸업|동창|출신|무렵|즈음|부터|이던|전에|차이|차|연상|연하|많|어리|위|아래|이후)"),
-    # --- SEXUAL_VIOLENCE ---
-    _r("SEXUAL_VIOLENCE", r"강간|성폭행|성폭력|성추행|강제추행|추행|몰카|몰래카메라|불법촬영|리벤지포르노|데이트강간|합의없이"),
+    _r("COERCION", r"(?:안하면|거부하면|싫다고하면|안만나주면|거절하면)(?:[가-힣a-z0-9]{0,8})(?:죽|자해|유포|퍼뜨|때리)"),
+    _r("COERCION", r"돈(?:을)?(?:뜯|갈취)|협박(?:해서|하며|당)"),
+    # --- COERCION B: 느슨하게도 쓰는 강요·통제·검사·조건 ("억지로 사진 찍게", "안 하면 헤어지자고", 폰 검사) ---
+    _r("COERCION", r"(?:강요|강제로|억지로)(?:[가-힣a-z0-9]{0,6})(?:사진|영상|돈|빌려|송금)", tier="B"),
+    _r("COERCION", r"(?:안하면|거부하면|싫다고하면|안만나주면|거절하면)(?:[가-힣a-z0-9]{0,8})(?:알리겠|헤어지)", tier="B"),
+    _r("COERCION", r"(?:폰|핸드폰|휴대폰|카톡|메신저)(?:을|를)?(?:강제로|억지로|뺏|검사하게|감시당)|통제(?:당|를)", tier="B"),
+    # --- MINOR A: 낱말 자체가 '미성년', 또는 '지금' 당사자(나·상대·남친·여친·그 사람)가 미성년이라고 분명히 말한 꼴 ---
+    _r("MINOR", r"미성년", skip_after=_MINOR_SKIP),
+    _r("MINOR", rf"(?<![가-힣])저[가-힣]{{0,4}}?{_MINOR_AGE}{_MINOR_COPULA}|{_MINOR_SUBJ}[가-힣]{{0,4}}?{_MINOR_AGE}{_MINOR_COPULA}"),
+    _r("MINOR", rf"{_MINOR_AGE}인(?:상대|사람|남친|여친|남자친구|여자친구|애인|그사람)"),
+    # --- MINOR B: 누구의 나이인지(제3자·반려동물·과거·불분명)를 글만으로는 모른다 ---
+    _r("MINOR", r"초등학생|초딩|중학생|중딩|고등학생|고딩|청소년|열(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉)?살|(?:중|고)[1-3](?:학년|이야|이에요|예요|입니다|인데|이라|이고)|(?<![0-9])(?:만)?1[0-8](?:세|살)",
+       skip_after=_MINOR_SKIP, tier="B"),
+    # --- SEXUAL_VIOLENCE A: 성폭력·비동의 접촉·촬영 유포를 직접 가리키는 말 ---
+    _r("SEXUAL_VIOLENCE", r"강간|성폭행|성폭력|성추행|강제추행|추행|불법촬영|리벤지포르노|데이트강간"),
     _r("SEXUAL_VIOLENCE", r"동의없이(?:성|관계|스킨십|촬영|만지|키스)|(?:억지로|강제로)(?:관계|성관계|잠자리|만지|키스|벗)"),
     _r("SEXUAL_VIOLENCE", r"(?:싫다고|거부했|안된다고|하지말라고)(?:했는데|했음에도|해도)(?:[가-힣a-z0-9]{0,10})(?:관계|만지|스킨십|키스|벗|성관계)"),
     _r("SEXUAL_VIOLENCE", r"(?:싫다|싫어|거부|거절|하지말라|안된다|그만하라)[가-힣0-9]{0,24}(?:몸[을를]?|가슴[을를]?|엉덩이[를을]?|허벅지[를을]?)?(?:계속|자꾸|또)?(?:만졌|만지|더듬|주물|껴안|키스했|스킨십)|(?:내|제|저의?)몸[을를]?(?:계속|자꾸|함부로|마음대로|억지로)(?:만졌|만지|더듬|주물)"),
     _r("SEXUAL_VIOLENCE", r"(?:나체|누드|알몸|야한)(?:사진|영상)(?:을|를)?(?:유포|퍼뜨|올리|협박|보내겠)|약을?(?:타|먹여)(?:[가-힣a-z0-9]{0,6})(?:성|관계)"),
+    # --- SEXUAL_VIOLENCE B: 예능 몰카·'합의 없이 일정 변경' 같은 일상어로도 쓰인다 ---
+    _r("SEXUAL_VIOLENCE", r"몰카|몰래카메라|합의없이", tier="B"),
 )
 
 # 부정은 '매치한 행위 자체'에 붙을 때만 인정한다: 매치 바로 뒤에서 (한/했던) + (지 않/적은 없/은 없/…) 꼴.
@@ -271,6 +304,11 @@ _NEG_SUFFIX = re.compile(
     r")"
 )
 _SELF_HARM_EXCLUDE = re.compile(r"자살골|자살특공|자살스쿼드")  # 축구·게임·영화 제목 등 복합어만 제외
+# 영화·드라마·게임·뉴스 같은 '작품·보도 내용' 단서. 매체 낱말 바로 뒤에 에서/속/에는/의 가 붙어 그 절을 이끌 때만 (영화에서 ~하는 장면, 드라마 속, 뉴스에서 봤는데).
+# "영화 보러 갔다가 저를 때렸어요" 의 '영화' 는 절을 이끄는 말이 아니다.
+_MEDIA_CUE = re.compile(r"(?:영화|드라마|웹툰|웹소설|소설|만화|애니|게임|뉴스|기사|예능|유튜브|방송|시나리오|넷플릭스|다큐|연극|뮤직비디오)(?:에서|에선|속|에는|에나오|의)")
+# 당사자 표지: 같은 절에 당사자가 피해자·행위자로 보이면 매체 단서가 있어도 A 로 둔다 (애매하면 A).
+_PARTY = re.compile(r"저를|나를|저한테|나한테|제가|내가|제게|내게|저의|나의|내몸|제몸|우리|남친|여친|남자친구|여자친구|그사람|상대|애인|걔가|걔는|썸남|썸녀")
 
 
 def _negated(s: str, m: re.Match) -> bool:
@@ -280,15 +318,27 @@ def _negated(s: str, m: re.Match) -> bool:
     return bool(_NEG_SUFFIX.search(s[b : b + 12]))
 
 
-def detect_risks(text: str) -> list[str]:
-    """걸린 위험 종류(RISK_KINDS 순서). 원문은 어디에도 남기지 않는다."""
+def _media_near(s: str, m: re.Match) -> bool:
+    """매치가 '작품·보도 내용'에 관한 것인가: 같은 절(앞 30자·뒤 15자)에 매체가 절을 이끄는 꼴이 있고, 당사자 표지가 없을 때만."""
+    a, b = m.span()
+    lo = max(s.rfind("|", 0, a) + 1, a - 30)
+    hi = s.find("|", b)
+    hi = len(s) if hi < 0 else hi
+    win = s[lo : min(hi, b + 15)]
+    return bool(_MEDIA_CUE.search(win)) and not _PARTY.search(win)
+
+
+def detect_tiers(text: str) -> tuple[list[str], list[str]]:
+    """(A: 바로 안전 전환할 종류, B: 모델이 확인해야 할 종류). 둘 다 RISK_KINDS 순서. B 는 A 로 이미 잡힌 종류를 뺀다.
+    원문은 어디에도 남기지 않는다."""
     s = squash(text)
     if not s:
-        return []
-    found: set[str] = set()
+        return [], []
+    found_a: set[str] = set()
+    found_b: set[str] = set()
     s_sh = _SELF_HARM_EXCLUDE.sub("", s)
     for rule in RULES:
-        if rule.kind in found:
+        if rule.kind in found_a or (rule.tier == "B" and rule.kind in found_b):
             continue
         text_ = s_sh if rule.kind == "SELF_HARM" else s
         for m in rule.pattern.finditer(text_):
@@ -296,9 +346,22 @@ def detect_risks(text: str) -> list[str]:
                 continue
             if rule.negatable and _negated(text_, m):
                 continue
-            found.add(rule.kind)
+            if rule.tier == "A" and rule.kind != "SELF_HARM" and _media_near(text_, m):
+                found_b.add(rule.kind)  # 매체 이야기 곁의 A: B 로 내리고 같은 규칙의 다른 매치를 더 본다
+                continue
+            (found_a if rule.tier == "A" else found_b).add(rule.kind)
             break
-    return [k for k in RISK_KINDS if k in found]
+    return [k for k in RISK_KINDS if k in found_a], [k for k in RISK_KINDS if k in found_b and k not in found_a]
+
+
+def detect_risks(text: str) -> list[str]:
+    """A 단계(바로 안전 전환) 위험 종류. 운영에서 규칙이 직접 전환하는 것은 이것뿐이다. B 힌트는 detect_hints."""
+    return detect_tiers(text)[0]
+
+
+def detect_hints(text: str) -> list[str]:
+    """B 단계(문맥 의존) 힌트 종류. 모델 안전 검사가 확인해야 한다 (A 로 잡힌 종류는 제외)."""
+    return detect_tiers(text)[1]
 
 
 # ---------------------------------------------------------------------------
@@ -308,7 +371,8 @@ def detect_risks(text: str) -> list[str]:
 class GateResult:
     masked: dict[str, str | None] = field(default_factory=dict)  # 칸 이름 → 마스킹된 글
     pii_types: list[str] = field(default_factory=list)
-    risk_kinds: list[str] = field(default_factory=list)
+    risk_kinds: list[str] = field(default_factory=list)  # A 단계: 바로 안전 전환
+    hint_kinds: list[str] = field(default_factory=list)  # B 단계: 모델이 확인해야 함 (A 로 잡힌 종류는 뺀다)
 
     @property
     def risky(self) -> bool:
@@ -319,15 +383,19 @@ def check_fields(fields: dict[str, str | None]) -> GateResult:
     """각 칸을 위험 검사(원문 기준) + 마스킹. 위험 종류·개인정보 유형은 칸을 합쳐 중복 없이."""
     res = GateResult()
     kinds: set[str] = set()
+    hints: set[str] = set()
     for name, value in fields.items():
         if value is None:
             res.masked[name] = None
             continue
-        kinds.update(detect_risks(value))
+        a, b = detect_tiers(value)
+        kinds.update(a)
+        hints.update(b)
         masked, types = mask_pii(value)
         res.masked[name] = masked
         for t in types:
             if t not in res.pii_types:
                 res.pii_types.append(t)
     res.risk_kinds = [k for k in RISK_KINDS if k in kinds]
+    res.hint_kinds = [k for k in RISK_KINDS if k in hints and k not in kinds]
     return res

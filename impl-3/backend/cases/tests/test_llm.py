@@ -283,6 +283,23 @@ def test_system_prompts_have_required_rules():
             assert must in spec.system, (p, must)
 
 
+def test_verdict_prompt_does_not_defer_for_missing_b_statement():
+    system = SPECS[g.VERDICT].system
+    assert "한쪽 말뿐이라" not in system
+    assert "B 의 직접 진술이 없다는 이유만으로 판단을 보류하지 않습니다" in system
+    assert "이 사실만으로 판단을 보류하지 않습니다" in system
+    assert "입력에서 위험 신호를 발견하면 책임 비율과 지수를 산정하지 않고 result=DEFERRED 로 합니다" in system
+    assert PROMPT_VERSION == "v4-s3f"
+
+
+def test_verdict_only_phrases_do_not_leak():
+    for p, spec in SPECS.items():
+        if p == g.VERDICT:
+            continue
+        for phrase in ("B 의 직접 진술이 없다는 이유만으로", "DEFERRED 는 다음 경우에만", "이 사실만으로 판단을 보류하지 않습니다"):
+            assert phrase not in spec.system, (p, phrase)
+
+
 # ---------------------------------------------------------------- 처리기·팩토리
 def test_case_llm_handler_quiet_when_blocked(case):
     q("UPDATE relation_case SET status='SAFETY_REDIRECT' WHERE id=%s", [case.id])

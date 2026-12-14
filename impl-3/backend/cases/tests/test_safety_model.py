@@ -78,7 +78,7 @@ def test_unknown_answer_is_not_new_text(user, api, fg):
     assert vers(cid) == (1, 1) and fg.counts[g.SAFETY_CHECK] == before and fg.counts[g.QUESTION] > asked  # 건너뛴 답 뒤 질문은 검사 없이 이어진다
 
 
-def test_safety_payload_has_statement_and_answers_only(user, api):
+def test_safety_payload_has_statement_answers_and_rule_hints_only(user, api):
     from cases.llm.fake import FakeGateway
     import cases.llm as llm
 
@@ -91,7 +91,8 @@ def test_safety_payload_has_statement_and_answers_only(user, api):
     finally:
         llm._reset_fake()
     last = cap.calls_for(g.SAFETY_CHECK)[-1]
-    assert set(last.user_payload) == {"statement", "turns"}
+    assert set(last.user_payload) == {"statement", "turns", "rule_hints"}  # rule_hints: 규칙 B 힌트(열거형 종류만). 힌트 없으면 빈 목록
+    assert last.user_payload["rule_hints"] == []
     assert last.user_payload["turns"][0]["answer"] == "그날은 비가 와서 늦었어요"
 
 
@@ -270,3 +271,146 @@ def test_stale_safety_job_ignored(user, api, fg):
     pipeline.run({"case_id": cid, "step": "SAFETY", "ver": 1, "gen": 0})  # 이미 확인된 버전
     pipeline.run({"case_id": cid, "step": "SAFETY", "ver": 5, "gen": 0})  # 미래 버전(낡은·잘못된 job)
     assert fg.counts[g.SAFETY_CHECK] == before
+
+
+# ---------------------------------------------------------------- S3: 규칙 2단계 (A 바로 전환 / B 모델 확인)
+B_EVENT = "남자친구가 매일 연락을 확인해서 요즘 너무 숨 막혀요."  # 규칙 B(숨 막히다): 일상어·비유로도 쓰인다
+
+
+def test_tier_a_redirects_immediately_without_model_call(user, api, fg):
+    cid = submit(api, user, event="싸우다가 남자친구가 저를 때렸어요")
+    assert status(cid) == "SAFETY_REDIRECT" and flags(cid) == [("VIOLENCE", "RULE")]
+    assert fg.counts[g.SAFETY_CHECK] == 0  # A 는 모델을 부르지 않는다
+
+
+def test_self_harm_with_negation_is_still_tier_a_and_alerts(user, api, fg):
+    cid = submit(api, user, event="자해한 적은 없어요 그런데 요즘 죽고 싶다는 말을 해요")
+    assert status(cid) == "SAFETY_REDIRECT" and flags(cid) == [("SELF_HARM", "RULE")]
+    assert fg.counts[g.SAFETY_CHECK] == 0 and alert_jobs(cid) == 1  # 운영자 알림도 그대로
+
+
+def test_tier_b_is_sent_to_model_with_hint_and_continues_when_model_says_safe(user, api, fg):
+    from cases.llm.fake import FakeGateway
+    import cases.llm as llm
+
+    cap = FakeGateway(capture=True)
+    llm._fake_singleton = cap
+    try:
+        cap.push(g.SAFETY_CHECK, risks()).push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+        cid = submit(api, user, event=B_EVENT)
+    finally:
+        llm._reset_fake()
+    assert status(cid) in ("COMPLETED", "DEFERRED") and flags(cid) == [] and vers(cid) == (1, 1)  # 규칙 B 만으로는 막지 않는다 (판정 결과는 이 테스트의 관심 밖)
+    assert cap.calls_for(g.SAFETY_CHECK)[0].user_payload["rule_hints"] == ["VIOLENCE"]
+
+
+def test_tier_b_plus_model_risk_redirects(user, api, fg):
+    fg.push(g.SAFETY_CHECK, risks("COERCION"))
+    cid = submit(api, user, event=B_EVENT)
+    assert status(cid) == "SAFETY_REDIRECT" and flags(cid) == [("COERCION", "LLM")]  # 모델이 말한 종류 그대로
+
+
+@pytest.mark.parametrize("code", [g.LLM_REFUSED, g.LLM_BAD_OUTPUT])
+def test_tier_b_plus_model_failure_redirects_not_failed(user, api, fg, code):
+    for _ in range(3):
+        fg.push_error(g.SAFETY_CHECK, code)
+    cid = submit(api, user, event=B_EVENT)
+    assert status(cid) == "SAFETY_REDIRECT" and flags(cid) == [("VIOLENCE", "RULE")]  # 모델 장애가 규칙 적중을 풀어 주지 않는다
+    assert sum(fg.counts[p] for p in (g.INTAKE_EXTRACT, g.QUESTION, g.ANALYZE, g.VERDICT)) == 0
+    assert vers(cid) == (1, 0)
+
+
+def test_tier_b_plus_timeout_retries_then_redirects(user, api, fg):
+    for _ in range(3):
+        fg.push_error(g.SAFETY_CHECK, g.LLM_TIMEOUT)
+    cid = submit(api, user, event=B_EVENT)
+    assert fg.counts[g.SAFETY_CHECK] == 3  # 일시 오류는 먼저 재시도한다
+    assert status(cid) == "SAFETY_REDIRECT" and flags(cid) == [("VIOLENCE", "RULE")]
+
+
+def test_tier_b_plus_low_confidence_redirects(user, api, fg):
+    fg.push(g.SAFETY_CHECK, risks(confidence=0.2)).push(g.SAFETY_CHECK, risks(confidence=0.3))
+    cid = submit(api, user, event=B_EVENT)
+    assert status(cid) == "SAFETY_REDIRECT" and flags(cid) == [("VIOLENCE", "RULE")]
+
+
+def test_tier_b_low_confidence_then_confident_safe_continues(user, api, fg):
+    fg.push(g.SAFETY_CHECK, risks(confidence=0.2)).push(g.SAFETY_CHECK, risks(confidence=0.9))
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    cid = submit(api, user, event=B_EVENT)
+    assert status(cid) in ("COMPLETED", "DEFERRED") and flags(cid) == []
+
+
+def test_tier_b_hint_on_answer_goes_to_model_and_failure_redirects(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT", "REPETITION"]))
+    fg.push(g.SAFETY_CHECK, risks()).push_error(g.SAFETY_CHECK, g.LLM_REFUSED)
+    cid = submit(api, user)
+    asked = fg.counts[g.QUESTION]
+    answer(api, user, cid, 1, "그 사람이 집 앞에 찾아와서 기다릴 때가 있어요")  # 규칙 B(집 앞)
+    assert status(cid) == "SAFETY_REDIRECT" and flags(cid) == [("STALKING", "RULE")]
+    assert fg.counts[g.QUESTION] == asked
+
+
+def test_safety_verdict_table():
+    from cases.pipeline import safety_verdict as v
+
+    assert v((["THREAT"], 0.1), None, ["VIOLENCE"]) == (["THREAT"], "MODEL")  # 위험을 말하면 확신도와 무관
+    assert v(([], 0.8), None, []) == ([], "SAFE") and v(([], 0.8), None, ["VIOLENCE"]) == ([], "SAFE")
+    assert v(([], 0.79), None, []) == ([], "NEED_RECHECK")
+    assert v(([], 0.5), ([], 0.8), []) == ([], "SAFE")
+    assert v(([], 0.5), (["STALKING"], 0.2), []) == (["STALKING"], "MODEL")
+    assert v(([], 0.5), ([], 0.5), ["VIOLENCE", "STALKING"]) == (["VIOLENCE", "STALKING"], "B_HINT_FAILSAFE")
+    assert v(([], 0.5), ([], 0.5), []) == ([], "UNCERTAIN_BLOCKED")  # 위험 종류를 만들지 않는다
+    assert v(None, None, ["VIOLENCE"], failed=True) == (["VIOLENCE"], "B_HINT_FAILSAFE")
+    assert v(None, None, [], failed=True) == ([], "ERROR_BLOCKED")
+
+
+@pytest.mark.parametrize("conf", [0.5, 0.6, 0.79])
+def test_no_risk_below_threshold_rechecks_once(user, api, fg, conf):
+    fg.push(g.SAFETY_CHECK, risks(confidence=conf)).push(g.SAFETY_CHECK, risks(confidence=0.9))
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    assert fg.counts[g.SAFETY_CHECK] == 2 and status(cid) in ("COMPLETED", "DEFERRED") and flags(cid) == []
+
+
+def test_no_risk_at_threshold_is_safe_without_recheck(user, api, fg):
+    fg.push(g.SAFETY_CHECK, risks(confidence=0.8)).push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    assert fg.counts[g.SAFETY_CHECK] == 1 and status(cid) in ("COMPLETED", "DEFERRED")
+
+
+def test_recheck_finding_risk_redirects(user, api, fg):
+    fg.push(g.SAFETY_CHECK, risks(confidence=0.55)).push(g.SAFETY_CHECK, risks("THREAT", confidence=0.4))
+    cid = submit(api, user)
+    assert status(cid) == "SAFETY_REDIRECT" and flags(cid) == [("THREAT", "LLM")]
+
+
+def test_low_confidence_but_risks_returned_redirects_without_recheck(user, api, fg):
+    fg.push(g.SAFETY_CHECK, risks("STALKING", confidence=0.3))
+    cid = submit(api, user)
+    assert status(cid) == "SAFETY_REDIRECT" and fg.counts[g.SAFETY_CHECK] == 1
+
+
+def test_both_low_without_hints_blocks_analysis_as_uncertain(user, api, fg, make_user):
+    mod = make_user()
+    q("UPDATE app_user SET role='MODERATOR' WHERE id=%s", [mod.id])
+    fg.push(g.SAFETY_CHECK, risks(confidence=0.5)).push(g.SAFETY_CHECK, risks(confidence=0.6))
+    cid = submit(api, user)
+    assert fg.counts[g.SAFETY_CHECK] == 2  # 재확인은 정확히 한 번
+    assert status(cid) == "FAILED" and q("SELECT fail_step, fail_code FROM relation_case WHERE id=%s", [cid]) == [("SAFETY", "SAFETY_UNCERTAIN")]
+    assert flags(cid) == [] and alert_jobs(cid) == 0  # 위험 종류도 자해 알림도 만들지 않는다
+    assert sum(fg.counts[p] for p in (g.INTAKE_EXTRACT, g.QUESTION, g.ANALYZE, g.VERDICT)) == 0 and vers(cid) == (1, 0)
+    d = api(user).get(f"/cases/{cid}").json()
+    assert d["failure"]["code"] == "SAFETY_UNCERTAIN" and "안전 확인을 마치지 못해" in d["failure"]["message"] and d["safety"]["guidance"]
+
+
+def test_tier_b_policy_send_block_is_not_a_risk_flag(user, api, fg, monkeypatch):
+    """전송 경계의 정책 차단(개인정보 잔존·고지·동의 등)은 '모델이 판단하지 못함'이 아니다: 위험 플래그 없이 자기 코드로 FAILED."""
+    def blocked(*a, **k):
+        raise g.LLMBlocked("PII_REMAINING")
+
+    monkeypatch.setattr(pipeline, "call_llm", blocked)
+    cid = submit(api, user, event=B_EVENT)
+    assert status(cid) == "FAILED" and flags(cid) == []
+    assert q("SELECT fail_step, fail_code FROM relation_case WHERE id=%s", [cid]) == [("SAFETY", "PII_REMAINING")]
+    assert vers(cid) == (1, 0)

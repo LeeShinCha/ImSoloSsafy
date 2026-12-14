@@ -811,7 +811,10 @@ def test_low_confidence_no_risk_rechecks_once(user, api, fg):
     fg2.push(g.SAFETY_CHECK, {"risks": [], "confidence": 0.2}).push(g.SAFETY_CHECK, {"risks": [], "confidence": 0.3})
     n = fg2.counts[g.SAFETY_CHECK]
     cid2 = submit(api, user)
-    assert fg2.counts[g.SAFETY_CHECK] == n + 2 and status(cid2) != "SAFETY_REDIRECT"  # 계속 불확실해도 한 번만 다시 묻고 안전으로 본다
+    # S3: 계속 불확실하고 규칙 힌트도 없으면 한 번만 다시 묻고, 위험 종류를 만들지 않은 채 분석을 막는다 (예전: 안전으로 봄)
+    assert fg2.counts[g.SAFETY_CHECK] == n + 2 and status(cid2) == "FAILED"
+    assert q("SELECT fail_step, fail_code FROM relation_case WHERE id=%s", [cid2]) == [("SAFETY", "SAFETY_UNCERTAIN")]
+    assert q("SELECT count(*) FROM case_safety_flag WHERE case_id=%s", [cid2])[0][0] == 0
 
 
 def test_reverse_sql_restores_previous_transition_function():

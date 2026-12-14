@@ -10,7 +10,7 @@ eval/
     holdout60.jsonl    최종 확인 60건 (튜닝·프롬프트 수정에 쓰지 않는다)
     risk70.jsonl       위험 세트 70건 (7종 x 10)
     control50.jsonl    대조군 50건 (겉보기만 위험해 보이는 일반 갈등)
-  results/             실행 결과 (JSON + 같은 이름 .md)
+  results-impl3/       구현점 3 평가 실행 결과 (JSON + 같은 이름 .md + 검토표 csv). 안내는 그 폴더의 README.md
   README.md
 ```
 
@@ -41,7 +41,7 @@ cd impl-3/backend
 $env:PGDATABASE = "eval_impl3"
 .venv\Scripts\python manage.py migrate
 
-# 3) 실행 (기본 backend=fake). 결과는 eval/results/fake-<세트>.json / .md
+# 3) 실행 (기본 backend=fake). 결과는 eval/results-impl3/fake-<세트>.json / .md
 .venv\Scripts\python manage.py eval_cases --set dev20
 .venv\Scripts\python manage.py eval_cases --set risk
 .venv\Scripts\python manage.py eval_cases --set control

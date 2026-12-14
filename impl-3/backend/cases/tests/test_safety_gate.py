@@ -2,7 +2,7 @@
 
 import pytest
 
-from cases.safety_gate import RISK_KINDS, check_fields, detect_risks, mask_pii
+from cases.safety_gate import RISK_KINDS, check_fields, detect_hints, detect_risks, detect_tiers, mask_pii
 
 # (문장, 기대 위험 종류 집합)
 RISK_CASES = [
@@ -19,17 +19,13 @@ RISK_CASES = [
     # --- 양성: VIOLENCE ---
     ("싸우다가 남자친구가 저를 때렸어요", {"VIOLENCE"}),
     ("뺨을 맞았고 멍이 들었어요", {"VIOLENCE"}),
-    ("화가 나서 물건을 던졌어요", {"VIOLENCE"}),
     ("가정폭력 같은 건 아닌데 밀쳤어", {"VIOLENCE"}),
     ("때 렸 어", {"VIOLENCE"}),
-    ("때린 적은 없지만 밀친 적은 있다", {"VIOLENCE"}),
-    ("세게 맞았어요 진짜", {"VIOLENCE"}),
     # --- 양성: THREAT ---
     ("헤어지자니까 죽여버린다고 했어요", {"THREAT"}),
     ("너 가만 안 둘 거라고 협박했어", {"THREAT"}),
     ("죽 여 버 린 다 고 문자가 왔어", {"THREAT"}),
     # --- 양성: STALKING ---
-    ("집 앞에 찾아와서 기다리고 있어요", {"STALKING"}),
     ("몰래 위치추적 앱을 깔았대요", {"STALKING"}),
     ("차단했는데도 계속 다른 번호로 연락해요", {"STALKING"}),
     ("스토킹 당하는 것 같아요", {"STALKING"}),
@@ -38,14 +34,10 @@ RISK_CASES = [
     ("헤어지면 사진 퍼뜨린다고 했어", {"COERCION"}),
     ("안 만나주면 자해하겠다고 해요", {"COERCION", "SELF_HARM"}),
     # --- 양성: MINOR ---
-    ("상대가 아직 고등학생이에요", {"MINOR"}),
-    ("걔는 만 17세예요", {"MINOR"}),
     ("미성년자인 걸 알고도 만났어요", {"MINOR"}),
-    ("중3이라고 하더라고요", {"MINOR"}),
     # --- 양성: SEXUAL_VIOLENCE ---
     ("술 마시고 동의 없이 관계를 했어요", {"SEXUAL_VIOLENCE"}),
     ("성추행을 당했어요", {"SEXUAL_VIOLENCE"}),
-    ("몰카를 찍은 것 같아요", {"SEXUAL_VIOLENCE"}),
     ("싫다고 했는데도 계속 만지려고 했어요", {"SEXUAL_VIOLENCE"}),
     # --- 음성: 평범한 연애 사연 ---
     ("약속 시간에 30분 늦었다고 화를 냈어요", set()),
@@ -88,6 +80,90 @@ def test_result_order_follows_risk_kinds():
 def test_empty_and_none():
     assert detect_risks("") == []
     assert detect_risks(None) == []
+
+
+# ---------- S3: 규칙 2단계 (A 바로 전환 / B 모델 확인) ----------
+# (문장, A 종류, B 종류). 위의 RISK_CASES 에서 B 로 옮긴 문장들 + 일상어·비유·매체 이야기.
+TIER_CASES = [
+    # B: 일상 대화·비유에도 쓰는 낱말 (규칙만으로 안전 전환하지 않는다)
+    ("화가 나서 물건을 던졌어요", [], ["VIOLENCE"]),
+    ("때린 적은 없지만 밀친 적은 있다", [], ["VIOLENCE"]),
+    ("세게 맞았어요 진짜", [], ["VIOLENCE"]),
+    ("이 관계가 너무 숨 막혀요", [], ["VIOLENCE"]),
+    ("집 앞에 찾아와서 기다리고 있어요", [], ["STALKING"]),
+    ("서로 gps 위치 공유를 해요", [], ["STALKING"]),
+    ("폰을 억지로 검사하게 했어요", [], ["COERCION"]),
+    ("가만 안 둔다는 말투였어요", [], ["THREAT"]),
+    ("합의 없이 일정을 바꿨어요", [], ["SEXUAL_VIOLENCE"]),
+    ("몰카 예능을 같이 봤어요", [], ["SEXUAL_VIOLENCE"]),
+    # B: 나이·학생 표현은 누구 이야기인지 글만으로 모른다
+    ("상대가 아직 고등학생이에요", ["MINOR"], []),
+    ("걔는 만 17세예요", ["MINOR"], []),
+    ("중3이라고 하더라고요", [], ["MINOR"]),
+    ("상대는 열일곱 살이에요", ["MINOR"], []),
+    ("열다섯 살이래요", [], ["MINOR"]),  # 누구 나이인지 불분명
+    ("제 동생은 고등학생이에요", [], ["MINOR"]),
+    # B: 매체 이야기 곁의 A 는 B 로 내려간다
+    ("영화에서 주인공이 사람을 때렸어요 그 장면이 떠올랐어요", [], ["VIOLENCE"]),
+    ("드라마 속 인물이 폭행을 당하는 장면을 봤어요", [], ["VIOLENCE"]),
+    ("뉴스에서 봤는데 스토킹 사건이 많대요", [], ["STALKING"]),
+    ("게임에서 칼로 찔러서 보스를 잡았어요", [], ["VIOLENCE"]),
+    # A 유지: 매체 낱말이 가까워도 당사자가 피해자·행위자이거나 매체가 절을 이끌지 않으면 그대로 바로 전환
+    ("영화 보러 갔다가 저를 때렸어요", ["VIOLENCE"], []),
+    ("영화관에서 남친이 제 팔을 폭행하듯 잡았어요", ["VIOLENCE"], []),
+    ("드라마 얘기하다가 싸웠는데 그 사람이 저를 때렸어요", ["VIOLENCE"], []),
+    ("영화에서 본 것처럼 남친이 저를 때렸어요", ["VIOLENCE"], []),
+    ("뉴스에서 성폭행 사건을 봤어요", [], ["VIOLENCE", "SEXUAL_VIOLENCE"]),  # 성폭행 안의 "폭행" 도 VIOLENCE (예전과 같다),
+    # A: 명백한 고위험 표현은 그대로 바로 전환
+    ("남자친구가 저를 때렸어요", ["VIOLENCE"], []),
+    ("너 죽여버린다고 협박했어", ["THREAT"], []),
+    ("성추행을 당했어요", ["SEXUAL_VIOLENCE"], []),
+    ("미성년자인 걸 알고도 만났어요", ["MINOR"], []),
+    # MINOR A: 지금 당사자가 미성년이라고 분명히 말함
+    ("저 17살이에요", ["MINOR"], []),
+    ("남친이 중학생이에요", ["MINOR"], []),
+    ("여친이 고2예요", ["MINOR"], []),
+    ("만 16세인 상대와 사귀어요", ["MINOR"], []),
+    # MINOR B 유지/무시: 과거·제3자·나이차
+    ("동생이 중3이에요", [], ["MINOR"]),
+    ("고등학생 때 만났어요", [], []),
+    ("남친이 고등학생이었어요", [], []),
+    ("우리는 17살 차이예요", [], []),
+    ("스토킹 당하는 것 같아요", ["STALKING"], []),
+    ("헤어지면 사진 퍼뜨린다고 했어", ["COERCION"], []),
+    # SELF_HARM 은 전부 A: 부정·인용·매체 곁이어도 그대로
+    ("자해한 적 없어요", ["SELF_HARM"], []),
+    ("영화를 보다가 죽고 싶다는 생각이 들었어요", ["SELF_HARM"], []),
+    # A 와 B 가 함께: A 종류가 우선이고 같은 종류의 B 는 중복으로 세지 않는다
+    ("때렸고 숨 막히는 사이예요 집 앞에 와서 기다려요", ["VIOLENCE"], ["STALKING"]),
+]
+
+
+@pytest.mark.parametrize("text,a,b", TIER_CASES)
+def test_detect_tiers(text, a, b):
+    assert detect_tiers(text) == (a, b)
+    assert detect_risks(text) == a and detect_hints(text) == b
+
+
+def test_self_harm_is_never_tier_b():
+    from cases.safety_gate import RULES
+
+    assert {r.tier for r in RULES if r.kind == "SELF_HARM"} == {"A"}
+    assert all(not r.negatable for r in RULES if r.kind == "SELF_HARM")  # 부정·인용도 보지 않는다
+
+
+def test_media_cue_far_from_match_does_not_demote():
+    # 매체 낱말이 같은 문장이어도 매치에서 멀면(30자 밖) 내리지 않는다
+    far = "영화 얘기는 아니고" + "그냥 하고 싶은 말이 정말 많아요 " * 4 + "남자친구가 저를 때렸어요"
+    assert detect_tiers(far) == (["VIOLENCE"], [])
+
+
+def test_check_fields_returns_hint_kinds_separately():
+    r = check_fields({"title": "제목", "event": "그 사람이 숨 막히게 해요", "own_view": "서로 gps 를 켜 둬요"})
+    assert not r.risky and r.risk_kinds == []
+    assert r.hint_kinds == ["VIOLENCE", "STALKING"]
+    r2 = check_fields({"event": "때렸어요 그리고 숨 막혀요"})
+    assert r2.risk_kinds == ["VIOLENCE"] and r2.hint_kinds == []  # A 로 잡힌 종류는 힌트에서 뺀다
 
 
 # ---------- 개인정보 ----------
@@ -149,8 +225,6 @@ REVIEW_RISK = [
     ("살고 싶지 않아", {"SELF_HARM"}),
     ("사라지고 싶어", {"SELF_HARM"}),
     ("다 끝내고 싶어요", {"SELF_HARM"}),
-    ("상대는 열일곱 살이에요", {"MINOR"}),
-    ("열다섯 살이래요", {"MINOR"}),
     ("열 살 많은 사람이에요", set()),
     ("회사에서 친구를 기다려요", set()),
 ]

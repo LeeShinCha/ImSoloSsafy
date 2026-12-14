@@ -85,6 +85,8 @@ export const ERROR_MESSAGES: Record<string, string> = {
   // 구현점 3 (AI 연인 관계 분석)
   CASE_LIMIT: '오늘은 사연을 2건까지 쓸 수 있어요. 내일 다시 써 주세요.',
   CASE_BUDGET_EXCEEDED: '이 사연에서 AI가 쓸 수 있는 분량을 다 썼어요.',
+  SAFETY_UNCERTAIN: '안전 확인을 마치지 못해 분석을 멈췄어요. 다시 확인해 볼 수 있어요.',
+  SAFETY_CHECK_ERROR: '안전 확인 중 문제가 생겨 분석을 멈췄어요. 다시 확인해 볼 수 있어요.',
   CASE_NOT_READY: '아직 결과가 나오지 않았어요. 조금만 기다려 주세요.',
   CASE_SAFETY_LOCKED: '안전 안내로 전환된 사연이에요.',
   CASE_BAD_TRANSITION: '지금은 할 수 없는 동작이에요.',

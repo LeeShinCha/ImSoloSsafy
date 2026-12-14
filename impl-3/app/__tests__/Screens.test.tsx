@@ -112,6 +112,90 @@ test('결과: 불러오기에 실패해도 고정 안내는 보인다', async ()
   expect(texts(tree)).toContain(DISCLAIMER);
 });
 
+const UNCERTAIN_SAFETY = { guidance: '위험하다는 뜻은 아니에요. 도움이 필요하면 연락해 주세요.', contacts: [{ name: '상담 기관', contact: '000-0000' }] };
+
+test('질문 화면: 안전 확인을 못 마치면 전용 안내만 보이고 다시 확인하기는 누를 때만 재시도한다', async () => {
+  let status = 'FAILED';
+  const calls = serve((m, p) => {
+    if (p === '/cases/1/questions') {
+      return status === 'FAILED'
+        ? [200, { status, turns: [], pending_seq: null, can_skip: false, failure: { code: 'SAFETY_UNCERTAIN', step: 'SAFETY', message: '서버가 준 안내 문구' }, safety: UNCERTAIN_SAFETY, disclaimer: DISCLAIMER }]
+        : [200, { status, turns: [{ seq: 1, topic: 'T', question: '이전 질문', answer: '이전 답', answer_unknown: false, answered: true }], pending_seq: null, disclaimer: DISCLAIMER }];
+    }
+    if (p === '/cases/1/retry') { status = 'QUESTIONING'; return [200, { status }]; }
+    return [200, {}];
+  });
+  const tree = await render(stack('CaseQuestions', { caseId: 1 }, { CaseQuestions: ({ params }: any) => <CaseQuestions params={params} /> }));
+  expect(has(tree, 'uncertain-message')).toBe(true);
+  const t = texts(tree);
+  expect(t).toContain('서버가 준 안내 문구');
+  expect(t).toContain(UNCERTAIN_SAFETY.guidance);
+  expect(t).toContain('000-0000');
+  expect(has(tree, 'q-failed')).toBe(false);
+  expect(has(tree, 'q-input')).toBe(false);
+  expect(t).not.toContain('이전 답');
+  expect(t).not.toContain('코드');
+  expect(calls.filter(c => c.includes('/retry'))).toHaveLength(0); // 자동 재시도 없음
+  await press(tree, 'uncertain-retry');
+  expect(calls.filter(c => c === 'POST /cases/1/retry')).toHaveLength(1);
+  expect(has(tree, 'uncertain-message')).toBe(false);
+});
+
+test('질문 화면: 끝난 사연이라도 안전 확인 불확실이면 결과로 보내지 않고 전용 안내에 머문다 (문구는 대체 문구)', async () => {
+  serve((m, p) => p === '/cases/1/questions'
+    ? [200, { status: 'COMPLETED', turns: [], pending_seq: null, failure: { code: 'SAFETY_UNCERTAIN', step: 'SAFETY' }, safety: UNCERTAIN_SAFETY, disclaimer: DISCLAIMER }]
+    : [200, {}]);
+  const tree = await render(stack('CaseQuestions', { caseId: 1 }, { CaseQuestions: ({ params }: any) => <CaseQuestions params={params} />, CaseResult: () => <Text>RESULT</Text> }));
+  expect(has(tree, 'uncertain-message')).toBe(true);
+  expect(texts(tree)).toContain('안전 확인을 마치지 못해 분석을 멈췄어요');
+  expect(texts(tree)).not.toContain('RESULT');
+});
+
+test('결과 화면: 서버가 409 SAFETY_UNCERTAIN 을 주면 진행 화면(전용 안내)으로 보낸다', async () => {
+  serve((m, p) => p === '/cases/1/result' ? [409, { code: 'SAFETY_UNCERTAIN', message: 'x', safety: UNCERTAIN_SAFETY }] : [200, {}]);
+  const tree = await render(stack('CaseResult', { caseId: 1 }, { CaseResult: ({ params }: any) => <CaseResult params={params} />, CaseQuestions: () => <Text>GO_QUESTIONS</Text> }));
+  expect(texts(tree)).toContain('GO_QUESTIONS');
+  expect(has(tree, 'error')).toBe(false);
+});
+
+test('안전 재검사 중에는 결과·질문 화면이 서로 튕기지 않고 한 번만 기다린 뒤 끝나면 결과로 간다', async () => {
+  let checking = true;
+  const calls = serve((m, p) => {
+    if (p === '/cases/1/result') {
+      return checking ? [409, { code: 'CASE_NOT_READY', message: 'x', safety_check: 'RUNNING' }] : [200, scored];
+    }
+    if (p === '/cases/1/questions') {
+      return [200, { status: 'COMPLETED', turns: [], pending_seq: null, can_skip: false, failure: null, ...(checking ? { safety_check: 'RUNNING' } : {}), disclaimer: DISCLAIMER }];
+    }
+    return [200, {}];
+  });
+  const screens = { CaseResult: ({ params }: any) => <CaseResult params={params} />, CaseQuestions: ({ params }: any) => <CaseQuestions params={params} /> };
+  const tree = await render(stack('CaseResult', { caseId: 1 }, screens));
+  expect(has(tree, 'q-waiting')).toBe(true); // 결과 → 질문(대기) 로 한 번만 간다
+  expect(texts(tree)).toContain('안전을 다시 확인하고 있어요');
+  expect(calls.filter(c => c === 'GET /cases/1/result')).toHaveLength(1);
+  await act(async () => { await new Promise<void>(r => setTimeout(() => r(), 100)); });
+  expect(calls.filter(c => c === 'GET /cases/1/result')).toHaveLength(1); // 기다리는 동안 결과 화면으로 되돌아가지 않는다
+  checking = false;
+  await act(async () => { await new Promise<void>(r => setTimeout(() => r(), 2200)); }); // 첫 폴링 간격 뒤 한 번 확인
+  await act(async () => {});
+  expect(texts(tree)).toContain('현실 직진러'); // 끝나면 결과 화면
+  expect(has(tree, 'q-waiting')).toBe(false);
+}, 10000);
+
+test('질문 화면: 재검사 오류(SAFETY_CHECK_ERROR)도 같은 전용 안내이고 다시 확인하기는 누를 때만', async () => {
+  const calls = serve((m, p) => p === '/cases/1/questions'
+    ? [200, { status: 'DEFERRED', turns: [], pending_seq: null, failure: { code: 'SAFETY_CHECK_ERROR', step: 'SAFETY', message: '확인 중 문제' }, safety: UNCERTAIN_SAFETY, disclaimer: DISCLAIMER }]
+    : p === '/cases/1/retry' ? [200, { status: 'DEFERRED', safety_check: 'RUNNING' }] : [200, {}]);
+  const tree = await render(stack('CaseQuestions', { caseId: 1 }, { CaseQuestions: ({ params }: any) => <CaseQuestions params={params} />, CaseResult: () => <Text>RESULT</Text> }));
+  expect(has(tree, 'uncertain-message')).toBe(true);
+  expect(texts(tree)).toContain('확인 중 문제');
+  expect(calls.filter(c => c.includes('/retry'))).toHaveLength(0);
+  await press(tree, 'uncertain-retry');
+  expect(calls.filter(c => c === 'POST /cases/1/retry')).toHaveLength(1);
+  expect(texts(tree)).not.toContain('RESULT');
+});
+
 test('질문 화면: 답할 질문이 오면 입력창, 실패면 다시 시도, 안전 전환이면 안전 화면', async () => {
   let status = 'FAILED';
   const calls = serve((m, p) => {

@@ -1,6 +1,7 @@
 """사용자 쪽 흐름 서비스: 추가 질문 답하기·건너뛰기·재시도·결과·코칭 (T3-06·07·09).
 
 공통 규칙: 작성자만. 없는 사연과 남의 사연은 똑같이 404 CONTENT_NOT_FOUND. 쓰기 동작(답·건너뛰기·재시도·체크)은 제재 중이면 403 SANCTIONED.
+안전 확인을 못 마친(SAFETY_UNCERTAIN) 사연은 질문·답을 내보내지 않고 failure.message 와 안전 안내만 준다.
 안전 전환(SAFETY_REDIRECT)된 사연은 안전 안내만 돌려주고 점수·질문·코칭은 내보내지 않는다.
 """
 
@@ -11,7 +12,7 @@ from django.db import connection, transaction
 from cases import pipeline, safety_gate
 from cases.handlers import ensure_registered
 from cases.models import RelationCase
-from cases.safety_info import DISCLAIMER, safety_payload
+from cases.safety_info import DISCLAIMER, block_message, safety_payload
 from cases.services import _can_use, _not_found
 from cases.state_machine import CaseStateMachine as SM
 from common.errors import ApiError, db_errors
@@ -51,15 +52,32 @@ def list_questions(user_id, case_id: int) -> dict:
     c = _own(user_id, case_id)
     if c.status == "SAFETY_REDIRECT":
         return {"status": c.status, "safety": safety_payload(), "disclaimer": DISCLAIMER, "turns": []}
+    if c.status in ("COMPLETED", "DEFERRED"):
+        pipeline.ensure_safety_check(case_id)  # 확인 전인 옛 사연이면 재검사를 시작한다 (이미 도는 검사가 있거나 기록이 있으면 아무것도 안 한다)
+    st = pipeline.safety_state(case_id)  # 검사(eager 모드면 여기서 끝난다) 뒤의 최신 상태를 한 번 읽고, 이 값으로만 가른다
+    if st["status"] is None:
+        raise _not_found()
+    if st["status"] == "SAFETY_REDIRECT":  # 이 요청 도중 안전 전환됐다: 이전 질문·답은 내보내지 않는다 (정리 트리거가 case_turn 을 지우지 않는다)
+        return {"status": st["status"], "safety": safety_payload(), "disclaimer": DISCLAIMER, "turns": []}
+    if st["blocked"] or st["rechecking"]:
+        # 안전 확인을 못 마쳤거나 재검사 중: 이전 질문·답은 내보내지 않는다. 사연 상세와 같은 failure.message·safety 만 준다
+        out = {"status": st["status"], "turns": [], "pending_seq": None, "can_skip": False, "failure": None, "disclaimer": DISCLAIMER}
+        if st["blocked"]:
+            out["failure"] = {**st["blocked"], "message": block_message(st["blocked"]["code"])}
+            out["safety"] = safety_payload(uncertain=True)
+        else:
+            out["safety_check"] = "RUNNING"
+        return out
     turns = pipeline.get_turns(case_id)
     pend = pipeline.pending_turn(turns)
+    status = st["status"]
     return {
-        "status": c.status,
+        "status": status,
         "max_questions": pipeline.max_questions(),
         "turns": [_turn_out(t) for t in turns],
         "pending_seq": pend["seq"] if pend else None,
-        "can_skip": c.status == "QUESTIONING" and pipeline.has_extraction(case_id),
-        "failure": pipeline.failure_info(case_id) if c.status == "FAILED" else None,  # {"code", "step"}: 앱이 사연 상세를 따로 읽지 않게
+        "can_skip": status == "QUESTIONING" and pipeline.has_extraction(case_id),
+        "failure": pipeline.failure_info(case_id) if status == "FAILED" else None,  # {"code", "step"}: 앱이 사연 상세를 따로 읽지 않게
         "disclaimer": DISCLAIMER,
     }
 
@@ -161,6 +179,19 @@ def retry_case(user_id, case_id: int) -> dict:
         status = _lock_case(case_id)
         if status == "SAFETY_REDIRECT":
             raise _locked(c)
+        if status in ("COMPLETED", "DEFERRED"):
+            st = pipeline.safety_state(case_id)
+            if st["blocked"]:
+                # 끝난 사연의 재검사가 불확실·오류였다: 상태는 그대로. 기록을 지우고 세대를 올려 그 세대의 SAFETY job 을 하나만 넣는다
+                # (사용자가 직접 누른 동작. 이전 세대 job 이 늦게 끝나도 is_current(gen)가 걸러 현재 상태를 못 바꾼다)
+                _q("UPDATE relation_case SET run_gen = run_gen + 1, fail_step = NULL, fail_code = NULL WHERE id = %s", [case_id])
+                ensure_registered()
+                pipeline.ensure_safety_check(case_id)
+                return {"status": pipeline.case_status(case_id), "safety_check": "RUNNING"}
+            if st["rechecking"]:  # 이미 재검사 중: 같은 눌림이 두 번 와도 새 검사를 만들지 않는다 (job 이 사라졌으면 하나만 다시 넣는다)
+                ensure_registered()
+                pipeline.ensure_safety_check(case_id)
+                return {"status": pipeline.case_status(case_id), "safety_check": "RUNNING"}
         if status != "FAILED":
             raise ApiError("CASE_BAD_TRANSITION", "실패한 사연만 다시 시도할 수 있어요")
         step = (pipeline.failure_info(case_id) or {}).get("step")
@@ -202,10 +233,13 @@ def get_result(user_id, case_id: int) -> dict:
     if c.status == "SAFETY_REDIRECT":  # 점수 없음: 안전 안내만
         return {"id": c.id, "status": c.status, "safety": safety_payload(), "disclaimer": DISCLAIMER}
     if c.status in ("COMPLETED", "DEFERRED") and not pipeline.safety_confirmed(case_id):
-        pipeline.ensure_safety_check(case_id)  # 옛 사연 재검사 (eager 모드면 여기서 끝난다)
+        pipeline.ensure_safety_check(case_id)  # 옛 사연 재검사 (eager 모드면 여기서 끝난다). 불확실로 멈춘 사연은 건너뛴다
         c = _own(user_id, case_id)
         if c.status == "SAFETY_REDIRECT":
             return {"id": c.id, "status": c.status, "safety": safety_payload(), "disclaimer": DISCLAIMER}
+        err = pipeline.safety_block_error(case_id)  # 결과는 막은 채 이유·안내(기록) 또는 '확인 중' 표시를 준다
+        if err is not None:
+            raise err
     if c.status not in ("COMPLETED", "DEFERRED") or not pipeline.safety_confirmed(case_id):  # 안전 확인 전 결과는 내보내지 않는다
         raise ApiError("CASE_NOT_READY", "아직 결과가 나오지 않았어요", status=409, case_status=c.status)
     v = _q("""SELECT result, responsibility_a, responsibility_b, trash_a, grounds, limits, areas, rubric_version
@@ -256,6 +290,9 @@ def get_coaching(user_id, case_id: int) -> dict:
     c = _own(user_id, case_id)
     if c.status == "SAFETY_REDIRECT":  # 위험 사연에는 코칭이 없다
         raise _locked(c)
+    err = pipeline.safety_block_error(case_id)  # 안전 확인을 못 마쳤거나 재검사 중이면 맞춤 코칭·체크리스트도 막는다
+    if err is not None:
+        raise err
     ids = [r[0] for r in _q("SELECT id FROM coaching_plan WHERE case_id = %s ORDER BY id", [case_id])]
     return {
         "case_status": c.status,
@@ -270,9 +307,17 @@ def set_check(user_id, plan_id: int, step_idx: int, done: bool) -> dict:
     if not _can_use(user_id):
         raise ApiError("SANCTIONED", "사연 기능을 쓸 수 없는 상태예요", status=403, scope="CASE")
     with transaction.atomic():
-        owner = _q("SELECT user_id, status FROM coaching_plan WHERE id = %s FOR UPDATE", [plan_id])
-        if not owner or str(owner[0][0]) != str(user_id):  # 남의 과제는 없는 것처럼
+        # 잠금 순서: 부모 사연 → 코칭 과제 (안전 정리 트리거는 사연을 잠근 뒤 과제를 지운다. 반대 순서면 교착)
+        pre = _q("SELECT user_id, case_id FROM coaching_plan WHERE id = %s", [plan_id])
+        if not pre or str(pre[0][0]) != str(user_id):  # 남의 과제는 없는 것처럼
             raise _not_found()
+        _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [pre[0][1]])
+        owner = _q("SELECT user_id, status, case_id FROM coaching_plan WHERE id = %s FOR UPDATE", [plan_id])  # 사연을 잠근 뒤 소유·존재를 다시 본다
+        if not owner or str(owner[0][0]) != str(user_id):
+            raise _not_found()
+        err = pipeline.safety_block_error(owner[0][2])
+        if err is not None:
+            raise err
         if not _q("SELECT 1 FROM coaching_check WHERE plan_id = %s AND step_idx = %s FOR UPDATE", [plan_id, step_idx]):
             raise _not_found()
         _q("UPDATE coaching_check SET done_at = CASE WHEN %s THEN COALESCE(done_at, now()) ELSE NULL END WHERE plan_id = %s AND step_idx = %s",

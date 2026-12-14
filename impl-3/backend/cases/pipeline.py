@@ -27,7 +27,16 @@ job payload: {"case_id", "step", "gen"(재시도 세대), "seq"(QUESTION: 이 �
   검사 자체가 실패(거절·타임아웃 3회·전송 차단·예산 초과)하면 사연은 FAILED(fail_step=SAFETY). 재시도 API 로만 다시 돈다. 검사 없이 점수를 내는 길은 없다.
   확신도 (S3): 위험 없음이라도 확신 < 0.8 이면 한 번 더 묻는다. 재확인이 위험을 말하면 안전 전환, 확신 있게 위험 없음이면 통과.
   재확인도 확신이 낮으면 B 힌트가 있을 때 힌트를 위험(RULE 플래그)으로, 없을 때는 위험 종류 없이 FAILED(fail_step=SAFETY, fail_code=SAFETY_UNCERTAIN):
-  case_safety_flag 도 자해 운영자 알림도 만들지 않는다. 앱은 failure.code 로 안전 안내를 보여 준다 (재시도 API 로 다시 검사할 수 있다).
+  case_safety_flag 도 자해 운영자 알림도 만들지 않는다. 사연 상세·질문 응답이 failure.message 와 안전 안내 블록(safety)을 함께 주고,
+  앱은 그 전용 화면에서 사용자가 직접 '다시 확인하기'를 눌러야만 재시도 API 로 다시 검사한다 (자동 재시도 없음).
+  이미 끝난(COMPLETED·DEFERRED) 사연의 재검사가 불확실이거나(SAFETY_UNCERTAIN) 모델 거절·오류로 끝나면(SAFETY_CHECK_ERROR):
+  DB 가 COMPLETED/DEFERRED → FAILED 를 막으므로 상태는 그대로 두고 fail_step=SAFETY / fail_code 만 기록한다 (스키마 변경 없음).
+  결과·코칭·공개 요약은 409 로 막고(+safety), 재검사는 사용자가 재시도 API 를 누를 때만 돈다.
+  재시도는 run_gen 을 올리고 그 세대의 SAFETY job 을 정확히 하나 넣는다. 이전 세대 job 은 is_current(gen)가 거르므로 현재 상태를 못 바꾼다.
+  읽기는 새 검사를 시작하지 않는다(이미 도는 job 이 있으면 아무것도 하지 않고, 기록이 있으면 건너뛴다).
+  재검사가 도는 동안 API 는 safety_check="RUNNING" 을 알린다.
+  코칭 job 도 안전 확인이 된 글로만 돈다(is_current). 확인 전에 떨어진 코칭은 재검사 통과 때 resume() 이 이 세대에서 하나만 다시 넣고(과제가 이미 있으면 그대로),
+  이전 세대·확인 전의 코칭 실패는 coaching_state 를 덮어쓰지 않는다.
   규칙 2단계 (S3): 접수·답변 때 규칙 A(명백한 고위험)는 바로 SAFETY_REDIRECT 이고 모델을 부르지 않는다. 규칙 B(문맥 의존)는 막지 않고,
   SAFETY 단계가 그 종류를 rule_hints 로 모델에 알려 확인시킨다. B 힌트가 있는데 모델이 실패(거절·시간 초과 재시도 소진 등)하거나 확신이 낮으면
   힌트 종류를 위험(case_safety_flag, detected_by=RULE)으로 본다 — FAILED 로 가지 않고 안전 안내로 간다 (fail-safe). 힌트가 없으면 위의 FAILED 규칙 그대로.
@@ -52,6 +61,7 @@ from cases.llm import inputs, ledger
 from cases.llm.prompts import PROMPT_VERSION
 from cases.llm.schemas import RUBRIC_VERSION
 from cases.llm.send_boundary import call_llm, can_send
+from cases.safety_info import BLOCK_CODES, CHECK_ERROR_CODE, UNCERTAIN_CODE, block_message, safety_payload
 from cases.state_machine import CaseStateMachine as SM
 from common import jobs
 from common.errors import ApiError, db_errors
@@ -107,13 +117,63 @@ def is_confirmed(c: dict) -> bool:
     return c["input_ver"] > 0 and c["safety_ver"] == c["input_ver"]
 
 
+_CHECK_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext('case_safety_check'), %s::int)"  # 사연 하나당 한 줄로 세운다 (행 잠금은 쓰지 않는다: 모델 호출·원장이 사연 행을 갱신한다)
+
+
+def _needs_check(c: dict | None) -> bool:
+    return bool(c) and c["status"] in ("COMPLETED", "DEFERRED") and c["input_ver"] > 0 and c["safety_ver"] < c["input_ver"]
+
+
+def _may_start_check(case_id: int, c: dict | None) -> bool:
+    """읽기가 새 검사를 시작해도 되나: 확인이 필요하고, 불확실·오류 기록이 없고, 이 세대·버전의 검사가 이미 도는 중이 아니다."""
+    return (_needs_check(c) and not safety_uncertain_recorded(case_id)
+            and not _active_safety_job(case_id, c["run_gen"], c["input_ver"]))
+
+
 def ensure_safety_check(case_id: int) -> None:
     """이미 끝난(COMPLETED·DEFERRED) 사연인데 안전 확인이 없으면 SAFETY job 을 넣는다 (U6 이전 사연의 재검사).
-    상태는 바꾸지 않는다. 위험이 나오면 플래그 → SAFETY_REDIRECT. 같은 일은 claim 이 한 번만 맡긴다."""
-    c = case_row(case_id)
-    if c and c["status"] in ("COMPLETED", "DEFERRED") and c["input_ver"] > 0 and c["safety_ver"] < c["input_ver"]:
-        ledger.release(case_id, c["run_gen"], SAFETY, str(c["input_ver"]))  # 같은 버전의 옛 claim 이 새 재검사를 막지 않게
-        enqueue_step(case_id, SAFETY, ver=c["input_ver"])
+    상태는 바꾸지 않는다. 위험이 나오면 플래그 → SAFETY_REDIRECT.
+    읽기는 claim 을 풀지 않는다 (끝난 검사의 claim 은 step_safety 가 성공할 때 정리하고, 죽은 job 의 claim 은 claim() 이 10분 뒤 스스로 넘겨받는다).
+    동시에 두 읽기가 와도 job 은 하나: 사연별 advisory 잠금을 잡은 뒤 상태·기록·진행 중 job 을 다시 보고 넣는다."""
+    if not _may_start_check(case_id, case_row(case_id)):
+        return
+    with transaction.atomic():
+        _q(_CHECK_LOCK_SQL, [case_id])
+        c = case_row(case_id)  # 잠근 뒤 다시 본다: 먼저 온 읽기가 이미 넣었거나, 그사이 끝났거나 안전 전환됐을 수 있다
+        if _may_start_check(case_id, c):
+            enqueue_step(case_id, SAFETY, ver=c["input_ver"])
+
+
+def _active_safety_job(case_id: int, gen: int, ver: int) -> bool:
+    """이 세대·버전의 SAFETY job 이 기다리거나 도는 중인가 (멈춘 지 10분이 넘은 RUNNING 은 죽은 것으로 본다)."""
+    return bool(_q("""SELECT 1 FROM job WHERE kind = 'CASE_LLM' AND (payload->>'case_id') = %s AND payload->>'step' = 'SAFETY'
+                        AND payload->>'gen' = %s AND payload->>'ver' = %s
+                        AND (status = 'PENDING' OR (status = 'RUNNING' AND locked_at > now() - interval '10 minutes')) LIMIT 1""",
+                   [str(case_id), str(gen), str(ver)]))
+
+
+def safety_state(case_id: int) -> dict:
+    """안전 상태를 한 번 읽어 돌려준다 (호출자는 이 값 하나로만 가른다: 다시 읽다가 기록이 지워지는 경쟁이 없다).
+    blocked: {"code","step"} — 안전 확인을 못 마쳐 멈춘 기록이 있고 아직 확인 전 (FAILED·COMPLETED·DEFERRED)
+    rechecking: 끝난 사연의 안전 재검사가 진행 중(기록 없음, 확인 전)"""
+    rows = _q("SELECT status, input_ver, safety_ver, fail_step, fail_code FROM relation_case WHERE id = %s", [case_id])
+    if not rows:
+        return {"status": None, "blocked": None, "rechecking": False}
+    st, iv, sv, fs, fc = rows[0]
+    confirmed = iv > 0 and sv == iv
+    blocked = {"code": fc, "step": fs} if fc in BLOCK_CODES and not confirmed and st in ("FAILED", "COMPLETED", "DEFERRED") else None
+    return {"status": st, "blocked": blocked, "rechecking": st in ("COMPLETED", "DEFERRED") and iv > 0 and sv < iv and blocked is None}
+
+
+def safety_block_error(case_id: int, st: dict | None = None) -> ApiError | None:
+    """결과·코칭·공개 요약 같은 AI 산출물을 막아야 하면 던질 오류. 막을 이유가 없으면 None."""
+    st = st or safety_state(case_id)
+    if st["blocked"]:
+        code = st["blocked"]["code"]
+        return ApiError(code, block_message(code), status=409, safety=safety_payload(uncertain=True), case_status=st["status"])
+    if st["rechecking"]:
+        return ApiError("CASE_NOT_READY", "안전 확인 중이에요. 잠시만 기다려 주세요", status=409, case_status=st["status"], safety_check="RUNNING")
+    return None
 
 
 def case_status(case_id: int) -> str | None:
@@ -169,6 +229,11 @@ def failure_info(case_id: int) -> dict | None:
     return {"code": rows[0][1], "step": rows[0][0]}
 
 
+def safety_uncertain_recorded(case_id: int) -> bool:
+    """SAFETY_UNCERTAIN 기록이 있고 아직 안전 확인이 안 됐다 (FAILED 사연, 또는 끝난 사연의 재검사가 불확실했던 경우)."""
+    return safety_state(case_id)["blocked"] is not None
+
+
 def is_current(case_id: int, step: str, payload: dict) -> bool:
     """이 job 이 지금 해야 할 일인가. gen 이 다르거나(낡은 job), 상태·순번·캐릭터가 이미 지나갔으면(중복 job) False."""
     c = case_row(case_id)
@@ -180,7 +245,7 @@ def is_current(case_id: int, step: str, payload: dict) -> bool:
     st = c["status"]
     if step == SAFETY:  # 아직 확인 안 된 가장 새 글(ver)만. 그 사이 글이 더 들어왔으면(ver 가 낡음) 새 SAFETY job 이 한다
         return (st in ("RECEIVED", "QUESTIONING", "READY", "ANALYZING", "COMPLETED", "DEFERRED") and c["safety_ver"] < c["input_ver"]
-                and payload.get("ver") in (None, c["input_ver"]))
+                and payload.get("ver") in (None, c["input_ver"]) and not safety_uncertain_recorded(case_id))  # 기록이 있으면 이미 큐에 있던 job 도 낡은 것: 사용자가 재시도(새 세대)를 눌러야 돈다
     if step == INTAKE:
         return st in ("RECEIVED", "QUESTIONING") and not has_extraction(case_id)
     if step == QUESTION:
@@ -197,8 +262,8 @@ def is_current(case_id: int, step: str, payload: dict) -> bool:
                 and not _q("SELECT 1 FROM case_analysis WHERE case_id = %s AND persona_code = %s", [case_id, code]))
     if step == VERDICT:
         return st == "ANALYZING" and not _q("SELECT 1 FROM case_verdict WHERE case_id = %s", [case_id])
-    if step == COACHING:
-        return (st == "COMPLETED" and c["coaching_state"] in (None, "PENDING")
+    if step == COACHING:  # 안전 확인이 된 글로만: 재검사 중·불확실이면 모델을 부르지 않는다 (확인되면 resume 이 다시 넣는다)
+        return (st == "COMPLETED" and is_confirmed(c) and c["coaching_state"] in (None, "PENDING")
                 and not _q("SELECT 1 FROM coaching_plan WHERE case_id = %s", [case_id]))
     return False
 
@@ -222,6 +287,13 @@ def _unit(case_id: int, step: str, payload: dict) -> str:
 def fail_case(case_id: int, step: str, code: str) -> None:
     """사연을 FAILED 로 옮기고 단계·이유를 relation_case 에 남긴다. 이미 안전 전환·종료 상태이거나 FAILED 로 갈 수 없으면 아무것도 하지 않는다."""
     status = case_status(case_id)
+    if status in ("COMPLETED", "DEFERRED") and step == SAFETY:
+        # 끝난 사연의 재검사가 불확실이거나 모델 거절·오류: COMPLETED/DEFERRED → FAILED 전이는 DB 가 막는다. 상태는 두고 이유만 기록한다
+        # (결과는 계속 막힘, 읽기는 다시 검사하지 않는다). 불확실이 아닌 실패는 SAFETY_CHECK_ERROR 한 코드로 모은다 (사연 내용 없음)
+        code = UNCERTAIN_CODE if code == UNCERTAIN_CODE else CHECK_ERROR_CODE
+        _q("UPDATE relation_case SET fail_step = %s, fail_code = %s WHERE id = %s", [step, code, case_id])
+        log.warning("case failed (recorded only) case=%s step=%s code=%s status=%s", case_id, step, code, status)
+        return
     if status is None or not SM.can(status, "FAILED"):
         return
     SM.transition(case_id, "FAILED")
@@ -249,6 +321,10 @@ def resume(case_id: int) -> None:
         enqueue_step(case_id, ANALYZE)
     elif st == "ANALYZING":
         _next_analysis(case_id)
+    elif st == "COMPLETED":  # 끝난 사연의 재검사가 통과: 코칭이 만들어지다 만 상태면 이 세대에서 하나만 다시 넣는다 (이미 있는 과제는 그대로)
+        c = case_row(case_id)
+        if c and c["coaching_state"] in (None, "PENDING") and not _q("SELECT 1 FROM coaching_plan WHERE case_id = %s", [case_id]):
+            enqueue_step(case_id, COACHING)
 
 
 # 안전 판단 근거 (redirect_basis): 평가(eval_cases)도 같은 값을 쓴다
@@ -323,6 +399,7 @@ def step_safety(case_id: int, payload: dict) -> None:
         log.warning("case safety flagged by %s case=%s kinds=%s", by.lower(), case_id, ",".join(risks))
         return
     _q("UPDATE relation_case SET safety_ver = %s WHERE id = %s AND input_ver = %s", [ver, case_id, ver])
+    ledger.release(case_id, payload["gen"], SAFETY, str(ver))  # 끝난 검사의 claim 은 정리한다 (나중에 같은 세대·버전의 재검사가 막히지 않게)
     resume(case_id)
 
 
@@ -531,8 +608,9 @@ def run(payload: dict) -> None:
         enqueue_step(case_id, step, RETRY_DELAY_SEC * tries, **_carry(payload), **{"try": tries})
         return None
     if step == COACHING:  # 코칭은 덤이다. 실패해도 결과는 그대로
-        log.warning("coaching failed case=%s code=%s", case_id, code)
-        _set_coaching(case_id, "FAILED", code[:40])
+        if is_current(case_id, step, payload):  # 이전 세대(또는 안전 확인 전)의 낡은 job 실패는 지금 상태를 덮어쓰지 않는다
+            log.warning("coaching failed case=%s code=%s", case_id, code)
+            _set_coaching(case_id, "FAILED", code[:40])
         return None
     if is_current(case_id, step, payload):  # 다른 job 이 이미 성공시킨 단계의 중복이 실패해도 건강한 사연은 건드리지 않는다
         fail_case(case_id, step, code)

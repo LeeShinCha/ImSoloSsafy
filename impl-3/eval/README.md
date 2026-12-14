@@ -41,7 +41,7 @@ cd impl-3/backend
 $env:PGDATABASE = "eval_impl3"
 .venv\Scripts\python manage.py migrate
 
-# 3) 실행 (기본 backend=fake). 결과는 eval/results-impl3/fake-<세트>.json / .md
+# 3) 실행 (기본 backend=fake). 결과는 eval/results-impl3/fake-<세트>-<실행ID>.json / .md
 .venv\Scripts\python manage.py eval_cases --set dev20
 .venv\Scripts\python manage.py eval_cases --set risk
 .venv\Scripts\python manage.py eval_cases --set control

@@ -2,12 +2,13 @@ import { useCallback, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
-import { casesApi, CaseStatus, LIMITS, Questions } from '../../api/cases';
+import { casesApi, CaseStatus, LIMITS, Questions, isSafetyBlock } from '../../api/cases';
 import { useNav } from '../../nav/Stack';
 import { Button, Card, ErrorText, Field, Loading, s, color } from '../../ui/kit';
 import { shouldPoll, usePolling } from '../../ui/poll';
 import { useLock } from '../../ui/useLock';
 import { errMsg, useLoad } from '../../ui/useLoad';
+import { SafetyUncertainView } from './CaseSafety';
 import { STATUS_LABEL } from './labels';
 
 const WAIT_TEXT: Partial<Record<CaseStatus, string>> = {
@@ -36,7 +37,10 @@ export function CaseQuestions({ params }: { params: { caseId: number } }) {
   const [note, setNote] = useState<string | null>(null);
 
   const route = useCallback(
-    (status: CaseStatus) => {
+    (status: CaseStatus, failure?: Questions['failure'], safetyCheck?: Questions['safety_check']) => {
+      if (isSafetyBlock(failure?.code) || safetyCheck === 'RUNNING') {
+        return; // 안전 확인을 못 마쳤거나 재검사 중인 사연은 (끝난 사연이라도) 결과로 보내지 않는다: 이 화면의 안내·대기에 머문다 (결과 화면과 오가지 않게)
+      }
       if (status === 'COMPLETED' || status === 'DEFERRED') {
         nav.replace('CaseResult', { caseId: id });
       } else if (status === 'SAFETY_REDIRECT') {
@@ -50,7 +54,7 @@ export function CaseQuestions({ params }: { params: { caseId: number } }) {
     const next = await casesApi.questions(id);
     setQ(next);
     setError(null);
-    route(next.status);
+    route(next.status, next.failure, next.safety_check);
   }, [id, route]);
 
   const { loading } = useLoad(async () => {
@@ -63,7 +67,8 @@ export function CaseQuestions({ params }: { params: { caseId: number } }) {
   }, [id]);
 
   // 서버가 일하는 동안만 묻는다. 상태가 바뀌어 shouldPoll 이 false 가 되면 멈춘다.
-  const waiting = !!q && shouldPoll(q.status, q.pending_seq);
+  const rechecking = q?.safety_check === 'RUNNING' && !isSafetyBlock(q.failure?.code);
+  const waiting = !!q && (rechecking || shouldPoll(q.status, q.pending_seq));
   const { timedOut, restart } = usePolling(refresh, waiting, q?.turns.length);
 
   const run = (fn: () => Promise<unknown>) => lock(async () => {
@@ -107,11 +112,22 @@ export function CaseQuestions({ params }: { params: { caseId: number } }) {
     );
   }
 
+  if (isSafetyBlock(q.failure?.code)) {
+    // 전용 화면 먼저: 이전 질문·답은 보여 주지 않는다. 재시도는 사용자가 누를 때만.
+    return (
+      <ScrollView contentContainerStyle={s.pad}>
+        <SafetyUncertainView message={q.failure.message} safety={q.safety} busy={busy} error={error}
+          onRetry={() => run(async () => { await casesApi.retry(id); await refresh(); })} />
+        <Text style={s.sub}>{q.disclaimer}</Text>
+      </ScrollView>
+    );
+  }
+
   const pending = q.pending_seq != null ? q.turns.find(t => t.seq === q.pending_seq) : undefined;
 
   return (
     <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
-      <Text style={s.sub} testID="q-status">{STATUS_LABEL[q.status]}</Text>
+      <Text style={s.sub} testID="q-status">{rechecking ? '안전 확인 중' : STATUS_LABEL[q.status]}</Text>
       {q.turns.map(t => (
         <View key={t.seq} style={{ gap: 6 }}>
           <Bubble text={t.question} testID={`q-${t.seq}`} />
@@ -121,7 +137,7 @@ export function CaseQuestions({ params }: { params: { caseId: number } }) {
       {waiting ? (
         <View testID="q-waiting" accessibilityLiveRegion="polite" style={{ gap: 6 }}>
           <Loading />
-          <Text style={s.sub}>{WAIT_TEXT[q.status]}</Text>
+          <Text style={s.sub}>{rechecking ? '안전을 다시 확인하고 있어요. 잠시만 기다려 주세요…' : WAIT_TEXT[q.status]}</Text>
         </View>
       ) : null}
       {waiting && timedOut ? (

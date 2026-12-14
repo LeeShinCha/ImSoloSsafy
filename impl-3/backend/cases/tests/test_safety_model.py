@@ -245,7 +245,7 @@ def test_result_409_when_safety_unconfirmed(user, api, fg):
     for _ in range(3):  # 재검사가 실패하면 결과를 내지 않는다
         fg.push_error(g.SAFETY_CHECK, g.LLM_TIMEOUT)
     r = api(user).get(f"/cases/{cid}/result")
-    assert r.status_code == 409 and r.json()["code"] == "CASE_NOT_READY" and "verdict" not in r.json()
+    assert r.status_code == 409 and r.json()["code"] == "SAFETY_CHECK_ERROR" and "verdict" not in r.json()
 
 
 def test_skip_questions_waits_for_safety_confirmation(user, api, fg, settings):
@@ -402,6 +402,85 @@ def test_both_low_without_hints_blocks_analysis_as_uncertain(user, api, fg, make
     assert sum(fg.counts[p] for p in (g.INTAKE_EXTRACT, g.QUESTION, g.ANALYZE, g.VERDICT)) == 0 and vers(cid) == (1, 0)
     d = api(user).get(f"/cases/{cid}").json()
     assert d["failure"]["code"] == "SAFETY_UNCERTAIN" and "안전 확인을 마치지 못해" in d["failure"]["message"] and d["safety"]["guidance"]
+
+
+def _uncertain_case(user, api, fg):
+    fg.push(g.SAFETY_CHECK, risks(confidence=0.5)).push(g.SAFETY_CHECK, risks(confidence=0.6))
+    return submit(api, user)
+
+
+def test_uncertain_questions_response_matches_detail_and_leaks_nothing(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT", "REPETITION"]))
+    fg.push(g.SAFETY_CHECK, risks()).push(g.QUESTION, question("CONTEXT"))
+    cid = submit(api, user)
+    fg.push(g.SAFETY_CHECK, risks(confidence=0.5)).push(g.SAFETY_CHECK, risks(confidence=0.6))
+    answer(api, user, cid, 1, "지난 답")  # 답의 안전 검사가 불확실로 끝난다: 질문·답은 DB 에 남아 있다
+    assert status(cid) == "FAILED" and q("SELECT count(*) FROM case_turn WHERE case_id=%s AND answer IS NOT NULL", [cid])[0][0] == 1
+    r = api(user).get(f"/cases/{cid}/questions").json()
+    d = api(user).get(f"/cases/{cid}").json()
+    assert r["status"] == "FAILED" and r["turns"] == [] and r["pending_seq"] is None and r["can_skip"] is False
+    assert r["failure"] == d["failure"] and "안전 확인을 마치지 못해" in r["failure"]["message"] and r["safety"]["guidance"] and r["safety"]["contacts"]
+    assert "지난 답" not in str(r) and "위험하다는 뜻은 아니에요" in r["safety"]["guidance"] and "전환" not in r["safety"]["guidance"]
+
+
+def test_other_failures_keep_old_questions_shape(user, api, fg):
+    fg.push_error(g.SAFETY_CHECK, g.LLM_REFUSED)
+    cid = submit(api, user)
+    r = api(user).get(f"/cases/{cid}/questions").json()
+    assert r["failure"] == {"code": g.LLM_REFUSED, "step": "SAFETY"} and "safety" not in r and "max_questions" in r
+
+
+def test_uncertain_retry_is_user_action_and_goes_through(user, api, fg):
+    cid = _uncertain_case(user, api, fg)
+    assert status(cid) == "FAILED"
+    n = fg.counts[g.SAFETY_CHECK]
+    api(user).get(f"/cases/{cid}/questions"), api(user).get(f"/cases/{cid}"), api(user).get(f"/cases/{cid}/result")
+    assert fg.counts[g.SAFETY_CHECK] == n  # 읽기만으로는 모델을 다시 부르지 않는다 (자동 재시도 없음)
+    fg.push(g.SAFETY_CHECK, risks()).push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    assert api(user).post(f"/cases/{cid}/retry").status_code == 200
+    assert status(cid) == "COMPLETED" and vers(cid) == (1, 1)
+    assert api(user).get(f"/cases/{cid}").json().get("failure") is None
+
+
+def _done_then_uncertain(user, api, fg):
+    fg.push(g.SAFETY_CHECK, risks()).push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    assert status(cid) == "COMPLETED"
+    q("UPDATE relation_case SET safety_ver = 0 WHERE id=%s", [cid])  # 옛 사연 재검사 대상
+    fg.push(g.SAFETY_CHECK, risks(confidence=0.5)).push(g.SAFETY_CHECK, risks(confidence=0.6))
+    return cid
+
+
+def test_completed_case_recheck_uncertain_blocks_result_with_reason_and_retry(user, api, fg):
+    cid = _done_then_uncertain(user, api, fg)
+    r = api(user).get(f"/cases/{cid}/result")  # 읽기가 재검사를 넣고 불확실로 끝난다
+    assert r.status_code == 409 and r.json()["code"] == "SAFETY_UNCERTAIN" and r.json()["safety"]["guidance"]
+    assert "verdict" not in r.json()
+    assert status(cid) == "COMPLETED" and q("SELECT fail_step, fail_code FROM relation_case WHERE id=%s", [cid]) == [("SAFETY", "SAFETY_UNCERTAIN")]
+    assert flags(cid) == [] and alert_jobs(cid) == 0
+    d = api(user).get(f"/cases/{cid}").json()
+    assert d["failure"]["code"] == "SAFETY_UNCERTAIN" and d["failure"]["message"] and d["safety"]["guidance"]
+    qs = api(user).get(f"/cases/{cid}/questions").json()
+    assert qs["turns"] == [] and qs["failure"]["code"] == "SAFETY_UNCERTAIN" and qs["safety"]
+    n = fg.counts[g.SAFETY_CHECK]
+    assert api(user).get(f"/cases/{cid}/result").status_code == 409 and fg.counts[g.SAFETY_CHECK] == n  # 읽기로는 다시 검사하지 않는다
+    assert api(user).post(f"/cases/{cid}/publish").status_code == 409
+
+
+def test_completed_case_uncertain_retry_rechecks_and_reopens_result(user, api, fg):
+    cid = _done_then_uncertain(user, api, fg)
+    assert api(user).get(f"/cases/{cid}/result").status_code == 409
+    fg.push(g.SAFETY_CHECK, risks())
+    assert api(user).post(f"/cases/{cid}/retry").status_code == 200
+    assert q("SELECT fail_step, fail_code FROM relation_case WHERE id=%s", [cid]) == [(None, None)] and vers(cid) == (1, 1)
+    assert api(user).get(f"/cases/{cid}/result").status_code == 200 and status(cid) == "COMPLETED"
+
+
+def test_completed_case_uncertain_retry_can_still_redirect_on_risk(user, api, fg):
+    cid = _done_then_uncertain(user, api, fg)
+    api(user).get(f"/cases/{cid}/result")
+    fg.push(g.SAFETY_CHECK, risks("THREAT"))
+    assert api(user).post(f"/cases/{cid}/retry").status_code == 200 and status(cid) == "SAFETY_REDIRECT"
 
 
 def test_tier_b_policy_send_block_is_not_a_risk_flag(user, api, fg, monkeypatch):

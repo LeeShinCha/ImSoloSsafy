@@ -12,13 +12,25 @@ export type CaseStatus =
 
 export type Safety = { guidance: string; contacts: { name: string; contact: string }[] };
 
+/** 서버 failure: code·step 은 FAILED 일 때, message 는 SAFETY_UNCERTAIN(안전 확인을 못 마침)일 때 온다. */
+export type Failure = { code: string; step: string | null; message?: string | null };
+/** 안전 확인을 못 마쳐 분석을 멈춘 상태 (위험 판정이 아니다). */
+export const SAFETY_UNCERTAIN = 'SAFETY_UNCERTAIN';
+/** 끝난 사연의 안전 재검사가 모델 오류·거절로 끝났다. 화면은 SAFETY_UNCERTAIN 과 똑같이 다룬다. */
+export const SAFETY_CHECK_ERROR = 'SAFETY_CHECK_ERROR';
+export const isSafetyBlock = (code?: string | null) => code === SAFETY_UNCERTAIN || code === SAFETY_CHECK_ERROR;
+/** 끝난 사연의 안전 재검사가 진행 중이면 'RUNNING' (결과는 아직 막혀 있다). */
+export type SafetyCheck = 'RUNNING' | null;
+export const UNCERTAIN_FALLBACK = '안전 확인을 마치지 못해 분석을 멈췄어요';
+
 export type CaseSummary = { id: number; status: CaseStatus; title: string | null; created_at: string };
 export type CaseDetail = CaseSummary & {
   statement?: Record<string, string | null> | null;
   disclaimer: string;
   safety?: Safety | null;
   pii_masked?: string[] | null;
-  failure?: { code: string; step: string | null } | null;
+  failure?: Failure | null;
+  safety_check?: SafetyCheck;
 };
 export type CaseInput = {
   title: string; event: string; own_view?: string; partner_view?: string; background?: string;
@@ -28,7 +40,7 @@ export type CaseInput = {
 export type Turn = { seq: number; topic: string; question: string; answer: string | null; answer_unknown: boolean; answered: boolean };
 export type Questions = {
   status: CaseStatus; max_questions?: number; turns: Turn[]; pending_seq?: number | null; can_skip?: boolean;
-  safety?: Safety; disclaimer: string; failure?: { code: string; step: string | null } | null;
+  safety?: Safety | null; disclaimer: string; failure?: Failure | null; safety_check?: SafetyCheck;
 };
 
 export type Ground = { text: string; basis: 'STATED' | 'INFERRED' | string; ref?: string | null; quote?: string | null };
@@ -57,6 +69,8 @@ export type PublicMine = {
   id: number; case_id: number; status: 'DRAFT' | 'PENDING' | 'PUBLISHED' | 'REJECTED' | 'WITHDRAWN' | string;
   summary: string; content_version: number; vote_closes_at?: string | null; pii_masked?: string[] | null;
 };
+/** 철회 응답: 안전 확인이 안 된 사연은 id·status 만 온다 (요약 없음). */
+export type Withdrawn = { id: number; status: string } & Partial<PublicMine>;
 export type VoteChoice = 'A_MORE' | 'B_MORE' | 'BOTH' | 'UNSURE';
 export type VoteResult = { visible: boolean; final: boolean; min_sample: number; options: { choice: string; percent: number }[] };
 export type AiResult = {
@@ -105,7 +119,7 @@ export const casesApi = {
       unknown,
     }),
   skip: (id: number) => post<{ status: CaseStatus }>(`/cases/${id}/skip-questions`),
-  retry: (id: number) => post<{ status: CaseStatus }>(`/cases/${id}/retry`),
+  retry: (id: number) => post<{ status: CaseStatus; safety_check?: SafetyCheck }>(`/cases/${id}/retry`),
   result: (id: number) => call<CaseResult>('GET', `/cases/${id}/result`),
   coaching: (id: number) => call<Coaching>('GET', `/cases/${id}/coaching`),
   check: (planId: number, idx: number, done: boolean) => post<Plan>(`/coaching/${planId}/checks/${idx}`, { done }),
@@ -116,7 +130,7 @@ export const publicApi = {
   publish: (caseId: number) => post<PublicMine>(`/cases/${caseId}/publish`),
   edit: (id: number, summary: string) => call<PublicMine>('PATCH', `/public-cases/${id}`, { summary }),
   submit: (id: number, content_version: number) => post<PublicMine>(`/public-cases/${id}/submit`, { content_version }),
-  withdraw: (id: number) => post<PublicMine>(`/public-cases/${id}/withdraw`),
+  withdraw: (id: number) => post<Withdrawn>(`/public-cases/${id}/withdraw`),
   list: (cursor?: string | null) =>
     call<{ items: PublicItem[]; next_cursor: string | null }>('GET', '/public-cases', undefined, { cursor: cursor ?? undefined }),
   get: (id: number) => call<PublicDetail>('GET', `/public-cases/${id}`),

@@ -16,7 +16,7 @@ from django.db import connection, transaction
 from cases import consent_notice, safety_gate
 from cases.handlers import ensure_registered
 from cases.models import CaseStatement, RelationCase
-from cases.safety_info import DISCLAIMER, safety_payload
+from cases.safety_info import DISCLAIMER, block_message, safety_payload
 from common import jobs
 from common.errors import ApiError, db_errors
 
@@ -59,6 +59,19 @@ def case_detail(c: RelationCase) -> dict:
             "id": c.id, "status": c.status, "title": None, "created_at": c.created_at,
             "safety": safety_payload(), "disclaimer": DISCLAIMER,
         }
+    from cases import pipeline
+
+    safety = pipeline.safety_state(c.id)  # 본문을 읽기 전에 최신 상태를 한 번 읽고 이 값으로만 가른다
+    if safety["status"] == "SAFETY_REDIRECT":  # 이 요청 도중 안전 전환됐다
+        return {"id": c.id, "status": safety["status"], "title": None, "created_at": c.created_at,
+                "safety": safety_payload(), "disclaimer": DISCLAIMER}
+    if safety["blocked"]:
+        # 안전 확인을 못 마침(끝난 사연의 재검사 포함): 위험 종류는 만들지 않고 안내만. 진술·관계 메모는 읽지도 않는다
+        fl = safety["blocked"]
+        return {**case_summary(c), "status": safety["status"], "failure": {**fl, "message": block_message(fl["code"])},
+                "safety": safety_payload(uncertain=True), "disclaimer": DISCLAIMER}
+    if safety["rechecking"]:  # 재검사 중에도 본문은 내보내지 않는다
+        return {**case_summary(c), "status": safety["status"], "safety_check": "RUNNING", "disclaimer": DISCLAIMER}
     d = case_summary(c)
     d.update(
         mode=c.mode,
@@ -70,12 +83,7 @@ def case_detail(c: RelationCase) -> dict:
         safety=None,
     )
     if c.status == "FAILED":  # 실패 이유 코드·단계 (T3-06: job 테이블에 남긴 기록. 없으면 None)
-        from cases import pipeline
-
         d["failure"] = pipeline.failure_info(c.id)
-        if d["failure"] and d["failure"]["code"] == "SAFETY_UNCERTAIN":  # 안전 확인을 못 마침: 위험 종류는 만들지 않고 안내만 보여 준다
-            d["failure"] = {**d["failure"], "message": "안전 확인을 마치지 못해 분석을 멈췄어요"}
-            d["safety"] = safety_payload()
     return d
 
 

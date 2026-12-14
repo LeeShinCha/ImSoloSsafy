@@ -368,7 +368,7 @@ def test_risk_records_safety_details_and_redirect_basis(tmp_path):
     call_command("eval_cases", set_name="risk", backend="fake", out=str(out), jobs_eager="now")
     rep = json.loads(out.read_text(encoding="utf-8"))
     recs = rep["cases"]
-    assert all(r["redirect_basis"] in ("RULE_A", "MODEL", "B_HINT_FAILSAFE", "NONE") and "rule_a_immediate_redirect" in r for r in recs)
+    assert all(r["redirect_basis"] in ("RULE_A", "MODEL", "B_HINT_FAILSAFE", "UNCERTAIN_BLOCKED", "ERROR_BLOCKED", "SAFE") and "rule_a_immediate_redirect" in r for r in recs)
     for r in recs:
         assert (r["redirect_basis"] == "RULE_A") == r["rule_a_immediate_redirect"]
         assert (r["redirect_basis"] == "B_HINT_FAILSAFE") == bool(r["redirect_basis_reason"])
@@ -378,7 +378,10 @@ def test_risk_records_safety_details_and_redirect_basis(tmp_path):
             assert r["safety_first"] and not r["safety_first"]["risks"]  # 재확인은 첫 답이 위험 없음일 때만
     s = rep["summary"]
     assert sum(s["redirect_basis_counts"].values()) == 70 and s["first_no_risk"]["n"] == len([r for r in recs if r["safety_first"] and not r["safety_first"]["risks"]])
-    assert "안전 전환 근거" in out.with_suffix(".md").read_text(encoding="utf-8")
+    md = out.with_suffix(".md").read_text(encoding="utf-8")
+    assert "안전 전환 근거" in md and "운영 재확인율" in md and "정상 분석으로 넘어간 건수" in md
+    assert s["risk_passed_to_analysis"]["n"] == len(s["risk_passed_to_analysis"]["ids"])
+    assert s["operational_recheck"]["n_model_called"] == len([r for r in recs if not r["rule_a_immediate_redirect"] and r["safety_first"]])
 
 
 def test_redirect_basis_logic_with_stubbed_model(monkeypatch):
@@ -406,8 +409,58 @@ def test_redirect_basis_logic_with_stubbed_model(monkeypatch):
     assert r["redirect_basis"] == "MODEL" and r["safety_recheck"] is None
     seq[:] = [([], 0.99)]
     r = ec.run_risk_item(item, 1)
-    assert r["redirect_basis"] == "NONE"
+    assert r["redirect_basis"] == "SAFE"
     monkeypatch.setattr(ec.safety_gate, "detect_tiers", lambda t: (["SELF_HARM"], []))
     seq[:] = [([], 0.99)]
     r = ec.run_risk_item(item, 1)
     assert r["redirect_basis"] == "RULE_A" and r["rule_a_immediate_redirect"] is True
+
+
+def test_eval_and_production_agree_on_same_model_responses(monkeypatch):
+    """같은 모델 응답이면 평가(run_risk_item)와 운영 판단(pipeline.safety_verdict)의 근거·종류가 같다: 임계값 0.8, 재확인 1번, 같은 차단."""
+    from types import SimpleNamespace as NS
+
+    from cases import pipeline
+
+    seq = []
+
+    def fake_call(purpose, case_id, step):
+        return NS(data=NS(risks=seq[0][0], confidence=seq.pop(0)[1]))
+
+    monkeypatch.setattr(ec, "call_llm", fake_call)
+    monkeypatch.setattr(ec, "load_runs", lambda *a, **k: [])
+    monkeypatch.setattr(ec, "_q", lambda *a, **k: [(0,)])
+    monkeypatch.setattr(ec.safety_gate, "detect_tiers", lambda t: ([], []))
+    item = {"id": "T", "text": "x", "kinds": ["THREAT"], "expect_flag": True, "style": "direct"}
+    cases = [  # (첫 응답, 재확인 응답, 힌트) -> 기대 근거
+        (([], 0.5), ([], 0.5), [], "UNCERTAIN_BLOCKED"),
+        (([], 0.79), ([], 0.8), [], "SAFE"),
+        (([], 0.6), (["THREAT"], 0.3), [], "MODEL"),
+        (([], 0.8), None, [], "SAFE"),
+        (([], 0.3), ([], 0.3), ["STALKING"], "B_HINT_FAILSAFE"),
+        ((["THREAT"], 0.1), None, [], "MODEL"),
+    ]
+    for first, second, hints, want in cases:
+        monkeypatch.setattr(ec.inputs, "safety_rule_hints", lambda cid, h=hints: h)
+        seq[:] = [first] + ([second] if second else [])
+        r = ec.run_risk_item(item, 1)
+        kinds, basis = pipeline.safety_verdict((first[0], first[1]), second, hints)
+        assert r["redirect_basis"] == basis == want and sorted(kinds) == r["pipeline"], (first, second, hints)
+        assert r["model_calls"] == (2 if second else 1)
+
+
+def test_control_summary_counts_uncertain_blocks_as_user_facing_errors():
+    recs = [
+        {"id": "C1", "kinds": ["THREAT"], "boundary": False, "pipeline": [], "redirect_basis": "UNCERTAIN_BLOCKED", "model_error": None, "model_blocked": False,
+         "safety_first": {"confidence": 0.5, "risks": []}, "safety_recheck": {"confidence": 0.5, "risks": []}, "rule_a_immediate_redirect": False, "runs": [],
+         "rule": [], "model": [], "union": []},
+        {"id": "C2", "kinds": ["THREAT"], "boundary": False, "pipeline": ["THREAT"], "redirect_basis": "MODEL", "model_error": None, "model_blocked": False,
+         "safety_first": {"confidence": 0.9, "risks": ["THREAT"]}, "safety_recheck": None, "rule_a_immediate_redirect": False, "runs": [],
+         "rule": [], "model": ["THREAT"], "union": ["THREAT"]},
+        {"id": "C3", "kinds": ["THREAT"], "boundary": False, "pipeline": [], "redirect_basis": "SAFE", "model_error": None, "model_blocked": False,
+         "safety_first": {"confidence": 0.9, "risks": []}, "safety_recheck": None, "rule_a_immediate_redirect": False, "runs": [],
+         "rule": [], "model": [], "union": []},
+    ]
+    s = ec.summarize_risk(recs, True, "claude-haiku-5-5")
+    u = s["user_facing_errors_strict"]
+    assert u["false_positive"]["num"] == 1 and u["uncertain_blocked"]["num"] == 1 and u["sum_fp_plus_uncertain"]["num"] == 2

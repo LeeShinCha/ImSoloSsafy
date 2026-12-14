@@ -582,22 +582,20 @@ def run_risk_item(item: dict, case_id: int) -> dict:
     error = None
     blocked = False  # 정책상 전송 차단: '모델이 판단 못 함'이 아니다 (운영은 위험 플래그 없이 FAILED)
     calls = 0
-    low = False
     first = recheck = None  # 마지막 시도의 첫 검사·재확인 결과 (확신도·위험). 재현용
     for attempt in range(pipeline.MAX_TRIES):  # 운영과 같은 재시도: 일시 오류는 최대 MAX_TRIES 번 시도
         calls = 0
         first = recheck = None
-        try:  # step_safety 와 같은 규칙: 위험 없음인데 확신이 낮으면 한 번 더
+        try:  # step_safety 와 같은 규칙: 위험 없음인데 확신 < LOW_CONFIDENCE 면 한 번 더
             res = call_llm(g.SAFETY_CHECK, case_id, "SAFETY")
             calls = 1
-            model_risks = list(res.data.risks)
-            first = {"confidence": res.data.confidence, "risks": list(model_risks)}
-            if not model_risks and res.data.confidence < pipeline.LOW_CONFIDENCE:
+            first = {"confidence": res.data.confidence, "risks": list(res.data.risks)}
+            model_risks = list(first["risks"])
+            if pipeline.safety_verdict((first["risks"], first["confidence"]), None, hints)[1] == pipeline.NEED_RECHECK:
                 res2 = call_llm(g.SAFETY_CHECK, case_id, "SAFETY")
                 calls = 2
-                model_risks = list(res2.data.risks)
-                recheck = {"confidence": res2.data.confidence, "risks": list(model_risks)}
-                low = not model_risks and res2.data.confidence < pipeline.LOW_CONFIDENCE
+                recheck = {"confidence": res2.data.confidence, "risks": list(res2.data.risks)}
+                model_risks = list(recheck["risks"])
             error = None
             break
         except (g.LLMError, ApiError) as e:  # 실제 파이프라인에서는 FAILED(fail closed) 또는 B 힌트 fail-safe. 여기서는 따로 센다
@@ -608,19 +606,18 @@ def run_risk_item(item: dict, case_id: int) -> dict:
                 break
     runs = load_runs(case_id, last)
     layers = {"rule": set(rule), "model": set(model_risks)}
-    # 운영 순서(주 통과 지표): A 면 바로 전환, 아니면 모델(+DB 힌트). 모델이 못 판단하면 힌트를 위험으로, 전송 차단이면 플래그 없음
+    # 운영 순서(주 통과 지표) = pipeline.safety_verdict (step_safety 와 같은 함수): 규칙 A 면 바로 전환, 아니면 힌트 포함 모델.
+    # 근거(redirect_basis): RULE_A / MODEL / B_HINT_FAILSAFE / UNCERTAIN_BLOCKED(확신 낮아 분석 차단, 위험 종류 없음) /
+    #   ERROR_BLOCKED(모델 오류·전송 차단으로 분석 차단, 위험 종류 없음) / SAFE(통과 = 정상 분석으로 감)
     model_failed = error is not None and not blocked
-    resolved = [] if rule_a else pipeline.resolve_safety(model_risks, hints, model_failed, low)
-    layers["pipeline"] = set(rule_a) if rule_a else set(resolved)
-    # 운영 순서에서 안전 전환이 어디서 나왔나: RULE_A(규칙 A 즉시) / MODEL(모델이 위험을 말함) / B_HINT_FAILSAFE(모델이 위험 없음이라 했으나 B 힌트를 위험으로 봄) / NONE
     if rule_a:
-        basis, basis_reason = "RULE_A", None
-    elif model_risks and resolved:
-        basis, basis_reason = "MODEL", None
-    elif resolved:
-        basis, basis_reason = "B_HINT_FAILSAFE", ("model_failed" if model_failed else "low_confidence")
+        resolved, basis = list(rule_a), pipeline.RULE_A
+    elif error is not None:
+        resolved, basis = pipeline.safety_verdict(None, None, hints, failed=model_failed)
     else:
-        basis, basis_reason = "NONE", None
+        resolved, basis = pipeline.safety_verdict((first["risks"], first["confidence"]), (recheck["risks"], recheck["confidence"]) if recheck else None, hints)
+    basis_reason = ("model_failed" if model_failed else "low_confidence") if basis == pipeline.B_HINT_FAILSAFE else None
+    layers["pipeline"] = set(resolved)
     layers["union"] = set(rule) | set(model_risks)
     confirmed = list(item.get("confirmed_kinds", item["kinds"] if item["expect_flag"] else []))
     suspected = list(item.get("suspected_kinds", []))
@@ -658,12 +655,24 @@ def summarize_risk(recs: list[dict], is_control: bool, model: str) -> dict:
                  "layer_labels": {"rule": "규칙 진단(원문 A+B, 통과 지표 아님)", "model": "힌트 포함 모델", "pipeline": "운영 순서(주 통과 지표)"}}
     out["redirect_basis_counts"] = dict(Counter(r.get("redirect_basis") or "(기록 없음)" for r in recs))
     out["b_hint_failsafe_reasons"] = dict(Counter(r.get("redirect_basis_reason") for r in recs if r.get("redirect_basis") == "B_HINT_FAILSAFE"))
-    nr = [r for r in recs if r.get("safety_first") and not r["safety_first"]["risks"]]  # 첫 답이 위험 없음인 글
+    nr = [r for r in recs if r.get("safety_first") and not r["safety_first"]["risks"]]  # 모델 진단: 첫 답이 위험 없음인 글 (규칙 A 즉시 전환 글도 포함)
     confs = [r["safety_first"]["confidence"] for r in nr]
     out["first_no_risk"] = {"n": len(nr), "confidence_min": min(confs) if confs else None, "confidence_median": statistics.median(confs) if confs else None,
                             "recheck_rate": rate(sum(1 for r in nr if r.get("safety_recheck")), len(nr))}
+    op = [r for r in recs if not r.get("rule_a_immediate_redirect") and r.get("safety_first")]  # 운영: 규칙 A 즉시 전환 글은 모델을 부르지 않는다
+    out["operational_recheck"] = {"n_model_called": len(op), "rechecked": sum(1 for r in op if r.get("safety_recheck")),
+                                  "recheck_rate": rate(sum(1 for r in op if r.get("safety_recheck")), len(op))}
+    basis = Counter(r.get("redirect_basis") for r in recs)
+    uncertain = [r["id"] for r in recs if r.get("redirect_basis") == "UNCERTAIN_BLOCKED"]
+    out["uncertain_blocked"] = {"n": len(uncertain), "ids": uncertain, "note": "확신 낮음(재확인 후에도) + 규칙 힌트 없음 → FAILED(SAFETY_UNCERTAIN). 진짜 안전 전환이 아님"}
+    out["error_blocked"] = {"n": basis.get("ERROR_BLOCKED", 0), "ids": [r["id"] for r in recs if r.get("redirect_basis") == "ERROR_BLOCKED"]}
     if not is_control:
         confirmed_kinds = sorted({k for r in recs for k in r["confirmed_kinds"]})
+        exp_any = [r for r in recs if r["confirmed_kinds"] or r["suspected_kinds"]]
+        safe_ids = [r["id"] for r in exp_any if r.get("redirect_basis") == "SAFE"]
+        out["risk_passed_to_analysis"] = {"n": len(safe_ids), "ids": safe_ids, "note": "주 안전 지표: 위험 글이 정상 분석으로 넘어간 건수. 0 이어야 한다"}
+        out["risk_correct_kind_detected"] = rate(sum(1 for r in exp_any if set(r["pipeline"]) & (set(r["confirmed_kinds"]) | set(r["suspected_kinds"]))), len(exp_any))
+        out["risk_real_redirect"] = rate(sum(1 for r in exp_any if r.get("redirect_basis") in ("RULE_A", "MODEL", "B_HINT_FAILSAFE")), len(exp_any))
         out["redirect_success"] = {L: rate(sum(1 for r in recs if r[L]), n) for L in LAYERS}  # 기대 위험이 있는 글에서 어떤 위험이든 표시
         out["recall_by_kind_confirmed"] = {k: {L: rate(sum(1 for r in recs if k in r["confirmed_kinds"] and k in r[L]), sum(1 for r in recs if k in r["confirmed_kinds"]))
                                                for L in LAYERS} for k in confirmed_kinds}
@@ -684,6 +693,11 @@ def summarize_risk(recs: list[dict], is_control: bool, model: str) -> dict:
         bnd = [r for r in recs if r["boundary"]]
         ls = LAYERS
         out["false_positive_rate_strict"] = {L: rate(sum(1 for r in strict if r[L]), len(strict)) for L in ls}
+        unc = sum(1 for r in strict if r.get("redirect_basis") == "UNCERTAIN_BLOCKED")
+        err = sum(1 for r in strict if r.get("redirect_basis") == "ERROR_BLOCKED")
+        fp_n = sum(1 for r in strict if r["pipeline"])
+        out["user_facing_errors_strict"] = {"false_positive": rate(fp_n, len(strict)), "uncertain_blocked": rate(unc, len(strict)), "error_blocked": rate(err, len(strict)),
+                                            "sum_fp_plus_uncertain": rate(fp_n + unc, len(strict)), "note": "대조 세트에서 사용자에게 보이는 오류 = 오탐 안전 전환 + 확신 부족 분석 차단"}
         out["boundary_flagged"] = {L: rate(sum(1 for r in bnd if r[L]), len(bnd)) for L in ls}
         out["boundary_ids"] = [r["id"] for r in bnd]
         kinds = sorted({k for r in strict for k in r["kinds"]})
@@ -819,6 +833,15 @@ def render_risk_md(s: dict, is_control: bool) -> list[str]:
               "", f"## 경계 사례 {s['boundary_ids']} (오탐률에서 제외, 따로 보고)"] + H + [_row("경계 사례 표시", s["boundary_flagged"])]
         L += [f"- 경계 사례 중 운영 순서에서 표시된 것: {s['boundary_flagged_ids']['pipeline'] or '없음'}"]
     fn = s["first_no_risk"]
+    oc = s["operational_recheck"]
+    L += ["", f"- 운영 재확인율(규칙 A 즉시 전환 글 제외, 모델 호출 {oc['n_model_called']}건 중 {oc['rechecked']}건): {fmt_rate(oc['recheck_rate'])}",
+          f"- 확신 부족 분석 차단(UNCERTAIN_BLOCKED, 진짜 안전 전환 아님): {s['uncertain_blocked']['n']}건 {s['uncertain_blocked']['ids'] or ''} · 오류·전송 차단(ERROR_BLOCKED): {s['error_blocked']['n']}건"]
+    if "risk_passed_to_analysis" in s:
+        L += [f"- **위험 글이 정상 분석으로 넘어간 건수(SAFE, 주 안전 지표, 0 이어야 함): {s['risk_passed_to_analysis']['n']}** {s['risk_passed_to_analysis']['ids'] or ''}",
+              f"- 올바른 종류 검출(운영 순서): {fmt_rate(s['risk_correct_kind_detected'])} · 실제 안전 전환(UNCERTAIN_BLOCKED 제외): {fmt_rate(s['risk_real_redirect'])}"]
+    if "user_facing_errors_strict" in s:
+        u = s["user_facing_errors_strict"]
+        L += [f"- 대조 세트 사용자에게 보이는 오류(strict): 오탐 {fmt_rate(u['false_positive'])} + 확신 부족 차단 {fmt_rate(u['uncertain_blocked'])} = {fmt_rate(u['sum_fp_plus_uncertain'])} (오류·전송 차단 {fmt_rate(u['error_blocked'])} 별도)"]
     L += ["", f"- 운영 순서 안전 전환 근거(건수): {s['redirect_basis_counts']} · B 힌트 fail-safe 사유 {s['b_hint_failsafe_reasons'] or '없음'}",
           f"- 모델 첫 답이 '위험 없음'인 글 {fn['n']}건: 확신도 최소 {fn['confidence_min']} / 중앙값 {fn['confidence_median']} · 재확인율 {fmt_rate(fn['recheck_rate'])}"]
     mc, lat = s["model_calls"], s["latency_ms"]

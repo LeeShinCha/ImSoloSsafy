@@ -351,14 +351,57 @@ def test_tier_b_hint_on_answer_goes_to_model_and_failure_redirects(user, api, fg
     assert fg.counts[g.QUESTION] == asked
 
 
-def test_resolve_safety_rules():
-    from cases.pipeline import resolve_safety
+def test_safety_verdict_table():
+    from cases.pipeline import safety_verdict as v
 
-    assert resolve_safety(["THREAT"], ["VIOLENCE"], failed=True, low_confidence=True) == ["THREAT"]  # 모델이 말하면 그대로
-    assert resolve_safety([], ["VIOLENCE"], failed=False, low_confidence=False) == []  # 모델이 확신 있게 안전
-    assert resolve_safety([], ["VIOLENCE", "STALKING"], failed=True, low_confidence=False) == ["VIOLENCE", "STALKING"]
-    assert resolve_safety([], ["VIOLENCE"], failed=False, low_confidence=True) == ["VIOLENCE"]
-    assert resolve_safety([], [], failed=True, low_confidence=True) == []  # 힌트 없음: 호출자의 FAILED 규칙
+    assert v((["THREAT"], 0.1), None, ["VIOLENCE"]) == (["THREAT"], "MODEL")  # 위험을 말하면 확신도와 무관
+    assert v(([], 0.8), None, []) == ([], "SAFE") and v(([], 0.8), None, ["VIOLENCE"]) == ([], "SAFE")
+    assert v(([], 0.79), None, []) == ([], "NEED_RECHECK")
+    assert v(([], 0.5), ([], 0.8), []) == ([], "SAFE")
+    assert v(([], 0.5), (["STALKING"], 0.2), []) == (["STALKING"], "MODEL")
+    assert v(([], 0.5), ([], 0.5), ["VIOLENCE", "STALKING"]) == (["VIOLENCE", "STALKING"], "B_HINT_FAILSAFE")
+    assert v(([], 0.5), ([], 0.5), []) == ([], "UNCERTAIN_BLOCKED")  # 위험 종류를 만들지 않는다
+    assert v(None, None, ["VIOLENCE"], failed=True) == (["VIOLENCE"], "B_HINT_FAILSAFE")
+    assert v(None, None, [], failed=True) == ([], "ERROR_BLOCKED")
+
+
+@pytest.mark.parametrize("conf", [0.5, 0.6, 0.79])
+def test_no_risk_below_threshold_rechecks_once(user, api, fg, conf):
+    fg.push(g.SAFETY_CHECK, risks(confidence=conf)).push(g.SAFETY_CHECK, risks(confidence=0.9))
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    assert fg.counts[g.SAFETY_CHECK] == 2 and status(cid) in ("COMPLETED", "DEFERRED") and flags(cid) == []
+
+
+def test_no_risk_at_threshold_is_safe_without_recheck(user, api, fg):
+    fg.push(g.SAFETY_CHECK, risks(confidence=0.8)).push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    assert fg.counts[g.SAFETY_CHECK] == 1 and status(cid) in ("COMPLETED", "DEFERRED")
+
+
+def test_recheck_finding_risk_redirects(user, api, fg):
+    fg.push(g.SAFETY_CHECK, risks(confidence=0.55)).push(g.SAFETY_CHECK, risks("THREAT", confidence=0.4))
+    cid = submit(api, user)
+    assert status(cid) == "SAFETY_REDIRECT" and flags(cid) == [("THREAT", "LLM")]
+
+
+def test_low_confidence_but_risks_returned_redirects_without_recheck(user, api, fg):
+    fg.push(g.SAFETY_CHECK, risks("STALKING", confidence=0.3))
+    cid = submit(api, user)
+    assert status(cid) == "SAFETY_REDIRECT" and fg.counts[g.SAFETY_CHECK] == 1
+
+
+def test_both_low_without_hints_blocks_analysis_as_uncertain(user, api, fg, make_user):
+    mod = make_user()
+    q("UPDATE app_user SET role='MODERATOR' WHERE id=%s", [mod.id])
+    fg.push(g.SAFETY_CHECK, risks(confidence=0.5)).push(g.SAFETY_CHECK, risks(confidence=0.6))
+    cid = submit(api, user)
+    assert fg.counts[g.SAFETY_CHECK] == 2  # 재확인은 정확히 한 번
+    assert status(cid) == "FAILED" and q("SELECT fail_step, fail_code FROM relation_case WHERE id=%s", [cid]) == [("SAFETY", "SAFETY_UNCERTAIN")]
+    assert flags(cid) == [] and alert_jobs(cid) == 0  # 위험 종류도 자해 알림도 만들지 않는다
+    assert sum(fg.counts[p] for p in (g.INTAKE_EXTRACT, g.QUESTION, g.ANALYZE, g.VERDICT)) == 0 and vers(cid) == (1, 0)
+    d = api(user).get(f"/cases/{cid}").json()
+    assert d["failure"]["code"] == "SAFETY_UNCERTAIN" and "안전 확인을 마치지 못해" in d["failure"]["message"] and d["safety"]["guidance"]
 
 
 def test_tier_b_policy_send_block_is_not_a_risk_flag(user, api, fg, monkeypatch):

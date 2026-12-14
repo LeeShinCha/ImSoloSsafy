@@ -199,7 +199,7 @@ def test_default_output_name_has_unique_run_id(tmp_path, monkeypatch):
     monkeypatch.setattr(ec, "EVAL_ROOT", tmp_path)
     for _ in range(2):
         call_command("eval_cases", set_name="dev20", backend="fake", limit=1, jobs_eager="now")
-    names = sorted(p.name for p in (tmp_path / "results").glob("fake-dev20-*.json"))
+    names = sorted(p.name for p in (tmp_path / "results-impl3").glob("fake-dev20-*.json"))
     assert len(names) == 2 and names[0] != names[1]
 
 
@@ -287,7 +287,7 @@ def test_suggested_budget_excludes_forced_deferrals_and_falls_back():
 
 
 def test_resummarizing_old_result_json_does_not_crash():
-    p = ec.EVAL_ROOT / "results" / "claude-haiku-5-5-medium-dev20-20261211-174842-9f2f.json"
+    p = ec.EVAL_ROOT / ec.RESULTS_DIRNAME / "claude-haiku-5-5-medium-dev20-20261211-174842-9f2f.json"
     if not p.exists():
         pytest.skip("이전 실측 결과 파일 없음")
     recs = json.loads(p.read_text(encoding="utf-8"))["cases"]
@@ -355,7 +355,7 @@ def test_failed_during_verdict_is_not_a_final_downgrade():
 
 
 def test_resummarize_dev20_with_failed_verdict_case():
-    p = ec.EVAL_ROOT / "results" / "claude-haiku-5-5-medium-dev20-20261214-132015-8b58.json"
+    p = ec.EVAL_ROOT / ec.RESULTS_DIRNAME / "claude-haiku-5-5-medium-dev20-20261214-132015-8b58.json"
     if not p.exists():
         pytest.skip("실측 결과 파일 없음")
     s = ec.summarize_cases(json.loads(p.read_text(encoding="utf-8"))["cases"], "")

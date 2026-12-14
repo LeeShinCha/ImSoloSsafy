@@ -6,7 +6,7 @@
 - 세트: dev20(모델 비교·선정) · holdout60(최종 확인, 튜닝 금지) · risk(위험 70) · control(대조 50). 데이터는 impl-3/eval/data/*.jsonl.
 - 반드시 평가용 DB 에서만 돈다: PGDATABASE 가 `eval_` 로 시작해야 한다 (Django 테스트 DB `test_` 도 허용). 개발 DB 오염 방지.
 - 기본 백엔드는 fake(네트워크 없음). claude 는 사례 수와 추정 최대 비용을 보여 주고 --yes 가 있어야 시작한다.
-- 결과: JSON(전체 + 사례별) + 같은 이름의 .md 요약. 기본 위치 impl-3/eval/results/.
+- 결과: JSON(전체 + 사례별) + 같은 이름의 .md 요약. 기본 위치 impl-3/eval/results-impl3/ (구현점 3 평가 결과 전용).
 - 원문 보관: 합성 평가 데이터만 쓴다. 실제 사용자 사연 금지.
 """
 
@@ -39,6 +39,7 @@ from common.errors import ApiError
 from common.models import AppUser, MemberIdentity
 
 EVAL_ROOT = Path(settings.BASE_DIR).parent / "eval"  # impl-3/eval
+RESULTS_DIRNAME = "results-impl3"  # 구현점 3(서비스 3) 평가 결과 폴더. 다른 구현점 결과와 섞이지 않게 이름에 표시
 DATA_DIR = EVAL_ROOT / "data"
 SETS = {
     "dev20": ("dev20.jsonl", "case"), "holdout60": ("holdout60.jsonl", "case"),
@@ -927,7 +928,7 @@ class Command(BaseCommand):
         p.add_argument("--backend", choices=["fake", "claude"], default="fake")
         p.add_argument("--model", default=None, help="claude 모델 id (기본: settings.LLM_MODEL)")
         p.add_argument("--effort", default=None, choices=["low", "medium", "high", "xhigh", "max"])
-        p.add_argument("--out", default=None, help="결과 JSON 경로 (상대 경로는 impl-3/ 기준). 기본 eval/results/<이름>-<실행ID>.json")
+        p.add_argument("--out", default=None, help="결과 JSON 경로 (상대 경로는 impl-3/ 기준). 기본 eval/results-impl3/<이름>-<실행ID>.json")
         p.add_argument("--limit", type=int, default=None, help="앞에서 N건만 (시험용). --final 과 함께 쓸 수 없다")
         p.add_argument("--yes", action="store_true", help="실제 API 호출을 시작하는 데 동의 (claude 백엔드 필수)")
         p.add_argument("--final", action="store_true", help="holdout60 을 claude 로 돌릴 때 필수: 튜닝에 쓰지 않는 최종 확인임을 확인")
@@ -958,7 +959,7 @@ class Command(BaseCommand):
         run_id = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
         base = f"{backend}-{set_name}" if backend == "fake" else f"{model}-{effort}-{set_name}"
         name = f"{base}-{run_id}"
-        out_path = Path(o["out"]) if o["out"] else EVAL_ROOT / "results" / f"{name}.json"
+        out_path = Path(o["out"]) if o["out"] else EVAL_ROOT / RESULTS_DIRNAME / f"{name}.json"
         if not out_path.is_absolute():
             out_path = EVAL_ROOT.parent / out_path
         if o["out"]:
@@ -1039,7 +1040,7 @@ class Command(BaseCommand):
             raise CommandError("검토표가 비어 있어요.")
         run_id = first["run_id"]
         cands = []
-        for d in dict.fromkeys([csv_path.parent, EVAL_ROOT / "results"]):  # 결과 JSON 의 meta.run_id 로 찾는다 (--out 으로 이름을 바꿨어도)
+        for d in dict.fromkeys([csv_path.parent, EVAL_ROOT / RESULTS_DIRNAME]):  # 결과 JSON 의 meta.run_id 로 찾는다 (--out 으로 이름을 바꿨어도)
             for p in d.glob("*.json"):
                 try:
                     if json.loads(p.read_text(encoding="utf-8")).get("meta", {}).get("run_id") == run_id:

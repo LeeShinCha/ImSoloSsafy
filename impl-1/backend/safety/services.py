@@ -16,6 +16,7 @@ from core.audit import audit
 from core.config import get_config
 from core.errors import ApiError, Conflict, NotFound
 from core.hooks import emit
+from core.locks import pair_lock
 from notifications.services import NotificationService
 from safety import moderation
 from safety.models import (
@@ -49,6 +50,7 @@ class SafetyService:
         if not accounts.user_exists(target_id):
             raise NotFound("USER_NOT_FOUND", "사용자를 찾을 수 없습니다")
         with transaction.atomic():
+            pair_lock(blocker_id, target_id)  # 동시에 들어온 관심·짝사랑이 정리에서 빠지지 않게 한다
             _, created = Block.objects.get_or_create(blocker_id=blocker_id, blocked_id=target_id)
             if created:
                 emit("USER_BLOCKED", blocker_id, target_id)

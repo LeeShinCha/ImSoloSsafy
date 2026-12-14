@@ -56,8 +56,9 @@ export function LoveTest({ perspective }: { perspective: Perspective }) {
       <Hint>
         {index + 1} / {data.length}
       </Hint>
+      {/* 문항 문구는 "받고 싶은 것"을 묻는다. 표현하는 방식에서는 같은 보기를 주는 입장으로 묻는다 */}
+      <Title>{perspective === 'GIVE' ? '어떻게 마음을 표현할까요?' : question.body}</Title>
       {perspective === 'GIVE' && <Hint>내가 상대에게 해 주고 싶은 쪽을 골라 주세요.</Hint>}
-      <Title>{question.body}</Title>
       {(question.options ?? []).map(o => (
         <Chip
           key={o.index}

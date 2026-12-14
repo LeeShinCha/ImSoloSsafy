@@ -11,6 +11,7 @@ from django.utils import timezone
 from accounts import selectors as accounts
 from core.errors import Conflict, NotFound
 from core.hooks import emit
+from core.locks import pair_lock
 from crush.crypto import decrypt_target, encrypt_target, pair_hmac
 from crush.models import CrushSelection, CrushSlotCooldown
 from safety import selectors as safety
@@ -44,9 +45,10 @@ class CrushService:
 
     @staticmethod
     def select(user_id: UUID, target_id: UUID) -> CrushResult:
-        safety.ensure_visible(user_id, target_id)
         mine = pair_hmac(user_id, target_id)
         with transaction.atomic():
+            pair_lock(user_id, target_id)
+            safety.ensure_visible(user_id, target_id)  # 잠근 뒤에 확인한다 (core.locks)
             accounts.lock_user(user_id)  # 같은 사람의 동시 지정을 줄 세운다 (트리거도 같은 잠금)
             active, cooldowns = CrushService.slots_used(user_id)
             if active + len(cooldowns) >= settings.CRUSH_MAX_SLOTS:

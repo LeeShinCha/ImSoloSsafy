@@ -19,6 +19,7 @@ from assessments import selectors as assessments
 from core.errors import ApiError, Conflict, NotFound
 from core.hooks import check_text
 from core.jobs import enqueue
+from core.locks import pair_lock
 from matching import engine
 from matching.models import MatchCandidate, MatchContact, MatchPair, Reaction, RecomputeRequest
 from notifications.services import NotificationService
@@ -220,13 +221,6 @@ def _today_start() -> datetime:
     return timezone.make_aware(datetime.combine(timezone.localdate(), dtime.min))
 
 
-def _pair_lock(a: UUID, b: UUID) -> None:
-    """두 사람 사이의 반응을 한 번에 하나씩 처리한다 (동시에 좋아요해도 매치는 1개)."""
-    x, y = sorted([str(a), str(b)])
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"pair:{x}:{y}"])
-
-
 def create_match(x: UUID, y: UUID, source: str) -> tuple[MatchPair, bool]:
     """매치 쌍 생성 (이미 있으면 그대로, ENDED면 다시 ACTIVE). 새로 생기면 두 사람에게 알림, 궁합 리포트 입력 등록."""
     a, b = sorted([x, y], key=str)
@@ -250,9 +244,9 @@ class ReactionService:
         """좋아요·패스. 서로 좋아요면 매치를 돌려준다. 철회한 좋아요만 다시 반응할 수 있다."""
         if kind not in Reaction.Kind.values:
             raise ApiError("VALIDATION_ERROR", "kind는 LIKE 또는 PASS입니다", status=422)
-        safety.ensure_visible(user_id, target_id)
         with transaction.atomic():
-            _pair_lock(user_id, target_id)
+            pair_lock(user_id, target_id)
+            safety.ensure_visible(user_id, target_id)  # 잠근 뒤에 확인한다 (core.locks)
             mine = Reaction.objects.filter(from_user_id=user_id, to_user_id=target_id)
             # 끝난 매칭도 다시 반응할 수 없다: 한쪽이 끊은 관계가 남은 좋아요로 되살아나지 않게 한다
             if mine.filter(withdrawn_at__isnull=True).exists() or _pair(user_id, target_id).exists():
@@ -281,7 +275,7 @@ class ReactionService:
     def withdraw(user_id: UUID, target_id: UUID) -> None:
         """관심 철회. 서로 매칭되기 전까지만 된다. 상대에게는 알리지 않는다."""
         with transaction.atomic():
-            _pair_lock(user_id, target_id)
+            pair_lock(user_id, target_id)
             if _pair(user_id, target_id).filter(status=MatchPair.Status.ACTIVE).exists():
                 raise Conflict("ALREADY_MATCHED", "이미 매칭된 상대예요. 연결 해제를 이용해 주세요")
             n = Reaction.objects.filter(
@@ -344,5 +338,5 @@ class MatchService:
 
 def on_mutual_crush(x: UUID, y: UUID) -> None:
     """crush가 서로 지정을 확인하면 부른다 (core.hooks MUTUAL_CRUSH)."""
-    _pair_lock(x, y)
+    pair_lock(x, y)
     create_match(x, y, MatchPair.Source.CRUSH)

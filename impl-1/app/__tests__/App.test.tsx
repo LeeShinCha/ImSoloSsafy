@@ -246,6 +246,19 @@ test('사랑의 언어: 답을 골라야 넘어가고 결과에 공동 대표 �
   expect(Object.keys(beats[0].body).sort()).toEqual(['session', 'test_kind']);
 });
 
+test('표현하는 방식: 같은 문항을 주는 입장으로 묻는다', async () => {
+  server['GET /assessments/love-language/me'] = () => ({
+    body: [{ perspective: 'RECEIVE', primary_types: ['WORDS'], ratios: { words: 100 } }],
+  });
+  server['GET /assessments/love-language/questions'] = () => ({
+    body: [{ id: 1, body: '연인에게 더 듣고 싶은 것은?', options: [{ index: 0, label: '고맙다는 말' }] }],
+  });
+  await open();
+  await press('표현하는 방식도 알아보기');
+  expect(screen()).toContain('어떻게 마음을 표현할까요?');
+  expect(screen()).not.toContain('듣고 싶은 것은');
+});
+
 test('참여 준비: 부족한 항목을 할 일로 보여 주고, 다 되면 시작할 수 있다', async () => {
   let missing = ['DATING_ADULT_CONSENT', 'TRAIT_SMOKING', 'TRAIT_DRINKING', 'PHOTO_REVIEW'];
   server['GET /recommendations'] = () => ({ body: feed([], 'NOT_JOINED') });

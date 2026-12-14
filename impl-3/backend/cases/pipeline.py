@@ -100,10 +100,10 @@ def _j(v):
 
 
 def case_row(case_id: int) -> dict | None:
-    rows = _q("SELECT status, run_gen, question_end_reason, coaching_state, input_ver, safety_ver FROM relation_case WHERE id = %s", [case_id])
+    rows = _q("SELECT status, run_gen, question_end_reason, coaching_state, input_ver, safety_ver, question_end_detail FROM relation_case WHERE id = %s", [case_id])
     if not rows:
         return None
-    return dict(zip(("status", "run_gen", "end_reason", "coaching_state", "input_ver", "safety_ver"), rows[0]))
+    return dict(zip(("status", "run_gen", "end_reason", "coaching_state", "input_ver", "safety_ver", "end_detail"), rows[0]))
 
 
 def safety_confirmed(case_id: int) -> bool:
@@ -301,9 +301,10 @@ def fail_case(case_id: int, step: str, code: str) -> None:
     log.warning("case failed case=%s step=%s code=%s", case_id, step, code)
 
 
-def _to_ready(case_id: int, reason: str) -> None:
+def _to_ready(case_id: int, reason: str, detail: str | None = None) -> None:
+    """질문 단계를 끝내고 분석으로 보낸다. reason 은 기존 4종(DONE_BY_MODEL·LIMIT·SKIPPED·DUPLICATE_TOPIC), detail 은 정확한 종료 방식 (U7)."""
     SM.transition(case_id, "READY")
-    _q("UPDATE relation_case SET question_end_reason = %s WHERE id = %s", [reason, case_id])
+    _q("UPDATE relation_case SET question_end_reason = %s, question_end_detail = %s WHERE id = %s", [reason, detail or reason, case_id])
     enqueue_step(case_id, ANALYZE)
 
 
@@ -416,7 +417,7 @@ def step_intake(case_id: int, payload: dict) -> None:
         SM.transition(case_id, "QUESTIONING")
         enqueue_step(case_id, QUESTION, seq=1)
     else:
-        _to_ready(case_id, "LIMIT" if body["missing_topics"] else "DONE_BY_MODEL")
+        _to_ready(case_id, "LIMIT" if body["missing_topics"] else "DONE_BY_MODEL", "LIMIT" if body["missing_topics"] else "NO_QUESTIONS")
 
 
 # ---------------------------------------------------------------- 단계: QUESTION
@@ -433,14 +434,14 @@ def step_question(case_id: int, payload: dict) -> None:
     if not required and not final:
         # 더 물을 필수 주제가 없다: 모델을 부르지 않고 여기서 멈춘다 (조기 종료. 더 묻는 것은 선택 정보뿐)
         if lock_current(case_id, QUESTION, payload):
-            _to_ready(case_id, "DONE_BY_MODEL")
+            _to_ready(case_id, "DONE_BY_MODEL", "NO_QUESTIONS" if not turns else "SERVER_EARLY_STOP")
         return
     asked = {t["topic"] for t in turns}
     for _ in range(2):  # 모델이 이미 물은 주제(또는 필수 밖의 선택 주제)를 고르면 한 번 더 시도, 그래도 같으면 '충분하다'로 본다
         out = call_llm(g.QUESTION, case_id, QUESTION).data
         if out.done:
             if lock_current(case_id, QUESTION, payload):
-                _to_ready(case_id, "DONE_BY_MODEL")
+                _to_ready(case_id, "DONE_BY_MODEL", "FINAL_CHECK_DONE" if final else "MODEL_DONE")
             return
         if out.topic in asked:
             continue
@@ -454,7 +455,7 @@ def step_question(case_id: int, payload: dict) -> None:
         return
     if final:  # 마지막 확인이 중복·선택 주제만 골랐다: 필수는 이미 끝났으니 '충분하다' 로 끝낸다
         if lock_current(case_id, QUESTION, payload):
-            _to_ready(case_id, "DONE_BY_MODEL")
+            _to_ready(case_id, "DONE_BY_MODEL", "FINAL_CHECK_NO_NEW")
         return
     if lock_current(case_id, QUESTION, payload):
         _to_ready(case_id, "DUPLICATE_TOPIC")

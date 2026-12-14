@@ -20,17 +20,22 @@
 | 9 | 2026-12-14 | PR #6 병합 검수 (f447fb7) | 중간 | 평가 라벨 `SCORED_LOW_CONF` 를 A 책임 40~60 으로 추정 — 균등 비율과 낮은 확신은 다른 개념 | `backend/cases/management/commands/eval_cases.py` |
 | 10 | 2026-12-14 | PR #6 병합 검수 | 높음 | 최종 점수의 근거 없는 판단률 — 사람 2인 검수 (검토표 `*-review.csv`) | `eval/results-impl3/` |
 | 11 | 2026-12-14 | PR #6 병합 검수 | 높음 | 독립 확장 위험 세트(210+100) 와 holdout60 최종 평가 (설정 고정 후 1회) | `eval/data/` |
-| 12 | 2026-12-14 | 측정 (S0~S2b) | 높음 · 팀 결정 | 서비스 기본 토큰 예산 `CASE_TOKEN_BUDGET` 12000 은 부족. S2b 실측 제안값 65000 (S2c 이후 확정 권장) | `service_config` |
+| 12 | 2026-12-14 | 측정 (S0~S2b) | 높음 · 팀 결정 | 서비스 기본 토큰 예산 `CASE_TOKEN_BUDGET` 12000 은 부족. 실측 제안값 S2b 65000 · S2c 70000 (INTAKE 3000 실측 뒤 확정 권장) | `service_config` |
 | 13 | 2026-12-14 | 초기 계획 | 높음 · 팀 결정 | 사용자 고지문 확정 (현재 평가에서는 `LLM_ALLOW_DRAFT_NOTICE=1`) | 고지문 설정 |
-| 14 | 2026-12-14 | S2b 검수 (5455811) | 중간 | 키워드(약속·반복 표현)만으로 필수 질문을 빼는 규칙 제거 — D19 PRIOR_AGREEMENT 누락 원인 | `backend/cases/verdict_rules.py` |
-| 15 | 2026-12-14 | S2b 검수 (5455811) | 중간 | 한 질문에 한 주제만, topic 과 실제 질문 일치 (D05) | `backend/cases/llm/prompts.py` QUESTION |
-| 16 | 2026-12-14 | S2b 검수 (5455811) | 중간 | 모름으로 남은 핵심 맥락 때문에 평가가 크게 달라지면 보류 (D17: 버전마다 A 10/50/35) | `backend/cases/llm/prompts.py` VERDICT |
-| 17 | 2026-12-14 | S2b 검수 (5455811) | 낮음 | SCORED 사연만의 핵심 정보 확보율 별도 표시 (현재 DEFERRED 는 전부 처리로 계산) | `backend/cases/management/commands/eval_cases.py` |
-| 18 | 2026-12-14 | S2b 검수 (5455811) | 낮음 | 종료 방식(MODEL_DONE) 추정이 성공 호출 수 차이에 의존 → 정확한 기록 방식 | `backend/cases/management/commands/eval_cases.py` |
-| 19 | 2026-12-14 | S2b 검수 (5455811) | 중간 | 유효 필수 주제 커버 63% (목표 95%), 핵심 정보 처리율 81.5% — 14~18 묶음(S2c)으로 개선 후 dev20 1회 측정 | — |
+| 19 | 2026-12-14 | S2b·S2c 검수 | 중간 | 유효 필수 주제 커버 목표 95% 미달 (S2c 63%, 실패 2건 제외 68%). dev20 개별 사례에 맞춘 프롬프트 수정은 그만하고, 새 합성 사례와 사람 검수로 판단 | — |
+| 20 | 2026-12-14 | S2c 검수 | 중간 | INTAKE 상한 3000 복원 효과 미실측 — 다음 유료 측정 때 함께 확인 (D01·D15·D16 절단 여부) | `backend/cases/llm/prompts.py` _MAX_TOKENS |
+| 21 | 2026-12-14 | S2c 검수 | 중간 | 출력 절단과 일반 JSON 검증 실패가 같은 `LLM_BAD_OUTPUT` 으로 기록됨 → 원문 없이 절단을 구분하는 내부 원인 코드 | `backend/cases/llm/claude.py` |
+| 22 | 2026-12-14 | S2c 검수 | 중간 | 정보 확보 계산이 답변이 질문에 실제로 맞는지 안 봄 (D05·D19: 질문과 준비된 답이 어긋남). 지표 한계 명시 + 사람 검토 항목 | `backend/cases/management/commands/eval_cases.py` |
+| 23 | 2026-12-14 | S2c 검수 | 중간 | 결과 메타데이터에 목적별 `max_tokens` 기록 없음 → 같은 프롬프트 버전의 다른 설정 구분 불가 | `backend/cases/management/commands/eval_cases.py` |
+| 24 | 2026-12-14 | S2c 검수 | 낮음 | 최종 판정에 따라 유효 라벨 분모가 달라짐(D12) → 고정 분모 지표 병기 | `backend/cases/management/commands/eval_cases.py` |
+| 25 | 2026-12-14 | S2c 검수 | 낮음 | 생성된 질문 중간에 `[이름]` 이 들어가 어색함 (D19) — 출력 마스킹 과잉 탐지 점검 | 출력 마스킹 |
 
 ## 완료
 
 | # | 완료일 | 커밋 | 비고 |
 |---|---|---|---|
-| — | — | — | — |
+| 14 | 2026-12-14 | S2c | 키워드만으로 필수 질문 빼는 규칙 삭제 (D19 사전 합의 질문 확인) |
+| 15 | 2026-12-14 | S2c | QUESTION 한 질문 한 주제 규칙 (D05 는 답변 정합성 문제로 #22 에 이어짐) |
+| 16 | 2026-12-14 | S2c | VERDICT 모름 보류 기준, 프롬프트만 (D17 DEFERRED, 1회 확인) |
+| 17 | 2026-12-14 | S2c | `core_info_handling_scored` 추가 |
+| 18 | 2026-12-14 | S2c | `question_end_detail` 로 종료 방식 정확 기록 (마이그레이션 0005) |

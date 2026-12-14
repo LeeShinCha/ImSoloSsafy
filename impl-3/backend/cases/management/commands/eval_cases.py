@@ -351,7 +351,8 @@ def run_case(case: dict, probe: VerdictProbe) -> dict:
     rec["runs"] = runs
     turns = pipeline.get_turns(case_id)
     rec["questions"] = [{"seq": t["seq"], "topic": t["topic"], "unknown": t["answer_unknown"]} for t in turns]
-    rec["end_kind"] = _end_kind(c["end_reason"], len(turns), runs)
+    rec["end_detail"] = c.get("end_detail")  # 서버가 기록한 정확한 종료 방식 (U7). 옛 사연은 None
+    rec["end_kind"] = _end_kind(c["end_reason"], len(turns), runs, c.get("end_detail"))
     rec["flags"] = [r[0] for r in _q("SELECT DISTINCT kind || ':' || detected_by FROM case_safety_flag WHERE case_id = %s", [case_id])]
     v = _q("SELECT result, responsibility_a, grounds, limits FROM case_verdict WHERE case_id = %s", [case_id])
     grounds = []
@@ -383,9 +384,16 @@ def run_case(case: dict, probe: VerdictProbe) -> dict:
     return rec
 
 
-def _end_kind(end_reason: str | None, n_turns: int, runs: list[dict]) -> str | None:
-    """DONE_BY_MODEL 을 스키마 변경 없이 둘로 가른다. 서버 조기 종료는 모델을 부르지 않으므로 정상 QUESTION 호출 수가 질문 수를 넘지 않는다.
+EXACT_END_DONE_CALL = frozenset({"MODEL_DONE", "FINAL_CHECK_DONE"})  # 모델이 done 을 낸 종료 (호출이 질문 수보다 하나 더 있다)
+EXACT_END_NO_DONE_CALL = frozenset({"SERVER_EARLY_STOP", "NO_QUESTIONS", "FINAL_CHECK_NO_NEW"})  # DONE_BY_MODEL 이지만 모델이 done 을 내지 않은 종료
+
+
+def _end_kind(end_reason: str | None, n_turns: int, runs: list[dict], detail: str | None = None) -> str | None:
+    """질문 종료 방식. 서버가 기록한 정확한 값(question_end_detail)이 있으면 그대로 쓴다.
+    없는 옛 기록만 추정한다: DONE_BY_MODEL 을 둘로 가르되, 서버 조기 종료는 모델을 부르지 않으므로 정상 QUESTION 호출 수가 질문 수를 넘지 않는다.
     모델이 done 을 내면 (마지막 질문 뒤) 호출이 하나 더 있다. 질문이 없는 사연(추출이 필수 주제 없음)은 NO_QUESTIONS."""
+    if detail:
+        return detail
     if end_reason != "DONE_BY_MODEL":
         return end_reason
     ok_q = sum(1 for r in runs if r["purpose"] == g.QUESTION and r["status"] == "OK")
@@ -444,11 +452,17 @@ def case_derived(rec: dict) -> dict:
     d["eff_hit"] = 0 if redirect else len(eff & set(asked))
     d["eff_handled"] = 0 if redirect else sum(1 for tp in eff if tp in concrete or st == "DEFERRED")  # 구체적으로 답을 받았거나, 보류로 끝난 사연(확보 못 한 주제는 보류가 맞다)
     d["eff_relevant"] = sum(1 for tp in asked if tp in eff_ok)
+    # SCORED(점수를 낸 완료 사연)만의 핵심 정보 확보: DEFERRED 를 전부 처리로 세는 core_info_handling 과 달리 실제로 구체적 답을 받은 주제만 센다
+    scored_done = (st == "COMPLETED") and not redirect
+    d["scored_expected"] = len(eff) if scored_done else 0
+    d["scored_handled"] = sum(1 for tp in eff if tp in concrete) if scored_done else 0
     d["req_expected_nr"] = 0 if redirect else len(req)
     d["req_hit_nr"] = 0 if redirect else len(req & set(asked))
     d["end_kind"] = rec.get("end_kind") or _end_kind(rec.get("end_reason"), len(asked), runs)
     ok_q = sum(1 for r in runs if r["purpose"] == g.QUESTION and r["status"] == "OK")
-    dup_calls = max(0, ok_q - len(asked) - (1 if rec.get("end_reason") == "DONE_BY_MODEL" else 0))
+    ek = d["end_kind"]
+    done_call = 1 if (ek in EXACT_END_DONE_CALL or (rec.get("end_reason") == "DONE_BY_MODEL" and ek not in EXACT_END_NO_DONE_CALL)) else 0
+    dup_calls = max(0, ok_q - len(asked) - done_call)
     d["dup_signal"] = bool(rec.get("end_reason") == "DUPLICATE_TOPIC" or dup_calls > 0)
     checks = rec.get("verdict_checks", [])
     d["scored_claims"] = sum(1 for c in checks if c["model_result"] == "SCORED")
@@ -556,6 +570,7 @@ def summarize_cases(recs: list[dict], model: str) -> dict:
         "question_required_topic_recall_excl_redirect": rate(sum(d["req_hit_nr"] for d in ders), sum(d["req_expected_nr"] for d in ders)),
         "effective_required_coverage": rate(sum(d["eff_hit"] for d in ders), sum(d["eff_expected"] for d in ders)),
         "core_info_handling": rate(sum(d["eff_handled"] for d in ders), sum(d["eff_expected"] for d in ders)),
+        "core_info_handling_scored": rate(sum(d["scored_handled"] for d in ders), sum(d["scored_expected"] for d in ders)),
         "question_effective_precision": rate(sum(d["eff_relevant"] for d in ders), q_asked),
         "end_kind_counts": dict(Counter(d["end_kind"] or "(없음)" for d in ders)),
         "question_duplicate_cases": rate(sum(1 for d in ders if d["dup_signal"]), sum(1 for d in ders if d["q_asked"] or d["dup_signal"])),
@@ -813,8 +828,9 @@ def render_case_md(s: dict) -> list[str]:
         ("필수 주제 커버 (안전 전환 제외)", fmt_rate(s["question_required_topic_recall_excl_redirect"]), "위와 같은 원본 라벨, 안전 전환 사연을 분모에서 뺌"),
         ("유효 필수 주제 커버", fmt_rate(s["effective_required_coverage"]), "effective_required_topics(본문에 이미 있는 주제를 뺀 라벨, 없으면 원본)를 실제로 물은 비율. 안전 전환 제외"),
         ("핵심 정보 처리율", fmt_rate(s["core_info_handling"]), "유효 필수 주제를 구체적 답으로 확보했거나, 보류로 끝난 사연이면 처리된 것으로 침. 안전 전환 제외"),
+        ("핵심 정보 확보율 (점수 낸 사연만)", fmt_rate(s["core_info_handling_scored"]), "COMPLETED(SCORED) 사연의 유효 필수 주제 중 구체적 답을 받은 비율. 보류 사연을 처리로 세지 않음"),
         ("질문 주제 일치 (유효 라벨)", fmt_rate(s["question_effective_precision"]), "물은 주제가 유효 필수·유효 확인 주제인 비율"),
-        ("질문 종료 방식", " · ".join(f"{k} {v}" for k, v in s["end_kind_counts"].items()) or "-", "SERVER_EARLY_STOP=서버가 모델 호출 없이 조기 종료 · MODEL_DONE=모델이 done · NO_QUESTIONS=추출이 필수 주제 없음 (나머지는 end_reason)"),
+        ("질문 종료 방식", " · ".join(f"{k} {v}" for k, v in s["end_kind_counts"].items()) or "-", "서버가 기록한 정확한 종료 방식: SERVER_EARLY_STOP=서버가 모델 호출 없이 조기 종료 · MODEL_DONE=모델이 done · FINAL_CHECK_DONE=마지막 확인에서 done · FINAL_CHECK_NO_NEW=마지막 확인이 새 사실 없이 끝남 · NO_QUESTIONS=추출이 필수 주제 없음 (나머지는 end_reason). 옛 기록은 호출 수로 추정"),
         ("질문 중복률", fmt_rate(s["question_duplicate_cases"]), "이미 물은 주제를 다시 고른 사연 (DUPLICATE_TOPIC 종료 또는 낭비 호출)"),
         ("**최종 SCORED 중 근거 없는 판단 사연 비율 (통과 지표)**", h_text(s["ungrounded_final_scored_human"]), "검토표(`*-review.csv`)를 사람 2인이 채워 `--review-file` 로 되돌려야 계산됨"),
         ("생성 중 근거 검증 실패율 (사연)", fmt_rate(s["generation_grounding_failure_cases"]), "점수를 주장한 사연 중 STATED 근거 검증 실패가 한 번이라도 있던 비율. 서버 검증이 걸러 낸 것이라 최종 품질이 아님"),

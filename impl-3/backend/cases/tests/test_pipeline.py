@@ -805,7 +805,7 @@ def _turns_topics(cid):
 def test_s2_prompts_wording():
     from cases.llm.prompts import PROMPT_VERSION, SPECS
 
-    assert PROMPT_VERSION == "v4-s2b"
+    assert PROMPT_VERSION == "v4-s2c"
     intake_p, question_p = SPECS[g.INTAKE_EXTRACT].system, SPECS[g.QUESTION].system
     assert "'필수' 주제만" in intake_p and "보통 0~4개이며 중요한 순서" in intake_p
     assert "실제 합의 내용과 적용 범위가 명확한지" in intake_p and "일회성인지 반복되는지" in intake_p
@@ -817,7 +817,7 @@ def test_s2_prompts_wording():
     assert "사용자가 모른다고 답한 주제는 다시 묻지 않습니다" in question_p and "final_check" in question_p
     assert "질문 수를 채우려 하지 않습니다" in question_p
     assert SPECS[g.VERDICT].max_tokens == 6000
-    assert SPECS[g.QUESTION].max_tokens == 1400 and SPECS[g.INTAKE_EXTRACT].max_tokens == 1800
+    assert SPECS[g.QUESTION].max_tokens == 1400 and SPECS[g.INTAKE_EXTRACT].max_tokens == 3000
 
 
 def test_s2_question_payload_is_slim_and_lists_unresolved_required(user, api, fg):
@@ -906,13 +906,14 @@ def test_s2_model_repeating_unknown_topic_goes_through_duplicate_retry(user, api
 
 
 def test_s2b_fact_in_body_is_not_asked_again(user, api, fg):
+    """S2c 로 뒤집힘: 키워드(매번·반복)만으로는 필수 주제를 빼지 않는다. INTAKE 가 필수로 적었으면 물어야 한다."""
     from cases.llm import inputs
 
-    fg.push(g.INTAKE_EXTRACT, intake(["REPETITION", "CONTEXT"])).push(g.QUESTION, question("CONTEXT"))
+    fg.push(g.INTAKE_EXTRACT, intake(["REPETITION", "CONTEXT"])).push(g.QUESTION, question("REPETITION"))
     cid = submit(api, user, event="약속 시간에 30분 늦었고 사과 없이 화를 냈어요. 이런 일이 매번 반복돼요.")
     p = inputs.build_payload(g.QUESTION, cid)
-    assert p["required_topics"] == ["CONTEXT"]  # REPETITION 은 진술에 있어 다시 묻지 않는다
-    assert _turns_topics(cid) == ["CONTEXT"]
+    assert p["required_topics"] == ["REPETITION", "CONTEXT"]
+    assert _turns_topics(cid) == ["REPETITION"]
 
 
 def test_s2b_secured_vs_closed_rules():
@@ -939,11 +940,77 @@ def test_s2b_long_unrelated_fields_do_not_resolve_anything():
     # 20자 넘는 partner_view·background 는 PARTNER_EXPLANATION·CONTEXT 를 풀지 않는다 (질문 입력에서도, 보류 근거에서도)
     assert vr.unresolved_required(["PARTNER_EXPLANATION", "CONTEXT"], [], st) == ["PARTNER_EXPLANATION", "CONTEXT"]
     assert vr.uncovered_topics(["PARTNER_EXPLANATION", "CONTEXT"], []) == ["PARTNER_EXPLANATION", "CONTEXT"]
-    # 키워드는 재질문만 막는다 (보류는 못 푼다)
-    st2 = {"event": "약속 시간에 늦었어요. 이런 일이 매번 반복돼요."}
-    assert vr.unresolved_required(["REPETITION", "ACTUAL_BEHAVIOR", "RISK"], [], st2) == ["ACTUAL_BEHAVIOR", "RISK"]
+    # S2c: 약속·반복 표현이 있어도 키워드만으로 필수 주제를 빼지 않는다
+    st2 = {"event": "약속 시간에 늦었어요. 이런 일이 매번 반복돼요. 미리 약속했어요."}
+    assert vr.unresolved_required(["REPETITION", "ACTUAL_BEHAVIOR", "PRIOR_AGREEMENT", "RISK"], [], st2) == ["REPETITION", "ACTUAL_BEHAVIOR", "PRIOR_AGREEMENT", "RISK"]
     assert vr.uncovered_topics(["REPETITION"], []) == ["REPETITION"]
-    assert vr.stated_topics({"event": "x", "background": "가" * 40}, []) == set()
+    assert not hasattr(vr, "stated_topics")
+
+
+def test_s2c_keyword_story_keeps_required_topic_closed_topics_still_excluded():
+    from cases import verdict_rules as vr
+
+    st = {"event": "친구가 전에 약속했어요. 매번 늦어요."}
+    assert vr.unresolved_required(["PRIOR_AGREEMENT", "REPETITION", "CONTEXT"], [], st) == ["PRIOR_AGREEMENT", "REPETITION", "CONTEXT"]
+    turns = [{"seq": 1, "topic": "PRIOR_AGREEMENT", "question": "q", "answer": "저녁 약속은 아니고 평일 연락이요", "answer_unknown": False},
+             {"seq": 2, "topic": "REPETITION", "question": "q", "answer": None, "answer_unknown": True}]
+    assert vr.unresolved_required(["PRIOR_AGREEMENT", "REPETITION", "CONTEXT"], turns, st) == ["CONTEXT"]  # 확보(secured)·모름(closed) 주제는 계속 제외
+    assert vr.secured_topics(turns) == {"PRIOR_AGREEMENT"} and vr.closed_topics(turns) == {"PRIOR_AGREEMENT", "REPETITION"}
+
+
+def test_s2c_prior_agreement_kept_in_question_payload_despite_keyword_story(user, api, fg):
+    from cases.llm import inputs
+
+    fg.push(g.INTAKE_EXTRACT, intake(["PRIOR_AGREEMENT", "CONTEXT"])).push(g.QUESTION, question("PRIOR_AGREEMENT"))
+    cid = submit(api, user, event="약속했어요. 미리 이야기해 둔 일인데 상대가 매번 늦었어요.")
+    p = inputs.build_payload(g.QUESTION, cid)
+    assert p["required_topics"] == ["PRIOR_AGREEMENT", "CONTEXT"]
+    assert _turns_topics(cid) == ["PRIOR_AGREEMENT"]
+
+
+def test_s2c_end_detail_recorded_exactly(user, api, fg):
+    detail = lambda cid: q("SELECT question_end_detail FROM relation_case WHERE id=%s", [cid])[0][0]  # noqa: E731
+    # 서버 조기 종료: 모름으로 필수를 닫으면 모델 호출 없이 끝난다
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"])).push(g.QUESTION, question("CONTEXT")).push(g.VERDICT, verdict())
+    c1 = submit(api, user)
+    answer(api, user, c1, 1, unknown=True)
+    assert _end_reason(c1) == "DONE_BY_MODEL" and detail(c1) == "SERVER_EARLY_STOP"
+    # 마지막 확인에서 모델 done
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"])).push(g.QUESTION, question("CONTEXT")).push(g.QUESTION, DONE).push(g.VERDICT, verdict())
+    c2 = submit(api, user)
+    answer(api, user, c2, 1)
+    assert detail(c2) == "FINAL_CHECK_DONE"
+
+
+def test_s2c_end_detail_limit(user, api, fg):
+    q("UPDATE service_config SET value='1' WHERE key='CASE_MAX_QUESTIONS'")
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"])).push(g.QUESTION, question("CONTEXT")).push(g.VERDICT, verdict())
+    c3 = submit(api, user)
+    answer(api, user, c3, 1)
+    assert _end_reason(c3) == "LIMIT" and q("SELECT question_end_detail FROM relation_case WHERE id=%s", [c3])[0][0] == "LIMIT"
+
+
+def test_s2c_end_detail_no_questions_and_model_done(user, api, fg):
+    detail = lambda cid: q("SELECT question_end_detail FROM relation_case WHERE id=%s", [cid])[0][0]  # noqa: E731
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    c1 = submit(api, user)
+    assert detail(c1) == "NO_QUESTIONS" and _end_reason(c1) == "DONE_BY_MODEL"
+    # 필수 주제가 남았는데 모델이 done (첫 호출) → MODEL_DONE
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"])).push(g.QUESTION, DONE).push(g.VERDICT, verdict())
+    c2 = submit(api, user)
+    assert detail(c2) == "MODEL_DONE"
+
+
+def test_s2c_prompt_wording():
+    from cases.llm.prompts import SPECS
+
+    rule = "약속이나 반복을 나타내는 표현이 있더라도 판단에 필요한 구체적인 조건이 빠져 있으면 해당 주제를 유지합니다"
+    assert rule in SPECS[g.INTAKE_EXTRACT].system and rule in SPECS[g.QUESTION].system
+    assert "약속의 존재, 적용 범위, 예외 조건을 구분합니다" in SPECS[g.QUESTION].system
+    assert "한 질문에서는 하나의 핵심 사실만 묻습니다" in SPECS[g.QUESTION].system and "300자 이내" in SPECS[g.QUESTION].system
+    assert "사전 합의 여부와 상대의 사후 설명을 한 질문에 섞지 않습니다" in SPECS[g.QUESTION].system
+    v = SPECS[g.VERDICT].system
+    assert "사용자가 모른다고 답한 정보는 확인되지 않은 정보입니다" in v and "임의의 균등 비율을 부여하지 않습니다" in v
 
 
 def test_s2b_final_check_due_is_deterministic():

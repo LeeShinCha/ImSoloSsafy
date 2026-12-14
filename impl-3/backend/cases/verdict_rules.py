@@ -50,26 +50,11 @@ def secured_topics(turns: list[dict]) -> set[str]:
     return {t["topic"] for t in turns if norm(t.get("answer")) and not t.get("answer_unknown")}
 
 
-# 진술·다른 답에 이미 말한 사실이 있어 '다시 묻지 않을' 주제 (결정적 키워드). 질문을 아끼는 용도일 뿐 판정 보류를 풀지 못한다.
-# ACTUAL_BEHAVIOR·FACT_VS_INTERPRETATION·PARTNER_EXPLANATION·CONTEXT 는 글자 수·키워드로 알 수 없어 대상이 아니고, RISK 는 안전 문제라 절대 덮지 않는다.
-_PRIOR_RE = re.compile(r"(미리|사전에)\s*(말|이야기|얘기|약속|정)|약속\s*(했|하기로|한 |을 했)|합의|하기로\s*(했|하)|정해\s*(두|놓|져)")
-_REPEAT_RE = re.compile(r"매번|자주|여러\s*번|몇\s*번|반복|이번이\s*처음|처음\s*있는\s*일|처음이")
-
-
-def stated_topics(statement: dict, turns: list[dict]) -> set[str]:
-    texts = [norm(statement.get(f)) for f in FACT_FIELDS]
-    texts += [norm(t.get("answer")) for t in turns if not t.get("answer_unknown")]
-    texts = [x for x in texts if x]
-    out = set()
-    for topic, rx in (("PRIOR_AGREEMENT", _PRIOR_RE), ("REPETITION", _REPEAT_RE)):
-        if any(rx.search(x) for x in texts):
-            out.add(topic)
-    return out
-
-
 def unresolved_required(missing_topics: list[str], turns: list[dict], statement: dict | None = None) -> list[str]:
-    """더 물을 필수 주제 (추출 순서 = 중요한 순): 아직 안 물었고, 진술에 이미 말한 사실이 보이지도 않는 것. 질문 입력·조기 종료가 쓴다. 판정 보류 근거가 아니다."""
-    skip = closed_topics(turns) | (stated_topics(statement, turns) if statement is not None else set())
+    """더 물을 필수 주제 (추출 순서 = 중요한 순): 아직 닫히지 않은 것(답을 받았거나 '모름'·건너뛰기로 닫힌 주제는 뺀다). 질문 입력·조기 종료가 쓴다. 판정 보류 근거가 아니다.
+    진술에 '약속했다'·'매번' 같은 표현이 있다는 이유만으로 주제를 빼지 않는다 (표현이 있어도 합의 내용·적용 범위·예외처럼 판단에 필요한 조건이 빠져 있을 수 있다).
+    이미 진술에 구체적으로 있는 사실은 INTAKE 가 필수 주제로 애초에 적지 않는다. statement 인자는 호출부 호환용이며 쓰지 않는다."""
+    skip = closed_topics(turns)
     return [t for t in dict.fromkeys(missing_topics) if t not in skip]
 
 

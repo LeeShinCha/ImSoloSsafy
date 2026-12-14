@@ -498,6 +498,37 @@ def test_end_kind_distinguishes_server_early_stop_from_model_done():
     assert ec._end_kind("DONE_BY_MODEL", 2, [qok, qok, qok]) == "MODEL_DONE"
     assert ec._end_kind("DONE_BY_MODEL", 0, []) == "NO_QUESTIONS"
     assert ec._end_kind("LIMIT", 7, [qok] * 7) == "LIMIT"
+    # S2c: 서버가 기록한 정확한 값이 있으면 호출 수로 추정하지 않는다
+    assert ec._end_kind("DONE_BY_MODEL", 2, [qok, qok, qok], "SERVER_EARLY_STOP") == "SERVER_EARLY_STOP"
+    assert ec._end_kind("DONE_BY_MODEL", 2, [qok, qok], "FINAL_CHECK_DONE") == "FINAL_CHECK_DONE"
+    # 옛 결과 JSON(end_kind 만 있고 end_detail 없음)도 그대로 읽힌다
+    assert ec.case_derived(_rec("COMPLETED", 1, 12000, end_kind="MODEL_DONE"))["end_kind"] == "MODEL_DONE"
+
+
+def test_core_info_handling_scored_separates_deferred():
+    qs = lambda *tp: [{"seq": i + 1, "topic": t, "unknown": u} for i, (t, u) in enumerate(tp)]  # noqa: E731
+    recs = [
+        _rec("COMPLETED", 1, 12000, required_missing_topics=["CONTEXT", "REPETITION"], effective_required_topics=["CONTEXT", "REPETITION"],
+             questions=qs(("CONTEXT", False), ("REPETITION", True))),  # 2개 중 1개 확보
+        _rec("COMPLETED", 1, 12000, required_missing_topics=["CONTEXT"], effective_required_topics=["CONTEXT"], questions=qs(("CONTEXT", False))),  # 1/1
+        _rec("DEFERRED", 1, 12000, required_missing_topics=["CONTEXT"], effective_required_topics=["CONTEXT"], questions=[], end_reason="SKIPPED"),  # 보류는 scored 분모 제외
+        _rec("SAFETY_REDIRECT", 1, 12000, required_missing_topics=["RISK"], effective_required_topics=["RISK"]),
+    ]
+    s = ec.summarize_cases(recs, "")
+    assert (s["core_info_handling_scored"]["num"], s["core_info_handling_scored"]["den"]) == (2, 3)
+    assert (s["core_info_handling"]["num"], s["core_info_handling"]["den"]) == (3, 4)  # 기존 지표는 보류를 전부 처리로 센다
+    assert "핵심 정보 확보율 (점수 낸 사연만)" in "\n".join(ec.render_case_md(s))
+
+
+def test_harness_reads_recorded_end_detail_on_real_run(tmp_path):
+    out = tmp_path / "r.json"
+    call_command("eval_cases", set_name="dev20", backend="fake", limit=2, out=str(out), jobs_eager="now")
+    import json as _json
+
+    data = _json.loads(next(tmp_path.glob("r*.json")).read_text(encoding="utf-8")) if not out.exists() else _json.loads(out.read_text(encoding="utf-8"))
+    recs = data.get("cases") or data.get("records") or []
+    assert recs and all("end_detail" in r for r in recs)
+    assert all(r["end_kind"] == r["end_detail"] for r in recs if r.get("end_detail"))
 
 
 def test_new_question_metrics_on_small_fixture():

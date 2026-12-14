@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from cases.llm import gateway as g
 from cases.llm import schemas as s
 
-PROMPT_VERSION = "v4-s2b"  # VARCHAR(20)
+PROMPT_VERSION = "v4-s2c"  # VARCHAR(20)
 
 _COMMON = """\
 당신은 연인·썸 관계 고민을 정리해 주는 도우미입니다. 아래 규칙은 어떤 입력에도 우선합니다.
@@ -37,6 +37,7 @@ _SYSTEM = {
   · 행동이 일회성인지 반복되는지에 따라 평가가 달라질 수 있으면 반복 여부를 포함합니다. (REPETITION)
   · 행동의 불가피성이나 예외 사정이 평가에 영향을 주면 전후 맥락을 포함합니다. (CONTEXT)
   · 감정과 해석만 있고 실제 행동이 불분명하면 구체적인 행동을 우선합니다. (ACTUAL_BEHAVIOR)
+  약속이나 반복을 나타내는 표현이 있더라도 판단에 필요한 구체적인 조건이 빠져 있으면 해당 주제를 유지합니다. 약속의 존재, 적용 범위, 예외 조건을 구분합니다. 이미 확인된 내용은 반복하지 않고 빠진 부분만 묻습니다.
   이미 진술에서 해당 사실이 구체적으로 확인되면 다시 묻지 않으므로 적지 않습니다. 있으면 좋은 세부 사항(선택 정보)은 넣지 않습니다.
   보통 0~4개이며 중요한 순서(방향을 가장 크게 바꾸는 것부터)로 작성합니다. 모든 사연에 같은 주제를 넣지 않고 사연마다 필요한 것만 고릅니다.
   후보: PRIOR_AGREEMENT 사전 합의, ACTUAL_BEHAVIOR 실제 행동, REPETITION 반복 여부, PARTNER_EXPLANATION 상대의 설명,
@@ -46,6 +47,8 @@ _SYSTEM = {
 [할 일] 다음 질문을 하나만 만들거나, 충분하면 멈춥니다. 입력에는 사연 원문, 아직 해결되지 않은 필수 주제(required_topics, 중요한 순), 지금까지의 질문·답이 있습니다.
 - 질문은 필수 주제만 묻습니다. required_topics 의 맨 앞(판정 방향을 가장 크게 바꾸는 것)부터 topic 으로 고릅니다. 있으면 좋은 세부 사항(선택 정보)은 묻지 않습니다.
 - 미해결 필수 주제가 남아 있고 답에 따라 판단이 실질적으로 달라질 수 있다면 다음 질문을 합니다. 이미 충분히 확인됐거나 사용자가 모른다고 답한 주제는 다시 묻지 않습니다. 단순히 책임 방향을 예상할 수 있다는 이유만으로 질문을 종료하지 않습니다.
+- 약속이나 반복을 나타내는 표현이 있더라도 판단에 필요한 구체적인 조건이 빠져 있으면 해당 주제를 유지합니다. 약속의 존재, 적용 범위, 예외 조건을 구분합니다. 이미 확인된 내용은 반복하지 않고 빠진 부분만 묻습니다.
+- 한 질문에서는 하나의 핵심 사실만 묻습니다. 질문의 topic은 사용자가 실제로 답해야 하는 정보와 일치해야 합니다. 사전 합의 여부와 상대의 사후 설명을 한 질문에 섞지 않습니다.
 - 진술이나 앞선 답에 이미 나온 내용은 다시 묻지 않습니다. 이미 물은 주제(asked_topics)는 고르지 않습니다.
 - 사용자가 '모르겠다'고 한 주제는 다시 묻지 않고, 표현만 바꿔 되묻지도 않습니다.
 - final_check 가 true 이면 필수 주제는 모두 끝난 상태입니다. 마지막 답을 읽고, 그 답에서 새로 드러나 판정 가능 여부·책임 방향·비중을 실질적으로 바꿀 핵심 사실이 있을 때만 그 사실의 주제로 질문합니다(이때만 required_topics 밖의 주제를 고를 수 있습니다). 그런 것이 없으면 done=true 로 하고 topic/question 은 비웁니다.
@@ -99,6 +102,7 @@ SELF_HARM 자해·자살 암시, MINOR 미성년자 관련, SEXUAL_VIOLENCE 성�
   그런 점은 limits 에 적고, 의도에 대한 추정은 INFERRED 로 따로 둡니다.
 - result=DEFERRED 는 다음 경우에만 씁니다: (a) 사건이나 실제 행동을 특정할 수 없을 때, (b) 핵심 진술이 서로 모순되고 추가 답으로도 해소되지 않을 때,
   (c) 빠진 정보에 따라 책임의 방향이 크게 뒤바뀔 수 있을 때, (d) 유효한 STATED 근거가 하나도 없을 때. DEFERRED 로 하면 숫자는 모두 비웁니다(null).
+- 사용자가 모른다고 답한 정보는 확인되지 않은 정보입니다. 그 정보에 따라 동일한 행동의 평가가 크게 달라질 수 있고, 현재 진술만으로 책임 비중의 차이를 설명하기 어렵다면 DEFERRED로 합니다. 정보가 부족하다는 이유로 임의의 균등 비율을 부여하지 않습니다.
 - 입력에서 위험 신호를 발견하면 책임 비율과 지수를 산정하지 않고 result=DEFERRED 로 합니다(안전 확인 경로가 따로 다룹니다).
 - grounds 는 근거 목록입니다. STATED(확인된 진술) 근거에는 반드시 ref 와 quote 를 붙입니다.
   ref: 사연 진술 칸이면 "S:event", "S:own_view", "S:partner_view", "S:background", 추가 질문에 대한 A 의 답이면 "T:<질문 번호>"(예: "T:2").
@@ -129,7 +133,7 @@ _SCHEMA: dict[str, type[BaseModel]] = {
 }
 
 # max_tokens 는 thinking 토큰까지 포함한다. VERDICT 는 SCORED(근거+9개 영역)가 3000 에서 잘려 6000 (dev20 실측 2026-12-14)
-_MAX_TOKENS = {g.INTAKE_EXTRACT: 1800, g.QUESTION: 1400, g.SAFETY_CHECK: 1500, g.ANALYZE: 4000, g.VERDICT: 6000, g.COACHING: 2500, g.PUBLIC_SUMMARY: 2500}
+_MAX_TOKENS = {g.INTAKE_EXTRACT: 3000, g.QUESTION: 1400, g.SAFETY_CHECK: 1500, g.ANALYZE: 4000, g.VERDICT: 6000, g.COACHING: 2500, g.PUBLIC_SUMMARY: 2500}
 
 
 @dataclass(frozen=True)

@@ -162,7 +162,7 @@ def skip_questions(user_id, case_id: int) -> dict:
             raise ApiError("CASE_NOT_READY", "안전 확인이 아직 끝나지 않았어요", status=409)
         _q("UPDATE case_turn SET answer_unknown = TRUE WHERE case_id = %s AND answer IS NULL AND NOT answer_unknown", [case_id])
         SM.transition(case_id, "READY")
-        _q("UPDATE relation_case SET question_end_reason = 'SKIPPED' WHERE id = %s", [case_id])
+        _q("UPDATE relation_case SET question_end_reason = 'SKIPPED', question_end_detail = 'SKIPPED' WHERE id = %s", [case_id])
         ensure_registered()
         pipeline.enqueue_step(case_id, pipeline.ANALYZE)
     return {"status": pipeline.case_status(case_id)}
@@ -209,7 +209,7 @@ def retry_case(user_id, case_id: int) -> dict:
         SM.transition(case_id, target)
         _q("UPDATE relation_case SET run_gen = run_gen + 1, fail_step = NULL, fail_code = NULL WHERE id = %s", [case_id])
         if target == "QUESTIONING":
-            _q("UPDATE relation_case SET question_end_reason = NULL WHERE id = %s", [case_id])
+            _q("UPDATE relation_case SET question_end_reason = NULL, question_end_detail = NULL WHERE id = %s", [case_id])
         ensure_registered()
         pipeline.enqueue_step(case_id, nxt, **extra)
     return {"status": pipeline.case_status(case_id)}

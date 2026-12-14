@@ -787,3 +787,13 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
+
+-- ========== U7 추가 (S2c 질문 종료 방식 정확 기록) ==========
+-- 이 구역은 마이그레이션 0005 가 따로 적용한다 (0004 는 U6 표식부터 이 표식 앞까지만 읽는다). 맨 끝에 둔다.
+--  * relation_case.question_end_detail: 질문 단계가 '정확히 어떻게' 끝났나 (question_end_reason 은 기존 4종 그대로 두고 이 칸이 더 잘게 나눈다).
+--    SERVER_EARLY_STOP 서버가 필수 주제 소진으로 모델 호출 없이 종료 · MODEL_DONE 모델이 done · FINAL_CHECK_DONE 마지막 확인에서 모델이 done ·
+--    FINAL_CHECK_NO_NEW 마지막 확인이 새 핵심 사실 없이(중복·선택 주제) 끝남 · NO_QUESTIONS 추출이 필수 주제 없음 ·
+--    LIMIT / SKIPPED / DUPLICATE_TOPIC 은 question_end_reason 과 같은 뜻. 서버만 기록하며 NULL = 옛 사연(구별 불가)
+ALTER TABLE relation_case
+  ADD COLUMN question_end_detail VARCHAR(20)
+    CHECK (question_end_detail IN ('SERVER_EARLY_STOP','MODEL_DONE','FINAL_CHECK_DONE','FINAL_CHECK_NO_NEW','NO_QUESTIONS','LIMIT','SKIPPED','DUPLICATE_TOPIC'));

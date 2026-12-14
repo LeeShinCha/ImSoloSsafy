@@ -42,6 +42,7 @@ class RelationCase(models.Model):
     tokens_used = models.IntegerField(default=0)
     run_gen = models.IntegerField(default=0)  # U5: 재시도마다 +1 (낡은 job 거르기)
     question_end_reason = models.CharField(max_length=20, null=True)  # DONE_BY_MODEL | LIMIT | SKIPPED | DUPLICATE_TOPIC
+    question_end_detail = models.CharField(max_length=20, null=True)  # U7: SERVER_EARLY_STOP | MODEL_DONE | FINAL_CHECK_DONE | FINAL_CHECK_NO_NEW | NO_QUESTIONS | LIMIT | SKIPPED | DUPLICATE_TOPIC
     fail_step = models.CharField(max_length=12, null=True)
     fail_code = models.CharField(max_length=40, null=True)
     coaching_state = models.CharField(max_length=15, null=True)  # PENDING | READY | NONE_APPROVED | FAILED

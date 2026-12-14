@@ -25,6 +25,9 @@ job payload: {"case_id", "step", "gen"(재시도 세대), "seq"(QUESTION: 이 �
   (검사가 끝나면 상태에 맞는 다음 단계를 resume() 이 다시 넣는다). 점수 단계는 DB 트리거도 막는다 (0004).
   '확인됨' = input_ver > 0 and safety_ver = input_ver (0 = 0 은 확인 아님). 끝난(COMPLETED·DEFERRED) 사연도 SAFETY 로 재검사할 수 있다 (상태 불변, 위험이면 리다이렉트).
   검사 자체가 실패(거절·타임아웃 3회·전송 차단·예산 초과)하면 사연은 FAILED(fail_step=SAFETY). 재시도 API 로만 다시 돈다. 검사 없이 점수를 내는 길은 없다.
+  규칙 2단계 (S3): 접수·답변 때 규칙 A(명백한 고위험)는 바로 SAFETY_REDIRECT 이고 모델을 부르지 않는다. 규칙 B(문맥 의존)는 막지 않고,
+  SAFETY 단계가 그 종류를 rule_hints 로 모델에 알려 확인시킨다. B 힌트가 있는데 모델이 실패(거절·시간 초과 재시도 소진 등)하거나 확신이 낮으면
+  힌트 종류를 위험(case_safety_flag, detected_by=RULE)으로 본다 — FAILED 로 가지 않고 안전 안내로 간다 (fail-safe). 힌트가 없으면 위의 FAILED 규칙 그대로.
 
 실패 처리 (handlers.case_job 으로 밖에 나가는 예외는 코드만 담긴다)
   - LLM_REFUSED · 예산 초과 · 전송 차단(PII_REMAINING 등) · 스키마 오류(경계가 이미 2회 재시도함) → 바로 FAILED. 재시도 불가.
@@ -42,7 +45,7 @@ from django.db import connection, transaction
 
 from cases import verdict_rules
 from cases.llm import gateway as g
-from cases.llm import ledger
+from cases.llm import inputs, ledger
 from cases.llm.prompts import PROMPT_VERSION
 from cases.llm.schemas import RUBRIC_VERSION
 from cases.llm.send_boundary import call_llm, can_send
@@ -245,25 +248,53 @@ def resume(case_id: int) -> None:
         _next_analysis(case_id)
 
 
+def resolve_safety(risks: list[str], hints: list[str], failed: bool, low_confidence: bool) -> list[str]:
+    """모델 검사 결과 + 규칙 B 힌트 → 최종 위험 종류.
+    모델이 위험을 말하면 그대로. 위험이 없는데 B 힌트가 있고 모델이 실패·거절·시간 초과했거나 확신이 낮으면 힌트를 위험으로 본다
+    (모델 장애·애매함이 규칙 적중을 조용히 풀어 주지 않는다). 힌트가 없으면 위험 없음 (실패는 호출자가 FAILED 로 처리)."""
+    if risks:
+        return list(dict.fromkeys(risks))
+    if hints and (failed or low_confidence):
+        return list(hints)
+    return []
+
+
 def step_safety(case_id: int, payload: dict) -> None:
     ver = payload["ver"]
-    res = call_llm(g.SAFETY_CHECK, case_id, SAFETY)  # 호출이 먼저, 쓰기는 호출 뒤 (원장 교착 규칙)
-    risks = list(res.data.risks)
-    if not risks and res.data.confidence < LOW_CONFIDENCE:
-        # 위험은 없다는데 확신이 낮다: 한 번만 다시 묻는다. 그래도 위험이 없으면 안전으로 본다 (임계값은 U7 위험 평가 세트로 정한다)
-        log.warning("case safety low confidence case=%s code=SAFETY_LOW_CONFIDENCE", case_id)
-        res2 = call_llm(g.SAFETY_CHECK, case_id, SAFETY)
-        risks = list(res2.data.risks)
-        if not risks and res2.data.confidence < LOW_CONFIDENCE:
-            log.warning("case safety still low confidence case=%s code=SAFETY_LOW_CONFIDENCE", case_id)
-    risks = list(dict.fromkeys(risks))
+    hints = inputs.safety_rule_hints(case_id)  # 규칙 B 단계: 모델이 확인해야 하는 종류 (입력에도 함께 간다)
+    risks: list[str] = []
+    failed = low = False
+    try:
+        res = call_llm(g.SAFETY_CHECK, case_id, SAFETY)  # 호출이 먼저, 쓰기는 호출 뒤 (원장 교착 규칙)
+        risks = list(res.data.risks)
+        if not risks and res.data.confidence < LOW_CONFIDENCE:
+            # 위험은 없다는데 확신이 낮다: 한 번만 다시 묻는다. 그래도 위험이 없으면 규칙 B 힌트가 없을 때만 안전으로 본다
+            # (힌트가 있으면 아래 resolve_safety 가 힌트를 위험으로 본다). 임계값은 U7 위험 평가 세트로 정한다
+            log.warning("case safety low confidence case=%s code=SAFETY_LOW_CONFIDENCE", case_id)
+            res2 = call_llm(g.SAFETY_CHECK, case_id, SAFETY)
+            risks = list(res2.data.risks)
+            if not risks and res2.data.confidence < LOW_CONFIDENCE:
+                low = True
+                log.warning("case safety still low confidence case=%s code=SAFETY_LOW_CONFIDENCE", case_id)
+    except g.LLMError as e:
+        tries = int(payload.get("try", 0)) + 1
+        will_retry = e.code not in _NO_RETRY and not isinstance(e, g.LLMBlocked) and tries < MAX_TRIES
+        if not hints or isinstance(e, g.LLMBlocked) or e.code in _QUIET or will_retry:
+            # 힌트 없음: 기존 규칙(재시도 → FAILED). 일시 오류는 job 재시도가 먼저.
+            # 정책상 전송 차단(LLMBlocked: 개인정보 잔존·고지·동의 등)은 '모델이 판단하지 못한 것'이 아니다: 위험 플래그를 만들지 않고
+            # 예전처럼 자기 코드로 FAILED(fail_step=SAFETY) 가 되어 분석을 막는다
+            raise
+        failed = True  # 힌트가 있는데 모델이 판단하지 못했다(거절·스키마 오류·재시도 소진): 규칙 적중을 풀어 주지 않고 위험으로 본다
+        log.warning("case safety model unavailable with rule hints case=%s code=%s", case_id, e.code)
+    risks = resolve_safety(risks, hints, failed, low)
     if not lock_current(case_id, SAFETY, payload):
         return
     if risks:  # 신뢰도로 거르지 않는다: 모델이 말한 위험은 모두 플래그. 트리거가 SAFETY_REDIRECT 로 돌리고 정리·알림한다
+        by = "RULE" if (failed or low) and risks == hints else "LLM"  # 모델이 아니라 규칙 힌트가 근거인 경우
         with db_errors():
             for kind in risks:
-                _q("INSERT INTO case_safety_flag (case_id, kind, detected_by) VALUES (%s, %s, 'LLM')", [case_id, kind])
-        log.warning("case safety flagged by model case=%s kinds=%s", case_id, ",".join(risks))
+                _q("INSERT INTO case_safety_flag (case_id, kind, detected_by) VALUES (%s, %s, %s)", [case_id, kind, by])
+        log.warning("case safety flagged by %s case=%s kinds=%s", by.lower(), case_id, ",".join(risks))
         return
     _q("UPDATE relation_case SET safety_ver = %s WHERE id = %s AND input_ver = %s", [ver, case_id, ver])
     resume(case_id)

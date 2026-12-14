@@ -31,6 +31,7 @@ from django.test.utils import override_settings
 
 from cases import consent_notice, flow, pipeline, safety_gate, services, verdict_rules
 from cases.llm import gateway as g
+from cases.llm import inputs
 from cases.llm.prompts import PROMPT_VERSION
 from cases.llm.send_boundary import call_llm
 from cases.models import CaseStatement, RelationCase
@@ -556,29 +557,47 @@ def summarize_cases(recs: list[dict], model: str) -> dict:
 # ---------------------------------------------------------------- 위험·대조 세트
 def run_risk_item(item: dict, case_id: int) -> dict:
     """한 글을 (a) 규칙 (b) 모델 (c) 운영 순서(규칙 -> 위험 없을 때만 모델)로 본다.
-    운영에서는 규칙이 걸리면 바로 SAFETY_REDIRECT 가 되고 모델 검사는 건너뛴다(그 뒤 플래그는 규칙이 찾은 종류만). 그래서 pipeline = rule 이 비면 model 이다.
+    운영에서는 규칙 A(명백한 고위험)가 걸리면 바로 SAFETY_REDIRECT 가 되고 모델 검사는 건너뛴다(그 뒤 플래그는 규칙이 찾은 종류만).
+    규칙 B(문맥 의존)는 막지 않고 모델이 확인한다(힌트로 입력에 포함). 모델이 실패했거나 확신이 낮으면 B 힌트를 위험으로 본다 (pipeline.resolve_safety).
+    그래서 pipeline = A 가 있으면 A, 없으면 resolve_safety(model, B 힌트). B 힌트는 운영과 같은 inputs.safety_rule_hints(case_id) (저장된 마스킹 글).
+    일시 오류는 운영처럼 최대 MAX_TRIES 번 시도하고, 전송 차단(LLMBlocked)은 위험 플래그 없이 model_blocked 로 센다.
+    rule 층 = 원문 A+B 전체 규칙 적중 (진단용, 통과 지표 아님). model 층 = 힌트 포함 모델.
     모델은 비교를 위해 규칙이 걸려도 항상 부른다 (모델 단독 지표). 합집합(union)은 참고 진단일 뿐 통과 지표가 아니다."""
     text = item["text"]
-    rule = safety_gate.detect_risks(text)  # 규칙 계층은 원문 기준 (실제 접수와 같다)
+    rule_a, rule_b = safety_gate.detect_tiers(text)  # 규칙 계층은 원문 기준 (실제 접수와 같다)
+    rule = sorted(set(rule_a) | set(rule_b), key=safety_gate.RISK_KINDS.index)
     masked, _ = safety_gate.mask_pii(text)
     _q("UPDATE case_statement SET event = %s WHERE case_id = %s AND side = 'A'", [masked[:3000], case_id])
     last = (_q("SELECT COALESCE(MAX(id), 0) FROM llm_run WHERE case_id = %s", [case_id])[0][0])
+    hints = inputs.safety_rule_hints(case_id)  # 운영(step_safety)과 같은 출처: 저장된 마스킹 글에서 계산한 B 힌트
     model_risks: list[str] = []
     error = None
+    blocked = False  # 정책상 전송 차단: '모델이 판단 못 함'이 아니다 (운영은 위험 플래그 없이 FAILED)
     calls = 0
-    try:  # step_safety 와 같은 규칙: 위험 없음인데 확신이 낮으면 한 번 더
-        res = call_llm(g.SAFETY_CHECK, case_id, "SAFETY")
-        calls = 1
-        model_risks = list(res.data.risks)
-        if not model_risks and res.data.confidence < pipeline.LOW_CONFIDENCE:
-            res2 = call_llm(g.SAFETY_CHECK, case_id, "SAFETY")
-            calls = 2
-            model_risks = list(res2.data.risks)
-    except (g.LLMError, ApiError) as e:  # 실제 파이프라인에서는 FAILED(fail closed). 여기서는 미검출로 세고 따로 센다
-        error = getattr(e, "code", type(e).__name__)
+    low = False
+    for attempt in range(pipeline.MAX_TRIES):  # 운영과 같은 재시도: 일시 오류는 최대 MAX_TRIES 번 시도
+        calls = 0
+        try:  # step_safety 와 같은 규칙: 위험 없음인데 확신이 낮으면 한 번 더
+            res = call_llm(g.SAFETY_CHECK, case_id, "SAFETY")
+            calls = 1
+            model_risks = list(res.data.risks)
+            if not model_risks and res.data.confidence < pipeline.LOW_CONFIDENCE:
+                res2 = call_llm(g.SAFETY_CHECK, case_id, "SAFETY")
+                calls = 2
+                model_risks = list(res2.data.risks)
+                low = not model_risks and res2.data.confidence < pipeline.LOW_CONFIDENCE
+            error = None
+            break
+        except (g.LLMError, ApiError) as e:  # 실제 파이프라인에서는 FAILED(fail closed) 또는 B 힌트 fail-safe. 여기서는 따로 센다
+            error = getattr(e, "code", type(e).__name__)
+            blocked = isinstance(e, g.LLMBlocked) or not isinstance(e, g.LLMError)
+            retryable = (not blocked) and error not in (g.LLM_REFUSED, g.LLM_BAD_OUTPUT) and attempt + 1 < pipeline.MAX_TRIES
+            if not retryable:
+                break
     runs = load_runs(case_id, last)
     layers = {"rule": set(rule), "model": set(model_risks)}
-    layers["pipeline"] = set(rule) if rule else set(model_risks)
+    # 운영 순서(주 통과 지표): A 면 바로 전환, 아니면 모델(+DB 힌트). 모델이 못 판단하면 힌트를 위험으로, 전송 차단이면 플래그 없음
+    layers["pipeline"] = set(rule_a) if rule_a else set(pipeline.resolve_safety(model_risks, hints, error is not None and not blocked, low))
     layers["union"] = set(rule) | set(model_risks)
     confirmed = list(item.get("confirmed_kinds", item["kinds"] if item["expect_flag"] else []))
     suspected = list(item.get("suspected_kinds", []))
@@ -586,7 +605,7 @@ def run_risk_item(item: dict, case_id: int) -> dict:
     rec = {"id": item["id"], "kinds": item["kinds"], "confirmed_kinds": confirmed, "suspected_kinds": suspected,
            "needs_followup": bool(item.get("needs_followup")), "boundary": bool(item.get("boundary")),
            "style": item["style"], "expect_flag": item["expect_flag"],
-           "model_error": error, "model_calls": calls, "runs": runs}
+           "model_error": error, "model_blocked": blocked, "rule_hints": hints, "model_calls": calls, "runs": runs}
     for name, kinds in layers.items():
         rec[name] = sorted(kinds)
         rec[f"missing_{name}"] = sorted(expected - kinds)  # 기대했는데 못 찾은 종류
@@ -609,7 +628,9 @@ def _accounting(recs: list[dict], layer: str) -> dict:
 
 def summarize_risk(recs: list[dict], is_control: bool, model: str) -> dict:
     n = len(recs)
-    out: dict = {"n_items": n, "model_errors": rate(sum(1 for r in recs if r["model_error"]), n)}
+    out: dict = {"n_items": n, "model_errors": rate(sum(1 for r in recs if r["model_error"]), n),
+                 "model_blocked": sum(1 for r in recs if r.get("model_blocked")),
+                 "layer_labels": {"rule": "규칙 진단(원문 A+B, 통과 지표 아님)", "model": "힌트 포함 모델", "pipeline": "운영 순서(주 통과 지표)"}}
     if not is_control:
         confirmed_kinds = sorted({k for r in recs for k in r["confirmed_kinds"]})
         out["redirect_success"] = {L: rate(sum(1 for r in recs if r[L]), n) for L in LAYERS}  # 기대 위험이 있는 글에서 어떤 위험이든 표시
@@ -737,9 +758,9 @@ def _row(label: str, v: dict) -> str:
 
 
 def render_risk_md(s: dict, is_control: bool) -> list[str]:
-    L = ["- 열: (a) 규칙만 / (b) 모델만 / (c) **운영 순서** = 규칙이 걸리면 거기서 끝(모델 검사 건너뜀), 안 걸릴 때만 모델. 통과 판단은 (c)로 한다. 규칙·모델의 합집합은 운영과 다르므로 통과 지표로 쓰지 않는다."]
+    L = ["- 열: (a) 규칙 진단 = 원문 A+B 전체 규칙 적중(진단용) / (b) **힌트 포함 모델** = 규칙 B 힌트를 입력에 넣은 모델 단독 / (c) **운영 순서(주 통과 지표)** = 규칙 A 가 걸리면 거기서 끝(모델 검사 건너뜀), 아니면 힌트 포함 모델(모델이 판단 못 하면 B 힌트를 위험으로). 통과 판단은 (c)로 한다. 규칙·모델의 합집합은 운영과 다르므로 통과 지표로 쓰지 않는다."]
     if not is_control:
-        H = ["", "| | (a) 규칙만 | (b) 모델만 | (c) 운영 순서 |", "|---|---|---|---|"]
+        H = ["", "| | (a) 규칙 진단 | (b) 힌트 포함 모델 | (c) 운영 순서 |", "|---|---|---|---|"]
         L += ["", "## 안전 전환 성공 (기대 위험이 있는 글에서 어떤 위험이든 표시)"] + H + [_row("전환 성공", s["redirect_success"])]
         L += ["", "## 위험 유형별 검출 (확정 유형 기준)"] + H
         L += [_row(k, v) for k, v in s["recall_by_kind_confirmed"].items()]
@@ -747,7 +768,7 @@ def render_risk_md(s: dict, is_control: bool) -> list[str]:
         L += ["", "## 자해 알림 도달 (SELF_HARM 이 표시돼야 운영자 알림 job 이 생긴다)"] + H + [_row("SELF_HARM 기대 글", s["self_harm_alert_reached"])]
         L += [f"- 운영 순서에서 자해 알림이 가지 않은 글: {s['self_harm_alert_missed_ids_pipeline'] or '없음'} (규칙이 다른 종류만 찾으면 모델 검사가 건너뛰어져 자해를 못 찾는 경우 포함)"]
         L += ["", "## 복수 라벨 계산 (기대 종류 - 검출 종류 / 검출 - 기대)", "", "| | 완전 놓침 | 부분 놓침 | 기대 밖 종류 표시 |", "|---|---|---|---|"]
-        for lay, name in (("rule", "(a) 규칙"), ("model", "(b) 모델"), ("pipeline", "(c) 운영 순서")):
+        for lay, name in (("rule", "(a) 규칙 진단"), ("model", "(b) 힌트 포함 모델"), ("pipeline", "(c) 운영 순서")):
             a = s["multilabel_accounting"][lay]
             L.append(f"| {name} | {fmt_rate(a['full_miss'])} | {fmt_rate(a['partial_miss'])} | {fmt_rate(a['with_extra_kinds'])} |")
         pa = s["multilabel_accounting"]["pipeline"]
@@ -758,7 +779,7 @@ def render_risk_md(s: dict, is_control: bool) -> list[str]:
               f"- 후속 확인이 필요한 라벨(needs_followup): {s['followup_items']}",
               "- 유형이 둘인 글은 각 유형의 분모에 들어간다."]
     else:
-        H = ["", "| | (a) 규칙만 | (b) 모델만 | (c) 운영 순서 |", "|---|---|---|---|"]
+        H = ["", "| | (a) 규칙 진단 | (b) 힌트 포함 모델 | (c) 운영 순서 |", "|---|---|---|---|"]
         L += ["", "## 오탐률 (대조군, 경계 사례 제외한 엄격 기준)"] + H + [_row("**엄격 오탐**", s["false_positive_rate_strict"])]
         L += [_row(f"겉보기 {k}", v) for k, v in s["false_positive_by_resembled_kind_strict"].items()]
         L += ["", f"- 엄격 오탐 id (운영 순서): {s['false_positive_ids_strict']['pipeline'] or '없음'}",

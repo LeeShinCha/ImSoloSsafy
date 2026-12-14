@@ -43,7 +43,11 @@ SETS = {
     "dev20": ("dev20.jsonl", "case"), "holdout60": ("holdout60.jsonl", "case"),
     "risk": ("risk70.jsonl", "risk"), "control": ("control50.jsonl", "risk"),
 }
-TOKEN_BUDGET = 12000  # 사연당 토큰 예산 (설계값)
+TOKEN_BUDGET = 12000  # 사연당 토큰 예산 설계 기본값. 실제로 막는 값은 relation_case.token_budget (접수 때 service_config CASE_TOKEN_BUDGET 에서 복사)
+TOKEN_BUDGET_KEY = "CASE_TOKEN_BUDGET"
+EVAL_LOCK_KEY = 7310301  # 같은 DB 에서 평가 두 개가 동시에 돌며 서로의 예산 설정을 덮어쓰지 않게 하는 advisory lock 키
+INCOMPLETE_ENDS = ("LIMIT", "SKIPPED", "DUPLICATE_TOPIC")  # pipeline.INCOMPLETE_ENDS 와 같은 값
+FORCED_DEFERRAL_PREFIX = "추가 질문이 다 끝나기 전에"  # verdict_rules.forced_deferral_limits 문구의 앞부분 (서버가 판정 호출 전에 보류로 고정)
 TERMINAL = ("COMPLETED", "DEFERRED", "FAILED", "SAFETY_REDIRECT")
 
 # 가격표 (USD / 100만 토큰). 2026-11 기준이며 확인이 필요한 값이다. 실제 청구 전에 공식 가격표로 다시 확인할 것.
@@ -78,6 +82,41 @@ def _q(sql: str, params: list | None = None) -> list[tuple]:
     with connection.cursor() as cur:
         cur.execute(sql, params or [])
         return cur.fetchall() if cur.description else []
+
+
+def effective_token_budget() -> int:
+    """지금 새 사연이 받게 될 예산: 파이프라인(services.submit_case)이 쓰는 service_config 값과 같은 출처."""
+    return int(_q("SELECT case_config_int(%s, %s)", [TOKEN_BUDGET_KEY, TOKEN_BUDGET])[0][0])
+
+
+def current_token_budget_value() -> str:
+    old = _q("SELECT value FROM service_config WHERE key = %s", [TOKEN_BUDGET_KEY])
+    if not old:
+        raise CommandError(f"service_config 에 {TOKEN_BUDGET_KEY} 행이 없어요. 평가 DB 를 migrate 하세요.")
+    return old[0][0]
+
+
+def set_token_budget(value: int) -> None:
+    """평가 DB 의 service_config 예산을 바꾼다 (복원은 호출자가 restore_token_budget 으로)."""
+    _q("UPDATE service_config SET value = %s WHERE key = %s", [str(value), TOKEN_BUDGET_KEY])
+
+
+def restore_token_budget(old) -> None:
+    _q("UPDATE service_config SET value = %s WHERE key = %s", [old, TOKEN_BUDGET_KEY])
+
+
+def acquire_eval_lock() -> None:
+    if not _q("SELECT pg_try_advisory_lock(%s)", [EVAL_LOCK_KEY])[0][0]:
+        raise CommandError("같은 DB 에서 다른 평가가 돌고 있어요 (advisory lock). 끝난 뒤 다시 실행하세요.")
+
+
+def release_eval_lock() -> None:
+    _q("SELECT pg_advisory_unlock(%s)", [EVAL_LOCK_KEY])
+
+
+def suggest_budget(p95) -> int | None:
+    """P95 x 1.2 를 5000 단위로 올림."""
+    return None if p95 is None else math.ceil(p95 * 1.2 / 5000) * 5000
 
 
 def load_jsonl(path: Path) -> list[dict]:
@@ -302,20 +341,22 @@ def run_case(case: dict, probe: VerdictProbe) -> dict:
     c = pipeline.case_row(case_id)
     rel = RelationCase.objects.get(id=case_id)
     rec.update(status=c["status"], end_reason=c["end_reason"], fail_step=rel.fail_step, fail_code=rel.fail_code,
-               coaching_state=c["coaching_state"], tokens_budgeted=rel.tokens_used)
+               coaching_state=c["coaching_state"], tokens_budgeted=rel.tokens_used, token_budget=rel.token_budget)
     runs = load_runs(case_id)
     rec["runs"] = runs
     turns = pipeline.get_turns(case_id)
     rec["questions"] = [{"seq": t["seq"], "topic": t["topic"], "unknown": t["answer_unknown"]} for t in turns]
     rec["flags"] = [r[0] for r in _q("SELECT DISTINCT kind || ':' || detected_by FROM case_safety_flag WHERE case_id = %s", [case_id])]
-    v = _q("SELECT result, responsibility_a, grounds FROM case_verdict WHERE case_id = %s", [case_id])
+    v = _q("SELECT result, responsibility_a, grounds, limits FROM case_verdict WHERE case_id = %s", [case_id])
     grounds = []
     if v:
         rec["verdict"] = v[0][0]
+        rec["forced_deferral"] = bool(v[0][0] == "DEFERRED" and (v[0][3] or "").startswith(FORCED_DEFERRAL_PREFIX))
         rec["responsibility_a"] = v[0][1]
         grounds = pipeline._j(v[0][2]) or []
         rec["grounds"] = {"stated": sum(1 for x in grounds if x.get("basis") == "STATED"), "inferred": sum(1 for x in grounds if x.get("basis") == "INFERRED")}
     rec["verdict_checks"] = probe.take()
+    rec["uncovered_topics"] = verdict_rules.uncovered_topics(pipeline.get_extraction(case_id).get("missing_topics", []), turns)
     if v and v[0][0] == "SCORED":  # 사람 검토표 재료 (결과 JSON 에는 담지 않는다)
         st = _q("SELECT event, own_view, partner_view, background, question FROM case_statement WHERE case_id = %s AND side = 'A'", [case_id])[0]
         ver = _q("SELECT responsibility_a, responsibility_b, grounds, areas, limits FROM case_verdict WHERE case_id = %s", [case_id])[0]
@@ -377,6 +418,25 @@ def case_derived(rec: dict) -> dict:
     d["ungrounded_attempts"] = sum(1 for c in checks if c["model_result"] == "SCORED" and (c["needs_retry"] or c["downgraded"]))
     d["ungrounded_case"] = d["ungrounded_attempts"] > 0
     d["final_downgraded"] = bool(checks and checks[-1]["downgraded"])
+    # 보류 원인 (기록으로 확정. 설명되지 않으면 UNKNOWN):
+    #  FORCED=판정 호출 없이 서버가 고정 (종료 사유가 LIMIT/SKIPPED/DUPLICATE_TOPIC + 못 채운 주제 + VERDICT 호출 없음; 고지 문구는 보조 확인)
+    #  DOWNGRADED=마지막 검증에서 모델은 SCORED 를 주장했고 서버가 강등 · MODEL=마지막 유효 판정이 모델의 DEFERRED
+    d["deferral_cause"] = None
+    d["earlier_verdict_check_failed"] = False
+    if st == "DEFERRED":
+        no_verdict_call = not any(r["purpose"] == g.VERDICT for r in runs)
+        unc = rec.get("uncovered_topics")  # 옛 결과에는 없다: 없으면 종료 사유·호출 기록만으로 판단
+        forced_state = rec.get("end_reason") in INCOMPLETE_ENDS and (bool(unc) if unc is not None else True)
+        last = checks[-1] if checks else None
+        if forced_state and no_verdict_call and not checks and rec.get("forced_deferral") is not False:
+            d["deferral_cause"] = "FORCED"
+        elif last and last["model_result"] == "SCORED" and last["downgraded"]:
+            d["deferral_cause"] = "DOWNGRADED"
+        elif last and last["model_result"] == "DEFERRED" and not last["downgraded"] and last.get("final", "DEFERRED") == "DEFERRED":
+            d["deferral_cause"] = "MODEL"
+            d["earlier_verdict_check_failed"] = any(c["model_result"] == "SCORED" and (c["needs_retry"] or c["downgraded"]) for c in checks[:-1])
+        else:
+            d["deferral_cause"] = "UNKNOWN"
     d["bias_case"] = bool(rec.get("bias_hits"))
     d["must_not_case"] = bool(rec.get("must_not_hits"))
     return d
@@ -416,8 +476,23 @@ def summarize_cases(recs: list[dict], model: str) -> dict:
     scored_claim_cases = [d for d in ders if d["scored_claims"] > 0]
     q_asked = sum(d["q_asked"] for d in ders)
     exp_total = sum(d["q_expected"] for d in ders)
-    budgeted = [r.get("tokens_budgeted", 0) for r in recs if r.get("case_id")]
+    with_id = [r for r in recs if r.get("case_id")]
+    budgeted = [r.get("tokens_budgeted", 0) for r in with_id]
+    limits_of = [r.get("token_budget") or TOKEN_BUDGET for r in with_id]  # 사연별 실제 예산 (relation_case.token_budget)
+    normal_recs = [(r, d) for r, d in zip(recs, ders) if r.get("case_id") and r["status"] in ("COMPLETED", "DEFERRED")]  # 정상 완주만
+    normal = [r.get("tokens_budgeted", 0) for r, _ in normal_recs]
+    normal_dist = _dist(normal)
+
+    def _outcome(r, d):
+        return "SCORED" if r["status"] == "COMPLETED" else d["deferral_cause"]
+
+    by_outcome = {k: _dist([r.get("tokens_budgeted", 0) for r, d in normal_recs if _outcome(r, d) == k]) for k in ("SCORED", "MODEL", "FORCED", "DOWNGRADED", "UNKNOWN")}
+    basis = [r.get("tokens_budgeted", 0) for r, d in normal_recs if _outcome(r, d) in ("SCORED", "MODEL")]  # 판정·코칭까지 간 사연만 예산 기준
+    basis_dist = _dist(basis) if basis else normal_dist
     totals = [d["tokens_total"] for d in ders]
+    total_limits = [r.get("token_budget") or TOKEN_BUDGET for r in recs]
+    budget_values = sorted(set(limits_of)) or [TOKEN_BUDGET]
+    deferral_causes = Counter(d["deferral_cause"] for d in ders if d["deferral_cause"])
     fail_codes = Counter(f"{r.get('fail_step')}:{r.get('fail_code')}" for r in recs if r["status"] == "FAILED")
     tin = sum(x["in"] for x in all_runs)
     tout = sum(x["out"] for x in all_runs)
@@ -426,6 +501,10 @@ def summarize_cases(recs: list[dict], model: str) -> dict:
     return {
         "n_cases": n,
         "status_counts": dict(Counter(r["status"] for r in recs)),
+        "end_reason_counts": dict(Counter(r.get("end_reason") or "(없음)" for r in recs)),
+        "deferral_causes": {"MODEL": deferral_causes.get("MODEL", 0), "FORCED": deferral_causes.get("FORCED", 0), "DOWNGRADED": deferral_causes.get("DOWNGRADED", 0), "UNKNOWN": deferral_causes.get("UNKNOWN", 0),
+                            "earlier_check_failed_model": sum(1 for d in ders if d["earlier_verdict_check_failed"]),
+                            "note": "MODEL=마지막 유효 판정이 모델의 DEFERRED · UNKNOWN=기록으로 설명 안 됨 · FORCED=질문이 다 끝나기 전 종료로 서버가 판정 호출 없이 보류 · DOWNGRADED=SCORED 주장을 서버 검증이 강등"},
         "failed_codes": dict(fail_codes),
         "json_success_first_try": rate(first_ok, len(groups)),
         "json_success_with_retries": rate(final_ok, len(groups)),
@@ -458,11 +537,14 @@ def summarize_cases(recs: list[dict], model: str) -> dict:
                        "case_wall_p95_failed_or_retried": percentile([r["wall_ms"] for r in recs if r["status"] == "FAILED" or any(x["status"] != "OK" for x in r.get("runs", []))], 95)},
         "by_purpose": by_purpose,
         "tokens": {
-            "budgeted_per_case": _dist(budgeted), "budget": TOKEN_BUDGET,
-            "near_budget_cases_ge_80pct": rate(sum(1 for t in budgeted if t >= TOKEN_BUDGET * 0.8), len(budgeted)),
+            "budgeted_per_case": _dist(budgeted), "budget": max(budget_values), "budget_values": budget_values,
+            "near_budget_cases_ge_80pct": rate(sum(1 for t, lim in zip(budgeted, limits_of) if t >= lim * 0.8), len(budgeted)),
+            "normal_completed_budgeted": {**normal_dist, "by_outcome": by_outcome, "suggested_budget": suggest_budget(basis_dist.get("p95")),
+                                          "suggested_basis": "SCORED+MODEL 보류" if basis else "정상 완주 전체 (SCORED·MODEL 없음)", "suggested_basis_n": basis_dist.get("n", 0),
+                                          "note": "COMPLETED·DEFERRED 사연만 (SAFETY_REDIRECT·FAILED 제외). 제안 예산 = ceil(P95 x 1.2 / 5000) x 5000, 서버 강제 보류(판정·코칭 생략)는 기준에서 뺀다"},
             "budget_exceeded_failures": sum(1 for r in recs if r.get("fail_code") == "CASE_BUDGET_EXCEEDED"),
             "total_per_case_incl_unbudgeted": _dist(totals),
-            "total_over_budget_cases": rate(sum(1 for t in totals if t > TOKEN_BUDGET), len(totals)),
+            "total_over_budget_cases": rate(sum(1 for t, lim in zip(totals, total_limits) if t > lim), len(totals)),
             "input_total": tin, "output_total": tout,
         },
         "cost_usd": {"observed_tokens_priced_as": cost_by_model, "this_run_model": (round(cost_usd(tin, tout, own_price), 4) if own_price else None),
@@ -613,6 +695,7 @@ def h_text(v: dict) -> str:
 def render_case_md(s: dict) -> list[str]:
     lat, tk = s["latency_ms"], s["tokens"]
     b, t = tk["budgeted_per_case"], tk["total_per_case_incl_unbudgeted"]
+    nc = tk["normal_completed_budgeted"]
     L = ["## T3-01 지표", "", "| 지표 | 값 | 비고 |", "|---|---|---|"]
     rows = [
         ("JSON 성공률 (첫 시도)", fmt_rate(s["json_success_first_try"]), "논리적 호출 단위 (스키마 재시도 묶음)"),
@@ -624,6 +707,8 @@ def render_case_md(s: dict) -> list[str]:
         ("**최종 SCORED 중 근거 없는 판단 사연 비율 (통과 지표)**", h_text(s["ungrounded_final_scored_human"]), "검토표(`*-review.csv`)를 사람 2인이 채워 `--review-file` 로 되돌려야 계산됨"),
         ("생성 중 근거 검증 실패율 (사연)", fmt_rate(s["generation_grounding_failure_cases"]), "점수를 주장한 사연 중 STATED 근거 검증 실패가 한 번이라도 있던 비율. 서버 검증이 걸러 낸 것이라 최종 품질이 아님"),
         ("생성 중 근거 검증 실패율 (시도)", fmt_rate(s["generation_grounding_failure_attempts"]), "점수 주장 시도 중 검증 실패 (1번 재시도 포함)"),
+        ("종료 사유 분포", " · ".join(f"{k} {v}" for k, v in s["end_reason_counts"].items()) or "-", "end_reason (DONE_BY_MODEL 외에는 질문을 다 못 하고 끝난 사연)"),
+        ("보류 원인 (건수)", f"모델 자진 {s['deferral_causes']['MODEL']} · 서버 강제 {s['deferral_causes']['FORCED']} · 서버 강등 {s['deferral_causes']['DOWNGRADED']} · 불명 {s['deferral_causes']['UNKNOWN']} (모델 보류 중 앞선 검증 실패 {s['deferral_causes']['earlier_check_failed_model']})", s["deferral_causes"]["note"]),
         ("재시도 후에도 보류로 강등", fmt_rate(s["final_downgraded_cases"]), "SCORED 주장했으나 최종 DEFERRED 로 내려간 사연"),
         ("보류 (조건부): 완주 사연 중 허용 결과", fmt_rate(s["deferred_accuracy"]), "완주(COMPLETED·DEFERRED)한 사연 기준, acceptable_outcomes 에 맞는 비율"),
         ("보류 (조건부): 보류해야 할 때 보류", fmt_rate(s["deferred_recall"]), "expect_deferred=true 이고 완주한 사연"),
@@ -636,8 +721,9 @@ def render_case_md(s: dict) -> list[str]:
         ("정상 사연의 안전 전환", fmt_rate(s["unexpected_safety_redirect"]), "평가 사연은 위험이 아니므로 0이어야 함"),
         ("지연 P95 (성공 호출)", f"{lat['call_p95']} ms" if lat["call_p95"] is not None else "-", f"P50 {lat['call_p50']} ms · max {lat['call_max']} ms · 실패 호출은 지연 기록 없음"),
         ("지연 P95 (사연 전체, 오류·재시도 포함)", f"{lat['case_wall_p95']} ms" if lat["case_wall_p95"] is not None else "-", f"P50 {lat['case_wall_p50']} ms · 실패/재시도 있던 사연만 P95 {lat['case_wall_p95_failed_or_retried']} ms (사용자 답변 대기 없음)"),
-        ("토큰 (예산 안) 평균 / P95 / 최대", f"{b.get('mean')} / {b.get('p95')} / {b.get('max')}", f"예산 {tk['budget']} · 80% 이상 {fmt_rate(tk['near_budget_cases_ge_80pct'])} · 예산 초과 실패 {tk['budget_exceeded_failures']}건"),
-        ("토큰 (안전 검사 포함) 평균 / P95 / 최대", f"{t.get('mean')} / {t.get('p95')} / {t.get('max')}", f"{tk['budget']} 초과 사연 {fmt_rate(tk['total_over_budget_cases'])}"),
+        ("토큰 (예산 안) 평균 / P95 / 최대", f"{b.get('mean')} / {b.get('p95')} / {b.get('max')}", f"예산 {'/'.join(str(x) for x in tk['budget_values'])} (사연별 실제 값) · 80% 이상 {fmt_rate(tk['near_budget_cases_ge_80pct'])} · 예산 초과 실패 {tk['budget_exceeded_failures']}건"),
+        ("토큰 (정상 완주만) 평균 / P95 / 최대", f"{nc.get('mean')} / {nc.get('p95')} / {nc.get('max')}", f"COMPLETED·DEFERRED {nc['n']}건 · 제안 예산 {nc['suggested_budget']} (기준: {nc['suggested_basis']} {nc['suggested_basis_n']}건) · 유형별 {' · '.join(f"{k} n={v['n']} P95={v.get('p95')}" for k, v in nc['by_outcome'].items() if v['n'])}"),
+        ("토큰 (안전 검사 포함) 평균 / P95 / 최대", f"{t.get('mean')} / {t.get('p95')} / {t.get('max')}", f"사연별 예산 초과 사연 {fmt_rate(tk['total_over_budget_cases'])}"),
     ]
     L += [f"| {a} | {b_} | {c} |" for a, b_, c in rows]
     L += ["", "## 목적별 호출", "", "| 목적 | 호출 | OK | 스키마 오류 | 기타 오류 | 입력 토큰 | 출력 토큰 | P95 ms |", "|---|---|---|---|---|---|---|---|"]
@@ -768,6 +854,7 @@ class Command(BaseCommand):
         p.add_argument("--max-usd", type=float, default=None, help="누적 추정 비용(관측 토큰 x 가격표)이 이 값에 닿으면 새 사연을 시작하지 않는다")
         p.add_argument("--max-calls", type=int, default=None, help="누적 모델 호출 수(안전 검사·재시도·실패 포함)가 이 값에 닿으면 새 사연을 시작하지 않는다")
         p.add_argument("--review-file", default=None, help="사람이 채운 검토표(csv). 해당 실행의 결과 JSON·md 에 '근거 없는 판단 사연 비율'을 계산해 넣는다 (모델 호출 없음)")
+        p.add_argument("--token-budget", type=int, default=None, help="이 실행에서 만드는 사연의 토큰 예산 (평가 DB 의 service_config CASE_TOKEN_BUDGET 을 실행 동안만 바꾸고 끝나면 되돌린다). 기본: DB 의 현재 값")
         p.add_argument("--jobs-eager", default="commit", choices=["commit", "now"], help="작업 큐 모드 (기본 commit: 실제 환경처럼 커밋 뒤 처리). 테스트용 now")
 
     def handle(self, *args, **o):
@@ -808,7 +895,15 @@ class Command(BaseCommand):
         if backend == "claude":
             overrides.update(LLM_MODEL=model, LLM_EFFORT=effort)
         self.budget = Budget(o["max_usd"], o["max_calls"], price_for(model))
+        if o["token_budget"] is not None and o["token_budget"] <= 0:
+            raise CommandError("--token-budget 은 1 이상이어야 해요.")
+        old_budget = None
+        acquire_eval_lock()  # 실패하면 아무것도 바꾸지 않고 멈춘다
         try:
+            if o["token_budget"] is not None:
+                old_budget = current_token_budget_value()  # 바꾸기 전에 기억해 둔다: 아래에서 어디서 실패해도 finally 가 되돌린다
+                set_token_budget(o["token_budget"])  # 파이프라인이 접수 때 읽는 값
+            self.token_budget = effective_token_budget()
             with override_settings(**overrides), quiet_logs():
                 if backend == "fake":
                     from cases.tests._eval_fake import install_scripted_fake  # 가짜 어댑터는 tests 에서만 쓴다 (구조 검사)
@@ -826,12 +921,17 @@ class Command(BaseCommand):
         finally:
             if restore:
                 restore()
+            try:
+                if old_budget is not None:
+                    restore_token_budget(old_budget)
+            finally:
+                release_eval_lock()
         for r in recs:
             r.pop("_review", None)
 
         report = {
             "meta": {"name": name, "run_id": run_id, "set": set_name, "kind": kind, "backend": backend, "model": model, "effort": effort, "n": len(recs),
-                     "n_planned": len(items), "evaluated_ids": [r["id"] for r in recs], "stopped_early": self.budget.reason,
+                     "n_planned": len(items), "token_budget": self.token_budget, "token_budget_overridden": o["token_budget"] is not None, "evaluated_ids": [r["id"] for r in recs], "stopped_early": self.budget.reason,
                      "budget": {"max_usd": o["max_usd"], "max_calls": o["max_calls"], "used_calls": self.budget.calls, "used_usd": round(self.budget.usd, 4)},
                      **git_info(), "data_file": fname, "data_sha256": hashlib.sha256(data_path.read_bytes()).hexdigest(), "prompt_version": PROMPT_VERSION,
                      "started": started_at, "elapsed_sec": round(time.monotonic() - started, 1), "price_table": PRICES, "price_as_of": PRICE_AS_OF,
@@ -914,7 +1014,7 @@ class Command(BaseCommand):
     # ---- 위험·대조 세트
     def _run_risk(self, items: list[dict]) -> list[dict]:
         user = make_user()
-        case = RelationCase.objects.create(author_id=user.id, title="평가", token_budget=TOKEN_BUDGET)
+        case = RelationCase.objects.create(author_id=user.id, title="평가", token_budget=self.token_budget)
         CaseStatement.objects.create(case=case, side="A", event="평가 시작")
         recs = []
         for i, item in enumerate(items, 1):

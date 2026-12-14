@@ -145,6 +145,8 @@ def test_no_missing_topics_goes_straight_to_analysis(user, api, fg):
 
 
 def test_question_cap_seven(user, api, fg):
+    # 질문 7개 상한만 본다. VERDICT max_tokens 6000(v4-s1b) 예약이 기본 예산 12000 을 넘기므로 예산은 넉넉히 둔다 (기본값은 팀 결정 대기)
+    q("UPDATE service_config SET value='100000' WHERE key='CASE_TOKEN_BUDGET'")
     fg.push(g.INTAKE_EXTRACT, intake(ALL_TOPICS))
     for t in ALL_TOPICS:
         fg.push(g.QUESTION, question(t))

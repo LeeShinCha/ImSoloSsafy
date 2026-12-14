@@ -38,10 +38,58 @@ def sources(statement: dict, turns: list[dict]) -> dict[str, str]:
     return out
 
 
+def closed_topics(turns: list[dict]) -> set[str]:
+    """다시 묻지 않을 주제: 이미 물었고 구체적 답을 받았거나 '모름'·건너뛰기로 닫힌 것.
+    건너뛰기(flow.skip_questions)는 대기 중 질문을 answer_unknown=TRUE 로 닫으므로 저장된 모양이 '모름' 과 같다 (answer 가 비어 있음).
+    둘 다 '다시 묻지 않음 + 확보 못 함' 으로 똑같이 다루므로 구별할 필요가 없다."""
+    return {t["topic"] for t in turns if norm(t.get("answer")) or t.get("answer_unknown")}
+
+
+def secured_topics(turns: list[dict]) -> set[str]:
+    """실제로 확보된 주제: 그 주제 질문에 구체적인 답(비어 있지 않고 '모름'·건너뛰기 아님)을 받은 것만. 다른 주제의 답은 해당하지 않는다."""
+    return {t["topic"] for t in turns if norm(t.get("answer")) and not t.get("answer_unknown")}
+
+
+# 진술·다른 답에 이미 말한 사실이 있어 '다시 묻지 않을' 주제 (결정적 키워드). 질문을 아끼는 용도일 뿐 판정 보류를 풀지 못한다.
+# ACTUAL_BEHAVIOR·FACT_VS_INTERPRETATION·PARTNER_EXPLANATION·CONTEXT 는 글자 수·키워드로 알 수 없어 대상이 아니고, RISK 는 안전 문제라 절대 덮지 않는다.
+_PRIOR_RE = re.compile(r"(미리|사전에)\s*(말|이야기|얘기|약속|정)|약속\s*(했|하기로|한 |을 했)|합의|하기로\s*(했|하)|정해\s*(두|놓|져)")
+_REPEAT_RE = re.compile(r"매번|자주|여러\s*번|몇\s*번|반복|이번이\s*처음|처음\s*있는\s*일|처음이")
+
+
+def stated_topics(statement: dict, turns: list[dict]) -> set[str]:
+    texts = [norm(statement.get(f)) for f in FACT_FIELDS]
+    texts += [norm(t.get("answer")) for t in turns if not t.get("answer_unknown")]
+    texts = [x for x in texts if x]
+    out = set()
+    for topic, rx in (("PRIOR_AGREEMENT", _PRIOR_RE), ("REPETITION", _REPEAT_RE)):
+        if any(rx.search(x) for x in texts):
+            out.add(topic)
+    return out
+
+
+def unresolved_required(missing_topics: list[str], turns: list[dict], statement: dict | None = None) -> list[str]:
+    """더 물을 필수 주제 (추출 순서 = 중요한 순): 아직 안 물었고, 진술에 이미 말한 사실이 보이지도 않는 것. 질문 입력·조기 종료가 쓴다. 판정 보류 근거가 아니다."""
+    skip = closed_topics(turns) | (stated_topics(statement, turns) if statement is not None else set())
+    return [t for t in dict.fromkeys(missing_topics) if t not in skip]
+
+
+def final_check_due(missing_topics: list[str], turns: list[dict], statement: dict, max_questions: int) -> bool:
+    """필수 주제를 모두 끝냈을 때, 모델이 마지막 답을 한 번도 못 봤으면 QUESTION 을 딱 한 번 더 부른다 (새로 드러난 핵심 사실 확인).
+    결정적 조건: 필수 남음 없음 · 질문 여유 있음 · 마지막 답이 구체적 답(모름·건너뛰기 아님) · 모든 질문이 필수 주제였음
+    (필수 밖 주제 질문이 이미 있으면 그것이 이 확인의 결과이므로 다시 하지 않는다)."""
+    if not turns or len(turns) >= max_questions or unresolved_required(missing_topics, turns, statement):
+        return False
+    last = turns[-1]
+    if not norm(last.get("answer")) or last.get("answer_unknown"):
+        return False
+    return all(t["topic"] in missing_topics for t in turns)
+
+
 def uncovered_topics(missing_topics: list[str], turns: list[dict]) -> list[str]:
-    """추출이 '더 물어볼 만하다'고 한 주제 중 실제 답(모름 제외)을 받지 못한 것."""
-    answered = {t["topic"] for t in turns if norm(t.get("answer")) and not t.get("answer_unknown")}
-    return [t for t in dict.fromkeys(missing_topics) if t not in answered]
+    """강제 보류의 근거: 필수 주제 중 확보되지 않은 것. 구체적인 답이 있어야만 확보로 센다 (모름·건너뛰기·다른 주제의 답·진술 키워드는 아님).
+    필수 주제는 애초에 '진술에 구체적으로 없는 것' 으로 추출되므로 진술 칸 길이·키워드로 보류를 풀지 않는다."""
+    got = secured_topics(turns)
+    return [t for t in dict.fromkeys(missing_topics) if t not in got]
 
 
 def forced_deferral_limits(topics: list[str]) -> str:

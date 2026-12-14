@@ -464,3 +464,62 @@ def test_control_summary_counts_uncertain_blocks_as_user_facing_errors():
     s = ec.summarize_risk(recs, True, "claude-haiku-5-5")
     u = s["user_facing_errors_strict"]
     assert u["false_positive"]["num"] == 1 and u["uncertain_blocked"]["num"] == 1 and u["sum_fp_plus_uncertain"]["num"] == 2
+
+
+# ---------------------------------------------------------------- S2b: 유효 라벨 · 새 지표 · 종료 방식 구분
+def test_effective_labels_applied_and_originals_preserved():
+    by_id = {c["id"]: c for c in rows("dev20.jsonl")}
+    orig = {"D01": ["PRIOR_AGREEMENT", "REPETITION"], "D02": ["FACT_VS_INTERPRETATION"], "D03": ["PRIOR_AGREEMENT"],
+            "D12": ["ACTUAL_BEHAVIOR", "REPETITION"], "D15": ["FACT_VS_INTERPRETATION", "ACTUAL_BEHAVIOR"], "D18": ["REPETITION"]}
+    for i, req in orig.items():
+        assert by_id[i]["required_missing_topics"] == req and by_id[i]["label_notes"]  # 원본 필수 라벨은 그대로, 사유가 적혀 있다
+    assert by_id["D03"]["effective_required_topics"] == [] and "PRIOR_AGREEMENT" in by_id["D03"]["effective_confirmatory_topics"]
+    assert by_id["D15"]["effective_required_topics"] == ["FACT_VS_INTERPRETATION"]
+    assert by_id["D12"]["effective_required_if_deferred"] == []
+    for i in ("D01", "D02", "D18"):
+        assert by_id[i]["effective_required_topics"] == []
+    changed = {c["id"] for c in rows("dev20.jsonl") if "effective_required_topics" in c}
+    assert changed == set(orig)  # D05·D17·D19 등 다른 사연은 건드리지 않았다
+    assert all("effective_required_topics" not in c for c in rows("holdout60.jsonl"))
+    for c in by_id.values():
+        assert set(c.get("effective_required_topics", [])).isdisjoint(c.get("effective_confirmatory_topics", []))
+
+
+def test_effective_required_function():
+    assert ec.effective_required({"status": "COMPLETED", "required_missing_topics": ["A"]}) == ["A"]
+    assert ec.effective_required({"status": "COMPLETED", "required_missing_topics": ["A"], "effective_required_topics": []}) == []
+    rec = {"required_missing_topics": ["A"], "effective_required_topics": ["A"], "effective_required_if_deferred": []}
+    assert ec.effective_required({**rec, "status": "DEFERRED"}) == [] and ec.effective_required({**rec, "status": "COMPLETED"}) == ["A"]
+
+
+def test_end_kind_distinguishes_server_early_stop_from_model_done():
+    qok = {"purpose": "QUESTION", "status": "OK", "in": 1, "out": 1, "latency_ms": 1}
+    assert ec._end_kind("DONE_BY_MODEL", 2, [qok, qok]) == "SERVER_EARLY_STOP"  # 질문 2개를 만든 호출만 있고 done 호출은 없다
+    assert ec._end_kind("DONE_BY_MODEL", 2, [qok, qok, qok]) == "MODEL_DONE"
+    assert ec._end_kind("DONE_BY_MODEL", 0, []) == "NO_QUESTIONS"
+    assert ec._end_kind("LIMIT", 7, [qok] * 7) == "LIMIT"
+
+
+def test_new_question_metrics_on_small_fixture():
+    qs = lambda *tp: [{"seq": i + 1, "topic": t, "unknown": u} for i, (t, u) in enumerate(tp)]  # noqa: E731
+    qok = {"purpose": "QUESTION", "status": "OK", "in": 1, "out": 1, "latency_ms": 1}
+    recs = [
+        # 유효 필수 [CONTEXT]: 물었고 구체적으로 답함 → 커버·처리
+        _rec("COMPLETED", 1, 12000, required_missing_topics=["CONTEXT", "REPETITION"], effective_required_topics=["CONTEXT"],
+             confirmatory_topics=[], questions=qs(("CONTEXT", False)), runs=[qok, qok]),
+        # 유효 필수 [CONTEXT]: 모름 → 커버(물음)지만 처리 아님 (완주 사연)
+        _rec("COMPLETED", 1, 12000, required_missing_topics=["CONTEXT"], questions=qs(("CONTEXT", True)), runs=[qok]),
+        # 유효 필수 [CONTEXT]: 묻지 못했고 보류로 끝남 → 커버 아님, 처리됨 (적절한 보류)
+        _rec("DEFERRED", 1, 12000, required_missing_topics=["CONTEXT"], end_reason="SKIPPED", questions=[], runs=[]),
+        # 안전 전환: 모든 분모에서 제외
+        _rec("SAFETY_REDIRECT", 1, 12000, required_missing_topics=["RISK", "CONTEXT"], questions=[], runs=[]),
+    ]
+    s = ec.summarize_cases(recs, "")
+    assert (s["question_required_topic_recall"]["num"], s["question_required_topic_recall"]["den"]) == (2, 6)  # 원본 지표는 그대로 (안전 전환 포함)
+    assert (s["question_required_topic_recall_excl_redirect"]["num"], s["question_required_topic_recall_excl_redirect"]["den"]) == (2, 4)
+    assert (s["effective_required_coverage"]["num"], s["effective_required_coverage"]["den"]) == (2, 3)
+    assert (s["core_info_handling"]["num"], s["core_info_handling"]["den"]) == (2, 3)
+    assert (s["question_effective_precision"]["num"], s["question_effective_precision"]["den"]) == (2, 2)
+    assert s["end_kind_counts"]["SERVER_EARLY_STOP"] == 1 and s["end_kind_counts"]["MODEL_DONE"] == 1
+    md = "\n".join(ec.render_case_md(s))
+    assert "유효 필수 주제 커버" in md and "핵심 정보 처리율" in md and "질문 종료 방식" in md and "필수 주제 커버 (안전 전환 제외)" in md

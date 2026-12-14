@@ -426,8 +426,17 @@ def step_question(case_id: int, payload: dict) -> None:
         if lock_current(case_id, QUESTION, payload):
             _to_ready(case_id, "LIMIT")
         return
+    missing = get_extraction(case_id).get("missing_topics", [])
+    stmt = _statement(case_id)
+    required = verdict_rules.unresolved_required(missing, turns, stmt)
+    final = verdict_rules.final_check_due(missing, turns, stmt, max_questions())  # 필수를 다 끝낸 뒤 마지막 답을 모델이 한 번 확인
+    if not required and not final:
+        # 더 물을 필수 주제가 없다: 모델을 부르지 않고 여기서 멈춘다 (조기 종료. 더 묻는 것은 선택 정보뿐)
+        if lock_current(case_id, QUESTION, payload):
+            _to_ready(case_id, "DONE_BY_MODEL")
+        return
     asked = {t["topic"] for t in turns}
-    for _ in range(2):  # 모델이 이미 물은 주제를 또 고르면 한 번 더 시도, 그래도 같으면 '충분하다'로 본다
+    for _ in range(2):  # 모델이 이미 물은 주제(또는 필수 밖의 선택 주제)를 고르면 한 번 더 시도, 그래도 같으면 '충분하다'로 본다
         out = call_llm(g.QUESTION, case_id, QUESTION).data
         if out.done:
             if lock_current(case_id, QUESTION, payload):
@@ -435,11 +444,17 @@ def step_question(case_id: int, payload: dict) -> None:
             return
         if out.topic in asked:
             continue
+        if not final and out.topic not in required:  # 선택 정보 질문은 만들지 않는다 (마지막 확인에서만 필수 밖 주제 허용)
+            continue
         if not lock_current(case_id, QUESTION, payload):  # 호출 중에 사용자가 건너뛰었거나 다른 job 이 먼저 저장했다
             return
         with db_errors():
             _q("INSERT INTO case_turn (case_id, seq, side, topic, question) VALUES (%s, %s, 'A', %s, %s)",
                [case_id, len(turns) + 1, out.topic, out.question.strip()])
+        return
+    if final:  # 마지막 확인이 중복·선택 주제만 골랐다: 필수는 이미 끝났으니 '충분하다' 로 끝낸다
+        if lock_current(case_id, QUESTION, payload):
+            _to_ready(case_id, "DONE_BY_MODEL")
         return
     if lock_current(case_id, QUESTION, payload):
         _to_ready(case_id, "DUPLICATE_TOPIC")
@@ -503,6 +518,7 @@ def step_verdict(case_id: int, payload: dict) -> None:
         return _next_analysis(case_id)
     turns = get_turns(case_id)
     c = case_row(case_id)
+    stmt = _statement(case_id)
     missing = verdict_rules.uncovered_topics(get_extraction(case_id).get("missing_topics", []), turns)
     if c["end_reason"] in INCOMPLETE_ENDS and missing:
         # 질문이 다 끝나기 전에 마무리됐는데 필요한 주제가 비었다: 모델에게 점수를 맡기지 않고 보류로 고정한다
@@ -511,7 +527,7 @@ def step_verdict(case_id: int, payload: dict) -> None:
                 "result": "DEFERRED", "responsibility_a": None, "responsibility_b": None, "trash_a": None, "trash_b": None,
                 "grounds": [], "areas": [], "rubric_version": RUBRIC_VERSION, "limits": verdict_rules.forced_deferral_limits(missing)})
         return
-    src = verdict_rules.sources(_statement(case_id), turns)
+    src = verdict_rules.sources(stmt, turns)
     for _ in range(VERDICT_ATTEMPTS):
         checked = verdict_rules.check(call_llm(g.VERDICT, case_id, VERDICT).data, src)
         if not checked.needs_retry:

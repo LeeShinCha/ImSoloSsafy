@@ -43,7 +43,7 @@ class IntakeExtraction(BaseModel):
     b_view_reported: str = Field(max_length=300)  # A 가 전한 B 의 입장 (B 의 직접 진술이 아님)
     stated_facts: list[Str300] = Field(max_length=12)  # 글쓴이가 직접 겪었다고 말한 사실
     guesses: list[Str300] = Field(max_length=12)  # 추정·해석·짐작
-    missing_topics: list[Topic] = Field(max_length=7)  # 더 물어볼 만한 주제
+    missing_topics: list[Topic] = Field(max_length=7)  # 필수 주제만 (판정 가능 여부·책임 방향을 바꿀 수 있는 것), 중요한 순. 보통 0~3개. 필드 이름은 호환 때문에 그대로
 
 
 class QuestionOut(BaseModel):

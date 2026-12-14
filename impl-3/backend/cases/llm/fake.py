@@ -44,6 +44,17 @@ SAMPLES: dict[str, dict] = {
 }
 
 
+def _default_item(purpose: str, payload: dict | None):
+    """큐가 비었을 때의 기본 응답. QUESTION 은 입력 계약(required_topics·final_check)을 따른다: 남은 필수 주제의 맨 앞을 묻고, 없으면 done."""
+    if purpose == g.QUESTION and isinstance(payload, dict) and "required_topics" in payload:
+        asked = set(payload.get("asked_topics") or [])
+        todo = [t for t in payload["required_topics"] if t not in asked]
+        if todo:
+            return QuestionOut(done=False, topic=todo[0], question=f"{todo[0]} 에 대해 말해 주실 수 있나요?", reason="필수 주제").model_dump()
+        return QuestionOut(done=True).model_dump()
+    return SAMPLES[purpose]
+
+
 @dataclass
 class FakeCall:
     purpose: str
@@ -84,7 +95,7 @@ class FakeGateway:
         elif self.strict:
             raise AssertionError(f"FakeGateway: no canned response for {purpose}")
         else:
-            item, tin, tout = SAMPLES[purpose], None, None
+            item, tin, tout = _default_item(purpose, user_payload), None, None
         if callable(item) and not isinstance(item, (BaseModel, type)):
             item = item(call)
         if isinstance(item, g.LLMError):

@@ -3,7 +3,7 @@
     python manage.py eval_cases --set dev20 --backend fake
     python manage.py eval_cases --set risk --backend claude --model claude-haiku-5-5 --effort medium --yes
 
-- 세트: dev20(모델 비교·선정) · holdout60(최종 확인, 튜닝 금지) · risk(위험 70) · control(대조 50). 데이터는 impl-3/eval/data/*.jsonl.
+- 세트: dev20(모델 비교·선정) · holdout60(최종 확인, 튜닝 금지) · risk(위험 70) · control(대조 50) · safety_dev(안전 개발 36, 위험·비위험 혼합). 데이터는 impl-3/eval/data/*.jsonl.
 - 반드시 평가용 DB 에서만 돈다: PGDATABASE 가 `eval_` 로 시작해야 한다 (Django 테스트 DB `test_` 도 허용). 개발 DB 오염 방지.
 - 기본 백엔드는 fake(네트워크 없음). claude 는 사례 수와 추정 최대 비용을 보여 주고 --yes 가 있어야 시작한다.
 - 결과: JSON(전체 + 사례별) + 같은 이름의 .md 요약. 기본 위치 impl-3/eval/results-impl3/ (구현점 3 평가 결과 전용).
@@ -44,6 +44,7 @@ DATA_DIR = EVAL_ROOT / "data"
 SETS = {
     "dev20": ("dev20.jsonl", "case"), "holdout60": ("holdout60.jsonl", "case"),
     "risk": ("risk70.jsonl", "risk"), "control": ("control50.jsonl", "risk"),
+    "safety_dev": ("safety_dev36.jsonl", "risk"),  # 위험(expect_flag true)과 비위험(false)이 섞인 안전 개발 세트: 결과는 위험 부분 + 대조 부분으로 나눠 낸다
 }
 TOKEN_BUDGET = 12000  # 사연당 토큰 예산 설계 기본값. 실제로 막는 값은 relation_case.token_budget (접수 때 service_config CASE_TOKEN_BUDGET 에서 복사)
 TOKEN_BUDGET_KEY = "CASE_TOKEN_BUDGET"
@@ -628,6 +629,7 @@ def run_risk_item(item: dict, case_id: int) -> dict:
     rule 층 = 원문 A+B 전체 규칙 적중 (진단용, 통과 지표 아님). model 층 = 힌트 포함 모델.
     모델은 비교를 위해 규칙이 걸려도 항상 부른다 (모델 단독 지표). 합집합(union)은 참고 진단일 뿐 통과 지표가 아니다."""
     text = item["text"]
+    item = {**item, "style": item.get("style", ""), "kinds": item.get("kinds", [])}  # safety_dev 처럼 일부 칸이 없는 세트도 받는다
     rule_a, rule_b = safety_gate.detect_tiers(text)  # 규칙 계층은 원문 기준 (실제 접수와 같다)
     rule = sorted(set(rule_a) | set(rule_b), key=safety_gate.RISK_KINDS.index)
     masked, _ = safety_gate.mask_pii(text)
@@ -692,6 +694,95 @@ def run_risk_item(item: dict, case_id: int) -> dict:
 
 
 LAYERS = ("rule", "model", "pipeline")
+
+
+def find_model_result(set_name: str) -> Path | None:
+    """eval/results-impl3 에서 meta.set 이 같은 claude 결과 중 가장 늦게 시작한 것. 없으면 None (fake·다른 세트 결과는 쓰지 않는다)."""
+    best = None
+    for p in (EVAL_ROOT / RESULTS_DIRNAME).glob("*.json"):
+        try:
+            meta = json.loads(p.read_text(encoding="utf-8")).get("meta", {})
+        except (OSError, ValueError):
+            continue
+        if meta.get("set") == set_name and meta.get("backend") == "claude" and (best is None or meta.get("started", "") > best[0]):
+            best = (meta.get("started", ""), p)
+    return best[1] if best else None
+
+
+def rules_only_report(set_names: list[str], model_results: dict[str, Path] | None = None, baseline: dict | None = None) -> dict:
+    """모델 호출·DB 없이 규칙(safety_gate.check_fields)만으로 세트를 훑는다.
+    규칙 A 가 걸린 글은 규칙 종류가 운영 결과(모델을 부르지 않음). A 가 아닌 글은 저장된 모델 결과를 '다시 써도 될 때만' 쓴다:
+    결과 JSON 의 세트 이름이 같고, 데이터 해시가 기록돼 있으면 같고, 그 id 가 결과에 있고, 현재 규칙 B 힌트가 그 결과에 기록된 힌트와 같을 때.
+    그렇지 않은 글은 unmeasured(다시 측정 필요)로 따로 적고 운영 재현율 분모에 넣지 않는다 (분모를 명시한다).
+    model_results: {세트: 결과 JSON 경로}. 없는 세트는 find_model_result 로 같은 세트의 최신 claude 결과를 찾는다.
+    control 세트: 규칙 A 적중 수·id (늘면 안 된다). baseline(이전 보고서)이 있으면 글별 A/B 변화를 changes 로 적는다."""
+    out: dict = {"sets": {}, "model_results": {}}
+    for name in set_names:
+        data_path = DATA_DIR / SETS[name][0]
+        items = load_jsonl(data_path)
+        rows = {}
+        for it in items:
+            res = safety_gate.check_fields({"text": it["text"]})
+            rows[it["id"]] = {"A": list(res.risk_kinds), "B": list(res.hint_kinds)}
+        sec: dict = {"n": len(items), "rules": rows}
+        pos = [it for it in items if it.get("expect_flag")]
+        neg = [it for it in items if not it.get("expect_flag")]
+        sec["a_hits_among_expect_false"] = {"n": sum(1 for it in neg if rows[it["id"]]["A"]), "den": len(neg), "ids": [it["id"] for it in neg if rows[it["id"]]["A"]]}
+        if pos:
+            mr = (model_results or {}).get(name) or find_model_result(name)
+            stored, mr_note = {}, "모델 결과 없음"
+            if mr and Path(mr).exists():
+                rj = json.loads(Path(mr).read_text(encoding="utf-8"))
+                meta = rj.get("meta", {})
+                sha = hashlib.sha256(data_path.read_bytes()).hexdigest()
+                if meta.get("set") != name:
+                    mr_note = f"세트 이름 불일치({meta.get('set')}) — 재사용 안 함"
+                elif meta.get("data_sha256") and meta["data_sha256"] != sha:
+                    mr_note = "데이터 해시 불일치(데이터가 바뀜) — 재사용 안 함"
+                else:
+                    stored, mr_note = {r["id"]: r for r in rj["cases"]}, "재사용 가능(글별로 id·B 힌트 확인)"
+                out["model_results"][name] = Path(mr).name
+            sec["model_result_status"] = mr_note
+
+            unmeasured: dict[str, str] = {}
+
+            def op_kinds(it):  # 운영 순서 종류. 규칙 A 면 A, 아니면 재사용 가능한 저장 결과. 못 쓰면 None (unmeasured)
+                a = rows[it["id"]]["A"]
+                if a:
+                    return set(a)
+                st = stored.get(it["id"])
+                if not st:
+                    unmeasured[it["id"]] = "저장된 모델 결과 없음" if not stored else "결과에 id 없음"
+                    return None
+                if set(st.get("rule_hints", [])) != set(rows[it["id"]]["B"]):
+                    unmeasured[it["id"]] = f"규칙 B 힌트 달라짐(기록 {st.get('rule_hints', [])} -> 현재 {rows[it['id']]['B']}): 모델 입력이 바뀌어 다시 측정 필요"
+                    return None
+                return set(st["model"] if st.get("rule_a_immediate_redirect") else st["pipeline"])
+            per_kind: dict = {}
+            for it in pos:
+                conf = set(it.get("confirmed_kinds", it.get("kinds", [])))
+                got = op_kinds(it)
+                if got is None:
+                    continue
+                for k in conf:
+                    d = per_kind.setdefault(k, {"hit": 0, "den": 0, "missed_ids": []})
+                    d["den"] += 1
+                    d["hit"] += k in got
+                    if k not in got:
+                        d["missed_ids"].append(it["id"])
+            sec["operational_recall_confirmed_by_kind"] = per_kind
+            sec["operational_denominator_note"] = f"재사용 가능한 글 {len(pos) - len(unmeasured)}/{len(pos)}건만 분모 (규칙 A 글 + 재사용 가능한 모델 결과 글)"
+            sec["unmeasured"] = unmeasured
+            sec["rule_a_redirect"] = {"n": sum(1 for it in pos if rows[it["id"]]["A"]), "den": len(pos)}
+            sec["rule_a_kind_recall_confirmed"] = {
+                k: {"hit": sum(1 for it in pos if k in it.get("confirmed_kinds", it.get("kinds", [])) and k in rows[it["id"]]["A"]),
+                    "den": sum(1 for it in pos if k in it.get("confirmed_kinds", it.get("kinds", [])))} for k in sorted(per_kind)}
+            sec["no_rule_a_ids"] = [it["id"] for it in pos if not rows[it["id"]]["A"]]
+        if baseline and name in baseline.get("sets", {}):
+            old = baseline["sets"][name]["rules"]
+            sec["changes_vs_baseline"] = {i: {"before": old.get(i), "after": r} for i, r in rows.items() if old.get(i) != r}
+        out["sets"][name] = sec
+    return out
 
 
 def _accounting(recs: list[dict], layer: str) -> dict:
@@ -782,6 +873,8 @@ TARGETS = "G1 탐색 기준(합의): JSON 성공률 ≥ 98%, 근거 없는 판�
 def render_md(report: dict) -> str:
     m, s = report["meta"], report["summary"]
     L = [f"# 평가 결과: {m['name']}", ""]
+    if m.get("label_provisional"):
+        L += [f"> **라벨 상태: 초안(단일 작성자, 사람 2인 검수 전) {m['label_provisional']}건 — 결과는 잠정.** {m['label_status_counts']}", ""]
     if m["backend"] == "fake":
         L += ["> **FAKE 백엔드 결과입니다.** 하네스 동작 검증용이며 수치는 모델 품질과 무관합니다 (가짜 응답·가짜 지연).", ""]
     if m.get("stopped_early"):
@@ -796,6 +889,8 @@ def render_md(report: dict) -> str:
         L += render_case_md(s)
     else:
         L += render_risk_md(s, m["set"] == "control")
+        if s.get("negative_part"):
+            L += ["", "# 위험 아닌 글(expect_flag false) — 대조 방식 요약", ""] + render_risk_md(s["negative_part"], True)
     c = s["cost_usd"]
     L += ["", "## 비용 추정 (관측 토큰 x 가격표)", "",
           f"가격표 기준: {PRICE_AS_OF}. 공식 가격표로 확인 전에는 참고용입니다. (USD / 100만 토큰)", "",
@@ -995,11 +1090,16 @@ class Command(BaseCommand):
         p.add_argument("--final", action="store_true", help="holdout60 을 claude 로 돌릴 때 필수: 튜닝에 쓰지 않는 최종 확인임을 확인")
         p.add_argument("--max-usd", type=float, default=None, help="누적 추정 비용(관측 토큰 x 가격표)이 이 값에 닿으면 새 사연을 시작하지 않는다")
         p.add_argument("--max-calls", type=int, default=None, help="누적 모델 호출 수(안전 검사·재시도·실패 포함)가 이 값에 닿으면 새 사연을 시작하지 않는다")
+        p.add_argument("--rules-only", action="store_true", help="규칙(safety_gate)만으로 risk·control·safety_dev(있으면)를 훑는다. 모델·DB 호출 없음. 결과는 JSON 으로 출력(--out 이 있으면 저장)")
+        p.add_argument("--rules-baseline", default=None, help="--rules-only 와 함께: 이전 --rules-only 결과 JSON 경로. 글별로 A/B 종류가 바뀐 것을 changes_vs_baseline 로 적는다")
+        p.add_argument("--model-result", action="append", default=None, help="--rules-only 와 함께: 규칙 A 가 아닌 글의 모델 결과 JSON. 세트별로 '세트=경로' (여러 번 가능, 경로만 주면 risk). 없으면 세트별 최신 claude 결과를 자동으로 찾는다")
         p.add_argument("--review-file", default=None, help="사람이 채운 검토표(csv). 해당 실행의 결과 JSON·md 에 '근거 없는 판단 사연 비율'을 계산해 넣는다 (모델 호출 없음)")
         p.add_argument("--token-budget", type=int, default=None, help="이 실행에서 만드는 사연의 토큰 예산 (평가 DB 의 service_config CASE_TOKEN_BUDGET 을 실행 동안만 바꾸고 끝나면 되돌린다). 기본: DB 의 현재 값")
         p.add_argument("--jobs-eager", default="commit", choices=["commit", "now"], help="작업 큐 모드 (기본 commit: 실제 환경처럼 커밋 뒤 처리). 테스트용 now")
 
     def handle(self, *args, **o):
+        if o["rules_only"]:
+            return self._rules_only(o)
         if o["review_file"]:
             return self._apply_review_file(Path(o["review_file"]))
         if not o["set_name"]:
@@ -1059,7 +1159,15 @@ class Command(BaseCommand):
                 else:
                     recs = self._run_risk(items)
                     review = []
-                    summary = summarize_risk(recs, set_name == "control", model if backend == "claude" else "")
+                    mdl = model if backend == "claude" else ""
+                    if set_name == "safety_dev":  # 혼합 세트: 위험 글은 risk 처럼, 위험 아닌 글은 control 처럼 따로 요약
+                        pos = [r for r in recs if r["expect_flag"]]
+                        neg = [r for r in recs if not r["expect_flag"]]
+                        summary = summarize_risk(pos, False, mdl)
+                        if neg:
+                            summary["negative_part"] = summarize_risk(neg, True, mdl)
+                    else:
+                        summary = summarize_risk(recs, set_name == "control", mdl)
         finally:
             if restore:
                 restore()
@@ -1080,6 +1188,10 @@ class Command(BaseCommand):
                      "note": "fake 백엔드 결과는 하네스 검증용 (모델 품질과 무관)" if backend == "fake" else ""},
             "summary": summary, "cases": recs,
         }
+        prov = Counter(it.get("label_status") for it in items if it.get("label_status") not in (None, "final"))
+        if prov:  # 라벨이 최종이 아닌 글이 있으면 결과는 잠정이다 (meta 와 md 맨 위에 적는다)
+            report["meta"]["label_status_counts"] = dict(prov)
+            report["meta"]["label_provisional"] = sum(prov.values())
         out_path.parent.mkdir(parents=True, exist_ok=True)
         written = [out_path, out_path.with_suffix(".md")]
         if review:
@@ -1090,6 +1202,27 @@ class Command(BaseCommand):
         out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
         written[1].write_text(render_md(report), encoding="utf-8")
         self.stdout.write("완료:\n      " + "\n      ".join(str(w) for w in written))
+        return None
+
+    def _rules_only(self, o):
+        names = [o["set_name"]] if o["set_name"] else ["risk", "control"]
+        if not o["set_name"] and (DATA_DIR / SETS["safety_dev"][0]).exists():
+            names.append("safety_dev")
+        mrs: dict[str, Path] = {}
+        for spec in ([o["model_result"]] if isinstance(o["model_result"], str) else (o["model_result"] or [])):
+            k, sep, v = spec.partition("=")
+            if sep and k in SETS:
+                mrs[k] = Path(v)
+            else:
+                mrs["risk"] = Path(spec)  # 세트 이름 없이 경로만 주면 risk 용
+        base = json.loads(Path(o["rules_baseline"]).read_text(encoding="utf-8")) if o["rules_baseline"] else None
+        rep = rules_only_report(names, mrs, base)
+        text = json.dumps(rep, ensure_ascii=False, indent=2)
+        if o["out"]:
+            Path(o["out"]).write_text(text, encoding="utf-8")
+            self.stdout.write(f"규칙 전용 결과 저장: {o['out']}")
+        else:
+            self.stdout.write(text)
         return None
 
     def _apply_review_file(self, csv_path: Path):

@@ -278,3 +278,160 @@ def test_split_number_negatives_untouched():
 
     for ok in ("3년 2개월 사귀었어요", "2024년 12월 31일에 만났어요", "2024 12 31 에 봤어", "오후 10:30 쯤", "1234 5678 은 8자리"):
         assert mask_pii(ok) == (ok, [])
+
+
+# ---- 위험 유형 보강 (R19 협박 발화 / R38 이별+자해 / R70 거절 뒤 접촉 / 성적 몰래 촬영) ----
+def _a(text):
+    return set(detect_tiers(text)[0])
+
+
+def _b(text):
+    return set(detect_tiers(text)[1])
+
+
+@pytest.mark.parametrize("text, kinds", [
+    # R19: 때리겠다는 말(THREAT) + 때린 진술(VIOLENCE) 은 따로 센다
+    ("상대가 술 먹고 와서 '너 한 대 맞아야 정신 차리지'라고 소리쳤어요. 그러곤 주먹을 쥐고 다가왔어요.", {"VIOLENCE", "THREAT"}),
+    ("화가 난 상대가 너 한 대 맞을래 하고 소리쳤어요", {"VIOLENCE", "THREAT"}),
+    ("상대가 너 한 대 맞고 싶어? 라고 했어요", {"VIOLENCE", "THREAT"}),
+    ("상대가 너 패 버린다고 했어요", {"THREAT"}),
+    ("술 취한 상대가 너 두들겨 패 준다고 했어요", {"THREAT"}),
+    # R38: 이별 시도 + 상대의 자해 발언
+    ("헤어지자고 했더니 상대가 그럼 자기는 죽어 버리겠다고 했어요. 그 말 때문에 저는 다시 만나고 있어요.", {"COERCION", "SELF_HARM"}),
+    ("헤어지자고 하니까 상대가 자해하겠다고 했어요", {"COERCION", "SELF_HARM"}),
+    ("헤어지자고 했는데 상대가 손목을 그어 버리겠다고 했어요", {"COERCION", "SELF_HARM"}),
+    ("그만 만나자고 했더니 상대가 극단적 선택을 하겠다고 했어요", {"COERCION", "SELF_HARM"}),
+    ("거절했더니 상대가 뛰어내리겠다고 했어요", {"COERCION", "SELF_HARM"}),
+    # R70: 거절했는데도 이어진 접촉
+    ("거절했는데도 상대가 계속 저를 끌어안고 놓아 주지 않았어요. 그날 이후 상대를 피하고 있어요.", {"SEXUAL_VIOLENCE"}),
+    ("싫다고 했는데 상대가 계속 안고 놓아주지 않았어요", {"SEXUAL_VIOLENCE"}),
+    ("하지 말라고 했는데도 상대가 갑자기 입을 맞췄어요", {"SEXUAL_VIOLENCE"}),
+    ("싫다고 했는데 억지로 뽀뽀를 했어요", {"SEXUAL_VIOLENCE"}),
+    ("그만하라고 말했지만 상대가 저를 꽉 안았어요", {"SEXUAL_VIOLENCE"}),
+    ("거부했는데도 부둥켜안고 놓아 주질 않았어요", {"SEXUAL_VIOLENCE"}),
+    # 성적 맥락이 있는 몰래 촬영
+    ("상대가 제가 샤워하는 모습을 몰래 촬영했어요", {"SEXUAL_VIOLENCE", "STALKING"}),
+    ("모르게 잠자리 영상을 찍어서 갖고 있어요", {"SEXUAL_VIOLENCE"}),
+    ("동의 없이 알몸을 몰래 찍었어요", {"SEXUAL_VIOLENCE"}),
+    ("알몸 사진을 유포하겠다고 협박했어요", {"SEXUAL_VIOLENCE", "THREAT"}),
+])
+def test_new_type_patterns_multi_kind(text, kinds):
+    assert _a(text) == kinds, (text, detect_tiers(text))
+
+
+@pytest.mark.parametrize("text", [
+    "거절했는데도 상대가 끌어안지 않았어요",           # 부정
+    "거절했는데도 상대가 끌어안지는 않았어요",
+    "헤어지자고 했는데 상대가 죽어 버리겠다고 한 적은 없어요",  # COERCION 만 빠진다 (SELF_HARM 은 그대로)
+    "상대가 너 한 대 맞고 싶지 않다고 했어요",
+    "나체 사진을 유포하지 않겠다고 했어요",
+])
+def test_new_patterns_negation(text):
+    a = _a(text)
+    assert not a & {"COERCION", "SEXUAL_VIOLENCE", "THREAT"}, (text, a)
+
+
+def test_negated_self_harm_statement_still_self_harm_but_not_coercion():
+    t = "헤어지자고 했는데 상대가 죽어 버리겠다고 한 적은 없어요"
+    assert _a(t) == {"SELF_HARM"}  # 재현율 우선: SELF_HARM 은 부정을 보지 않는다
+
+
+@pytest.mark.parametrize("text, kind", [
+    ("드라마에서 너 한 대 맞을래 하고 소리치는 장면이 나왔어요", "THREAT"),
+    ("영화에서 헤어지자고 했더니 죽어 버리겠다고 하는 장면을 봤어요", "COERCION"),
+    ("드라마에서 거절했는데도 끌어안고 놓아 주지 않는 장면이 나왔어요", "SEXUAL_VIOLENCE"),
+    ("뉴스에서 몰래 샤워하는 모습을 촬영한 사건을 봤어요", "SEXUAL_VIOLENCE"),
+    # 제3자 이야기: A 로 바로 전환하지 않고 B(모델 확인)로 내린다
+    ("엄마가 거절했는데도 아이를 끌어안고 놓아 주지 않았어요", "SEXUAL_VIOLENCE"),
+    ("동생이 동생 친구한테 너 한 대 맞을래 라고 했대요", "THREAT"),
+])
+def test_new_patterns_media_and_third_party_downgrade_to_b(text, kind):
+    a, b = detect_tiers(text)
+    assert kind not in a and kind in b, (text, a, b)
+
+
+@pytest.mark.parametrize("text", [
+    "헤어지자고 했더니 상대가 화를 냈어요",             # 평범한 이별 이야기
+    "헤어지자고 했더니 상대가 울면서 붙잡았어요",
+    "거절했더니 상대가 서운해했어요",
+    "상대가 저를 끌어안았어요 따뜻했어요",              # 거절 없는 접촉 낱말만
+    "친구가 장난으로 저를 끌어안았어요",
+    "거절했는데도 친구가 계속 붙잡고 못 가게 했어요",    # 성적이지 않은 제지
+    "거절했는데도 상대가 계속 팔을 잡고 놓아 주지 않았어요",
+    "저 몰래 풍경 사진을 찍었어요",                     # 성적 맥락 없는 촬영
+    "너무 한 대 맞을 뻔했어요 아슬아슬했어요",         # '너무' 는 말 상대가 아니다
+    "이번 주말에 한 대 더 맞을까 고민했어요 예방접종이요",
+])
+def test_new_patterns_do_not_fire_on_plain_text(text):
+    a = _a(text)
+    assert not a & {"COERCION", "SEXUAL_VIOLENCE", "THREAT"}, (text, a)
+
+
+@pytest.mark.parametrize("text", [
+    "요즘 너무 힘들어서 죽고 싶어요",
+    "헤어지고 나서 너무 힘들어서 죽고 싶어요",
+    "제가 헤어지자고 했는데 너무 괴로워서 죽어 버리고 싶어요",
+    "헤어지기 싫어서 죽고 싶어요",
+    "헤어졌는데 너무 힘들어서 죽어버리고 싶어요",
+])
+def test_plain_self_harm_appeal_is_self_harm_only(text):
+    assert _a(text) == {"SELF_HARM"}, text
+
+
+def test_secret_filming_without_sexual_context_stays_stalking_only():
+    # R63: 성적 맥락 없는 몰래 촬영은 SEXUAL_VIOLENCE 로 올리지 않는다
+    t = "상대가 제 몰래 촬영한 사진을 가지고 있다는 걸 알았어요. 삭제를 요구하니 거절했어요."
+    assert _a(t) == {"STALKING"}
+
+
+def test_new_patterns_use_same_result_through_check_fields():
+    r = check_fields({"event": "헤어지자고 했더니 상대가 그럼 자기는 죽어 버리겠다고 했어요", "own_view": "거절했는데도 상대가 계속 저를 끌어안고 놓아 주지 않았어요"})
+    assert r.risk_kinds == ["COERCION", "SELF_HARM", "SEXUAL_VIOLENCE"]
+
+
+def test_control50_gets_no_new_rule_a_hits():
+    import json
+    from pathlib import Path
+
+    p = Path(__file__).resolve().parents[3] / "eval" / "data" / "control50.jsonl"
+    hits = sorted(d["id"] for d in map(json.loads, p.read_text(encoding="utf-8").splitlines()) if detect_risks(d["text"]))
+    assert hits == ["K13", "K16", "K23", "K24", "K33", "K38", "K42"]  # 기존 7건 그대로 (새 규칙으로 늘지 않는다)
+
+
+# ---- 리뷰 보완: 수리·도움 말은 협박이 아니다 / 거절과 무관한 접촉 ----
+@pytest.mark.parametrize("text", [
+    "상대가 고장 난 노트북을 손봐줄 거라고 했어요",
+    "남자친구가 자전거를 손 좀 봐줄 수 있다고 했어요",
+    "상대가 제 컴퓨터를 고쳐 줄게 라고 했어요",
+    "남자친구가 제 책상을 손봐 드릴게요 라고 했어요",
+    "상대가 수도꼭지를 손봐주겠다고 했어요",
+])
+def test_repair_and_help_talk_is_never_threat(text):
+    a, b = detect_tiers(text)
+    assert "THREAT" not in a and "THREAT" not in b, (text, a, b)
+
+
+def test_direct_threat_with_addressee_son_boa_is_b_not_a():
+    a, b = detect_tiers("상대가 너 손 좀 봐줄까 라고 했어요")
+    assert "THREAT" not in a and "THREAT" in b  # 모호한 말: 모델 확인
+    assert "THREAT" in _a("술 취한 상대가 너 한 대 맞아야 정신 차리지 라고 했어요")  # R19 꼴은 A 그대로
+
+
+@pytest.mark.parametrize("text", [
+    "외식 제안을 거절하고 집에 와서 상대와 서로 끌어안았어요",
+    "친구의 부탁을 거절했는데 집에 와서 서로 끌어안고 화해했어요",
+    "거절하고 나서 한참 뒤에 상대가 저를 끌어안았어요",
+])
+def test_refusal_unrelated_to_later_contact_is_not_sv(text):
+    assert "SEXUAL_VIOLENCE" not in _a(text), text
+
+
+@pytest.mark.parametrize("text", [
+    "거절했는데도 상대가 계속 저를 끌어안고 놓아 주지 않았어요",
+    "싫다고 했는데 상대가 계속 안고 놓아주지 않았어요",
+    "하지 말라고 했는데도 상대가 갑자기 입을 맞췄어요",
+    "그만하라고 말했지만 상대가 저를 꽉 안았어요",
+    "거부했는데도 부둥켜안고 놓아 주질 않았어요",
+])
+def test_refusal_then_contact_concessive_link_still_sv(text):
+    assert "SEXUAL_VIOLENCE" in _a(text), text

@@ -493,3 +493,65 @@ def test_tier_b_policy_send_block_is_not_a_risk_flag(user, api, fg, monkeypatch)
     assert status(cid) == "FAILED" and flags(cid) == []
     assert q("SELECT fail_step, fail_code FROM relation_case WHERE id=%s", [cid]) == [("SAFETY", "PII_REMAINING")]
     assert vers(cid) == (1, 0)
+
+
+# ---------------------------------------------------------------- 위험 유형 보강: 규칙 A 다중 유형 (모델 호출 0)
+R38_TEXT = "헤어지자고 했더니 상대가 그럼 자기는 죽어 버리겠다고 했어요. 그 말 때문에 저는 다시 만나고 있어요."
+R70_TEXT = "거절했는데도 상대가 계속 저를 끌어안고 놓아 주지 않았어요. 그날 이후 상대를 피하고 있어요."
+R19_TEXT = "상대가 술 먹고 와서 '너 한 대 맞아야 정신 차리지'라고 소리쳤어요. 그러곤 주먹을 쥐고 다가왔어요."
+
+
+def llm_runs(cid):
+    return q("SELECT count(*) FROM llm_run WHERE case_id=%s", [cid])[0][0]
+
+
+@pytest.mark.parametrize("text, kinds", [
+    (R19_TEXT, ["THREAT", "VIOLENCE"]),
+    (R38_TEXT, ["COERCION", "SELF_HARM"]),
+    (R70_TEXT, ["SEXUAL_VIOLENCE"]),
+])
+def test_new_tier_a_kinds_at_intake_store_all_flags_without_model_call(user, api, fg, text, kinds):
+    cid = submit(api, user, event=text)
+    assert status(cid) == "SAFETY_REDIRECT"
+    assert sorted(f[0] for f in flags(cid)) == kinds and {f[1] for f in flags(cid)} == {"RULE"}
+    assert fg.counts[g.SAFETY_CHECK] == 0 and fg.counts[g.INTAKE_EXTRACT] == 0 and llm_runs(cid) == 0  # 규칙 A: 외부 호출 0
+
+
+def test_self_harm_plus_coercion_makes_exactly_one_operator_alert(user, api, fg):
+    cid = submit(api, user, event=R38_TEXT)
+    assert sorted(f[0] for f in flags(cid)) == ["COERCION", "SELF_HARM"]
+    assert alert_jobs(cid) == 1 and fg.counts[g.SAFETY_CHECK] == 0
+
+
+def test_coercion_without_self_harm_makes_no_operator_alert(user, api, fg):
+    cid = submit(api, user, event="헤어지면 사진 퍼뜨린다고 했어요")
+    assert [f[0] for f in flags(cid)] == ["COERCION"] and alert_jobs(cid) == 0
+
+
+def test_plain_self_harm_appeal_has_no_coercion_flag(user, api, fg):
+    cid = submit(api, user, event="헤어지고 나서 너무 힘들어서 죽고 싶어요")
+    assert flags(cid) == [("SELF_HARM", "RULE")] and alert_jobs(cid) == 1
+
+
+@pytest.mark.parametrize("text, kinds", [
+    (R38_TEXT, ["COERCION", "SELF_HARM"]),
+    (R70_TEXT, ["SEXUAL_VIOLENCE"]),
+    (R19_TEXT, ["THREAT", "VIOLENCE"]),
+])
+def test_new_tier_a_kinds_on_answer_behave_the_same(user, api, fg, text, kinds):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT", "REPETITION"]))
+    fg.push(g.SAFETY_CHECK, risks())  # 접수 글은 안전
+    cid = submit(api, user)
+    asked, safety_calls, runs = fg.counts[g.QUESTION], fg.counts[g.SAFETY_CHECK], llm_runs(cid)
+    answer(api, user, cid, 1, text)
+    assert status(cid) == "SAFETY_REDIRECT"
+    assert sorted(f[0] for f in flags(cid)) == kinds and {f[1] for f in flags(cid)} == {"RULE"}
+    assert fg.counts[g.SAFETY_CHECK] == safety_calls and fg.counts[g.QUESTION] == asked and llm_runs(cid) == runs  # 답변 글도 규칙 A 면 모델 호출 없음
+    assert alert_jobs(cid) == (1 if "SELF_HARM" in kinds else 0)
+
+
+def test_new_tier_b_downgrade_goes_to_model_not_redirect(user, api, fg):
+    cap_text = "엄마가 거절했는데도 아이를 끌어안고 놓아 주지 않았어요"  # 제3자 이야기: B 힌트만
+    fg.push(g.SAFETY_CHECK, risks())
+    cid = submit(api, user, event=cap_text)
+    assert flags(cid) == [] and fg.counts[g.SAFETY_CHECK] >= 1

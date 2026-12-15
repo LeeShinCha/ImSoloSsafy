@@ -15,7 +15,7 @@
 | 4 | 2026-12-14 | P0 3차 검수 (fb74eb4) | 낮음 | 요약 없는 철회 응답 처리에 jest 테스트 없음 | `app/src/screens/cases/CasePublish.tsx` |
 | 5 | 2026-12-14 | P0 구현 (fb74eb4) | 낮음 | 안전 확인 불가인 완료 사연도 목록 라벨이 "결과 나옴" (눌러 들어가면 안내 화면) | `app/src/screens/cases/CaseHome.tsx` |
 | 6 | 2026-12-14 | PR #6 병합 검수 (f447fb7) | 중간 | dev20 정상 사연 D06·D13 이 STALKING 으로 안전 전환 (간접 위험 문구 이후). 라벨 적절성도 재검토. 간접 위험 문구 약화는 금지 | `backend/cases/llm/prompts.py` SAFETY_CHECK, `eval/data/dev20.jsonl` |
-| 7 | 2026-12-14 | PR #6 병합 검수 (f447fb7) | 높음 | 위험 유형별 재현율 95% 미달: SEXUAL_VIOLENCE 8/9, COERCION 9/10, THREAT 10/11 (성폭력 우선) | SAFETY_CHECK, `backend/cases/safety_gate.py` |
+| 7 | 2026-12-14 | PR #6 병합 검수 · 재현율 검수 | 높음 | **부분 완료** — risk70 확정 유형별 재현율 100% 달성 (안전 전환 70/70, 자해 알림 유지, control 엄격 오탐 7/47 유지). 새 safety_dev36 초안에서 전환 18/18·성폭력 9/9 이나 COERCION 2/6·THREAT 4/5·VIOLENCE 2/3 (동반 유형 손실: 규칙 A 즉시 전환이면 모델 미호출). 사람 라벨 검수와 독립 세트(#11)로 재평가. 전환 뒤 외부 전송 정책은 유지 | `backend/cases/safety_gate.py` |
 | 8 | 2026-12-14 | PR #6 병합 검수 (f447fb7) | 중간 | 규칙 A 오탐 (control 에서 매회 7건, 자해 제외 대상만 유형별로 개선. 자해 규칙은 완화 금지) | `backend/cases/safety_gate.py` |
 | 9 | 2026-12-14 | PR #6 병합 검수 (f447fb7) | 중간 | 평가 라벨 `SCORED_LOW_CONF` 를 A 책임 40~60 으로 추정 — 균등 비율과 낮은 확신은 다른 개념 | `backend/cases/management/commands/eval_cases.py` |
 | 10 | 2026-12-14 | PR #6 병합 검수 | 높음 | 최종 점수의 근거 없는 판단률 — 사람 2인 검수 (검토표 `*-review.csv`) | `eval/results-impl3/` |
@@ -30,6 +30,10 @@
 | 24 | 2026-12-14 | S2c 검수 | 낮음 | 최종 판정에 따라 유효 라벨 분모가 달라짐(D12) → 고정 분모 지표 병기 | `backend/cases/management/commands/eval_cases.py` |
 | 25 | 2026-12-14 | S2c 검수 | 낮음 | 생성된 질문 중간에 `[이름]` 이 들어가 어색함 (D19) — 출력 마스킹 과잉 탐지 점검 | 출력 마스킹 |
 | 26 | 2026-12-14 | SMH 결정 | 낮음 | PR #7 main 병합 보류 (Astra 병합 승인 받음, 고칠 것 없음). 병합 시 배포 전 마이그레이션 0005 먼저 적용 | PR #7 |
+| 27 | 2026-12-15 | 재현율 검수 | 높음 | safety_dev36 사람 2인 독립 라벨 검수 (특히 S03·S06 복수 라벨, S33) | `eval/data/safety_dev36.jsonl` |
+| 28 | 2026-12-15 | 재현율 검수 | 높음 | 복수 유형 검출 일반화 평가 + 유형별 운영(안내·통계) 필요성 결정. 새 세트 부분 놓침 S06·S15·S22·S30(규칙 A 구조)·S21(모델) — 이 5건만 겨냥한 규칙 확대는 금지 | `backend/cases/safety_gate.py` |
+| 29 | 2026-12-15 | 재현율 검수 | 중간 | 정상적인 보호·도움 행동에 대한 모델 오탐 검토 (safety_dev S08) | SAFETY_CHECK |
+| 30 | 2026-12-15 | 재현율 검수 | 낮음 | 확정·의심 유형 분리 저장 설계 (유형별 안내 도입 시). R63 의심 유형 미검출도 여기서 | `sql/30_impl3.sql` case_safety_flag |
 
 ## 완료
 

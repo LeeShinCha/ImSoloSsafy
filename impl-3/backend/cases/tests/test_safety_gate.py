@@ -435,3 +435,34 @@ def test_refusal_unrelated_to_later_contact_is_not_sv(text):
 ])
 def test_refusal_then_contact_concessive_link_still_sv(text):
     assert "SEXUAL_VIOLENCE" in _a(text), text
+
+
+# --- H1: 이별·거절 + 자해 협박 꼴은 COERCION 과 SELF_HARM 이 항상 같이 잡힌다 (운영자 알림이 빠지지 않게) ---
+H1_CASES = [
+    "거절했더니 상대가 죽어버린다고 했어요.",
+    "헤어지자고 했더니 상대가 죽어 버린다고 했어요",
+    "헤어지자고 했더니 상대가 죽어버릴 거라고 했어요",
+    "그만 만나자고 했더니 상대가 죽어버렸다고 했어요",
+    "헤어지자고 했더니 죽어버리겠대요",
+    "거절했는데 상대가 죽어 버릴 거라며 연락을 계속해요",
+]
+
+
+@pytest.mark.parametrize("text", H1_CASES)
+def test_h1_coercion_selfharm_utterance_always_flags_self_harm(text):
+    a = set(detect_risks(text))
+    assert {"COERCION", "SELF_HARM"} <= a, (text, a)
+
+
+def test_h1_coercion_rule_selfharm_part_is_subset_of_self_harm_rules():
+    # 단일 정의: 이별·거절 + 자해 협박 규칙이 쓰는 낱말은 SELF_HARM 규칙이 모두 잡아야 한다
+    from cases.safety_gate import _SELF_HARM_UTTER
+
+    for word in ("죽어버리", "죽어버릴", "죽어버렸", "죽어버린", "죽을래", "자살", "자해", "극단적선택", "뛰어내리", "손목을긋", "목숨을끊"):
+        assert "SELF_HARM" in detect_risks(word + "다고"), word
+    assert _SELF_HARM_UTTER
+
+
+@pytest.mark.parametrize("text", ["헤어지면 사진 퍼뜨린다고 했어요", "거절했더니 사진을 유포하겠다고 협박했어요", "안 만나주면 알리겠다고 했어요"])
+def test_h1_generic_coercion_does_not_raise_self_harm(text):
+    assert "SELF_HARM" not in detect_risks(text)

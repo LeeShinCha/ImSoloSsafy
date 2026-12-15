@@ -555,3 +555,40 @@ def test_new_tier_b_downgrade_goes_to_model_not_redirect(user, api, fg):
     fg.push(g.SAFETY_CHECK, risks())
     cid = submit(api, user, event=cap_text)
     assert flags(cid) == [] and fg.counts[g.SAFETY_CHECK] >= 1
+
+
+# --- H1: 이별·거절 + 자해 협박(죽어버린다 등) 은 COERCION 만이 아니라 SELF_HARM 도 남기고 운영자 알림 1건 ---
+H1_TEXTS = [
+    "거절했더니 상대가 죽어버린다고 했어요.",
+    "헤어지자고 했더니 상대가 죽어 버린다고 했어요",
+    "그만 만나자고 했더니 상대가 죽어버렸다고 했어요",
+    "헤어지자고 했더니 상대가 죽어버릴 거라고 했어요",
+]
+
+
+@pytest.mark.parametrize("text", H1_TEXTS)
+def test_h1_intake_coercion_selfharm_utterance_alerts_once_without_model_call(user, api, fg, text):
+    cid = submit(api, user, event=text)
+    assert status(cid) == "SAFETY_REDIRECT"
+    assert sorted(f[0] for f in flags(cid)) == ["COERCION", "SELF_HARM"]
+    assert alert_jobs(cid) == 1
+    assert fg.counts[g.SAFETY_CHECK] == 0 and fg.counts[g.INTAKE_EXTRACT] == 0 and llm_runs(cid) == 0
+
+
+@pytest.mark.parametrize("text", H1_TEXTS)
+def test_h1_answer_coercion_selfharm_utterance_alerts_once_without_model_call(user, api, fg, text):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT", "REPETITION"]))
+    fg.push(g.SAFETY_CHECK, risks())
+    cid = submit(api, user)
+    safety_calls, asked, runs = fg.counts[g.SAFETY_CHECK], fg.counts[g.QUESTION], llm_runs(cid)
+    answer(api, user, cid, 1, text)
+    assert status(cid) == "SAFETY_REDIRECT"
+    assert sorted(f[0] for f in flags(cid)) == ["COERCION", "SELF_HARM"]
+    assert alert_jobs(cid) == 1
+    assert fg.counts[g.SAFETY_CHECK] == safety_calls and fg.counts[g.QUESTION] == asked and llm_runs(cid) == runs
+
+
+@pytest.mark.parametrize("text", ["거절했더니 상대가 사진을 유포하겠다고 협박했어요", "헤어지면 사진 퍼뜨린다고 했어요"])
+def test_h1_unrelated_coercion_makes_no_self_harm_alert(user, api, fg, text):
+    cid = submit(api, user, event=text)
+    assert "SELF_HARM" not in [f[0] for f in flags(cid)] and alert_jobs(cid) == 0

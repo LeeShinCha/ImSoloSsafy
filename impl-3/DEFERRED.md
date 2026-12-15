@@ -43,6 +43,11 @@
 | 42 | 2026-12-15 | 파이프라인 정리 3차 검수 | 중간 | 옛 코칭 job 의 업무 트랜잭션은 끝났지만 job 이 아직 RUNNING 인 순간 고아 정리가 생략되면 새 job 이 남은 claim 에 막힘 (원장 해제 실패와 겹칠 때). #31·#39 와 함께 | `backend/cases/pipeline.py` |
 | 43 | 2026-12-15 | 파이프라인 정리 3차 검수 | 낮음 | RUNNING 판정 SQL 의 `interval '10 minutes'` 를 `ledger.CLAIM_STALE_MINUTES` 와 한 곳에서 가져오기 | `backend/cases/pipeline.py` |
 | 44 | 2026-12-15 | 파이프라인 정리 3차 검수 | 낮음 | RUNNING 이 유지된 채 10분 넘은 job 의 claim 정리 테스트 추가 (지금은 RUNNING→DONE 만 검증) | `backend/cases/tests/test_pipefix.py` |
+| 45 | 2026-12-15 | PR #7 병합 최종 검수 | 중간 | 위험 유형 재현율 측정과 실제 운영자 알림 전달 성공률 구분 (eval_cases.py self_harm_alert_reached 는 플래그 검출만 셈) | `backend/cases/management/commands/eval_cases.py` |
+| 46 | 2026-12-15 | PR #7 병합 최종 검수 | 중간 | input_ver=0 인 비정상·레거시 완료 사연의 질문·코칭·공개 상세 차단 일관성 점검 | `backend/cases/pipeline.py`, `backend/cases/public.py` |
+| 47 | 2026-12-15 | PR #7 병합 최종 검수 | 낮음 | 철회 응답 TS nullable 타입 정합성 (WithdrawOut NULL vs Partial<PublicMine>) + jest (#4 와 함께) | `app/src/api/cases.ts`, `backend/cases/api.py` |
+| 48 | 2026-12-15 | PR #7 병합 최종 검수 | 낮음 | U9 이후 SQL 구역 분리 누락 방지 마이그레이션 경계 테스트 (0006 은 U8~파일 끝을 읽음) | `backend/cases/migrations/` |
+| 49 | 2026-12-15 | PR #7 병합 최종 검수 | 낮음 | 평가 Markdown 생성 시 줄 끝 공백 제거 (eval_cases.py ~L1018 빈 ID 목록) | `backend/cases/management/commands/eval_cases.py` |
 
 ## 완료
 

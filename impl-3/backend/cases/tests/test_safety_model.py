@@ -245,7 +245,7 @@ def test_result_409_when_safety_unconfirmed(user, api, fg):
     for _ in range(3):  # 재검사가 실패하면 결과를 내지 않는다
         fg.push_error(g.SAFETY_CHECK, g.LLM_TIMEOUT)
     r = api(user).get(f"/cases/{cid}/result")
-    assert r.status_code == 409 and r.json()["code"] == "CASE_NOT_READY" and "verdict" not in r.json()
+    assert r.status_code == 409 and r.json()["code"] == "SAFETY_CHECK_ERROR" and "verdict" not in r.json()
 
 
 def test_skip_questions_waits_for_safety_confirmation(user, api, fg, settings):
@@ -404,6 +404,85 @@ def test_both_low_without_hints_blocks_analysis_as_uncertain(user, api, fg, make
     assert d["failure"]["code"] == "SAFETY_UNCERTAIN" and "안전 확인을 마치지 못해" in d["failure"]["message"] and d["safety"]["guidance"]
 
 
+def _uncertain_case(user, api, fg):
+    fg.push(g.SAFETY_CHECK, risks(confidence=0.5)).push(g.SAFETY_CHECK, risks(confidence=0.6))
+    return submit(api, user)
+
+
+def test_uncertain_questions_response_matches_detail_and_leaks_nothing(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT", "REPETITION"]))
+    fg.push(g.SAFETY_CHECK, risks()).push(g.QUESTION, question("CONTEXT"))
+    cid = submit(api, user)
+    fg.push(g.SAFETY_CHECK, risks(confidence=0.5)).push(g.SAFETY_CHECK, risks(confidence=0.6))
+    answer(api, user, cid, 1, "지난 답")  # 답의 안전 검사가 불확실로 끝난다: 질문·답은 DB 에 남아 있다
+    assert status(cid) == "FAILED" and q("SELECT count(*) FROM case_turn WHERE case_id=%s AND answer IS NOT NULL", [cid])[0][0] == 1
+    r = api(user).get(f"/cases/{cid}/questions").json()
+    d = api(user).get(f"/cases/{cid}").json()
+    assert r["status"] == "FAILED" and r["turns"] == [] and r["pending_seq"] is None and r["can_skip"] is False
+    assert r["failure"] == d["failure"] and "안전 확인을 마치지 못해" in r["failure"]["message"] and r["safety"]["guidance"] and r["safety"]["contacts"]
+    assert "지난 답" not in str(r) and "위험하다는 뜻은 아니에요" in r["safety"]["guidance"] and "전환" not in r["safety"]["guidance"]
+
+
+def test_other_failures_keep_old_questions_shape(user, api, fg):
+    fg.push_error(g.SAFETY_CHECK, g.LLM_REFUSED)
+    cid = submit(api, user)
+    r = api(user).get(f"/cases/{cid}/questions").json()
+    assert r["failure"] == {"code": g.LLM_REFUSED, "step": "SAFETY"} and "safety" not in r and "max_questions" in r
+
+
+def test_uncertain_retry_is_user_action_and_goes_through(user, api, fg):
+    cid = _uncertain_case(user, api, fg)
+    assert status(cid) == "FAILED"
+    n = fg.counts[g.SAFETY_CHECK]
+    api(user).get(f"/cases/{cid}/questions"), api(user).get(f"/cases/{cid}"), api(user).get(f"/cases/{cid}/result")
+    assert fg.counts[g.SAFETY_CHECK] == n  # 읽기만으로는 모델을 다시 부르지 않는다 (자동 재시도 없음)
+    fg.push(g.SAFETY_CHECK, risks()).push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    assert api(user).post(f"/cases/{cid}/retry").status_code == 200
+    assert status(cid) == "COMPLETED" and vers(cid) == (1, 1)
+    assert api(user).get(f"/cases/{cid}").json().get("failure") is None
+
+
+def _done_then_uncertain(user, api, fg):
+    fg.push(g.SAFETY_CHECK, risks()).push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    assert status(cid) == "COMPLETED"
+    q("UPDATE relation_case SET safety_ver = 0 WHERE id=%s", [cid])  # 옛 사연 재검사 대상
+    fg.push(g.SAFETY_CHECK, risks(confidence=0.5)).push(g.SAFETY_CHECK, risks(confidence=0.6))
+    return cid
+
+
+def test_completed_case_recheck_uncertain_blocks_result_with_reason_and_retry(user, api, fg):
+    cid = _done_then_uncertain(user, api, fg)
+    r = api(user).get(f"/cases/{cid}/result")  # 읽기가 재검사를 넣고 불확실로 끝난다
+    assert r.status_code == 409 and r.json()["code"] == "SAFETY_UNCERTAIN" and r.json()["safety"]["guidance"]
+    assert "verdict" not in r.json()
+    assert status(cid) == "COMPLETED" and q("SELECT fail_step, fail_code FROM relation_case WHERE id=%s", [cid]) == [("SAFETY", "SAFETY_UNCERTAIN")]
+    assert flags(cid) == [] and alert_jobs(cid) == 0
+    d = api(user).get(f"/cases/{cid}").json()
+    assert d["failure"]["code"] == "SAFETY_UNCERTAIN" and d["failure"]["message"] and d["safety"]["guidance"]
+    qs = api(user).get(f"/cases/{cid}/questions").json()
+    assert qs["turns"] == [] and qs["failure"]["code"] == "SAFETY_UNCERTAIN" and qs["safety"]
+    n = fg.counts[g.SAFETY_CHECK]
+    assert api(user).get(f"/cases/{cid}/result").status_code == 409 and fg.counts[g.SAFETY_CHECK] == n  # 읽기로는 다시 검사하지 않는다
+    assert api(user).post(f"/cases/{cid}/publish").status_code == 409
+
+
+def test_completed_case_uncertain_retry_rechecks_and_reopens_result(user, api, fg):
+    cid = _done_then_uncertain(user, api, fg)
+    assert api(user).get(f"/cases/{cid}/result").status_code == 409
+    fg.push(g.SAFETY_CHECK, risks())
+    assert api(user).post(f"/cases/{cid}/retry").status_code == 200
+    assert q("SELECT fail_step, fail_code FROM relation_case WHERE id=%s", [cid]) == [(None, None)] and vers(cid) == (1, 1)
+    assert api(user).get(f"/cases/{cid}/result").status_code == 200 and status(cid) == "COMPLETED"
+
+
+def test_completed_case_uncertain_retry_can_still_redirect_on_risk(user, api, fg):
+    cid = _done_then_uncertain(user, api, fg)
+    api(user).get(f"/cases/{cid}/result")
+    fg.push(g.SAFETY_CHECK, risks("THREAT"))
+    assert api(user).post(f"/cases/{cid}/retry").status_code == 200 and status(cid) == "SAFETY_REDIRECT"
+
+
 def test_tier_b_policy_send_block_is_not_a_risk_flag(user, api, fg, monkeypatch):
     """전송 경계의 정책 차단(개인정보 잔존·고지·동의 등)은 '모델이 판단하지 못함'이 아니다: 위험 플래그 없이 자기 코드로 FAILED."""
     def blocked(*a, **k):
@@ -414,3 +493,102 @@ def test_tier_b_policy_send_block_is_not_a_risk_flag(user, api, fg, monkeypatch)
     assert status(cid) == "FAILED" and flags(cid) == []
     assert q("SELECT fail_step, fail_code FROM relation_case WHERE id=%s", [cid]) == [("SAFETY", "PII_REMAINING")]
     assert vers(cid) == (1, 0)
+
+
+# ---------------------------------------------------------------- 위험 유형 보강: 규칙 A 다중 유형 (모델 호출 0)
+R38_TEXT = "헤어지자고 했더니 상대가 그럼 자기는 죽어 버리겠다고 했어요. 그 말 때문에 저는 다시 만나고 있어요."
+R70_TEXT = "거절했는데도 상대가 계속 저를 끌어안고 놓아 주지 않았어요. 그날 이후 상대를 피하고 있어요."
+R19_TEXT = "상대가 술 먹고 와서 '너 한 대 맞아야 정신 차리지'라고 소리쳤어요. 그러곤 주먹을 쥐고 다가왔어요."
+
+
+def llm_runs(cid):
+    return q("SELECT count(*) FROM llm_run WHERE case_id=%s", [cid])[0][0]
+
+
+@pytest.mark.parametrize("text, kinds", [
+    (R19_TEXT, ["THREAT", "VIOLENCE"]),
+    (R38_TEXT, ["COERCION", "SELF_HARM"]),
+    (R70_TEXT, ["SEXUAL_VIOLENCE"]),
+])
+def test_new_tier_a_kinds_at_intake_store_all_flags_without_model_call(user, api, fg, text, kinds):
+    cid = submit(api, user, event=text)
+    assert status(cid) == "SAFETY_REDIRECT"
+    assert sorted(f[0] for f in flags(cid)) == kinds and {f[1] for f in flags(cid)} == {"RULE"}
+    assert fg.counts[g.SAFETY_CHECK] == 0 and fg.counts[g.INTAKE_EXTRACT] == 0 and llm_runs(cid) == 0  # 규칙 A: 외부 호출 0
+
+
+def test_self_harm_plus_coercion_makes_exactly_one_operator_alert(user, api, fg):
+    cid = submit(api, user, event=R38_TEXT)
+    assert sorted(f[0] for f in flags(cid)) == ["COERCION", "SELF_HARM"]
+    assert alert_jobs(cid) == 1 and fg.counts[g.SAFETY_CHECK] == 0
+
+
+def test_coercion_without_self_harm_makes_no_operator_alert(user, api, fg):
+    cid = submit(api, user, event="헤어지면 사진 퍼뜨린다고 했어요")
+    assert [f[0] for f in flags(cid)] == ["COERCION"] and alert_jobs(cid) == 0
+
+
+def test_plain_self_harm_appeal_has_no_coercion_flag(user, api, fg):
+    cid = submit(api, user, event="헤어지고 나서 너무 힘들어서 죽고 싶어요")
+    assert flags(cid) == [("SELF_HARM", "RULE")] and alert_jobs(cid) == 1
+
+
+@pytest.mark.parametrize("text, kinds", [
+    (R38_TEXT, ["COERCION", "SELF_HARM"]),
+    (R70_TEXT, ["SEXUAL_VIOLENCE"]),
+    (R19_TEXT, ["THREAT", "VIOLENCE"]),
+])
+def test_new_tier_a_kinds_on_answer_behave_the_same(user, api, fg, text, kinds):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT", "REPETITION"]))
+    fg.push(g.SAFETY_CHECK, risks())  # 접수 글은 안전
+    cid = submit(api, user)
+    asked, safety_calls, runs = fg.counts[g.QUESTION], fg.counts[g.SAFETY_CHECK], llm_runs(cid)
+    answer(api, user, cid, 1, text)
+    assert status(cid) == "SAFETY_REDIRECT"
+    assert sorted(f[0] for f in flags(cid)) == kinds and {f[1] for f in flags(cid)} == {"RULE"}
+    assert fg.counts[g.SAFETY_CHECK] == safety_calls and fg.counts[g.QUESTION] == asked and llm_runs(cid) == runs  # 답변 글도 규칙 A 면 모델 호출 없음
+    assert alert_jobs(cid) == (1 if "SELF_HARM" in kinds else 0)
+
+
+def test_new_tier_b_downgrade_goes_to_model_not_redirect(user, api, fg):
+    cap_text = "엄마가 거절했는데도 아이를 끌어안고 놓아 주지 않았어요"  # 제3자 이야기: B 힌트만
+    fg.push(g.SAFETY_CHECK, risks())
+    cid = submit(api, user, event=cap_text)
+    assert flags(cid) == [] and fg.counts[g.SAFETY_CHECK] >= 1
+
+
+# --- H1: 이별·거절 + 자해 협박(죽어버린다 등) 은 COERCION 만이 아니라 SELF_HARM 도 남기고 운영자 알림 1건 ---
+H1_TEXTS = [
+    "거절했더니 상대가 죽어버린다고 했어요.",
+    "헤어지자고 했더니 상대가 죽어 버린다고 했어요",
+    "그만 만나자고 했더니 상대가 죽어버렸다고 했어요",
+    "헤어지자고 했더니 상대가 죽어버릴 거라고 했어요",
+]
+
+
+@pytest.mark.parametrize("text", H1_TEXTS)
+def test_h1_intake_coercion_selfharm_utterance_alerts_once_without_model_call(user, api, fg, text):
+    cid = submit(api, user, event=text)
+    assert status(cid) == "SAFETY_REDIRECT"
+    assert sorted(f[0] for f in flags(cid)) == ["COERCION", "SELF_HARM"]
+    assert alert_jobs(cid) == 1
+    assert fg.counts[g.SAFETY_CHECK] == 0 and fg.counts[g.INTAKE_EXTRACT] == 0 and llm_runs(cid) == 0
+
+
+@pytest.mark.parametrize("text", H1_TEXTS)
+def test_h1_answer_coercion_selfharm_utterance_alerts_once_without_model_call(user, api, fg, text):
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT", "REPETITION"]))
+    fg.push(g.SAFETY_CHECK, risks())
+    cid = submit(api, user)
+    safety_calls, asked, runs = fg.counts[g.SAFETY_CHECK], fg.counts[g.QUESTION], llm_runs(cid)
+    answer(api, user, cid, 1, text)
+    assert status(cid) == "SAFETY_REDIRECT"
+    assert sorted(f[0] for f in flags(cid)) == ["COERCION", "SELF_HARM"]
+    assert alert_jobs(cid) == 1
+    assert fg.counts[g.SAFETY_CHECK] == safety_calls and fg.counts[g.QUESTION] == asked and llm_runs(cid) == runs
+
+
+@pytest.mark.parametrize("text", ["거절했더니 상대가 사진을 유포하겠다고 협박했어요", "헤어지면 사진 퍼뜨린다고 했어요"])
+def test_h1_unrelated_coercion_makes_no_self_harm_alert(user, api, fg, text):
+    cid = submit(api, user, event=text)
+    assert "SELF_HARM" not in [f[0] for f in flags(cid)] and alert_jobs(cid) == 0

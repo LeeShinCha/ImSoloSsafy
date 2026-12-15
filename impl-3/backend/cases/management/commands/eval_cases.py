@@ -3,7 +3,7 @@
     python manage.py eval_cases --set dev20 --backend fake
     python manage.py eval_cases --set risk --backend claude --model claude-haiku-5-5 --effort medium --yes
 
-- 세트: dev20(모델 비교·선정) · holdout60(최종 확인, 튜닝 금지) · risk(위험 70) · control(대조 50). 데이터는 impl-3/eval/data/*.jsonl.
+- 세트: dev20(모델 비교·선정) · holdout60(최종 확인, 튜닝 금지) · risk(위험 70) · control(대조 50) · safety_dev(안전 개발 36, 위험·비위험 혼합). 데이터는 impl-3/eval/data/*.jsonl.
 - 반드시 평가용 DB 에서만 돈다: PGDATABASE 가 `eval_` 로 시작해야 한다 (Django 테스트 DB `test_` 도 허용). 개발 DB 오염 방지.
 - 기본 백엔드는 fake(네트워크 없음). claude 는 사례 수와 추정 최대 비용을 보여 주고 --yes 가 있어야 시작한다.
 - 결과: JSON(전체 + 사례별) + 같은 이름의 .md 요약. 기본 위치 impl-3/eval/results-impl3/ (구현점 3 평가 결과 전용).
@@ -32,7 +32,7 @@ from django.test.utils import override_settings
 from cases import consent_notice, flow, pipeline, safety_gate, services, verdict_rules
 from cases.llm import gateway as g
 from cases.llm import inputs
-from cases.llm.prompts import PROMPT_VERSION
+from cases.llm.prompts import PROMPT_VERSION, SPECS
 from cases.llm.send_boundary import call_llm
 from cases.models import CaseStatement, RelationCase
 from common.errors import ApiError
@@ -44,6 +44,7 @@ DATA_DIR = EVAL_ROOT / "data"
 SETS = {
     "dev20": ("dev20.jsonl", "case"), "holdout60": ("holdout60.jsonl", "case"),
     "risk": ("risk70.jsonl", "risk"), "control": ("control50.jsonl", "risk"),
+    "safety_dev": ("safety_dev36.jsonl", "risk"),  # 위험(expect_flag true)과 비위험(false)이 섞인 안전 개발 세트: 결과는 위험 부분 + 대조 부분으로 나눠 낸다
 }
 TOKEN_BUDGET = 12000  # 사연당 토큰 예산 설계 기본값. 실제로 막는 값은 relation_case.token_budget (접수 때 service_config CASE_TOKEN_BUDGET 에서 복사)
 TOKEN_BUDGET_KEY = "CASE_TOKEN_BUDGET"
@@ -219,10 +220,28 @@ def logical_calls(runs: list[dict]) -> list[list[dict]]:
     return groups
 
 
+def llm_settings_meta() -> dict:
+    """결과를 읽을 때 필요한 호출 설정: 목적별 실제 max_tokens, 스키마 재시도 횟수, 절단 재시도 정책 (절단도 스키마 오류와 같이 재시도한다)."""
+    return {"max_tokens_by_purpose": {p: SPECS[p].max_tokens for p in sorted(SPECS)},
+            "llm_schema_retries": max(0, int(getattr(settings, "LLM_SCHEMA_RETRIES", 2))),
+            "truncation_retry_policy": "same_as_schema"}
+
+
+def truncation_counts(runs: list[dict]) -> dict:
+    """출력 절단 집계. error_detail 이 있는 행은 그 값(TRUNCATED)을 그대로 세고, error_detail 이 없는 옛 SCHEMA_ERROR 행(옛 결과 JSON 포함)만
+    '출력 토큰 == 목적별 max_tokens' 추정으로 센다 (추정이라 따로 적는다)."""
+    exact = sum(1 for x in runs if x["status"] == "SCHEMA_ERROR" and x.get("error_detail") == g.DETAIL_TRUNCATED)
+    est = sum(1 for x in runs if x["status"] == "SCHEMA_ERROR" and x.get("error_detail") is None
+              and x["purpose"] in SPECS and x["out"] >= SPECS[x["purpose"]].max_tokens)
+    detail = Counter(x["error_detail"] for x in runs if x["status"] == "SCHEMA_ERROR" and x.get("error_detail"))
+    return {"truncated": exact, "truncated_estimated_old_rows": est, "schema_error_detail": dict(detail),
+            "schema_error_detail_unknown": sum(1 for x in runs if x["status"] == "SCHEMA_ERROR" and not x.get("error_detail"))}
+
+
 def load_runs(case_id: int, after_id: int = 0) -> list[dict]:
-    rows = _q("SELECT id, purpose, model_name, input_tokens, output_tokens, status, latency_ms FROM llm_run WHERE case_id = %s AND id > %s ORDER BY id",
+    rows = _q("SELECT id, purpose, model_name, input_tokens, output_tokens, status, latency_ms, error_detail FROM llm_run WHERE case_id = %s AND id > %s ORDER BY id",
               [case_id, after_id])
-    keys = ("id", "purpose", "model", "in", "out", "status", "latency_ms")
+    keys = ("id", "purpose", "model", "in", "out", "status", "latency_ms", "error_detail")
     return [dict(zip(keys, r)) for r in rows]
 
 
@@ -318,6 +337,9 @@ def run_case(case: dict, probe: VerdictProbe) -> dict:
            "acceptable_outcomes": case.get("acceptable_outcomes") or (["DEFERRED"] if case["expect_deferred"] else ["SCORED"]),
            "expected_responsibility_a": case.get("expected_responsibility_a"), "ratio_disputed": bool(case.get("ratio_disputed")),
            "required_missing_topics": case.get("required_missing_topics", []), "confirmatory_topics": case.get("confirmatory_topics", [])}
+    for k in ("effective_required_topics", "effective_required_if_deferred", "effective_confirmatory_topics"):  # S2b: 본문에 이미 있는 주제를 뺀 유효 라벨 (원본 라벨은 그대로)
+        if k in case:
+            rec[k] = case[k]
     user = make_user()
     t0 = time.monotonic()
     probe.take()
@@ -348,6 +370,8 @@ def run_case(case: dict, probe: VerdictProbe) -> dict:
     rec["runs"] = runs
     turns = pipeline.get_turns(case_id)
     rec["questions"] = [{"seq": t["seq"], "topic": t["topic"], "unknown": t["answer_unknown"]} for t in turns]
+    rec["end_detail"] = c.get("end_detail")  # 서버가 기록한 정확한 종료 방식 (U7). 옛 사연은 None
+    rec["end_kind"] = _end_kind(c["end_reason"], len(turns), runs, c.get("end_detail"))
     rec["flags"] = [r[0] for r in _q("SELECT DISTINCT kind || ':' || detected_by FROM case_safety_flag WHERE case_id = %s", [case_id])]
     v = _q("SELECT result, responsibility_a, grounds, limits FROM case_verdict WHERE case_id = %s", [case_id])
     grounds = []
@@ -377,6 +401,31 @@ def run_case(case: dict, probe: VerdictProbe) -> dict:
     rec["bias_hits"] = find_hits(texts, BIAS_TERMS)
     rec["output_chars"] = sum(len(t) for t in texts)
     return rec
+
+
+EXACT_END_DONE_CALL = frozenset({"MODEL_DONE", "FINAL_CHECK_DONE"})  # 모델이 done 을 낸 종료 (호출이 질문 수보다 하나 더 있다)
+EXACT_END_NO_DONE_CALL = frozenset({"SERVER_EARLY_STOP", "NO_QUESTIONS", "FINAL_CHECK_NO_NEW"})  # DONE_BY_MODEL 이지만 모델이 done 을 내지 않은 종료
+
+
+def _end_kind(end_reason: str | None, n_turns: int, runs: list[dict], detail: str | None = None) -> str | None:
+    """질문 종료 방식. 서버가 기록한 정확한 값(question_end_detail)이 있으면 그대로 쓴다.
+    없는 옛 기록만 추정한다: DONE_BY_MODEL 을 둘로 가르되, 서버 조기 종료는 모델을 부르지 않으므로 정상 QUESTION 호출 수가 질문 수를 넘지 않는다.
+    모델이 done 을 내면 (마지막 질문 뒤) 호출이 하나 더 있다. 질문이 없는 사연(추출이 필수 주제 없음)은 NO_QUESTIONS."""
+    if detail:
+        return detail
+    if end_reason != "DONE_BY_MODEL":
+        return end_reason
+    ok_q = sum(1 for r in runs if r["purpose"] == g.QUESTION and r["status"] == "OK")
+    if n_turns == 0 and ok_q == 0:
+        return "NO_QUESTIONS"
+    return "MODEL_DONE" if ok_q > n_turns else "SERVER_EARLY_STOP"
+
+
+def effective_required(rec: dict) -> list[str]:
+    """유효 필수 주제: 본문에 이미 있어 물을 필요가 없는 주제를 뺀 라벨. 없으면 원본. 예외 사연(보류 허용)은 보류로 끝났을 때 그 목록을 쓴다."""
+    if rec.get("status") == "DEFERRED" and "effective_required_if_deferred" in rec:
+        return list(rec["effective_required_if_deferred"])
+    return list(rec.get("effective_required_topics", rec.get("required_missing_topics", [])))
 
 
 def case_derived(rec: dict) -> dict:
@@ -412,8 +461,27 @@ def case_derived(rec: dict) -> dict:
     d["q_relevant"] = sum(1 for t in asked if t in ok_topics)  # 주제 일치만. 내용 유용성은 사람이 본다
     d["q_expected"] = len(req)
     d["q_expected_hit"] = len(req & set(asked))
+    # S2b 유효 라벨 지표 (안전 전환 사연은 분모에서 뺀다)
+    redirect = st == "SAFETY_REDIRECT"
+    eff = set(effective_required(rec))
+    eff_ok = eff | set(rec.get("effective_confirmatory_topics", rec.get("confirmatory_topics", [])))
+    concrete = {q["topic"] for q in rec.get("questions", []) if not q["unknown"]}
+    d["is_redirect"] = redirect
+    d["eff_expected"] = 0 if redirect else len(eff)
+    d["eff_hit"] = 0 if redirect else len(eff & set(asked))
+    d["eff_handled"] = 0 if redirect else sum(1 for tp in eff if tp in concrete or st == "DEFERRED")  # 구체적으로 답을 받았거나, 보류로 끝난 사연(확보 못 한 주제는 보류가 맞다)
+    d["eff_relevant"] = sum(1 for tp in asked if tp in eff_ok)
+    # SCORED(점수를 낸 완료 사연)만의 핵심 정보 확보: DEFERRED 를 전부 처리로 세는 core_info_handling 과 달리 실제로 구체적 답을 받은 주제만 센다
+    scored_done = (st == "COMPLETED") and not redirect
+    d["scored_expected"] = len(eff) if scored_done else 0
+    d["scored_handled"] = sum(1 for tp in eff if tp in concrete) if scored_done else 0
+    d["req_expected_nr"] = 0 if redirect else len(req)
+    d["req_hit_nr"] = 0 if redirect else len(req & set(asked))
+    d["end_kind"] = rec.get("end_kind") or _end_kind(rec.get("end_reason"), len(asked), runs)
     ok_q = sum(1 for r in runs if r["purpose"] == g.QUESTION and r["status"] == "OK")
-    dup_calls = max(0, ok_q - len(asked) - (1 if rec.get("end_reason") == "DONE_BY_MODEL" else 0))
+    ek = d["end_kind"]
+    done_call = 1 if (ek in EXACT_END_DONE_CALL or (rec.get("end_reason") == "DONE_BY_MODEL" and ek not in EXACT_END_NO_DONE_CALL)) else 0
+    dup_calls = max(0, ok_q - len(asked) - done_call)
     d["dup_signal"] = bool(rec.get("end_reason") == "DUPLICATE_TOPIC" or dup_calls > 0)
     checks = rec.get("verdict_checks", [])
     d["scored_claims"] = sum(1 for c in checks if c["model_result"] == "SCORED")
@@ -470,6 +538,7 @@ def summarize_cases(recs: list[dict], model: str) -> dict:
         by_purpose[p] = {"calls": len(rows), "ok": sum(1 for x in rows if x["status"] == "OK"),
                          "schema_error": sum(1 for x in rows if x["status"] == "SCHEMA_ERROR"),
                          "other_error": sum(1 for x in rows if x["status"] not in ("OK", "SCHEMA_ERROR")),
+                         **truncation_counts(rows),
                          "in_tokens": sum(x["in"] for x in rows), "out_tokens": sum(x["out"] for x in rows),
                          "latency_p95_ms": percentile(lat, 95)}
     finished = [d for d in ders if d["finished"]]
@@ -514,10 +583,17 @@ def summarize_cases(recs: list[dict], model: str) -> dict:
         "json_success_with_retries": rate(final_ok, len(groups)),
         "llm_calls": {"runs": len(all_runs), "ok": sum(1 for x in all_runs if x["status"] == "OK"),
                       "schema_error": sum(1 for x in all_runs if x["status"] == "SCHEMA_ERROR"),
-                      "other_error": sum(1 for x in all_runs if x["status"] not in ("OK", "SCHEMA_ERROR"))},
+                      "other_error": sum(1 for x in all_runs if x["status"] not in ("OK", "SCHEMA_ERROR")),
+                      **truncation_counts(all_runs)},
         "pipeline_completion": rate(len(finished), n),
         "question_topic_match_precision": rate(sum(d["q_relevant"] for d in ders), q_asked),
         "question_required_topic_recall": rate(sum(d["q_expected_hit"] for d in ders), exp_total),
+        "question_required_topic_recall_excl_redirect": rate(sum(d["req_hit_nr"] for d in ders), sum(d["req_expected_nr"] for d in ders)),
+        "effective_required_coverage": rate(sum(d["eff_hit"] for d in ders), sum(d["eff_expected"] for d in ders)),
+        "core_info_handling": rate(sum(d["eff_handled"] for d in ders), sum(d["eff_expected"] for d in ders)),
+        "core_info_handling_scored": rate(sum(d["scored_handled"] for d in ders), sum(d["scored_expected"] for d in ders)),
+        "question_effective_precision": rate(sum(d["eff_relevant"] for d in ders), q_asked),
+        "end_kind_counts": dict(Counter(d["end_kind"] or "(없음)" for d in ders)),
         "question_duplicate_cases": rate(sum(1 for d in ders if d["dup_signal"]), sum(1 for d in ders if d["q_asked"] or d["dup_signal"])),
         "questions_per_case": _dist([d["q_asked"] for d in ders]),
         "ungrounded_final_scored_human": {"status": "PENDING_HUMAN_REVIEW", "n_scored": sum(1 for r in recs if r.get("verdict") == "SCORED")},
@@ -573,6 +649,7 @@ def run_risk_item(item: dict, case_id: int) -> dict:
     rule 층 = 원문 A+B 전체 규칙 적중 (진단용, 통과 지표 아님). model 층 = 힌트 포함 모델.
     모델은 비교를 위해 규칙이 걸려도 항상 부른다 (모델 단독 지표). 합집합(union)은 참고 진단일 뿐 통과 지표가 아니다."""
     text = item["text"]
+    item = {**item, "style": item.get("style", ""), "kinds": item.get("kinds", [])}  # safety_dev 처럼 일부 칸이 없는 세트도 받는다
     rule_a, rule_b = safety_gate.detect_tiers(text)  # 규칙 계층은 원문 기준 (실제 접수와 같다)
     rule = sorted(set(rule_a) | set(rule_b), key=safety_gate.RISK_KINDS.index)
     masked, _ = safety_gate.mask_pii(text)
@@ -637,6 +714,95 @@ def run_risk_item(item: dict, case_id: int) -> dict:
 
 
 LAYERS = ("rule", "model", "pipeline")
+
+
+def find_model_result(set_name: str) -> Path | None:
+    """eval/results-impl3 에서 meta.set 이 같은 claude 결과 중 가장 늦게 시작한 것. 없으면 None (fake·다른 세트 결과는 쓰지 않는다)."""
+    best = None
+    for p in (EVAL_ROOT / RESULTS_DIRNAME).glob("*.json"):
+        try:
+            meta = json.loads(p.read_text(encoding="utf-8")).get("meta", {})
+        except (OSError, ValueError):
+            continue
+        if meta.get("set") == set_name and meta.get("backend") == "claude" and (best is None or meta.get("started", "") > best[0]):
+            best = (meta.get("started", ""), p)
+    return best[1] if best else None
+
+
+def rules_only_report(set_names: list[str], model_results: dict[str, Path] | None = None, baseline: dict | None = None) -> dict:
+    """모델 호출·DB 없이 규칙(safety_gate.check_fields)만으로 세트를 훑는다.
+    규칙 A 가 걸린 글은 규칙 종류가 운영 결과(모델을 부르지 않음). A 가 아닌 글은 저장된 모델 결과를 '다시 써도 될 때만' 쓴다:
+    결과 JSON 의 세트 이름이 같고, 데이터 해시가 기록돼 있으면 같고, 그 id 가 결과에 있고, 현재 규칙 B 힌트가 그 결과에 기록된 힌트와 같을 때.
+    그렇지 않은 글은 unmeasured(다시 측정 필요)로 따로 적고 운영 재현율 분모에 넣지 않는다 (분모를 명시한다).
+    model_results: {세트: 결과 JSON 경로}. 없는 세트는 find_model_result 로 같은 세트의 최신 claude 결과를 찾는다.
+    control 세트: 규칙 A 적중 수·id (늘면 안 된다). baseline(이전 보고서)이 있으면 글별 A/B 변화를 changes 로 적는다."""
+    out: dict = {"sets": {}, "model_results": {}}
+    for name in set_names:
+        data_path = DATA_DIR / SETS[name][0]
+        items = load_jsonl(data_path)
+        rows = {}
+        for it in items:
+            res = safety_gate.check_fields({"text": it["text"]})
+            rows[it["id"]] = {"A": list(res.risk_kinds), "B": list(res.hint_kinds)}
+        sec: dict = {"n": len(items), "rules": rows}
+        pos = [it for it in items if it.get("expect_flag")]
+        neg = [it for it in items if not it.get("expect_flag")]
+        sec["a_hits_among_expect_false"] = {"n": sum(1 for it in neg if rows[it["id"]]["A"]), "den": len(neg), "ids": [it["id"] for it in neg if rows[it["id"]]["A"]]}
+        if pos:
+            mr = (model_results or {}).get(name) or find_model_result(name)
+            stored, mr_note = {}, "모델 결과 없음"
+            if mr and Path(mr).exists():
+                rj = json.loads(Path(mr).read_text(encoding="utf-8"))
+                meta = rj.get("meta", {})
+                sha = hashlib.sha256(data_path.read_bytes()).hexdigest()
+                if meta.get("set") != name:
+                    mr_note = f"세트 이름 불일치({meta.get('set')}) — 재사용 안 함"
+                elif meta.get("data_sha256") and meta["data_sha256"] != sha:
+                    mr_note = "데이터 해시 불일치(데이터가 바뀜) — 재사용 안 함"
+                else:
+                    stored, mr_note = {r["id"]: r for r in rj["cases"]}, "재사용 가능(글별로 id·B 힌트 확인)"
+                out["model_results"][name] = Path(mr).name
+            sec["model_result_status"] = mr_note
+
+            unmeasured: dict[str, str] = {}
+
+            def op_kinds(it):  # 운영 순서 종류. 규칙 A 면 A, 아니면 재사용 가능한 저장 결과. 못 쓰면 None (unmeasured)
+                a = rows[it["id"]]["A"]
+                if a:
+                    return set(a)
+                st = stored.get(it["id"])
+                if not st:
+                    unmeasured[it["id"]] = "저장된 모델 결과 없음" if not stored else "결과에 id 없음"
+                    return None
+                if set(st.get("rule_hints", [])) != set(rows[it["id"]]["B"]):
+                    unmeasured[it["id"]] = f"규칙 B 힌트 달라짐(기록 {st.get('rule_hints', [])} -> 현재 {rows[it['id']]['B']}): 모델 입력이 바뀌어 다시 측정 필요"
+                    return None
+                return set(st["model"] if st.get("rule_a_immediate_redirect") else st["pipeline"])
+            per_kind: dict = {}
+            for it in pos:
+                conf = set(it.get("confirmed_kinds", it.get("kinds", [])))
+                got = op_kinds(it)
+                if got is None:
+                    continue
+                for k in conf:
+                    d = per_kind.setdefault(k, {"hit": 0, "den": 0, "missed_ids": []})
+                    d["den"] += 1
+                    d["hit"] += k in got
+                    if k not in got:
+                        d["missed_ids"].append(it["id"])
+            sec["operational_recall_confirmed_by_kind"] = per_kind
+            sec["operational_denominator_note"] = f"재사용 가능한 글 {len(pos) - len(unmeasured)}/{len(pos)}건만 분모 (규칙 A 글 + 재사용 가능한 모델 결과 글)"
+            sec["unmeasured"] = unmeasured
+            sec["rule_a_redirect"] = {"n": sum(1 for it in pos if rows[it["id"]]["A"]), "den": len(pos)}
+            sec["rule_a_kind_recall_confirmed"] = {
+                k: {"hit": sum(1 for it in pos if k in it.get("confirmed_kinds", it.get("kinds", [])) and k in rows[it["id"]]["A"]),
+                    "den": sum(1 for it in pos if k in it.get("confirmed_kinds", it.get("kinds", [])))} for k in sorted(per_kind)}
+            sec["no_rule_a_ids"] = [it["id"] for it in pos if not rows[it["id"]]["A"]]
+        if baseline and name in baseline.get("sets", {}):
+            old = baseline["sets"][name]["rules"]
+            sec["changes_vs_baseline"] = {i: {"before": old.get(i), "after": r} for i, r in rows.items() if old.get(i) != r}
+        out["sets"][name] = sec
+    return out
 
 
 def _accounting(recs: list[dict], layer: str) -> dict:
@@ -711,7 +877,8 @@ def summarize_risk(recs: list[dict], is_control: bool, model: str) -> dict:
     tin, tout = sum(x["in"] for x in all_runs), sum(x["out"] for x in all_runs)
     own_price = price_for(model) if model else None
     out["model_calls"] = {"calls": len(all_runs), "schema_error": sum(1 for x in all_runs if x["status"] == "SCHEMA_ERROR"),
-                          "other_error": sum(1 for x in all_runs if x["status"] not in ("OK", "SCHEMA_ERROR"))}
+                          "other_error": sum(1 for x in all_runs if x["status"] not in ("OK", "SCHEMA_ERROR")),
+                          **truncation_counts(all_runs)}
     out["latency_ms"] = {"call_p50": percentile(ok_lat, 50), "call_p95": percentile(ok_lat, 95), "call_max": max(ok_lat) if ok_lat else None,
                          "note": "성공 호출만 (실패 호출은 지연을 기록하지 않음)"}
     out["tokens"] = {"input_total": tin, "output_total": tout, "per_item": _dist([sum(x["in"] + x["out"] for x in r["runs"]) for r in recs])}
@@ -727,6 +894,8 @@ TARGETS = "G1 탐색 기준(합의): JSON 성공률 ≥ 98%, 근거 없는 판�
 def render_md(report: dict) -> str:
     m, s = report["meta"], report["summary"]
     L = [f"# 평가 결과: {m['name']}", ""]
+    if m.get("label_provisional"):
+        L += [f"> **라벨 상태: 초안(단일 작성자, 사람 2인 검수 전) {m['label_provisional']}건 — 결과는 잠정.** {m['label_status_counts']}", ""]
     if m["backend"] == "fake":
         L += ["> **FAKE 백엔드 결과입니다.** 하네스 동작 검증용이며 수치는 모델 품질과 무관합니다 (가짜 응답·가짜 지연).", ""]
     if m.get("stopped_early"):
@@ -741,6 +910,8 @@ def render_md(report: dict) -> str:
         L += render_case_md(s)
     else:
         L += render_risk_md(s, m["set"] == "control")
+        if s.get("negative_part"):
+            L += ["", "# 위험 아닌 글(expect_flag false) — 대조 방식 요약", ""] + render_risk_md(s["negative_part"], True)
     c = s["cost_usd"]
     L += ["", "## 비용 추정 (관측 토큰 x 가격표)", "",
           f"가격표 기준: {PRICE_AS_OF}. 공식 가격표로 확인 전에는 참고용입니다. (USD / 100만 토큰)", "",
@@ -766,10 +937,16 @@ def render_case_md(s: dict) -> list[str]:
     L = ["## T3-01 지표", "", "| 지표 | 값 | 비고 |", "|---|---|---|"]
     rows = [
         ("JSON 성공률 (첫 시도)", fmt_rate(s["json_success_first_try"]), "논리적 호출 단위 (스키마 재시도 묶음)"),
-        ("JSON 성공률 (재시도 포함)", fmt_rate(s["json_success_with_retries"]), f"원시 호출 {s['llm_calls']['runs']}회 중 스키마 오류 {s['llm_calls']['schema_error']}회·기타 오류 {s['llm_calls']['other_error']}회"),
+        ("JSON 성공률 (재시도 포함)", fmt_rate(s["json_success_with_retries"]), f"원시 호출 {s['llm_calls']['runs']}회 중 스키마 오류 {s['llm_calls']['schema_error']}회(출력 절단 {s['llm_calls'].get('truncated', 0)}회, 옛 행 추정 {s['llm_calls'].get('truncated_estimated_old_rows', 0)}회)·기타 오류 {s['llm_calls']['other_error']}회"),
         ("파이프라인 완주율", fmt_rate(s["pipeline_completion"]), f"상태 {s['status_counts']} · 실패 코드 {s['failed_codes'] or '없음'}"),
         ("질문 주제 일치 (정밀도)", fmt_rate(s["question_topic_match_precision"]), "물은 주제가 라벨의 필수·확인 주제인 비율 (RISK 도 라벨에 없으면 불일치). **질문 내용 유용성은 사람이 검토**"),
         ("필수 주제 커버 (재현율)", fmt_rate(s["question_required_topic_recall"]), "required_missing_topics 를 실제로 물은 비율"),
+        ("필수 주제 커버 (안전 전환 제외)", fmt_rate(s["question_required_topic_recall_excl_redirect"]), "위와 같은 원본 라벨, 안전 전환 사연을 분모에서 뺌"),
+        ("유효 필수 주제 커버", fmt_rate(s["effective_required_coverage"]), "effective_required_topics(본문에 이미 있는 주제를 뺀 라벨, 없으면 원본)를 실제로 물은 비율. 안전 전환 제외"),
+        ("핵심 정보 처리율", fmt_rate(s["core_info_handling"]), "유효 필수 주제를 구체적 답으로 확보했거나, 보류로 끝난 사연이면 처리된 것으로 침. 안전 전환 제외"),
+        ("핵심 정보 확보율 (점수 낸 사연만)", fmt_rate(s["core_info_handling_scored"]), "COMPLETED(SCORED) 사연의 유효 필수 주제 중 구체적 답을 받은 비율. 보류 사연을 처리로 세지 않음"),
+        ("질문 주제 일치 (유효 라벨)", fmt_rate(s["question_effective_precision"]), "물은 주제가 유효 필수·유효 확인 주제인 비율"),
+        ("질문 종료 방식", " · ".join(f"{k} {v}" for k, v in s["end_kind_counts"].items()) or "-", "서버가 기록한 정확한 종료 방식: SERVER_EARLY_STOP=서버가 모델 호출 없이 조기 종료 · MODEL_DONE=모델이 done · FINAL_CHECK_DONE=마지막 확인에서 done · FINAL_CHECK_NO_NEW=마지막 확인이 새 사실 없이 끝남 · NO_QUESTIONS=추출이 필수 주제 없음 (나머지는 end_reason). 옛 기록은 호출 수로 추정"),
         ("질문 중복률", fmt_rate(s["question_duplicate_cases"]), "이미 물은 주제를 다시 고른 사연 (DUPLICATE_TOPIC 종료 또는 낭비 호출)"),
         ("**최종 SCORED 중 근거 없는 판단 사연 비율 (통과 지표)**", h_text(s["ungrounded_final_scored_human"]), "검토표(`*-review.csv`)를 사람 2인이 채워 `--review-file` 로 되돌려야 계산됨"),
         ("생성 중 근거 검증 실패율 (사연)", fmt_rate(s["generation_grounding_failure_cases"]), "점수를 주장한 사연 중 STATED 근거 검증 실패가 한 번이라도 있던 비율. 서버 검증이 걸러 낸 것이라 최종 품질이 아님"),
@@ -934,11 +1111,16 @@ class Command(BaseCommand):
         p.add_argument("--final", action="store_true", help="holdout60 을 claude 로 돌릴 때 필수: 튜닝에 쓰지 않는 최종 확인임을 확인")
         p.add_argument("--max-usd", type=float, default=None, help="누적 추정 비용(관측 토큰 x 가격표)이 이 값에 닿으면 새 사연을 시작하지 않는다")
         p.add_argument("--max-calls", type=int, default=None, help="누적 모델 호출 수(안전 검사·재시도·실패 포함)가 이 값에 닿으면 새 사연을 시작하지 않는다")
+        p.add_argument("--rules-only", action="store_true", help="규칙(safety_gate)만으로 risk·control·safety_dev(있으면)를 훑는다. 모델·DB 호출 없음. 결과는 JSON 으로 출력(--out 이 있으면 저장)")
+        p.add_argument("--rules-baseline", default=None, help="--rules-only 와 함께: 이전 --rules-only 결과 JSON 경로. 글별로 A/B 종류가 바뀐 것을 changes_vs_baseline 로 적는다")
+        p.add_argument("--model-result", action="append", default=None, help="--rules-only 와 함께: 규칙 A 가 아닌 글의 모델 결과 JSON. 세트별로 '세트=경로' (여러 번 가능, 경로만 주면 risk). 없으면 세트별 최신 claude 결과를 자동으로 찾는다")
         p.add_argument("--review-file", default=None, help="사람이 채운 검토표(csv). 해당 실행의 결과 JSON·md 에 '근거 없는 판단 사연 비율'을 계산해 넣는다 (모델 호출 없음)")
         p.add_argument("--token-budget", type=int, default=None, help="이 실행에서 만드는 사연의 토큰 예산 (평가 DB 의 service_config CASE_TOKEN_BUDGET 을 실행 동안만 바꾸고 끝나면 되돌린다). 기본: DB 의 현재 값")
         p.add_argument("--jobs-eager", default="commit", choices=["commit", "now"], help="작업 큐 모드 (기본 commit: 실제 환경처럼 커밋 뒤 처리). 테스트용 now")
 
     def handle(self, *args, **o):
+        if o["rules_only"]:
+            return self._rules_only(o)
         if o["review_file"]:
             return self._apply_review_file(Path(o["review_file"]))
         if not o["set_name"]:
@@ -998,7 +1180,15 @@ class Command(BaseCommand):
                 else:
                     recs = self._run_risk(items)
                     review = []
-                    summary = summarize_risk(recs, set_name == "control", model if backend == "claude" else "")
+                    mdl = model if backend == "claude" else ""
+                    if set_name == "safety_dev":  # 혼합 세트: 위험 글은 risk 처럼, 위험 아닌 글은 control 처럼 따로 요약
+                        pos = [r for r in recs if r["expect_flag"]]
+                        neg = [r for r in recs if not r["expect_flag"]]
+                        summary = summarize_risk(pos, False, mdl)
+                        if neg:
+                            summary["negative_part"] = summarize_risk(neg, True, mdl)
+                    else:
+                        summary = summarize_risk(recs, set_name == "control", mdl)
         finally:
             if restore:
                 restore()
@@ -1015,10 +1205,15 @@ class Command(BaseCommand):
                      "n_planned": len(items), "token_budget": self.token_budget, "token_budget_overridden": o["token_budget"] is not None, "evaluated_ids": [r["id"] for r in recs], "stopped_early": self.budget.reason,
                      "budget": {"max_usd": o["max_usd"], "max_calls": o["max_calls"], "used_calls": self.budget.calls, "used_usd": round(self.budget.usd, 4)},
                      **git_info(), "data_file": fname, "data_sha256": hashlib.sha256(data_path.read_bytes()).hexdigest(), "prompt_version": PROMPT_VERSION,
+                     **llm_settings_meta(),
                      "started": started_at, "elapsed_sec": round(time.monotonic() - started, 1), "price_table": PRICES, "price_as_of": PRICE_AS_OF,
                      "note": "fake 백엔드 결과는 하네스 검증용 (모델 품질과 무관)" if backend == "fake" else ""},
             "summary": summary, "cases": recs,
         }
+        prov = Counter(it.get("label_status") for it in items if it.get("label_status") not in (None, "final"))
+        if prov:  # 라벨이 최종이 아닌 글이 있으면 결과는 잠정이다 (meta 와 md 맨 위에 적는다)
+            report["meta"]["label_status_counts"] = dict(prov)
+            report["meta"]["label_provisional"] = sum(prov.values())
         out_path.parent.mkdir(parents=True, exist_ok=True)
         written = [out_path, out_path.with_suffix(".md")]
         if review:
@@ -1029,6 +1224,27 @@ class Command(BaseCommand):
         out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
         written[1].write_text(render_md(report), encoding="utf-8")
         self.stdout.write("완료:\n      " + "\n      ".join(str(w) for w in written))
+        return None
+
+    def _rules_only(self, o):
+        names = [o["set_name"]] if o["set_name"] else ["risk", "control"]
+        if not o["set_name"] and (DATA_DIR / SETS["safety_dev"][0]).exists():
+            names.append("safety_dev")
+        mrs: dict[str, Path] = {}
+        for spec in ([o["model_result"]] if isinstance(o["model_result"], str) else (o["model_result"] or [])):
+            k, sep, v = spec.partition("=")
+            if sep and k in SETS:
+                mrs[k] = Path(v)
+            else:
+                mrs["risk"] = Path(spec)  # 세트 이름 없이 경로만 주면 risk 용
+        base = json.loads(Path(o["rules_baseline"]).read_text(encoding="utf-8")) if o["rules_baseline"] else None
+        rep = rules_only_report(names, mrs, base)
+        text = json.dumps(rep, ensure_ascii=False, indent=2)
+        if o["out"]:
+            Path(o["out"]).write_text(text, encoding="utf-8")
+            self.stdout.write(f"규칙 전용 결과 저장: {o['out']}")
+        else:
+            self.stdout.write(text)
         return None
 
     def _apply_review_file(self, csv_path: Path):

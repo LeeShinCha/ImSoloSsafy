@@ -86,20 +86,23 @@ class ClaudeGateway:
         served = getattr(resp, "model", None)
         model = served if isinstance(served, str) and served else model
 
-        def bad(code: str) -> g.LLMError:
-            return g.LLMError(code, tin, tout, model)
+        def bad(code: str, detail: str | None = None) -> g.LLMError:
+            return g.LLMError(code, tin, tout, model, detail)
 
         stop = getattr(resp, "stop_reason", None)
         if stop == "refusal":  # content 를 읽기 전에
             raise bad(g.LLM_REFUSED) from None
-        if stop == "max_tokens":  # 잘린 JSON 은 쓰지 않는다
-            raise bad(g.LLM_BAD_OUTPUT) from None
+        if stop == "max_tokens":  # 잘린 JSON 은 쓰지 않는다 (출력 토큰 수와 상한이 달라도 stop_reason 이 기준)
+            raise bad(g.LLM_BAD_OUTPUT, g.DETAIL_TRUNCATED) from None
         text = next((b.text for b in (resp.content or []) if getattr(b, "type", None) == "text"), None)
-        if not text:
-            raise bad(g.LLM_BAD_OUTPUT) from None
+        if not text or not text.strip():
+            raise bad(g.LLM_BAD_OUTPUT, g.DETAIL_EMPTY) from None
         try:
             raw = json.loads(text)
+        except ValueError:  # json.JSONDecodeError 는 ValueError
+            raise bad(g.LLM_BAD_OUTPUT, g.DETAIL_JSON) from None
+        try:  # ValidationError 도 ValueError 계열이라 파싱과 검증 구간을 나눠 잡는다. pydantic 메시지엔 입력값이 담긴다 → 버린다
             data = schema.model_validate(raw) if isinstance(schema, type) else raw
-        except (ValueError, ValidationError):  # json.JSONDecodeError 는 ValueError. pydantic 메시지엔 입력값이 담긴다 → 버린다
-            raise bad(g.LLM_BAD_OUTPUT) from None
+        except ValidationError:
+            raise bad(g.LLM_BAD_OUTPUT, g.DETAIL_SCHEMA) from None
         return g.LLMResult(data=data, input_tokens=tin, output_tokens=tout, model=model, latency_ms=latency)

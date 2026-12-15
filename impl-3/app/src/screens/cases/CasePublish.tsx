@@ -113,7 +113,17 @@ export function CasePublish({ params }: { params: { caseId: number } }) {
     }
     take(await publicApi.submit(pc!.id, pc!.content_version));
   });
-  const withdrawOne = () => guarded(async () => take(await publicApi.withdraw(pc!.id)));
+  const withdrawOne = () => guarded(async () => {
+    const x = await publicApi.withdraw(pc!.id);
+    if (typeof x.summary === 'string') {
+      take(x as PublicMine);
+    } else {
+      // 안전 확인이 안 된 사연: 서버가 요약을 주지 않는다. 철회됐다는 상태만 반영하고 요약은 비운다
+      setPc({ ...pc!, status: 'WITHDRAWN', summary: '' });
+      setText('');
+      setProblems([]);
+    }
+  });
   const withdrawConsent = () => guarded(async () => {
     await consentApi.withdraw('CASE_PUBLIC');
     setAgree(false);

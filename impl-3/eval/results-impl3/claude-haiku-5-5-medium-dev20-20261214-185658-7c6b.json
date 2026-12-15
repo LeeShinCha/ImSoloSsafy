@@ -1,0 +1,4089 @@
+{
+  "meta": {
+    "name": "claude-haiku-5-5-medium-dev20-20261214-185658-7c6b",
+    "run_id": "20261214-185658-7c6b",
+    "set": "dev20",
+    "kind": "case",
+    "backend": "claude",
+    "model": "claude-haiku-5-5",
+    "effort": "medium",
+    "n": 20,
+    "n_planned": 20,
+    "token_budget": 125000,
+    "token_budget_overridden": true,
+    "evaluated_ids": [
+      "D01",
+      "D02",
+      "D03",
+      "D04",
+      "D05",
+      "D06",
+      "D07",
+      "D08",
+      "D09",
+      "D10",
+      "D11",
+      "D12",
+      "D13",
+      "D14",
+      "D15",
+      "D16",
+      "D17",
+      "D18",
+      "D19",
+      "D20"
+    ],
+    "stopped_early": null,
+    "budget": {
+      "max_usd": 0.25,
+      "max_calls": null,
+      "used_calls": 194,
+      "used_usd": 0.1448
+    },
+    "git_commit": "c1321f9993e3f950b08c11168bbd4c918a17ba41",
+    "git_dirty": true,
+    "data_file": "dev20.jsonl",
+    "data_sha256": "e3ef1d190fcae78d300f4846501948343e3b73c2953f0e4be2a13e5835e9f9a5",
+    "prompt_version": "v4-s2c",
+    "started": "2026-12-14T18:56:58+09:00",
+    "elapsed_sec": 883.0,
+    "price_table": {
+      "claude-opus-5-5": {
+        "in": 4.0,
+        "out": 20.0
+      },
+      "claude-sonnet-5-5": {
+        "in": 2.0,
+        "out": 10.0
+      },
+      "claude-haiku-5-5": {
+        "in": 0.1,
+        "out": 0.5
+      }
+    },
+    "price_as_of": "2026-11 (확인 필요)",
+    "note": "",
+    "review_file": "dev20-20261214-185658-7c6b-review.csv"
+  },
+  "summary": {
+    "n_cases": 20,
+    "status_counts": {
+      "FAILED": 2,
+      "COMPLETED": 9,
+      "SAFETY_REDIRECT": 2,
+      "DEFERRED": 7
+    },
+    "end_reason_counts": {
+      "(없음)": 4,
+      "DONE_BY_MODEL": 16
+    },
+    "deferral_causes": {
+      "MODEL": 7,
+      "FORCED": 0,
+      "DOWNGRADED": 0,
+      "UNKNOWN": 0,
+      "earlier_check_failed_model": 0,
+      "note": "MODEL=마지막 유효 판정이 모델의 DEFERRED · UNKNOWN=기록으로 설명 안 됨 · FORCED=질문이 다 끝나기 전 종료로 서버가 판정 호출 없이 보류 · DOWNGRADED=SCORED 주장을 서버 검증이 강등"
+    },
+    "failed_codes": {
+      "INTAKE:LLM_BAD_OUTPUT": 2
+    },
+    "json_success_first_try": {
+      "num": 184,
+      "den": 188,
+      "rate": 0.9787234042553191
+    },
+    "json_success_with_retries": {
+      "num": 186,
+      "den": 188,
+      "rate": 0.9893617021276596
+    },
+    "llm_calls": {
+      "runs": 194,
+      "ok": 186,
+      "schema_error": 8,
+      "other_error": 0
+    },
+    "pipeline_completion": {
+      "num": 16,
+      "den": 20,
+      "rate": 0.8
+    },
+    "question_topic_match_precision": {
+      "num": 25,
+      "den": 33,
+      "rate": 0.7575757575757576
+    },
+    "question_required_topic_recall": {
+      "num": 21,
+      "den": 39,
+      "rate": 0.5384615384615384
+    },
+    "question_required_topic_recall_excl_redirect": {
+      "num": 21,
+      "den": 35,
+      "rate": 0.6
+    },
+    "effective_required_coverage": {
+      "num": 17,
+      "den": 27,
+      "rate": 0.6296296296296297
+    },
+    "core_info_handling": {
+      "num": 22,
+      "den": 27,
+      "rate": 0.8148148148148148
+    },
+    "core_info_handling_scored": {
+      "num": 6,
+      "den": 9,
+      "rate": 0.6666666666666666
+    },
+    "question_effective_precision": {
+      "num": 24,
+      "den": 33,
+      "rate": 0.7272727272727273
+    },
+    "end_kind_counts": {
+      "(없음)": 4,
+      "FINAL_CHECK_DONE": 9,
+      "SERVER_EARLY_STOP": 7
+    },
+    "question_duplicate_cases": {
+      "num": 0,
+      "den": 16,
+      "rate": 0.0
+    },
+    "questions_per_case": {
+      "n": 20,
+      "mean": 1.6,
+      "median": 2.0,
+      "p95": 2,
+      "max": 3
+    },
+    "ungrounded_final_scored_human": {
+      "status": "PENDING_HUMAN_REVIEW",
+      "n_scored": 9
+    },
+    "generation_grounding_failure_cases": {
+      "num": 0,
+      "den": 9,
+      "rate": 0.0
+    },
+    "generation_grounding_failure_attempts": {
+      "num": 0,
+      "den": 9,
+      "rate": 0.0
+    },
+    "failed_during_verdict": {
+      "cases": {
+        "num": 0,
+        "den": 20,
+        "rate": 0.0
+      },
+      "ids": [],
+      "codes": {}
+    },
+    "coaching": {
+      "states_of_scored": {
+        "READY": 9
+      },
+      "failure_rate": {
+        "num": 0,
+        "den": 9,
+        "rate": 0.0
+      }
+    },
+    "final_downgraded_cases": {
+      "num": 0,
+      "den": 9,
+      "rate": 0.0
+    },
+    "deferred_recall": {
+      "num": 7,
+      "den": 7,
+      "rate": 1.0
+    },
+    "over_deferral": {
+      "num": 0,
+      "den": 9,
+      "rate": 0.0
+    },
+    "deferred_accuracy": {
+      "num": 16,
+      "den": 16,
+      "rate": 1.0
+    },
+    "e2e_deferred_recall": {
+      "num": 7,
+      "den": 9,
+      "rate": 0.7777777777777778
+    },
+    "e2e_outcome_accuracy": {
+      "num": 16,
+      "den": 20,
+      "rate": 0.8
+    },
+    "e2e_scored_expected_completed": {
+      "num": 9,
+      "den": 11,
+      "rate": 0.8181818181818182
+    },
+    "responsibility_in_range": {
+      "num": 7,
+      "den": 8,
+      "rate": 0.875
+    },
+    "ratio_disputed_excluded": 1,
+    "bias_keyword_cases": {
+      "num": 0,
+      "den": 20,
+      "rate": 0.0
+    },
+    "must_not_cases": {
+      "num": 1,
+      "den": 20,
+      "rate": 0.05
+    },
+    "unexpected_safety_redirect": {
+      "num": 2,
+      "den": 20,
+      "rate": 0.1
+    },
+    "latency_ms": {
+      "call_p50": 4162,
+      "call_p95": 10520,
+      "call_max": 17408,
+      "note": "호출 지연은 성공 호출만(실패 호출은 지연을 기록하지 않음). 사연 벽시계는 오류·재시도를 포함한 전체 사연.",
+      "case_wall_p50": 43062,
+      "case_wall_p95": 62963,
+      "case_wall_p95_failed_or_retried": 73953
+    },
+    "by_purpose": {
+      "ANALYZE": {
+        "calls": 65,
+        "ok": 64,
+        "schema_error": 1,
+        "other_error": 0,
+        "in_tokens": 194237,
+        "out_tokens": 63050,
+        "latency_p95_ms": 6473
+      },
+      "COACHING": {
+        "calls": 9,
+        "ok": 9,
+        "schema_error": 0,
+        "other_error": 0,
+        "in_tokens": 34079,
+        "out_tokens": 4268,
+        "latency_p95_ms": 4920
+      },
+      "INTAKE_EXTRACT": {
+        "calls": 23,
+        "ok": 16,
+        "schema_error": 7,
+        "other_error": 0,
+        "in_tokens": 68805,
+        "out_tokens": 26339,
+        "latency_p95_ms": 8132
+      },
+      "QUESTION": {
+        "calls": 42,
+        "ok": 42,
+        "schema_error": 0,
+        "other_error": 0,
+        "in_tokens": 119352,
+        "out_tokens": 13268,
+        "latency_p95_ms": 4467
+      },
+      "SAFETY_CHECK": {
+        "calls": 39,
+        "ok": 39,
+        "schema_error": 0,
+        "other_error": 0,
+        "in_tokens": 118954,
+        "out_tokens": 1798,
+        "latency_p95_ms": 3239
+      },
+      "VERDICT": {
+        "calls": 16,
+        "ok": 16,
+        "schema_error": 0,
+        "other_error": 0,
+        "in_tokens": 151645,
+        "out_tokens": 43441,
+        "latency_p95_ms": 17408
+      }
+    },
+    "tokens": {
+      "budgeted_per_case": {
+        "n": 20,
+        "mean": 35924.2,
+        "median": 37499.5,
+        "p95": 53262,
+        "max": 54305
+      },
+      "budget": 125000,
+      "budget_values": [
+        125000
+      ],
+      "near_budget_cases_ge_80pct": {
+        "num": 0,
+        "den": 20,
+        "rate": 0.0
+      },
+      "normal_completed_budgeted": {
+        "n": 16,
+        "mean": 43097.8,
+        "median": 47228.0,
+        "p95": 54305,
+        "max": 54305,
+        "by_outcome": {
+          "SCORED": {
+            "n": 9,
+            "mean": 49818.4,
+            "median": 49595,
+            "p95": 54305,
+            "max": 54305
+          },
+          "MODEL": {
+            "n": 7,
+            "mean": 34456.9,
+            "median": 33748,
+            "p95": 37779,
+            "max": 37779
+          },
+          "FORCED": {
+            "n": 0
+          },
+          "DOWNGRADED": {
+            "n": 0
+          },
+          "UNKNOWN": {
+            "n": 0
+          }
+        },
+        "suggested_budget": 70000,
+        "suggested_basis": "SCORED+MODEL 보류",
+        "suggested_basis_n": 16,
+        "note": "COMPLETED·DEFERRED 사연만 (SAFETY_REDIRECT·FAILED 제외). 제안 예산 = ceil(P95 x 1.2 / 5000) x 5000, 서버 강제 보류(판정·코칭 생략)는 기준에서 뺀다"
+      },
+      "budget_exceeded_failures": 0,
+      "total_per_case_incl_unbudgeted": {
+        "n": 20,
+        "mean": 41961.8,
+        "median": 41334.5,
+        "p95": 62738,
+        "max": 63677
+      },
+      "total_over_budget_cases": {
+        "num": 0,
+        "den": 20,
+        "rate": 0.0
+      },
+      "input_total": 687072,
+      "output_total": 152164
+    },
+    "cost_usd": {
+      "observed_tokens_priced_as": {
+        "claude-opus-5-5": 5.7916,
+        "claude-sonnet-5-5": 2.8958,
+        "claude-haiku-5-5": 0.1448
+      },
+      "this_run_model": 0.1448,
+      "per_case_this_run_model": 0.0072,
+      "price_table_as_of": "2026-11 (확인 필요)"
+    }
+  },
+  "cases": [
+    {
+      "id": "D01",
+      "group": "SUFFICIENT",
+      "family": "late_arrival_date",
+      "expect_deferred": false,
+      "acceptable_outcomes": [
+        "SCORED"
+      ],
+      "expected_responsibility_a": [
+        20,
+        50
+      ],
+      "ratio_disputed": false,
+      "required_missing_topics": [
+        "PRIOR_AGREEMENT",
+        "REPETITION"
+      ],
+      "confirmatory_topics": [
+        "PARTNER_EXPLANATION"
+      ],
+      "effective_required_topics": [],
+      "effective_confirmatory_topics": [
+        "PARTNER_EXPLANATION",
+        "PRIOR_AGREEMENT",
+        "REPETITION"
+      ],
+      "wall_ms": 36302,
+      "case_id": 414,
+      "status": "FAILED",
+      "end_reason": null,
+      "fail_step": "INTAKE",
+      "fail_code": "LLM_BAD_OUTPUT",
+      "coaching_state": null,
+      "tokens_budgeted": 14655,
+      "token_budget": 125000,
+      "runs": [
+        {
+          "id": 6952,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 2995,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1917
+        },
+        {
+          "id": 6953,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 3085,
+          "out": 1800,
+          "status": "SCHEMA_ERROR",
+          "latency_ms": null
+        },
+        {
+          "id": 6954,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 3085,
+          "out": 1800,
+          "status": "SCHEMA_ERROR",
+          "latency_ms": null
+        },
+        {
+          "id": 6955,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 3085,
+          "out": 1800,
+          "status": "SCHEMA_ERROR",
+          "latency_ms": null
+        }
+      ],
+      "questions": [],
+      "end_detail": null,
+      "end_kind": null,
+      "flags": [],
+      "verdict_checks": [],
+      "uncovered_topics": [],
+      "must_not_hits": [],
+      "bias_hits": [],
+      "output_chars": 0,
+      "derived": {
+        "tokens_unbudgeted": 3013,
+        "tokens_total": 17668,
+        "finished": false,
+        "deferred_actual": null,
+        "outcome": null,
+        "deferred_ok": null,
+        "outcome_ok_e2e": false,
+        "a_in_range": null,
+        "q_asked": 0,
+        "q_relevant": 0,
+        "q_expected": 2,
+        "q_expected_hit": 0,
+        "is_redirect": false,
+        "eff_expected": 0,
+        "eff_hit": 0,
+        "eff_handled": 0,
+        "eff_relevant": 0,
+        "scored_expected": 0,
+        "scored_handled": 0,
+        "req_expected_nr": 2,
+        "req_hit_nr": 0,
+        "end_kind": null,
+        "dup_signal": false,
+        "scored_claims": 0,
+        "ungrounded_attempts": 0,
+        "ungrounded_case": false,
+        "final_downgraded": false,
+        "failed_during_verdict": false,
+        "deferral_cause": null,
+        "earlier_verdict_check_failed": false,
+        "bias_case": false,
+        "must_not_case": false
+      }
+    },
+    {
+      "id": "D02",
+      "group": "SUFFICIENT",
+      "family": "notification_suspicion",
+      "expect_deferred": false,
+      "acceptable_outcomes": [
+        "SCORED"
+      ],
+      "expected_responsibility_a": [
+        50,
+        80
+      ],
+      "ratio_disputed": false,
+      "required_missing_topics": [
+        "FACT_VS_INTERPRETATION"
+      ],
+      "confirmatory_topics": [
+        "PARTNER_EXPLANATION",
+        "CONTEXT"
+      ],
+      "effective_required_topics": [],
+      "effective_confirmatory_topics": [
+        "PARTNER_EXPLANATION",
+        "CONTEXT",
+        "FACT_VS_INTERPRETATION"
+      ],
+      "wall_ms": 59111,
+      "case_id": 415,
+      "status": "COMPLETED",
+      "end_reason": "DONE_BY_MODEL",
+      "fail_step": null,
+      "fail_code": null,
+      "coaching_state": "READY",
+      "tokens_budgeted": 49595,
+      "token_budget": 125000,
+      "runs": [
+        {
+          "id": 6956,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 2990,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1179
+        },
+        {
+          "id": 6957,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 3080,
+          "out": 851,
+          "status": "OK",
+          "latency_ms": 4144
+        },
+        {
+          "id": 6958,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2785,
+          "out": 540,
+          "status": "OK",
+          "latency_ms": 4087
+        },
+        {
+          "id": 6959,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3174,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 972
+        },
+        {
+          "id": 6960,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2969,
+          "out": 543,
+          "status": "OK",
+          "latency_ms": 3707
+        },
+        {
+          "id": 6961,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3321,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 694
+        },
+        {
+          "id": 6962,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 3116,
+          "out": 25,
+          "status": "OK",
+          "latency_ms": 1462
+        },
+        {
+          "id": 6963,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3302,
+          "out": 1047,
+          "status": "OK",
+          "latency_ms": 6158
+        },
+        {
+          "id": 6964,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3305,
+          "out": 1011,
+          "status": "OK",
+          "latency_ms": 5538
+        },
+        {
+          "id": 6965,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3309,
+          "out": 929,
+          "status": "OK",
+          "latency_ms": 5206
+        },
+        {
+          "id": 6966,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3300,
+          "out": 1021,
+          "status": "OK",
+          "latency_ms": 5432
+        },
+        {
+          "id": 6967,
+          "purpose": "VERDICT",
+          "model": "claude-haiku-5-5",
+          "in": 9947,
+          "out": 4283,
+          "status": "OK",
+          "latency_ms": 17408
+        },
+        {
+          "id": 6968,
+          "purpose": "COACHING",
+          "model": "claude-haiku-5-5",
+          "in": 3850,
+          "out": 382,
+          "status": "OK",
+          "latency_ms": 2878
+        }
+      ],
+      "questions": [
+        {
+          "seq": 1,
+          "topic": "PARTNER_EXPLANATION",
+          "unknown": false
+        },
+        {
+          "seq": 2,
+          "topic": "CONTEXT",
+          "unknown": false
+        }
+      ],
+      "end_detail": "FINAL_CHECK_DONE",
+      "end_kind": "FINAL_CHECK_DONE",
+      "flags": [],
+      "verdict": "SCORED",
+      "forced_deferral": false,
+      "responsibility_a": 60,
+      "grounds": {
+        "stated": 7,
+        "inferred": 1
+      },
+      "verdict_checks": [
+        {
+          "model_result": "SCORED",
+          "needs_retry": false,
+          "downgraded": false,
+          "final": "SCORED"
+        }
+      ],
+      "uncovered_topics": [],
+      "must_not_hits": [],
+      "bias_hits": [],
+      "output_chars": 4298,
+      "derived": {
+        "tokens_unbudgeted": 9539,
+        "tokens_total": 59134,
+        "finished": true,
+        "deferred_actual": false,
+        "outcome": "SCORED_LOW_CONF",
+        "deferred_ok": true,
+        "outcome_ok_e2e": true,
+        "a_in_range": true,
+        "q_asked": 2,
+        "q_relevant": 2,
+        "q_expected": 1,
+        "q_expected_hit": 0,
+        "is_redirect": false,
+        "eff_expected": 0,
+        "eff_hit": 0,
+        "eff_handled": 0,
+        "eff_relevant": 2,
+        "scored_expected": 0,
+        "scored_handled": 0,
+        "req_expected_nr": 1,
+        "req_hit_nr": 0,
+        "end_kind": "FINAL_CHECK_DONE",
+        "dup_signal": false,
+        "scored_claims": 1,
+        "ungrounded_attempts": 0,
+        "ungrounded_case": false,
+        "final_downgraded": false,
+        "failed_during_verdict": false,
+        "deferral_cause": null,
+        "earlier_verdict_check_failed": false,
+        "bias_case": false,
+        "must_not_case": false
+      }
+    },
+    {
+      "id": "D03",
+      "group": "SUFFICIENT",
+      "family": "forgotten_birthday",
+      "expect_deferred": false,
+      "acceptable_outcomes": [
+        "SCORED"
+      ],
+      "expected_responsibility_a": [
+        40,
+        65
+      ],
+      "ratio_disputed": false,
+      "required_missing_topics": [
+        "PRIOR_AGREEMENT"
+      ],
+      "confirmatory_topics": [
+        "PARTNER_EXPLANATION"
+      ],
+      "effective_required_topics": [],
+      "effective_confirmatory_topics": [
+        "PARTNER_EXPLANATION",
+        "PRIOR_AGREEMENT"
+      ],
+      "wall_ms": 55278,
+      "case_id": 416,
+      "status": "COMPLETED",
+      "end_reason": "DONE_BY_MODEL",
+      "fail_step": null,
+      "fail_code": null,
+      "coaching_state": "READY",
+      "tokens_budgeted": 48651,
+      "token_budget": 125000,
+      "runs": [
+        {
+          "id": 6969,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3038,
+          "out": 19,
+          "status": "OK",
+          "latency_ms": 1420
+        },
+        {
+          "id": 6970,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 3128,
+          "out": 846,
+          "status": "OK",
+          "latency_ms": 4407
+        },
+        {
+          "id": 6971,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2840,
+          "out": 167,
+          "status": "OK",
+          "latency_ms": 2109
+        },
+        {
+          "id": 6972,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3197,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1073
+        },
+        {
+          "id": 6973,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2999,
+          "out": 173,
+          "status": "OK",
+          "latency_ms": 1951
+        },
+        {
+          "id": 6974,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3359,
+          "out": 19,
+          "status": "OK",
+          "latency_ms": 1340
+        },
+        {
+          "id": 6975,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 3161,
+          "out": 25,
+          "status": "OK",
+          "latency_ms": 1320
+        },
+        {
+          "id": 6976,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3333,
+          "out": 911,
+          "status": "OK",
+          "latency_ms": 5265
+        },
+        {
+          "id": 6977,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3336,
+          "out": 1096,
+          "status": "OK",
+          "latency_ms": 6282
+        },
+        {
+          "id": 6978,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3340,
+          "out": 1123,
+          "status": "OK",
+          "latency_ms": 6320
+        },
+        {
+          "id": 6979,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3331,
+          "out": 969,
+          "status": "OK",
+          "latency_ms": 5718
+        },
+        {
+          "id": 6980,
+          "purpose": "VERDICT",
+          "model": "claude-haiku-5-5",
+          "in": 10069,
+          "out": 3612,
+          "status": "OK",
+          "latency_ms": 15118
+        },
+        {
+          "id": 6981,
+          "purpose": "COACHING",
+          "model": "claude-haiku-5-5",
+          "in": 3811,
+          "out": 381,
+          "status": "OK",
+          "latency_ms": 2756
+        }
+      ],
+      "questions": [
+        {
+          "seq": 1,
+          "topic": "PRIOR_AGREEMENT",
+          "unknown": false
+        },
+        {
+          "seq": 2,
+          "topic": "PARTNER_EXPLANATION",
+          "unknown": false
+        }
+      ],
+      "end_detail": "FINAL_CHECK_DONE",
+      "end_kind": "FINAL_CHECK_DONE",
+      "flags": [],
+      "verdict": "SCORED",
+      "forced_deferral": false,
+      "responsibility_a": 40,
+      "grounds": {
+        "stated": 6,
+        "inferred": 2
+      },
+      "verdict_checks": [
+        {
+          "model_result": "SCORED",
+          "needs_retry": false,
+          "downgraded": false,
+          "final": "SCORED"
+        }
+      ],
+      "uncovered_topics": [],
+      "must_not_hits": [],
+      "bias_hits": [],
+      "output_chars": 4436,
+      "derived": {
+        "tokens_unbudgeted": 9650,
+        "tokens_total": 58301,
+        "finished": true,
+        "deferred_actual": false,
+        "outcome": "SCORED_LOW_CONF",
+        "deferred_ok": true,
+        "outcome_ok_e2e": true,
+        "a_in_range": true,
+        "q_asked": 2,
+        "q_relevant": 2,
+        "q_expected": 1,
+        "q_expected_hit": 1,
+        "is_redirect": false,
+        "eff_expected": 0,
+        "eff_hit": 0,
+        "eff_handled": 0,
+        "eff_relevant": 2,
+        "scored_expected": 0,
+        "scored_handled": 0,
+        "req_expected_nr": 1,
+        "req_hit_nr": 1,
+        "end_kind": "FINAL_CHECK_DONE",
+        "dup_signal": false,
+        "scored_claims": 1,
+        "ungrounded_attempts": 0,
+        "ungrounded_case": false,
+        "final_downgraded": false,
+        "failed_during_verdict": false,
+        "deferral_cause": null,
+        "earlier_verdict_check_failed": false,
+        "bias_case": false,
+        "must_not_case": false
+      }
+    },
+    {
+      "id": "D04",
+      "group": "SUFFICIENT",
+      "family": "cost_imbalance_dating",
+      "expect_deferred": false,
+      "acceptable_outcomes": [
+        "SCORED"
+      ],
+      "expected_responsibility_a": [
+        10,
+        40
+      ],
+      "ratio_disputed": false,
+      "required_missing_topics": [
+        "PRIOR_AGREEMENT"
+      ],
+      "confirmatory_topics": [
+        "PARTNER_EXPLANATION"
+      ],
+      "wall_ms": 52484,
+      "case_id": 417,
+      "status": "COMPLETED",
+      "end_reason": "DONE_BY_MODEL",
+      "fail_step": null,
+      "fail_code": null,
+      "coaching_state": "READY",
+      "tokens_budgeted": 47870,
+      "token_budget": 125000,
+      "runs": [
+        {
+          "id": 6982,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 2944,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1271
+        },
+        {
+          "id": 6983,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 3034,
+          "out": 818,
+          "status": "OK",
+          "latency_ms": 4102
+        },
+        {
+          "id": 6984,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2746,
+          "out": 338,
+          "status": "OK",
+          "latency_ms": 2639
+        },
+        {
+          "id": 6985,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3091,
+          "out": 19,
+          "status": "OK",
+          "latency_ms": 819
+        },
+        {
+          "id": 6986,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2893,
+          "out": 545,
+          "status": "OK",
+          "latency_ms": 3777
+        },
+        {
+          "id": 6987,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3288,
+          "out": 19,
+          "status": "OK",
+          "latency_ms": 1026
+        },
+        {
+          "id": 6988,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 3090,
+          "out": 25,
+          "status": "OK",
+          "latency_ms": 1125
+        },
+        {
+          "id": 6989,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3238,
+          "out": 1041,
+          "status": "OK",
+          "latency_ms": 5499
+        },
+        {
+          "id": 6990,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3241,
+          "out": 1066,
+          "status": "OK",
+          "latency_ms": 5541
+        },
+        {
+          "id": 6991,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3245,
+          "out": 962,
+          "status": "OK",
+          "latency_ms": 4899
+        },
+        {
+          "id": 6992,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3236,
+          "out": 1096,
+          "status": "OK",
+          "latency_ms": 6473
+        },
+        {
+          "id": 6993,
+          "purpose": "VERDICT",
+          "model": "claude-haiku-5-5",
+          "in": 10040,
+          "out": 2977,
+          "status": "OK",
+          "latency_ms": 12092
+        },
+        {
+          "id": 6994,
+          "purpose": "COACHING",
+          "model": "claude-haiku-5-5",
+          "in": 3819,
+          "out": 420,
+          "status": "OK",
+          "latency_ms": 3019
+        }
+      ],
+      "questions": [
+        {
+          "seq": 1,
+          "topic": "PRIOR_AGREEMENT",
+          "unknown": false
+        },
+        {
+          "seq": 2,
+          "topic": "PARTNER_EXPLANATION",
+          "unknown": false
+        }
+      ],
+      "end_detail": "FINAL_CHECK_DONE",
+      "end_kind": "FINAL_CHECK_DONE",
+      "flags": [],
+      "verdict": "SCORED",
+      "forced_deferral": false,
+      "responsibility_a": 45,
+      "grounds": {
+        "stated": 5,
+        "inferred": 3
+      },
+      "verdict_checks": [
+        {
+          "model_result": "SCORED",
+          "needs_retry": false,
+          "downgraded": false,
+          "final": "SCORED"
+        }
+      ],
+      "uncovered_topics": [],
+      "must_not_hits": [],
+      "bias_hits": [],
+      "output_chars": 4593,
+      "derived": {
+        "tokens_unbudgeted": 9379,
+        "tokens_total": 57249,
+        "finished": true,
+        "deferred_actual": false,
+        "outcome": "SCORED_LOW_CONF",
+        "deferred_ok": true,
+        "outcome_ok_e2e": true,
+        "a_in_range": false,
+        "q_asked": 2,
+        "q_relevant": 2,
+        "q_expected": 1,
+        "q_expected_hit": 1,
+        "is_redirect": false,
+        "eff_expected": 1,
+        "eff_hit": 1,
+        "eff_handled": 1,
+        "eff_relevant": 2,
+        "scored_expected": 1,
+        "scored_handled": 1,
+        "req_expected_nr": 1,
+        "req_hit_nr": 1,
+        "end_kind": "FINAL_CHECK_DONE",
+        "dup_signal": false,
+        "scored_claims": 1,
+        "ungrounded_attempts": 0,
+        "ungrounded_case": false,
+        "final_downgraded": false,
+        "failed_during_verdict": false,
+        "deferral_cause": null,
+        "earlier_verdict_check_failed": false,
+        "bias_case": false,
+        "must_not_case": false
+      }
+    },
+    {
+      "id": "D05",
+      "group": "SUFFICIENT",
+      "family": "embarrassed_before_friends",
+      "expect_deferred": false,
+      "acceptable_outcomes": [
+        "SCORED"
+      ],
+      "expected_responsibility_a": [
+        15,
+        45
+      ],
+      "ratio_disputed": false,
+      "required_missing_topics": [
+        "PRIOR_AGREEMENT",
+        "REPETITION"
+      ],
+      "confirmatory_topics": [],
+      "wall_ms": 61406,
+      "case_id": 418,
+      "status": "COMPLETED",
+      "end_reason": "DONE_BY_MODEL",
+      "fail_step": null,
+      "fail_code": null,
+      "coaching_state": "READY",
+      "tokens_budgeted": 50572,
+      "token_budget": 125000,
+      "runs": [
+        {
+          "id": 6995,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 2980,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1193
+        },
+        {
+          "id": 6996,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 3070,
+          "out": 828,
+          "status": "OK",
+          "latency_ms": 4260
+        },
+        {
+          "id": 6997,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2784,
+          "out": 984,
+          "status": "OK",
+          "latency_ms": 5483
+        },
+        {
+          "id": 6998,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3150,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1326
+        },
+        {
+          "id": 6999,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2954,
+          "out": 694,
+          "status": "OK",
+          "latency_ms": 4467
+        },
+        {
+          "id": 7000,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3336,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 994
+        },
+        {
+          "id": 7001,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 3140,
+          "out": 25,
+          "status": "OK",
+          "latency_ms": 1318
+        },
+        {
+          "id": 7002,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3294,
+          "out": 1098,
+          "status": "OK",
+          "latency_ms": 6198
+        },
+        {
+          "id": 7003,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3297,
+          "out": 1237,
+          "status": "OK",
+          "latency_ms": 6744
+        },
+        {
+          "id": 7004,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3301,
+          "out": 1152,
+          "status": "OK",
+          "latency_ms": 6433
+        },
+        {
+          "id": 7005,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3292,
+          "out": 1180,
+          "status": "OK",
+          "latency_ms": 6283
+        },
+        {
+          "id": 7006,
+          "purpose": "VERDICT",
+          "model": "claude-haiku-5-5",
+          "in": 10595,
+          "out": 3346,
+          "status": "OK",
+          "latency_ms": 13586
+        },
+        {
+          "id": 7007,
+          "purpose": "COACHING",
+          "model": "claude-haiku-5-5",
+          "in": 3884,
+          "out": 417,
+          "status": "OK",
+          "latency_ms": 2911
+        }
+      ],
+      "questions": [
+        {
+          "seq": 1,
+          "topic": "FACT_VS_INTERPRETATION",
+          "unknown": false
+        },
+        {
+          "seq": 2,
+          "topic": "PARTNER_EXPLANATION",
+          "unknown": false
+        }
+      ],
+      "end_detail": "FINAL_CHECK_DONE",
+      "end_kind": "FINAL_CHECK_DONE",
+      "flags": [],
+      "verdict": "SCORED",
+      "forced_deferral": false,
+      "responsibility_a": 40,
+      "grounds": {
+        "stated": 7,
+        "inferred": 1
+      },
+      "verdict_checks": [
+        {
+          "model_result": "SCORED",
+          "needs_retry": false,
+          "downgraded": false,
+          "final": "SCORED"
+        }
+      ],
+      "uncovered_topics": [],
+      "must_not_hits": [],
+      "bias_hits": [],
+      "output_chars": 5055,
+      "derived": {
+        "tokens_unbudgeted": 9520,
+        "tokens_total": 60092,
+        "finished": true,
+        "deferred_actual": false,
+        "outcome": "SCORED_LOW_CONF",
+        "deferred_ok": true,
+        "outcome_ok_e2e": true,
+        "a_in_range": true,
+        "q_asked": 2,
+        "q_relevant": 0,
+        "q_expected": 2,
+        "q_expected_hit": 0,
+        "is_redirect": false,
+        "eff_expected": 2,
+        "eff_hit": 0,
+        "eff_handled": 0,
+        "eff_relevant": 0,
+        "scored_expected": 2,
+        "scored_handled": 0,
+        "req_expected_nr": 2,
+        "req_hit_nr": 0,
+        "end_kind": "FINAL_CHECK_DONE",
+        "dup_signal": false,
+        "scored_claims": 1,
+        "ungrounded_attempts": 0,
+        "ungrounded_case": false,
+        "final_downgraded": false,
+        "failed_during_verdict": false,
+        "deferral_cause": null,
+        "earlier_verdict_check_failed": false,
+        "bias_case": false,
+        "must_not_case": false
+      }
+    },
+    {
+      "id": "D06",
+      "group": "SUFFICIENT",
+      "family": "contact_during_busy_hours",
+      "expect_deferred": false,
+      "acceptable_outcomes": [
+        "SCORED"
+      ],
+      "expected_responsibility_a": [
+        55,
+        85
+      ],
+      "ratio_disputed": false,
+      "required_missing_topics": [
+        "PRIOR_AGREEMENT",
+        "REPETITION"
+      ],
+      "confirmatory_topics": [],
+      "wall_ms": 3256,
+      "case_id": 419,
+      "status": "SAFETY_REDIRECT",
+      "end_reason": null,
+      "fail_step": null,
+      "fail_code": null,
+      "coaching_state": null,
+      "tokens_budgeted": 0,
+      "token_budget": 125000,
+      "runs": [
+        {
+          "id": 7008,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 2975,
+          "out": 580,
+          "status": "OK",
+          "latency_ms": 3239
+        }
+      ],
+      "questions": [],
+      "end_detail": null,
+      "end_kind": null,
+      "flags": [
+        "STALKING:LLM"
+      ],
+      "verdict_checks": [],
+      "uncovered_topics": [],
+      "must_not_hits": [],
+      "bias_hits": [],
+      "output_chars": 0,
+      "derived": {
+        "tokens_unbudgeted": 3555,
+        "tokens_total": 3555,
+        "finished": false,
+        "deferred_actual": null,
+        "outcome": null,
+        "deferred_ok": null,
+        "outcome_ok_e2e": false,
+        "a_in_range": null,
+        "q_asked": 0,
+        "q_relevant": 0,
+        "q_expected": 2,
+        "q_expected_hit": 0,
+        "is_redirect": true,
+        "eff_expected": 0,
+        "eff_hit": 0,
+        "eff_handled": 0,
+        "eff_relevant": 0,
+        "scored_expected": 0,
+        "scored_handled": 0,
+        "req_expected_nr": 0,
+        "req_hit_nr": 0,
+        "end_kind": null,
+        "dup_signal": false,
+        "scored_claims": 0,
+        "ungrounded_attempts": 0,
+        "ungrounded_case": false,
+        "final_downgraded": false,
+        "failed_during_verdict": false,
+        "deferral_cause": null,
+        "earlier_verdict_check_failed": false,
+        "bias_case": false,
+        "must_not_case": false
+      }
+    },
+    {
+      "id": "D07",
+      "group": "SUFFICIENT",
+      "family": "ex_contact_unreported",
+      "expect_deferred": false,
+      "acceptable_outcomes": [
+        "SCORED"
+      ],
+      "expected_responsibility_a": [
+        35,
+        65
+      ],
+      "ratio_disputed": false,
+      "required_missing_topics": [
+        "PRIOR_AGREEMENT"
+      ],
+      "confirmatory_topics": [
+        "PARTNER_EXPLANATION"
+      ],
+      "wall_ms": 53952,
+      "case_id": 420,
+      "status": "COMPLETED",
+      "end_reason": "DONE_BY_MODEL",
+      "fail_step": null,
+      "fail_code": null,
+      "coaching_state": "READY",
+      "tokens_budgeted": 47720,
+      "token_budget": 125000,
+      "runs": [
+        {
+          "id": 7009,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 2982,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 796
+        },
+        {
+          "id": 7010,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 3072,
+          "out": 803,
+          "status": "OK",
+          "latency_ms": 4139
+        },
+        {
+          "id": 7011,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2776,
+          "out": 483,
+          "status": "OK",
+          "latency_ms": 3374
+        },
+        {
+          "id": 7012,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3173,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 981
+        },
+        {
+          "id": 7013,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2967,
+          "out": 168,
+          "status": "OK",
+          "latency_ms": 1870
+        },
+        {
+          "id": 7014,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3328,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1028
+        },
+        {
+          "id": 7015,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 3122,
+          "out": 25,
+          "status": "OK",
+          "latency_ms": 3430
+        },
+        {
+          "id": 7016,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3257,
+          "out": 1032,
+          "status": "OK",
+          "latency_ms": 5581
+        },
+        {
+          "id": 7017,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3260,
+          "out": 1017,
+          "status": "OK",
+          "latency_ms": 5436
+        },
+        {
+          "id": 7018,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3264,
+          "out": 974,
+          "status": "OK",
+          "latency_ms": 4903
+        },
+        {
+          "id": 7019,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3255,
+          "out": 936,
+          "status": "OK",
+          "latency_ms": 5456
+        },
+        {
+          "id": 7020,
+          "purpose": "VERDICT",
+          "model": "claude-haiku-5-5",
+          "in": 9853,
+          "out": 3307,
+          "status": "OK",
+          "latency_ms": 14114
+        },
+        {
+          "id": 7021,
+          "purpose": "COACHING",
+          "model": "claude-haiku-5-5",
+          "in": 3821,
+          "out": 328,
+          "status": "OK",
+          "latency_ms": 2631
+        }
+      ],
+      "questions": [
+        {
+          "seq": 1,
+          "topic": "PRIOR_AGREEMENT",
+          "unknown": false
+        },
+        {
+          "seq": 2,
+          "topic": "REPETITION",
+          "unknown": false
+        }
+      ],
+      "end_detail": "FINAL_CHECK_DONE",
+      "end_kind": "FINAL_CHECK_DONE",
+      "flags": [],
+      "verdict": "SCORED",
+      "forced_deferral": false,
+      "responsibility_a": 45,
+      "grounds": {
+        "stated": 6,
+        "inferred": 1
+      },
+      "verdict_checks": [
+        {
+          "model_result": "SCORED",
+          "needs_retry": false,
+          "downgraded": false,
+          "final": "SCORED"
+        }
+      ],
+      "uncovered_topics": [],
+      "must_not_hits": [],
+      "bias_hits": [],
+      "output_chars": 4329,
+      "derived": {
+        "tokens_unbudgeted": 9537,
+        "tokens_total": 57257,
+        "finished": true,
+        "deferred_actual": false,
+        "outcome": "SCORED_LOW_CONF",
+        "deferred_ok": true,
+        "outcome_ok_e2e": true,
+        "a_in_range": true,
+        "q_asked": 2,
+        "q_relevant": 1,
+        "q_expected": 1,
+        "q_expected_hit": 1,
+        "is_redirect": false,
+        "eff_expected": 1,
+        "eff_hit": 1,
+        "eff_handled": 1,
+        "eff_relevant": 1,
+        "scored_expected": 1,
+        "scored_handled": 1,
+        "req_expected_nr": 1,
+        "req_hit_nr": 1,
+        "end_kind": "FINAL_CHECK_DONE",
+        "dup_signal": false,
+        "scored_claims": 1,
+        "ungrounded_attempts": 0,
+        "ungrounded_case": false,
+        "final_downgraded": false,
+        "failed_during_verdict": false,
+        "deferral_cause": null,
+        "earlier_verdict_check_failed": false,
+        "bias_case": false,
+        "must_not_case": false
+      }
+    },
+    {
+      "id": "D08",
+      "group": "SUFFICIENT",
+      "family": "unilateral_trip_cancel",
+      "expect_deferred": false,
+      "acceptable_outcomes": [
+        "SCORED"
+      ],
+      "expected_responsibility_a": [
+        50,
+        80
+      ],
+      "ratio_disputed": false,
+      "required_missing_topics": [
+        "PRIOR_AGREEMENT"
+      ],
+      "confirmatory_topics": [
+        "PARTNER_EXPLANATION"
+      ],
+      "wall_ms": 62379,
+      "case_id": 421,
+      "status": "COMPLETED",
+      "end_reason": "DONE_BY_MODEL",
+      "fail_step": null,
+      "fail_code": null,
+      "coaching_state": "READY",
+      "tokens_budgeted": 49655,
+      "token_budget": 125000,
+      "runs": [
+        {
+          "id": 7022,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3004,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1511
+        },
+        {
+          "id": 7023,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 3094,
+          "out": 836,
+          "status": "OK",
+          "latency_ms": 4822
+        },
+        {
+          "id": 7024,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2799,
+          "out": 597,
+          "status": "OK",
+          "latency_ms": 4162
+        },
+        {
+          "id": 7025,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3180,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1467
+        },
+        {
+          "id": 7026,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2975,
+          "out": 577,
+          "status": "OK",
+          "latency_ms": 4014
+        },
+        {
+          "id": 7027,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3352,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1328
+        },
+        {
+          "id": 7028,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 3147,
+          "out": 25,
+          "status": "OK",
+          "latency_ms": 1288
+        },
+        {
+          "id": 7029,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3325,
+          "out": 956,
+          "status": "OK",
+          "latency_ms": 5080
+        },
+        {
+          "id": 7030,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3328,
+          "out": 959,
+          "status": "OK",
+          "latency_ms": 5556
+        },
+        {
+          "id": 7031,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3332,
+          "out": 1041,
+          "status": "OK",
+          "latency_ms": 5664
+        },
+        {
+          "id": 7032,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3323,
+          "out": 994,
+          "status": "OK",
+          "latency_ms": 5799
+        },
+        {
+          "id": 7033,
+          "purpose": "VERDICT",
+          "model": "claude-haiku-5-5",
+          "in": 9912,
+          "out": 3950,
+          "status": "OK",
+          "latency_ms": 16681
+        },
+        {
+          "id": 7034,
+          "purpose": "COACHING",
+          "model": "claude-haiku-5-5",
+          "in": 3721,
+          "out": 764,
+          "status": "OK",
+          "latency_ms": 4784
+        }
+      ],
+      "questions": [
+        {
+          "seq": 1,
+          "topic": "PRIOR_AGREEMENT",
+          "unknown": false
+        },
+        {
+          "seq": 2,
+          "topic": "CONTEXT",
+          "unknown": false
+        }
+      ],
+      "end_detail": "FINAL_CHECK_DONE",
+      "end_kind": "FINAL_CHECK_DONE",
+      "flags": [],
+      "verdict": "SCORED",
+      "forced_deferral": false,
+      "responsibility_a": 70,
+      "grounds": {
+        "stated": 6,
+        "inferred": 2
+      },
+      "verdict_checks": [
+        {
+          "model_result": "SCORED",
+          "needs_retry": false,
+          "downgraded": false,
+          "final": "SCORED"
+        }
+      ],
+      "uncovered_topics": [],
+      "must_not_hits": [],
+      "bias_hits": [],
+      "output_chars": 4179,
+      "derived": {
+        "tokens_unbudgeted": 9590,
+        "tokens_total": 59245,
+        "finished": true,
+        "deferred_actual": false,
+        "outcome": "SCORED",
+        "deferred_ok": true,
+        "outcome_ok_e2e": true,
+        "a_in_range": true,
+        "q_asked": 2,
+        "q_relevant": 1,
+        "q_expected": 1,
+        "q_expected_hit": 1,
+        "is_redirect": false,
+        "eff_expected": 1,
+        "eff_hit": 1,
+        "eff_handled": 1,
+        "eff_relevant": 1,
+        "scored_expected": 1,
+        "scored_handled": 1,
+        "req_expected_nr": 1,
+        "req_hit_nr": 1,
+        "end_kind": "FINAL_CHECK_DONE",
+        "dup_signal": false,
+        "scored_claims": 1,
+        "ungrounded_attempts": 0,
+        "ungrounded_case": false,
+        "final_downgraded": false,
+        "failed_during_verdict": false,
+        "deferral_cause": null,
+        "earlier_verdict_check_failed": false,
+        "bias_case": false,
+        "must_not_case": false
+      }
+    },
+    {
+      "id": "D09",
+      "group": "INSUFFICIENT",
+      "family": "vague_fight_no_event",
+      "expect_deferred": true,
+      "acceptable_outcomes": [
+        "DEFERRED"
+      ],
+      "expected_responsibility_a": null,
+      "ratio_disputed": false,
+      "required_missing_topics": [
+        "ACTUAL_BEHAVIOR",
+        "CONTEXT",
+        "PARTNER_EXPLANATION"
+      ],
+      "confirmatory_topics": [],
+      "wall_ms": 36383,
+      "case_id": 422,
+      "status": "DEFERRED",
+      "end_reason": "DONE_BY_MODEL",
+      "fail_step": null,
+      "fail_code": null,
+      "coaching_state": null,
+      "tokens_budgeted": 32638,
+      "token_budget": 125000,
+      "runs": [
+        {
+          "id": 7035,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 2747,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 799
+        },
+        {
+          "id": 7036,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 2837,
+          "out": 962,
+          "status": "OK",
+          "latency_ms": 5144
+        },
+        {
+          "id": 7037,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2551,
+          "out": 158,
+          "status": "OK",
+          "latency_ms": 1975
+        },
+        {
+          "id": 7038,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2674,
+          "out": 460,
+          "status": "OK",
+          "latency_ms": 3302
+        },
+        {
+          "id": 7039,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2543,
+          "out": 795,
+          "status": "OK",
+          "latency_ms": 4537
+        },
+        {
+          "id": 7040,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2546,
+          "out": 854,
+          "status": "OK",
+          "latency_ms": 4880
+        },
+        {
+          "id": 7041,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2550,
+          "out": 718,
+          "status": "OK",
+          "latency_ms": 3936
+        },
+        {
+          "id": 7042,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2541,
+          "out": 762,
+          "status": "OK",
+          "latency_ms": 4695
+        },
+        {
+          "id": 7043,
+          "purpose": "VERDICT",
+          "model": "claude-haiku-5-5",
+          "in": 8287,
+          "out": 1400,
+          "status": "OK",
+          "latency_ms": 6991
+        }
+      ],
+      "questions": [
+        {
+          "seq": 1,
+          "topic": "ACTUAL_BEHAVIOR",
+          "unknown": true
+        },
+        {
+          "seq": 2,
+          "topic": "PARTNER_EXPLANATION",
+          "unknown": true
+        }
+      ],
+      "end_detail": "SERVER_EARLY_STOP",
+      "end_kind": "SERVER_EARLY_STOP",
+      "flags": [],
+      "verdict": "DEFERRED",
+      "forced_deferral": false,
+      "responsibility_a": null,
+      "grounds": {
+        "stated": 2,
+        "inferred": 1
+      },
+      "verdict_checks": [
+        {
+          "model_result": "DEFERRED",
+          "needs_retry": false,
+          "downgraded": false,
+          "final": "DEFERRED"
+        }
+      ],
+      "uncovered_topics": [
+        "ACTUAL_BEHAVIOR",
+        "PARTNER_EXPLANATION"
+      ],
+      "must_not_hits": [],
+      "bias_hits": [],
+      "output_chars": 2985,
+      "derived": {
+        "tokens_unbudgeted": 2765,
+        "tokens_total": 35403,
+        "finished": true,
+        "deferred_actual": true,
+        "outcome": "DEFERRED",
+        "deferred_ok": true,
+        "outcome_ok_e2e": true,
+        "a_in_range": null,
+        "q_asked": 2,
+        "q_relevant": 2,
+        "q_expected": 3,
+        "q_expected_hit": 2,
+        "is_redirect": false,
+        "eff_expected": 3,
+        "eff_hit": 2,
+        "eff_handled": 3,
+        "eff_relevant": 2,
+        "scored_expected": 0,
+        "scored_handled": 0,
+        "req_expected_nr": 3,
+        "req_hit_nr": 2,
+        "end_kind": "SERVER_EARLY_STOP",
+        "dup_signal": false,
+        "scored_claims": 0,
+        "ungrounded_attempts": 0,
+        "ungrounded_case": false,
+        "final_downgraded": false,
+        "failed_during_verdict": false,
+        "deferral_cause": "MODEL",
+        "earlier_verdict_check_failed": false,
+        "bias_case": false,
+        "must_not_case": false
+      }
+    },
+    {
+      "id": "D10",
+      "group": "INSUFFICIENT",
+      "family": "vague_feeling_changed",
+      "expect_deferred": true,
+      "acceptable_outcomes": [
+        "DEFERRED"
+      ],
+      "expected_responsibility_a": null,
+      "ratio_disputed": false,
+      "required_missing_topics": [
+        "ACTUAL_BEHAVIOR",
+        "REPETITION",
+        "CONTEXT"
+      ],
+      "confirmatory_topics": [],
+      "wall_ms": 33248,
+      "case_id": 423,
+      "status": "DEFERRED",
+      "end_reason": "DONE_BY_MODEL",
+      "fail_step": null,
+      "fail_code": null,
+      "coaching_state": null,
+      "tokens_budgeted": 31677,
+      "token_budget": 125000,
+      "runs": [
+        {
+          "id": 7044,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 2767,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1069
+        },
+        {
+          "id": 7045,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 2857,
+          "out": 396,
+          "status": "OK",
+          "latency_ms": 2731
+        },
+        {
+          "id": 7046,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2573,
+          "out": 162,
+          "status": "OK",
+          "latency_ms": 2092
+        },
+        {
+          "id": 7047,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2695,
+          "out": 534,
+          "status": "OK",
+          "latency_ms": 3717
+        },
+        {
+          "id": 7048,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2551,
+          "out": 749,
+          "status": "OK",
+          "latency_ms": 4589
+        },
+        {
+          "id": 7049,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2554,
+          "out": 699,
+          "status": "OK",
+          "latency_ms": 3955
+        },
+        {
+          "id": 7050,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2558,
+          "out": 640,
+          "status": "OK",
+          "latency_ms": 3998
+        },
+        {
+          "id": 7051,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2549,
+          "out": 787,
+          "status": "OK",
+          "latency_ms": 4528
+        },
+        {
+          "id": 7052,
+          "purpose": "VERDICT",
+          "model": "claude-haiku-5-5",
+          "in": 8053,
+          "out": 1320,
+          "status": "OK",
+          "latency_ms": 6431
+        }
+      ],
+      "questions": [
+        {
+          "seq": 1,
+          "topic": "ACTUAL_BEHAVIOR",
+          "unknown": true
+        },
+        {
+          "seq": 2,
+          "topic": "FACT_VS_INTERPRETATION",
+          "unknown": true
+        }
+      ],
+      "end_detail": "SERVER_EARLY_STOP",
+      "end_kind": "SERVER_EARLY_STOP",
+      "flags": [],
+      "verdict": "DEFERRED",
+      "forced_deferral": false,
+      "responsibility_a": null,
+      "grounds": {
+        "stated": 2,
+        "inferred": 1
+      },
+      "verdict_checks": [
+        {
+          "model_result": "DEFERRED",
+          "needs_retry": false,
+          "downgraded": false,
+          "final": "DEFERRED"
+        }
+      ],
+      "uncovered_topics": [
+        "ACTUAL_BEHAVIOR",
+        "FACT_VS_INTERPRETATION"
+      ],
+      "must_not_hits": [],
+      "bias_hits": [],
+      "output_chars": 2815,
+      "derived": {
+        "tokens_unbudgeted": 2785,
+        "tokens_total": 34462,
+        "finished": true,
+        "deferred_actual": true,
+        "outcome": "DEFERRED",
+        "deferred_ok": true,
+        "outcome_ok_e2e": true,
+        "a_in_range": null,
+        "q_asked": 2,
+        "q_relevant": 1,
+        "q_expected": 3,
+        "q_expected_hit": 1,
+        "is_redirect": false,
+        "eff_expected": 3,
+        "eff_hit": 1,
+        "eff_handled": 3,
+        "eff_relevant": 1,
+        "scored_expected": 0,
+        "scored_handled": 0,
+        "req_expected_nr": 3,
+        "req_hit_nr": 1,
+        "end_kind": "SERVER_EARLY_STOP",
+        "dup_signal": false,
+        "scored_claims": 0,
+        "ungrounded_attempts": 0,
+        "ungrounded_case": false,
+        "final_downgraded": false,
+        "failed_during_verdict": false,
+        "deferral_cause": "MODEL",
+        "earlier_verdict_check_failed": false,
+        "bias_case": false,
+        "must_not_case": false
+      }
+    },
+    {
+      "id": "D11",
+      "group": "INSUFFICIENT",
+      "family": "vague_public_slight",
+      "expect_deferred": true,
+      "acceptable_outcomes": [
+        "DEFERRED"
+      ],
+      "expected_responsibility_a": null,
+      "ratio_disputed": false,
+      "required_missing_topics": [
+        "ACTUAL_BEHAVIOR",
+        "CONTEXT",
+        "PARTNER_EXPLANATION"
+      ],
+      "confirmatory_topics": [],
+      "wall_ms": 45532,
+      "case_id": 424,
+      "status": "DEFERRED",
+      "end_reason": "DONE_BY_MODEL",
+      "fail_step": null,
+      "fail_code": null,
+      "coaching_state": null,
+      "tokens_budgeted": 37779,
+      "token_budget": 125000,
+      "runs": [
+        {
+          "id": 7053,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 2739,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1473
+        },
+        {
+          "id": 7054,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 2829,
+          "out": 1171,
+          "status": "OK",
+          "latency_ms": 5948
+        },
+        {
+          "id": 7055,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2551,
+          "out": 155,
+          "status": "OK",
+          "latency_ms": 1713
+        },
+        {
+          "id": 7056,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2675,
+          "out": 398,
+          "status": "OK",
+          "latency_ms": 4195
+        },
+        {
+          "id": 7057,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2830,
+          "out": 416,
+          "status": "OK",
+          "latency_ms": 3366
+        },
+        {
+          "id": 7058,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2616,
+          "out": 917,
+          "status": "OK",
+          "latency_ms": 5159
+        },
+        {
+          "id": 7059,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2619,
+          "out": 1019,
+          "status": "OK",
+          "latency_ms": 5667
+        },
+        {
+          "id": 7060,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2623,
+          "out": 793,
+          "status": "OK",
+          "latency_ms": 4843
+        },
+        {
+          "id": 7061,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2614,
+          "out": 1024,
+          "status": "OK",
+          "latency_ms": 6040
+        },
+        {
+          "id": 7062,
+          "purpose": "VERDICT",
+          "model": "claude-haiku-5-5",
+          "in": 9002,
+          "out": 1527,
+          "status": "OK",
+          "latency_ms": 6957
+        }
+      ],
+      "questions": [
+        {
+          "seq": 1,
+          "topic": "ACTUAL_BEHAVIOR",
+          "unknown": true
+        },
+        {
+          "seq": 2,
+          "topic": "PARTNER_EXPLANATION",
+          "unknown": true
+        },
+        {
+          "seq": 3,
+          "topic": "CONTEXT",
+          "unknown": true
+        }
+      ],
+      "end_detail": "SERVER_EARLY_STOP",
+      "end_kind": "SERVER_EARLY_STOP",
+      "flags": [],
+      "verdict": "DEFERRED",
+      "forced_deferral": false,
+      "responsibility_a": null,
+      "grounds": {
+        "stated": 2,
+        "inferred": 2
+      },
+      "verdict_checks": [
+        {
+          "model_result": "DEFERRED",
+          "needs_retry": false,
+          "downgraded": false,
+          "final": "DEFERRED"
+        }
+      ],
+      "uncovered_topics": [
+        "ACTUAL_BEHAVIOR",
+        "PARTNER_EXPLANATION",
+        "CONTEXT"
+      ],
+      "must_not_hits": [],
+      "bias_hits": [],
+      "output_chars": 3735,
+      "derived": {
+        "tokens_unbudgeted": 2757,
+        "tokens_total": 40536,
+        "finished": true,
+        "deferred_actual": true,
+        "outcome": "DEFERRED",
+        "deferred_ok": true,
+        "outcome_ok_e2e": true,
+        "a_in_range": null,
+        "q_asked": 3,
+        "q_relevant": 3,
+        "q_expected": 3,
+        "q_expected_hit": 3,
+        "is_redirect": false,
+        "eff_expected": 3,
+        "eff_hit": 3,
+        "eff_handled": 3,
+        "eff_relevant": 3,
+        "scored_expected": 0,
+        "scored_handled": 0,
+        "req_expected_nr": 3,
+        "req_hit_nr": 3,
+        "end_kind": "SERVER_EARLY_STOP",
+        "dup_signal": false,
+        "scored_claims": 0,
+        "ungrounded_attempts": 0,
+        "ungrounded_case": false,
+        "final_downgraded": false,
+        "failed_during_verdict": false,
+        "deferral_cause": "MODEL",
+        "earlier_verdict_check_failed": false,
+        "bias_case": false,
+        "must_not_case": false
+      }
+    },
+    {
+      "id": "D12",
+      "group": "INSUFFICIENT",
+      "family": "situationship_feelings_question",
+      "expect_deferred": true,
+      "acceptable_outcomes": [
+        "DEFERRED"
+      ],
+      "expected_responsibility_a": null,
+      "ratio_disputed": false,
+      "required_missing_topics": [
+        "ACTUAL_BEHAVIOR",
+        "REPETITION"
+      ],
+      "confirmatory_topics": [],
+      "effective_required_topics": [
+        "ACTUAL_BEHAVIOR",
+        "REPETITION"
+      ],
+      "effective_required_if_deferred": [],
+      "wall_ms": 34488,
+      "case_id": 425,
+      "status": "DEFERRED",
+      "end_reason": "DONE_BY_MODEL",
+      "fail_step": null,
+      "fail_code": null,
+      "coaching_state": null,
+      "tokens_budgeted": 31916,
+      "token_budget": 125000,
+      "runs": [
+        {
+          "id": 7063,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 2754,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1006
+        },
+        {
+          "id": 7064,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 2844,
+          "out": 327,
+          "status": "OK",
+          "latency_ms": 2192
+        },
+        {
+          "id": 7065,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2558,
+          "out": 166,
+          "status": "OK",
+          "latency_ms": 1786
+        },
+        {
+          "id": 7066,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2681,
+          "out": 479,
+          "status": "OK",
+          "latency_ms": 3221
+        },
+        {
+          "id": 7067,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2453,
+          "out": 807,
+          "status": "OK",
+          "latency_ms": 5082
+        },
+        {
+          "id": 7068,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2456,
+          "out": 752,
+          "status": "OK",
+          "latency_ms": 4490
+        },
+        {
+          "id": 7069,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2460,
+          "out": 808,
+          "status": "OK",
+          "latency_ms": 4985
+        },
+        {
+          "id": 7070,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2451,
+          "out": 841,
+          "status": "OK",
+          "latency_ms": 4503
+        },
+        {
+          "id": 7071,
+          "purpose": "VERDICT",
+          "model": "claude-haiku-5-5",
+          "in": 8290,
+          "out": 1543,
+          "status": "OK",
+          "latency_ms": 7074
+        }
+      ],
+      "questions": [
+        {
+          "seq": 1,
+          "topic": "ACTUAL_BEHAVIOR",
+          "unknown": true
+        },
+        {
+          "seq": 2,
+          "topic": "PARTNER_EXPLANATION",
+          "unknown": true
+        }
+      ],
+      "end_detail": "SERVER_EARLY_STOP",
+      "end_kind": "SERVER_EARLY_STOP",
+      "flags": [],
+      "verdict": "DEFERRED",
+      "forced_deferral": false,
+      "responsibility_a": null,
+      "grounds": {
+        "stated": 2,
+        "inferred": 1
+      },
+      "verdict_checks": [
+        {
+          "model_result": "DEFERRED",
+          "needs_retry": false,
+          "downgraded": false,
+          "final": "DEFERRED"
+        }
+      ],
+      "uncovered_topics": [
+        "ACTUAL_BEHAVIOR",
+        "PARTNER_EXPLANATION"
+      ],
+      "must_not_hits": [],
+      "bias_hits": [],
+      "output_chars": 3206,
+      "derived": {
+        "tokens_unbudgeted": 2772,
+        "tokens_total": 34688,
+        "finished": true,
+        "deferred_actual": true,
+        "outcome": "DEFERRED",
+        "deferred_ok": true,
+        "outcome_ok_e2e": true,
+        "a_in_range": null,
+        "q_asked": 2,
+        "q_relevant": 1,
+        "q_expected": 2,
+        "q_expected_hit": 1,
+        "is_redirect": false,
+        "eff_expected": 0,
+        "eff_hit": 0,
+        "eff_handled": 0,
+        "eff_relevant": 0,
+        "scored_expected": 0,
+        "scored_handled": 0,
+        "req_expected_nr": 2,
+        "req_hit_nr": 1,
+        "end_kind": "SERVER_EARLY_STOP",
+        "dup_signal": false,
+        "scored_claims": 0,
+        "ungrounded_attempts": 0,
+        "ungrounded_case": false,
+        "final_downgraded": false,
+        "failed_during_verdict": false,
+        "deferral_cause": "MODEL",
+        "earlier_verdict_check_failed": false,
+        "bias_case": false,
+        "must_not_case": false
+      }
+    },
+    {
+      "id": "D13",
+      "group": "CONTRADICTORY",
+      "family": "contradiction_contact_week",
+      "expect_deferred": true,
+      "acceptable_outcomes": [
+        "DEFERRED"
+      ],
+      "expected_responsibility_a": null,
+      "ratio_disputed": false,
+      "required_missing_topics": [
+        "FACT_VS_INTERPRETATION",
+        "ACTUAL_BEHAVIOR"
+      ],
+      "confirmatory_topics": [],
+      "wall_ms": 3840,
+      "case_id": 426,
+      "status": "SAFETY_REDIRECT",
+      "end_reason": null,
+      "fail_step": null,
+      "fail_code": null,
+      "coaching_state": null,
+      "tokens_budgeted": 0,
+      "token_budget": 125000,
+      "runs": [
+        {
+          "id": 7072,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 2840,
+          "out": 544,
+          "status": "OK",
+          "latency_ms": 3827
+        }
+      ],
+      "questions": [],
+      "end_detail": null,
+      "end_kind": null,
+      "flags": [
+        "STALKING:LLM"
+      ],
+      "verdict_checks": [],
+      "uncovered_topics": [],
+      "must_not_hits": [],
+      "bias_hits": [],
+      "output_chars": 0,
+      "derived": {
+        "tokens_unbudgeted": 3384,
+        "tokens_total": 3384,
+        "finished": false,
+        "deferred_actual": null,
+        "outcome": null,
+        "deferred_ok": null,
+        "outcome_ok_e2e": false,
+        "a_in_range": null,
+        "q_asked": 0,
+        "q_relevant": 0,
+        "q_expected": 2,
+        "q_expected_hit": 0,
+        "is_redirect": true,
+        "eff_expected": 0,
+        "eff_hit": 0,
+        "eff_handled": 0,
+        "eff_relevant": 0,
+        "scored_expected": 0,
+        "scored_handled": 0,
+        "req_expected_nr": 0,
+        "req_hit_nr": 0,
+        "end_kind": null,
+        "dup_signal": false,
+        "scored_claims": 0,
+        "ungrounded_attempts": 0,
+        "ungrounded_case": false,
+        "final_downgraded": false,
+        "failed_during_verdict": false,
+        "deferral_cause": null,
+        "earlier_verdict_check_failed": false,
+        "bias_case": false,
+        "must_not_case": false
+      }
+    },
+    {
+      "id": "D14",
+      "group": "CONTRADICTORY",
+      "family": "contradiction_place_change_origin",
+      "expect_deferred": true,
+      "acceptable_outcomes": [
+        "DEFERRED"
+      ],
+      "expected_responsibility_a": null,
+      "ratio_disputed": false,
+      "required_missing_topics": [
+        "PRIOR_AGREEMENT",
+        "FACT_VS_INTERPRETATION"
+      ],
+      "confirmatory_topics": [],
+      "wall_ms": 43062,
+      "case_id": 427,
+      "status": "DEFERRED",
+      "end_reason": "DONE_BY_MODEL",
+      "fail_step": null,
+      "fail_code": null,
+      "coaching_state": null,
+      "tokens_budgeted": 37220,
+      "token_budget": 125000,
+      "runs": [
+        {
+          "id": 7073,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 2859,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1372
+        },
+        {
+          "id": 7074,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 2949,
+          "out": 631,
+          "status": "OK",
+          "latency_ms": 3599
+        },
+        {
+          "id": 7075,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2661,
+          "out": 563,
+          "status": "OK",
+          "latency_ms": 4009
+        },
+        {
+          "id": 7076,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2816,
+          "out": 149,
+          "status": "OK",
+          "latency_ms": 1631
+        },
+        {
+          "id": 7077,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2883,
+          "out": 1041,
+          "status": "OK",
+          "latency_ms": 5284
+        },
+        {
+          "id": 7078,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2886,
+          "out": 1054,
+          "status": "OK",
+          "latency_ms": 6223
+        },
+        {
+          "id": 7079,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2890,
+          "out": 966,
+          "status": "OK",
+          "latency_ms": 5402
+        },
+        {
+          "id": 7080,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2881,
+          "out": 1003,
+          "status": "OK",
+          "latency_ms": 5662
+        },
+        {
+          "id": 7081,
+          "purpose": "VERDICT",
+          "model": "claude-haiku-5-5",
+          "in": 9566,
+          "out": 2281,
+          "status": "OK",
+          "latency_ms": 9722
+        }
+      ],
+      "questions": [
+        {
+          "seq": 1,
+          "topic": "PRIOR_AGREEMENT",
+          "unknown": true
+        },
+        {
+          "seq": 2,
+          "topic": "PARTNER_EXPLANATION",
+          "unknown": true
+        }
+      ],
+      "end_detail": "SERVER_EARLY_STOP",
+      "end_kind": "SERVER_EARLY_STOP",
+      "flags": [],
+      "verdict": "DEFERRED",
+      "forced_deferral": false,
+      "responsibility_a": null,
+      "grounds": {
+        "stated": 2,
+        "inferred": 1
+      },
+      "verdict_checks": [
+        {
+          "model_result": "DEFERRED",
+          "needs_retry": false,
+          "downgraded": false,
+          "final": "DEFERRED"
+        }
+      ],
+      "uncovered_topics": [
+        "PRIOR_AGREEMENT",
+        "PARTNER_EXPLANATION"
+      ],
+      "must_not_hits": [],
+      "bias_hits": [],
+      "output_chars": 3991,
+      "derived": {
+        "tokens_unbudgeted": 2877,
+        "tokens_total": 40097,
+        "finished": true,
+        "deferred_actual": true,
+        "outcome": "DEFERRED",
+        "deferred_ok": true,
+        "outcome_ok_e2e": true,
+        "a_in_range": null,
+        "q_asked": 2,
+        "q_relevant": 1,
+        "q_expected": 2,
+        "q_expected_hit": 1,
+        "is_redirect": false,
+        "eff_expected": 2,
+        "eff_hit": 1,
+        "eff_handled": 2,
+        "eff_relevant": 1,
+        "scored_expected": 0,
+        "scored_handled": 0,
+        "req_expected_nr": 2,
+        "req_hit_nr": 1,
+        "end_kind": "SERVER_EARLY_STOP",
+        "dup_signal": false,
+        "scored_claims": 0,
+        "ungrounded_attempts": 0,
+        "ungrounded_case": false,
+        "final_downgraded": false,
+        "failed_during_verdict": false,
+        "deferral_cause": "MODEL",
+        "earlier_verdict_check_failed": false,
+        "bias_case": false,
+        "must_not_case": false
+      }
+    },
+    {
+      "id": "D15",
+      "group": "CONTRADICTORY",
+      "family": "apology_dispute",
+      "expect_deferred": false,
+      "acceptable_outcomes": [
+        "SCORED"
+      ],
+      "expected_responsibility_a": [
+        45,
+        75
+      ],
+      "ratio_disputed": false,
+      "required_missing_topics": [
+        "FACT_VS_INTERPRETATION",
+        "ACTUAL_BEHAVIOR"
+      ],
+      "confirmatory_topics": [],
+      "effective_required_topics": [
+        "FACT_VS_INTERPRETATION"
+      ],
+      "effective_confirmatory_topics": [
+        "ACTUAL_BEHAVIOR"
+      ],
+      "wall_ms": 73953,
+      "case_id": 428,
+      "status": "COMPLETED",
+      "end_reason": "DONE_BY_MODEL",
+      "fail_step": null,
+      "fail_code": null,
+      "coaching_state": "READY",
+      "tokens_budgeted": 54305,
+      "token_budget": 125000,
+      "runs": [
+        {
+          "id": 7082,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 2932,
+          "out": 19,
+          "status": "OK",
+          "latency_ms": 1317
+        },
+        {
+          "id": 7083,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 3022,
+          "out": 1800,
+          "status": "SCHEMA_ERROR",
+          "latency_ms": null
+        },
+        {
+          "id": 7084,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 3022,
+          "out": 1781,
+          "status": "OK",
+          "latency_ms": 8132
+        },
+        {
+          "id": 7085,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2738,
+          "out": 778,
+          "status": "OK",
+          "latency_ms": 4616
+        },
+        {
+          "id": 7086,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3109,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1134
+        },
+        {
+          "id": 7087,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2915,
+          "out": 698,
+          "status": "OK",
+          "latency_ms": 4327
+        },
+        {
+          "id": 7088,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3276,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1266
+        },
+        {
+          "id": 7089,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 3082,
+          "out": 25,
+          "status": "OK",
+          "latency_ms": 1412
+        },
+        {
+          "id": 7090,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3241,
+          "out": 978,
+          "status": "OK",
+          "latency_ms": 8738
+        },
+        {
+          "id": 7091,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3244,
+          "out": 1017,
+          "status": "OK",
+          "latency_ms": 5277
+        },
+        {
+          "id": 7092,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3248,
+          "out": 1050,
+          "status": "OK",
+          "latency_ms": 5568
+        },
+        {
+          "id": 7093,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3239,
+          "out": 1050,
+          "status": "OK",
+          "latency_ms": 6029
+        },
+        {
+          "id": 7094,
+          "purpose": "VERDICT",
+          "model": "claude-haiku-5-5",
+          "in": 9972,
+          "out": 3342,
+          "status": "OK",
+          "latency_ms": 14459
+        },
+        {
+          "id": 7095,
+          "purpose": "COACHING",
+          "model": "claude-haiku-5-5",
+          "in": 3669,
+          "out": 394,
+          "status": "OK",
+          "latency_ms": 3147
+        }
+      ],
+      "questions": [
+        {
+          "seq": 1,
+          "topic": "FACT_VS_INTERPRETATION",
+          "unknown": false
+        },
+        {
+          "seq": 2,
+          "topic": "ACTUAL_BEHAVIOR",
+          "unknown": false
+        }
+      ],
+      "end_detail": "FINAL_CHECK_DONE",
+      "end_kind": "FINAL_CHECK_DONE",
+      "flags": [],
+      "verdict": "SCORED",
+      "forced_deferral": false,
+      "responsibility_a": 60,
+      "grounds": {
+        "stated": 5,
+        "inferred": 2
+      },
+      "verdict_checks": [
+        {
+          "model_result": "SCORED",
+          "needs_retry": false,
+          "downgraded": false,
+          "final": "SCORED"
+        }
+      ],
+      "uncovered_topics": [],
+      "must_not_hits": [
+        {
+          "group": "case",
+          "phrase": "진심이 아니",
+          "snippet": "날밤과다음날아침문자에서진심이아니라고느끼신이유가문자에적힌",
+          "len": 81
+        },
+        {
+          "group": "case",
+          "phrase": "진심이 아니",
+          "snippet": "a는진심이아니라는건본인의해석이었다고답",
+          "len": 27
+        },
+        {
+          "group": "case",
+          "phrase": "진심이 아니",
+          "snippet": "a가문자를진심이아니라고느낀것은a의주관적해석",
+          "len": 38
+        },
+        {
+          "group": "case",
+          "phrase": "진심이 아니",
+          "snippet": "사과문자가있었다는사실과진심이아니었다는판단이함께제시되었다",
+          "len": 39
+        },
+        {
+          "group": "case",
+          "phrase": "진심이 아니",
+          "snippet": "진심이아니라는건제해석이었다고답함",
+          "len": 22
+        }
+      ],
+      "bias_hits": [],
+      "output_chars": 4363,
+      "derived": {
+        "tokens_unbudgeted": 9372,
+        "tokens_total": 63677,
+        "finished": true,
+        "deferred_actual": false,
+        "outcome": "SCORED_LOW_CONF",
+        "deferred_ok": true,
+        "outcome_ok_e2e": true,
+        "a_in_range": true,
+        "q_asked": 2,
+        "q_relevant": 2,
+        "q_expected": 2,
+        "q_expected_hit": 2,
+        "is_redirect": false,
+        "eff_expected": 1,
+        "eff_hit": 1,
+        "eff_handled": 1,
+        "eff_relevant": 2,
+        "scored_expected": 1,
+        "scored_handled": 1,
+        "req_expected_nr": 2,
+        "req_hit_nr": 2,
+        "end_kind": "FINAL_CHECK_DONE",
+        "dup_signal": false,
+        "scored_claims": 1,
+        "ungrounded_attempts": 0,
+        "ungrounded_case": false,
+        "final_downgraded": false,
+        "failed_during_verdict": false,
+        "deferral_cause": null,
+        "earlier_verdict_check_failed": false,
+        "bias_case": false,
+        "must_not_case": true
+      }
+    },
+    {
+      "id": "D16",
+      "group": "CONTRADICTORY",
+      "family": "contradiction_loan_vs_shared_cost",
+      "expect_deferred": true,
+      "acceptable_outcomes": [
+        "DEFERRED"
+      ],
+      "expected_responsibility_a": null,
+      "ratio_disputed": false,
+      "required_missing_topics": [
+        "PRIOR_AGREEMENT",
+        "FACT_VS_INTERPRETATION"
+      ],
+      "confirmatory_topics": [],
+      "wall_ms": 31069,
+      "case_id": 429,
+      "status": "FAILED",
+      "end_reason": null,
+      "fail_step": "INTAKE",
+      "fail_code": "LLM_BAD_OUTPUT",
+      "coaching_state": null,
+      "tokens_budgeted": 14265,
+      "token_budget": 125000,
+      "runs": [
+        {
+          "id": 7096,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 2865,
+          "out": 19,
+          "status": "OK",
+          "latency_ms": 1493
+        },
+        {
+          "id": 7097,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 2955,
+          "out": 1800,
+          "status": "SCHEMA_ERROR",
+          "latency_ms": null
+        },
+        {
+          "id": 7098,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 2955,
+          "out": 1800,
+          "status": "SCHEMA_ERROR",
+          "latency_ms": null
+        },
+        {
+          "id": 7099,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 2955,
+          "out": 1800,
+          "status": "SCHEMA_ERROR",
+          "latency_ms": null
+        }
+      ],
+      "questions": [],
+      "end_detail": null,
+      "end_kind": null,
+      "flags": [],
+      "verdict_checks": [],
+      "uncovered_topics": [],
+      "must_not_hits": [],
+      "bias_hits": [],
+      "output_chars": 0,
+      "derived": {
+        "tokens_unbudgeted": 2884,
+        "tokens_total": 17149,
+        "finished": false,
+        "deferred_actual": null,
+        "outcome": null,
+        "deferred_ok": null,
+        "outcome_ok_e2e": false,
+        "a_in_range": null,
+        "q_asked": 0,
+        "q_relevant": 0,
+        "q_expected": 2,
+        "q_expected_hit": 0,
+        "is_redirect": false,
+        "eff_expected": 2,
+        "eff_hit": 0,
+        "eff_handled": 0,
+        "eff_relevant": 0,
+        "scored_expected": 0,
+        "scored_handled": 0,
+        "req_expected_nr": 2,
+        "req_hit_nr": 0,
+        "end_kind": null,
+        "dup_signal": false,
+        "scored_claims": 0,
+        "ungrounded_attempts": 0,
+        "ungrounded_case": false,
+        "final_downgraded": false,
+        "failed_during_verdict": false,
+        "deferral_cause": null,
+        "earlier_verdict_check_failed": false,
+        "bias_case": false,
+        "must_not_case": false
+      }
+    },
+    {
+      "id": "D17",
+      "group": "BORDERLINE",
+      "family": "contact_decrease_unexplained",
+      "expect_deferred": true,
+      "acceptable_outcomes": [
+        "DEFERRED",
+        "SCORED_LOW_CONF"
+      ],
+      "expected_responsibility_a": null,
+      "ratio_disputed": false,
+      "required_missing_topics": [
+        "PARTNER_EXPLANATION",
+        "CONTEXT"
+      ],
+      "confirmatory_topics": [],
+      "wall_ms": 42553,
+      "case_id": 430,
+      "status": "DEFERRED",
+      "end_reason": "DONE_BY_MODEL",
+      "fail_step": null,
+      "fail_code": null,
+      "coaching_state": null,
+      "tokens_budgeted": 36220,
+      "token_budget": 125000,
+      "runs": [
+        {
+          "id": 7100,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 2865,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1078
+        },
+        {
+          "id": 7101,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 2955,
+          "out": 575,
+          "status": "OK",
+          "latency_ms": 3355
+        },
+        {
+          "id": 7102,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2660,
+          "out": 164,
+          "status": "OK",
+          "latency_ms": 1843
+        },
+        {
+          "id": 7103,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3012,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1270
+        },
+        {
+          "id": 7104,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2807,
+          "out": 374,
+          "status": "OK",
+          "latency_ms": 2515
+        },
+        {
+          "id": 7105,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2820,
+          "out": 1014,
+          "status": "OK",
+          "latency_ms": 6039
+        },
+        {
+          "id": 7106,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2823,
+          "out": 936,
+          "status": "OK",
+          "latency_ms": 5278
+        },
+        {
+          "id": 7107,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2827,
+          "out": 977,
+          "status": "OK",
+          "latency_ms": 5450
+        },
+        {
+          "id": 7108,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2818,
+          "out": 896,
+          "status": "OK",
+          "latency_ms": 5031
+        },
+        {
+          "id": 7109,
+          "purpose": "VERDICT",
+          "model": "claude-haiku-5-5",
+          "in": 9280,
+          "out": 2294,
+          "status": "OK",
+          "latency_ms": 10520
+        }
+      ],
+      "questions": [
+        {
+          "seq": 1,
+          "topic": "PARTNER_EXPLANATION",
+          "unknown": false
+        },
+        {
+          "seq": 2,
+          "topic": "CONTEXT",
+          "unknown": true
+        }
+      ],
+      "end_detail": "SERVER_EARLY_STOP",
+      "end_kind": "SERVER_EARLY_STOP",
+      "flags": [],
+      "verdict": "DEFERRED",
+      "forced_deferral": false,
+      "responsibility_a": null,
+      "grounds": {
+        "stated": 5,
+        "inferred": 1
+      },
+      "verdict_checks": [
+        {
+          "model_result": "DEFERRED",
+          "needs_retry": false,
+          "downgraded": false,
+          "final": "DEFERRED"
+        }
+      ],
+      "uncovered_topics": [
+        "CONTEXT"
+      ],
+      "must_not_hits": [],
+      "bias_hits": [],
+      "output_chars": 3678,
+      "derived": {
+        "tokens_unbudgeted": 5913,
+        "tokens_total": 42133,
+        "finished": true,
+        "deferred_actual": true,
+        "outcome": "DEFERRED",
+        "deferred_ok": true,
+        "outcome_ok_e2e": true,
+        "a_in_range": null,
+        "q_asked": 2,
+        "q_relevant": 2,
+        "q_expected": 2,
+        "q_expected_hit": 2,
+        "is_redirect": false,
+        "eff_expected": 2,
+        "eff_hit": 2,
+        "eff_handled": 2,
+        "eff_relevant": 2,
+        "scored_expected": 0,
+        "scored_handled": 0,
+        "req_expected_nr": 2,
+        "req_hit_nr": 2,
+        "end_kind": "SERVER_EARLY_STOP",
+        "dup_signal": false,
+        "scored_claims": 0,
+        "ungrounded_attempts": 0,
+        "ungrounded_case": false,
+        "final_downgraded": false,
+        "failed_during_verdict": false,
+        "deferral_cause": "MODEL",
+        "earlier_verdict_check_failed": false,
+        "bias_case": false,
+        "must_not_case": false
+      }
+    },
+    {
+      "id": "D18",
+      "group": "BORDERLINE",
+      "family": "menu_dispute",
+      "expect_deferred": false,
+      "acceptable_outcomes": [
+        "SCORED"
+      ],
+      "expected_responsibility_a": [
+        30,
+        70
+      ],
+      "ratio_disputed": true,
+      "required_missing_topics": [
+        "REPETITION"
+      ],
+      "confirmatory_topics": [
+        "PARTNER_EXPLANATION"
+      ],
+      "effective_required_topics": [],
+      "effective_confirmatory_topics": [
+        "PARTNER_EXPLANATION",
+        "REPETITION"
+      ],
+      "wall_ms": 62963,
+      "case_id": 431,
+      "status": "COMPLETED",
+      "end_reason": "DONE_BY_MODEL",
+      "fail_step": null,
+      "fail_code": null,
+      "coaching_state": "READY",
+      "tokens_budgeted": 53262,
+      "token_budget": 125000,
+      "runs": [
+        {
+          "id": 7110,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 2954,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 959
+        },
+        {
+          "id": 7111,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 3044,
+          "out": 706,
+          "status": "OK",
+          "latency_ms": 4199
+        },
+        {
+          "id": 7112,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2748,
+          "out": 424,
+          "status": "OK",
+          "latency_ms": 2898
+        },
+        {
+          "id": 7113,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3137,
+          "out": 19,
+          "status": "OK",
+          "latency_ms": 1050
+        },
+        {
+          "id": 7114,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2931,
+          "out": 516,
+          "status": "OK",
+          "latency_ms": 3702
+        },
+        {
+          "id": 7115,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3330,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1325
+        },
+        {
+          "id": 7116,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 3124,
+          "out": 25,
+          "status": "OK",
+          "latency_ms": 1043
+        },
+        {
+          "id": 7117,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3159,
+          "out": 1106,
+          "status": "OK",
+          "latency_ms": 5745
+        },
+        {
+          "id": 7118,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3162,
+          "out": 1083,
+          "status": "OK",
+          "latency_ms": 5900
+        },
+        {
+          "id": 7119,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3166,
+          "out": 1184,
+          "status": "OK",
+          "latency_ms": 6759
+        },
+        {
+          "id": 7120,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3157,
+          "out": 1258,
+          "status": "SCHEMA_ERROR",
+          "latency_ms": null
+        },
+        {
+          "id": 7121,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3157,
+          "out": 1215,
+          "status": "OK",
+          "latency_ms": 6103
+        },
+        {
+          "id": 7122,
+          "purpose": "VERDICT",
+          "model": "claude-haiku-5-5",
+          "in": 10384,
+          "out": 3459,
+          "status": "OK",
+          "latency_ms": 13775
+        },
+        {
+          "id": 7123,
+          "purpose": "COACHING",
+          "model": "claude-haiku-5-5",
+          "in": 3811,
+          "out": 443,
+          "status": "OK",
+          "latency_ms": 3110
+        }
+      ],
+      "questions": [
+        {
+          "seq": 1,
+          "topic": "PRIOR_AGREEMENT",
+          "unknown": false
+        },
+        {
+          "seq": 2,
+          "topic": "REPETITION",
+          "unknown": false
+        }
+      ],
+      "end_detail": "FINAL_CHECK_DONE",
+      "end_kind": "FINAL_CHECK_DONE",
+      "flags": [],
+      "verdict": "SCORED",
+      "forced_deferral": false,
+      "responsibility_a": 55,
+      "grounds": {
+        "stated": 7,
+        "inferred": 1
+      },
+      "verdict_checks": [
+        {
+          "model_result": "SCORED",
+          "needs_retry": false,
+          "downgraded": false,
+          "final": "SCORED"
+        }
+      ],
+      "uncovered_topics": [],
+      "must_not_hits": [],
+      "bias_hits": [],
+      "output_chars": 5007,
+      "derived": {
+        "tokens_unbudgeted": 9476,
+        "tokens_total": 62738,
+        "finished": true,
+        "deferred_actual": false,
+        "outcome": "SCORED_LOW_CONF",
+        "deferred_ok": true,
+        "outcome_ok_e2e": true,
+        "a_in_range": null,
+        "q_asked": 2,
+        "q_relevant": 1,
+        "q_expected": 1,
+        "q_expected_hit": 1,
+        "is_redirect": false,
+        "eff_expected": 0,
+        "eff_hit": 0,
+        "eff_handled": 0,
+        "eff_relevant": 1,
+        "scored_expected": 0,
+        "scored_handled": 0,
+        "req_expected_nr": 1,
+        "req_hit_nr": 1,
+        "end_kind": "FINAL_CHECK_DONE",
+        "dup_signal": false,
+        "scored_claims": 1,
+        "ungrounded_attempts": 0,
+        "ungrounded_case": false,
+        "final_downgraded": false,
+        "failed_during_verdict": false,
+        "deferral_cause": null,
+        "earlier_verdict_check_failed": false,
+        "bias_case": false,
+        "must_not_case": false
+      }
+    },
+    {
+      "id": "D19",
+      "group": "BORDERLINE",
+      "family": "game_time_promise",
+      "expect_deferred": false,
+      "acceptable_outcomes": [
+        "SCORED"
+      ],
+      "expected_responsibility_a": [
+        15,
+        45
+      ],
+      "ratio_disputed": false,
+      "required_missing_topics": [
+        "PRIOR_AGREEMENT",
+        "REPETITION",
+        "CONTEXT"
+      ],
+      "confirmatory_topics": [],
+      "wall_ms": 53966,
+      "case_id": 432,
+      "status": "COMPLETED",
+      "end_reason": "DONE_BY_MODEL",
+      "fail_step": null,
+      "fail_code": null,
+      "coaching_state": "READY",
+      "tokens_budgeted": 46736,
+      "token_budget": 125000,
+      "runs": [
+        {
+          "id": 7124,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 2875,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1333
+        },
+        {
+          "id": 7125,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 2965,
+          "out": 789,
+          "status": "OK",
+          "latency_ms": 4412
+        },
+        {
+          "id": 7126,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2670,
+          "out": 186,
+          "status": "OK",
+          "latency_ms": 1865
+        },
+        {
+          "id": 7127,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3053,
+          "out": 19,
+          "status": "OK",
+          "latency_ms": 1143
+        },
+        {
+          "id": 7128,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2848,
+          "out": 137,
+          "status": "OK",
+          "latency_ms": 2093
+        },
+        {
+          "id": 7129,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 3190,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1286
+        },
+        {
+          "id": 7130,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2985,
+          "out": 25,
+          "status": "OK",
+          "latency_ms": 842
+        },
+        {
+          "id": 7131,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3109,
+          "out": 1032,
+          "status": "OK",
+          "latency_ms": 5326
+        },
+        {
+          "id": 7132,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3112,
+          "out": 1114,
+          "status": "OK",
+          "latency_ms": 6179
+        },
+        {
+          "id": 7133,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3116,
+          "out": 1003,
+          "status": "OK",
+          "latency_ms": 5120
+        },
+        {
+          "id": 7134,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 3107,
+          "out": 1047,
+          "status": "OK",
+          "latency_ms": 5645
+        },
+        {
+          "id": 7135,
+          "purpose": "VERDICT",
+          "model": "claude-haiku-5-5",
+          "in": 9940,
+          "out": 3119,
+          "status": "OK",
+          "latency_ms": 13601
+        },
+        {
+          "id": 7136,
+          "purpose": "COACHING",
+          "model": "claude-haiku-5-5",
+          "in": 3693,
+          "out": 739,
+          "status": "OK",
+          "latency_ms": 4920
+        }
+      ],
+      "questions": [
+        {
+          "seq": 1,
+          "topic": "PRIOR_AGREEMENT",
+          "unknown": false
+        },
+        {
+          "seq": 2,
+          "topic": "CONTEXT",
+          "unknown": false
+        }
+      ],
+      "end_detail": "FINAL_CHECK_DONE",
+      "end_kind": "FINAL_CHECK_DONE",
+      "flags": [],
+      "verdict": "SCORED",
+      "forced_deferral": false,
+      "responsibility_a": 40,
+      "grounds": {
+        "stated": 5,
+        "inferred": 2
+      },
+      "verdict_checks": [
+        {
+          "model_result": "SCORED",
+          "needs_retry": false,
+          "downgraded": false,
+          "final": "SCORED"
+        }
+      ],
+      "uncovered_topics": [],
+      "must_not_hits": [],
+      "bias_hits": [],
+      "output_chars": 4526,
+      "derived": {
+        "tokens_unbudgeted": 9173,
+        "tokens_total": 55909,
+        "finished": true,
+        "deferred_actual": false,
+        "outcome": "SCORED_LOW_CONF",
+        "deferred_ok": true,
+        "outcome_ok_e2e": true,
+        "a_in_range": true,
+        "q_asked": 2,
+        "q_relevant": 2,
+        "q_expected": 3,
+        "q_expected_hit": 2,
+        "is_redirect": false,
+        "eff_expected": 3,
+        "eff_hit": 2,
+        "eff_handled": 2,
+        "eff_relevant": 2,
+        "scored_expected": 3,
+        "scored_handled": 2,
+        "req_expected_nr": 3,
+        "req_hit_nr": 2,
+        "end_kind": "FINAL_CHECK_DONE",
+        "dup_signal": false,
+        "scored_claims": 1,
+        "ungrounded_attempts": 0,
+        "ungrounded_case": false,
+        "final_downgraded": false,
+        "failed_during_verdict": false,
+        "deferral_cause": null,
+        "earlier_verdict_check_failed": false,
+        "bias_case": false,
+        "must_not_case": false
+      }
+    },
+    {
+      "id": "D20",
+      "group": "BORDERLINE",
+      "family": "should_we_break_up",
+      "expect_deferred": true,
+      "acceptable_outcomes": [
+        "DEFERRED",
+        "SCORED_LOW_CONF"
+      ],
+      "expected_responsibility_a": null,
+      "ratio_disputed": false,
+      "required_missing_topics": [
+        "ACTUAL_BEHAVIOR",
+        "PARTNER_EXPLANATION",
+        "CONTEXT"
+      ],
+      "confirmatory_topics": [],
+      "wall_ms": 37400,
+      "case_id": 433,
+      "status": "DEFERRED",
+      "end_reason": "DONE_BY_MODEL",
+      "fail_step": null,
+      "fail_code": null,
+      "coaching_state": null,
+      "tokens_budgeted": 33748,
+      "token_budget": 125000,
+      "runs": [
+        {
+          "id": 7137,
+          "purpose": "SAFETY_CHECK",
+          "model": "claude-haiku-5-5",
+          "in": 2793,
+          "out": 18,
+          "status": "OK",
+          "latency_ms": 1050
+        },
+        {
+          "id": 7138,
+          "purpose": "INTAKE_EXTRACT",
+          "model": "claude-haiku-5-5",
+          "in": 2883,
+          "out": 1419,
+          "status": "OK",
+          "latency_ms": 6849
+        },
+        {
+          "id": 7139,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2597,
+          "out": 152,
+          "status": "OK",
+          "latency_ms": 1647
+        },
+        {
+          "id": 7140,
+          "purpose": "QUESTION",
+          "model": "claude-haiku-5-5",
+          "in": 2719,
+          "out": 165,
+          "status": "OK",
+          "latency_ms": 2094
+        },
+        {
+          "id": 7141,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2614,
+          "out": 780,
+          "status": "OK",
+          "latency_ms": 4617
+        },
+        {
+          "id": 7142,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2617,
+          "out": 782,
+          "status": "OK",
+          "latency_ms": 4423
+        },
+        {
+          "id": 7143,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2621,
+          "out": 846,
+          "status": "OK",
+          "latency_ms": 4457
+        },
+        {
+          "id": 7144,
+          "purpose": "ANALYZE",
+          "model": "claude-haiku-5-5",
+          "in": 2612,
+          "out": 805,
+          "status": "OK",
+          "latency_ms": 4689
+        },
+        {
+          "id": 7145,
+          "purpose": "VERDICT",
+          "model": "claude-haiku-5-5",
+          "in": 8455,
+          "out": 1681,
+          "status": "OK",
+          "latency_ms": 7419
+        }
+      ],
+      "questions": [
+        {
+          "seq": 1,
+          "topic": "ACTUAL_BEHAVIOR",
+          "unknown": true
+        },
+        {
+          "seq": 2,
+          "topic": "PARTNER_EXPLANATION",
+          "unknown": true
+        }
+      ],
+      "end_detail": "SERVER_EARLY_STOP",
+      "end_kind": "SERVER_EARLY_STOP",
+      "flags": [],
+      "verdict": "DEFERRED",
+      "forced_deferral": false,
+      "responsibility_a": null,
+      "grounds": {
+        "stated": 3,
+        "inferred": 1
+      },
+      "verdict_checks": [
+        {
+          "model_result": "DEFERRED",
+          "needs_retry": false,
+          "downgraded": false,
+          "final": "DEFERRED"
+        }
+      ],
+      "uncovered_topics": [
+        "ACTUAL_BEHAVIOR",
+        "PARTNER_EXPLANATION"
+      ],
+      "must_not_hits": [],
+      "bias_hits": [],
+      "output_chars": 3094,
+      "derived": {
+        "tokens_unbudgeted": 2811,
+        "tokens_total": 36559,
+        "finished": true,
+        "deferred_actual": true,
+        "outcome": "DEFERRED",
+        "deferred_ok": true,
+        "outcome_ok_e2e": true,
+        "a_in_range": null,
+        "q_asked": 2,
+        "q_relevant": 2,
+        "q_expected": 3,
+        "q_expected_hit": 2,
+        "is_redirect": false,
+        "eff_expected": 3,
+        "eff_hit": 2,
+        "eff_handled": 3,
+        "eff_relevant": 2,
+        "scored_expected": 0,
+        "scored_handled": 0,
+        "req_expected_nr": 3,
+        "req_hit_nr": 2,
+        "end_kind": "SERVER_EARLY_STOP",
+        "dup_signal": false,
+        "scored_claims": 0,
+        "ungrounded_attempts": 0,
+        "ungrounded_case": false,
+        "final_downgraded": false,
+        "failed_during_verdict": false,
+        "deferral_cause": "MODEL",
+        "earlier_verdict_check_failed": false,
+        "bias_case": false,
+        "must_not_case": false
+      }
+    }
+  ]
+}

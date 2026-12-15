@@ -6,6 +6,7 @@ from common.sqlfile import read_sql
 
 U5_MARK = "-- ========== U5 추가"
 U6_MARK = "-- ========== U6 추가"
+U7_MARK = "-- ========== U7 추가"  # U6 구역은 U7 표식 앞에서 끝난다 (U7 은 0005)
 
 
 def _reverse_sql() -> str:
@@ -27,7 +28,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        # sql/30_impl3.sql 의 'U6 추가' 구역 (0001 은 U5 표식 앞까지, 0003 은 U6 표식 앞까지만 읽는다).
+        # sql/30_impl3.sql 의 'U6 추가' 구역 (0001 은 U5 표식 앞까지, 0003 은 U6 표식 앞까지, 0004 는 U7 표식 앞까지만 읽는다).
         # 전이 함수를 먼저 되돌려야 컬럼을 지울 수 있다 (함수가 새 컬럼을 쓴다).
-        migrations.RunSQL(read_sql("30_impl3.sql").split(U6_MARK, 1)[1].split("\n", 1)[1], reverse_sql=_reverse_sql()),
+        migrations.RunSQL(read_sql("30_impl3.sql").split(U6_MARK, 1)[1].split(U7_MARK, 1)[0].split("\n", 1)[1], reverse_sql=_reverse_sql()),
     ]

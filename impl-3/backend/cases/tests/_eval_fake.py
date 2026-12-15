@@ -84,7 +84,7 @@ class ScriptedFake(FakeGateway):
 
     def _question(self, p: dict, n: int, crc: int):
         asked = list(p["asked_topics"])
-        todo = [t for t in p["extraction"]["missing_topics"] if t not in asked]
+        todo = [t for t in p["required_topics"] if t not in asked]
         if crc % 7 == 0 and asked and _key(p) not in self.dup_done:  # 중복 주제를 일부러 한 번 고른다
             self.dup_done.add(_key(p))
             todo = [asked[0]]

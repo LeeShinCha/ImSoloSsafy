@@ -20,6 +20,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from django.conf import settings
 from django.db import DatabaseError, connections, transaction
 
@@ -78,8 +80,9 @@ def reserve(case_id: int, estimate: int) -> None:
 def settle(
     case_id: int, purpose: str, model: str, prompt_version: str, estimate: int,
     tokens_in: int, tokens_out: int, usage_known: bool, status: str, latency_ms: int | None, budgeted: bool = True,
+    error_detail: str | None = None,
 ) -> str | None:
-    """정산 + llm_run. 돌려주는 값: 결과를 써도 되면 None, 아니면 막는 이유 코드. budgeted=False 면 tokens_used 를 건드리지 않는다."""
+    """정산 + llm_run. error_detail 은 status=SCHEMA_ERROR 일 때만 허용 목록 값을 남긴다(DB CHECK). 돌려주는 값: 결과를 써도 되면 None, 아니면 막는 이유 코드. budgeted=False 면 tokens_used 를 건드리지 않는다."""
     delta = (tokens_in + tokens_out - estimate) if (usage_known and budgeted) else 0
     with _Txn() as cur:
         cur.execute(
@@ -91,10 +94,11 @@ def settle(
         if row is None:  # 호출 중에 사연이 지워졌다
             return "CONTENT_NOT_FOUND"
         cur.execute(
-            """INSERT INTO llm_run (case_id, purpose, model_name, prompt_version, input_tokens, output_tokens, status, latency_ms)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+            """INSERT INTO llm_run (case_id, purpose, model_name, prompt_version, input_tokens, output_tokens, status, latency_ms, error_detail)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             [case_id, purpose, (model or "unknown")[:60], prompt_version,
-             tokens_in if usage_known else 0, tokens_out if usage_known else 0, status, latency_ms],
+             tokens_in if usage_known else 0, tokens_out if usage_known else 0, status, latency_ms,
+             error_detail if status == "SCHEMA_ERROR" and error_detail in g.ERROR_DETAILS else None],
         )
     if row[0] == "SAFETY_REDIRECT":
         return "CASE_SAFETY_LOCKED"
@@ -107,21 +111,35 @@ def settle(
 CLAIM_STALE_MINUTES = 10
 
 
-def claim(case_id: int, gen: int, step: str, unit: str) -> bool:
+def claim(case_id: int, gen: int, step: str, unit: str) -> datetime | None:
     """모델을 부르기 전에 '이 일'을 한 번만 맡는다. 원장 연결에서 바로 커밋하므로 업무 트랜잭션이 롤백돼도 남는다
-    (실패해서 다시 시도할 때는 release() 로 풀어 준다). 이미 맡은 사람이 있으면 False. 10분 넘게 남은 claim 은 죽은 job 으로 보고 다시 맡는다."""
+    (실패해서 다시 시도할 때는 release() 로 풀어 준다). 이미 맡은 사람이 있으면 None.
+    10분 넘게 남은 claim 은 죽은 job 으로 보고 다시 맡는다. 돌려주는 값은 이 claim 의 claimed_at (소유 표식: release() 가 같은 값일 때만 지운다)."""
     with _Txn() as cur:
         cur.execute(
             """INSERT INTO case_step_claim (case_id, gen, step, unit) VALUES (%s, %s, %s, %s)
                ON CONFLICT (case_id, gen, step, unit) DO UPDATE SET claimed_at = now()
                  WHERE case_step_claim.claimed_at < now() - make_interval(mins => %s)
-               RETURNING 1""",
+               RETURNING claimed_at""",
             [case_id, gen, step, unit, CLAIM_STALE_MINUTES],
         )
-        return cur.fetchone() is not None
+        row = cur.fetchone()
+        return row[0] if row else None
 
 
-def release(case_id: int, gen: int, step: str, unit: str) -> None:
+def release(case_id: int, gen: int, step: str, unit: str, token: datetime | None) -> None:
+    """claim() 이 돌려준 claimed_at 과 같은 claim 만 지운다: 10분 넘게 늦은 낡은 job 이, 그사이 인계받은 새 job 의 claim 을 지우지 못한다.
+    token 이 None(맡지 못한 job)이면 아무것도 지우지 않는다."""
+    if token is None:
+        return
+    with _Txn() as cur:
+        cur.execute("DELETE FROM case_step_claim WHERE case_id = %s AND gen = %s AND step = %s AND unit = %s AND claimed_at = %s",
+                    [case_id, gen, step, unit, token])
+
+
+def release_orphan(case_id: int, gen: int, step: str, unit: str) -> None:
+    """소유자가 이미 끝난 것이 확실한 '고아' claim 을 키로 지운다. 일반 해제가 아니다: 호출자가 '이 일을 하는 job 이 없다'를 직접 확인한 경우에만
+    쓴다 (pipeline.resume 의 코칭 고아 claim 정리: 실행 중인 COACHING job 이 없을 때). 소유 확인이 필요한 곳은 release(token) 을 쓴다."""
     with _Txn() as cur:
         cur.execute("DELETE FROM case_step_claim WHERE case_id = %s AND gen = %s AND step = %s AND unit = %s",
                     [case_id, gen, step, unit])

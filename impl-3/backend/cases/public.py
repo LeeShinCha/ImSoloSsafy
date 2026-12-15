@@ -34,7 +34,7 @@ from cases.flow import _locked, _writable
 from cases.llm import gateway as g
 from cases.llm import ledger, residual
 from cases.llm.send_boundary import REMOVED, call_llm
-from cases.safety_info import DISCLAIMER
+from cases.safety_info import DISCLAIMER, safety_payload
 from common import moderation
 from common.errors import ApiError, db_errors
 from common.notify import notify
@@ -179,12 +179,25 @@ def _sweep() -> None:
             WHERE c.id = p.case_id AND p.status = 'PUBLISHED' AND NOT has_consent(c.author_id, 'CASE_PUBLIC')""")
 
 
+def _block_unsafe(case_id: int) -> None:
+    """안전 확인을 못 마쳤거나 재검사 중이거나 이미 안전 전환(SAFETY_REDIRECT)된 사연의 요약·AI 산출물을 막는다
+    (SAFETY_UNCERTAIN·SAFETY_CHECK_ERROR 409, 재검사 중이면 CASE_NOT_READY, 안전 전환이면 CASE_SAFETY_LOCKED 409).
+    안전 전환 시 DB 트리거는 공개 사연을 WITHDRAWN 으로 내리지만 요약은 남기므로, 작성자 조회도 여기서 막아야 옛 요약이 나가지 않는다."""
+    st = pipeline.safety_state(case_id)  # 한 번 읽은 값으로만 가른다
+    if st["status"] == "SAFETY_REDIRECT":
+        raise ApiError("CASE_SAFETY_LOCKED", "안전 안내로 전환된 사연이에요", status=409, safety=safety_payload())
+    err = pipeline.safety_block_error(case_id, st)
+    if err is not None:
+        raise err
+
+
 def _visible_to(viewer_id, row: dict | None) -> dict:
     """작성자는 자기 공개 사연을 어느 상태든 본다. 다른 사람은 _VISIBLE 이고 차단 관계가 아닐 때만 (아니면 없는 것처럼 404)."""
     if row is None:
         raise _not_found()
     _sweep()
     if str(row["author_id"]) == str(viewer_id):
+        _block_unsafe(row["case_id"])  # 안전 확인을 못 마친 사연은 작성자에게도 요약·AI 결과를 내보내지 않는다 (철회는 따로 허용)
         return _public_row(row["id"]) or row
     ok = _q(f"""SELECT 1 FROM public_case p JOIN relation_case c ON c.id = p.case_id
                  WHERE p.id = %s AND {_VISIBLE} AND NOT is_blocked_between(%s, c.author_id)""", [row["id"], str(viewer_id)])
@@ -217,6 +230,7 @@ def get_mine_for_case(user_id, case_id: int) -> dict:
         raise _not_found()
     if c.status == "SAFETY_REDIRECT":  # 안전 전환 사연은 요약도 내보내지 않는다
         raise _locked(c)
+    _block_unsafe(case_id)
     _sweep()
     row = _case_public_row(case_id)
     if row is None:
@@ -233,6 +247,7 @@ def _ready_for_public(case_id: int, case_status: str) -> None:
         case_status = pipeline.case_status(case_id)
         if case_status == "SAFETY_REDIRECT":
             raise ApiError("CASE_SAFETY_LOCKED", "안전 안내로 전환된 사연이에요", status=409)
+        _block_unsafe(case_id)
     if case_status not in ("COMPLETED", "DEFERRED") or not pipeline.safety_confirmed(case_id):
         raise ApiError("CASE_NOT_READY", "분석과 안전 확인이 끝난 사연만 공개할 수 있어요", status=409, case_status=case_status)
 
@@ -317,6 +332,7 @@ def edit_summary(user_id, pc_id: int, summary: str) -> dict:
         raise ApiError("SANCTIONED", "사연 기능을 쓸 수 없는 상태예요", status=403, scope="CASE")
     if row["case_status"] == "SAFETY_REDIRECT":
         raise ApiError("CASE_SAFETY_LOCKED", "안전 안내로 전환된 사연이에요", status=409)
+    _block_unsafe(row["case_id"])
     if row["status"] not in ("DRAFT", "PENDING"):
         raise ApiError("CASE_BAD_TRANSITION", "지금은 요약을 고칠 수 없는 상태예요", status=409)
     text, masked = clean_summary(summary, strict=True)
@@ -366,11 +382,15 @@ def submit(user_id, pc_id: int, content_version: int) -> dict:
 
 def withdraw(user_id, pc_id: int) -> dict:
     """작성자 철회. 제재 중이어도 자기 글을 내릴 수는 있다. 이미 철회돼 있으면 그대로(멱등)."""
-    _own(user_id, pc_id)
+    own = _own(user_id, pc_id)
     with db_errors(), transaction.atomic():
         row = _public_row(pc_id)
         if row["status"] != "WITHDRAWN":
             _q("UPDATE public_case SET status = 'WITHDRAWN' WHERE id = %s", [pc_id])
+    st = pipeline.safety_state(own["case_id"])
+    if st["status"] not in ("COMPLETED", "DEFERRED") or st["blocked"] or st["rechecking"] or not pipeline.safety_confirmed(own["case_id"]):
+        # 철회는 언제나 되지만, 안전 확인이 안 된(불확실·오류·재검사 중·안전 전환) 사연에는 요약을 다시 내보내지 않는다: 성공과 상태만
+        return {"id": pc_id, "status": "WITHDRAWN"}
     return _author_out(_public_row(pc_id))
 
 

@@ -36,15 +36,21 @@ LLM_BAD_OUTPUT = "LLM_BAD_OUTPUT"
 LLM_UNAVAILABLE = "LLM_UNAVAILABLE"
 LLM_CODES = (LLM_TIMEOUT, LLM_RATE_LIMIT, LLM_REFUSED, LLM_BAD_OUTPUT, LLM_UNAVAILABLE)
 
+# LLM_BAD_OUTPUT 의 내부 원인 (llm_run.error_detail, status=SCHEMA_ERROR 일 때만): 출력 상한으로 잘림 / 빈 출력 / JSON 파싱 실패 / 스키마 검증 실패 / 원문 80자 복사
+DETAIL_TRUNCATED, DETAIL_EMPTY, DETAIL_JSON, DETAIL_SCHEMA, DETAIL_COPY = "TRUNCATED", "EMPTY", "JSON", "SCHEMA", "COPY"
+ERROR_DETAILS = (DETAIL_TRUNCATED, DETAIL_EMPTY, DETAIL_JSON, DETAIL_SCHEMA, DETAIL_COPY)
+
 UNTRUSTED_OPEN, UNTRUSTED_CLOSE = "<신뢰할_수_없는_입력>", "</신뢰할_수_없는_입력>"
 
 
 class LLMError(Exception):
     """코드만 담는 예외. str(e) 는 코드뿐이다. input/output_tokens 는 실패해도 과금된 토큰을 알 때만."""
 
-    def __init__(self, code: str, input_tokens: int = 0, output_tokens: int = 0, model: str = ""):
+    def __init__(self, code: str, input_tokens: int = 0, output_tokens: int = 0, model: str = "", detail: str | None = None):
         super().__init__(code)
         self.code = code
+        # 내부 원인(허용 목록만: ERROR_DETAILS). 공개 code·str(e) 는 그대로고, llm_run.error_detail 에만 남는다. 허용 밖 값은 버린다
+        self.detail = detail if detail in ERROR_DETAILS else None
         self.input_tokens = input_tokens
         self.output_tokens = output_tokens
         self.model = model

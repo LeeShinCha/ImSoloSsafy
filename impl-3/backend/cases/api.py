@@ -52,6 +52,7 @@ class CaseOut(CaseSummaryOut):
     disclaimer: str
     safety: SafetyOut | None = None
     pii_masked: list[str] | None = None  # 접수 응답에만
+    safety_check: str | None = None  # "RUNNING": 끝난 사연의 안전 재검사 진행 중 (결과는 아직 막힘)
     failure: dict | None = None  # FAILED 일 때만: {"code", "step"} (기록이 없으면 None)
 
 
@@ -283,6 +284,18 @@ class AiResultOut(Schema):
     note: str
 
 
+class WithdrawOut(Schema):
+    """철회 응답. 안전 확인이 안 된 사연은 id·status 만 온다 (요약 등은 없다)."""
+    id: int
+    status: str
+    case_id: int | None = None
+    summary: str | None = None
+    content_version: int | None = None
+    vote_closes_at: datetime | None = None
+    published_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
 class PublicCaseOut(Schema):
     id: int
     status: str
@@ -377,7 +390,7 @@ def submit_public_case(request, pc_id: int, body: SubmitIn):
     return public.submit(request.app_user.id, pc_id, body.content_version)
 
 
-@router.post("/public-cases/{pc_id}/withdraw", response=PublicCaseMineOut)
+@router.post("/public-cases/{pc_id}/withdraw", response=WithdrawOut)
 def withdraw_public_case(request, pc_id: int):
     return public.withdraw(request.app_user.id, pc_id)
 

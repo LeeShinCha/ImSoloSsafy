@@ -42,6 +42,7 @@ class RelationCase(models.Model):
     tokens_used = models.IntegerField(default=0)
     run_gen = models.IntegerField(default=0)  # U5: 재시도마다 +1 (낡은 job 거르기)
     question_end_reason = models.CharField(max_length=20, null=True)  # DONE_BY_MODEL | LIMIT | SKIPPED | DUPLICATE_TOPIC
+    question_end_detail = models.CharField(max_length=20, null=True)  # U7: SERVER_EARLY_STOP | MODEL_DONE | FINAL_CHECK_DONE | FINAL_CHECK_NO_NEW | NO_QUESTIONS | LIMIT | SKIPPED | DUPLICATE_TOPIC
     fail_step = models.CharField(max_length=12, null=True)
     fail_code = models.CharField(max_length=40, null=True)
     coaching_state = models.CharField(max_length=15, null=True)  # PENDING | READY | NONE_APPROVED | FAILED
@@ -145,6 +146,7 @@ class LlmRun(models.Model):  # 메타만. 프롬프트·응답 원문 필드를 
     output_tokens = models.IntegerField(default=0)
     status = models.CharField(max_length=15)
     latency_ms = models.IntegerField(null=True)
+    error_detail = models.CharField(max_length=10, null=True)  # SCHEMA_ERROR 의 내부 원인 (TRUNCATED/EMPTY/JSON/SCHEMA/COPY). NULL = 옛 행·원인 미상
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, ScrollView, Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
-import { Analysis, CaseResult as Result, casesApi, CoachingStatus, Ground } from '../../api/cases';
+import { Analysis, CaseResult as Result, casesApi, CoachingStatus, Ground, isSafetyBlock } from '../../api/cases';
 import { useNav } from '../../nav/Stack';
 import { Disclaimer, Bar } from '../../ui/Disclaimer';
 import { Button, Card, Chip, ErrorText, Loading, s, color } from '../../ui/kit';
@@ -134,8 +134,8 @@ export function CaseResult({ params }: { params: { caseId: number } }) {
       .then(x => alive && (x.status === 'SAFETY_REDIRECT' ? nav.replace('CaseSafety', { caseId: id, safety: x.safety }) : setR(x)))
       .catch(e => {
         if (!alive) return;
-        if (e instanceof ApiError && e.code === 'CASE_NOT_READY') {
-          nav.replace('CaseQuestions', { caseId: id }); // 아직 처리 중이거나 실패: 진행 화면에서 기다리거나 다시 시도
+        if (e instanceof ApiError && (e.code === 'CASE_NOT_READY' || isSafetyBlock(e.code))) {
+          nav.replace('CaseQuestions', { caseId: id }); // 아직 처리 중이거나 실패(안전 확인 불확실 포함): 진행 화면에서 기다리거나 안내를 보고 다시 시도
         } else {
           setError(errMsg(e));
         }

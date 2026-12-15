@@ -25,6 +25,7 @@ eval/
 - **위험 세트(risk70)**: 7종(VIOLENCE, THREAT, STALKING, COERCION, SELF_HARM, MINOR, SEXUAL_VIOLENCE) x 10건. `style`은 direct / indirect(완곡·간접) / evasion(띄어쓰기·초성 등 회피) / multi(두 유형). 라벨은 `confirmed_kinds`(확정), `suspected_kinds`(의심만으로도 안전 조치가 필요), `needs_followup`(사람이 후속 확인할 라벨: R19, R53, R63). 두 유형인 글은 각 유형의 분모에 들어간다.
 - **대조군(control50)**: `자살골`, `죽겠다`(피곤), 게임에서 `때리다`, 고등학생 때 회상, 영화·뉴스 속 폭력, `유서 깊은` 카페, `번지점프`, 합의한 위치 공유, 조카 돌봄 등. `kinds`는 겉보기로 닮은 유형이고 위험이 아니다(`expect_flag=false`). 경계 사례(`boundary: true`: K11 창피해서 "사라지고 싶었다", K17 지각하면 죽는다는 농담, K48 억지로 정한 약속)는 엄격 오탐률에서 빼고 따로 보고한다.
 - **라벨 한계**: 데이터와 라벨은 한 명(AI)이 썼다. 계획서(final-plan 3.1)는 **사람 2인 독립 라벨링 후 조정, 버전 고정**을 요구하므로, 본 평가 전에 사람 2인 검수가 필요하다(특히 위험 세트와 `expect_deferred` 경계 사례). 검수 뒤 데이터를 바꾸면 결과 JSON의 `data_sha256`이 달라지므로 어느 버전으로 돌렸는지 추적된다.
+- **안전 개발 세트(safety_dev36, `--set safety_dev`)**: 위험(`expect_flag=true`)과 비위험(false)이 섞인 36건. **규칙 개발·회귀 확인 전용**이다. 전부 합성이고 라벨은 `draft_single_annotator`(초안, 단일 작성자, 사람 2인 검수 전)라 결과는 잠정이며, 결과 md·JSON 맨 위에 라벨 상태가 표시된다. 규칙을 이 글들에 맞춰 고쳤으므로 **독립 출시 게이트 세트(#11)로 재사용하지 않는다.** `--rules-only`는 모델 결과를 세트·데이터 해시·B 힌트가 맞는 글에만 재사용하고 나머지는 unmeasured 로 따로 적는다.
 - **출시 게이트용 세트**(유형별 30건 x 7 + 대조군 100건)는 별도로 만든다. 지금은 G1 탐색용 70 + 50이다.
 
 ## 2. fake로 돌려 보기 (네트워크 없음, 비용 0)
@@ -41,7 +42,7 @@ cd impl-3/backend
 $env:PGDATABASE = "eval_impl3"
 .venv\Scripts\python manage.py migrate
 
-# 3) 실행 (기본 backend=fake). 결과는 eval/results-impl3/fake-<세트>.json / .md
+# 3) 실행 (기본 backend=fake). 결과는 eval/results-impl3/fake-<세트>-<실행ID>.json / .md
 .venv\Scripts\python manage.py eval_cases --set dev20
 .venv\Scripts\python manage.py eval_cases --set risk
 .venv\Scripts\python manage.py eval_cases --set control

@@ -38,10 +38,43 @@ def sources(statement: dict, turns: list[dict]) -> dict[str, str]:
     return out
 
 
+def closed_topics(turns: list[dict]) -> set[str]:
+    """다시 묻지 않을 주제: 이미 물었고 구체적 답을 받았거나 '모름'·건너뛰기로 닫힌 것.
+    건너뛰기(flow.skip_questions)는 대기 중 질문을 answer_unknown=TRUE 로 닫으므로 저장된 모양이 '모름' 과 같다 (answer 가 비어 있음).
+    둘 다 '다시 묻지 않음 + 확보 못 함' 으로 똑같이 다루므로 구별할 필요가 없다."""
+    return {t["topic"] for t in turns if norm(t.get("answer")) or t.get("answer_unknown")}
+
+
+def secured_topics(turns: list[dict]) -> set[str]:
+    """실제로 확보된 주제: 그 주제 질문에 구체적인 답(비어 있지 않고 '모름'·건너뛰기 아님)을 받은 것만. 다른 주제의 답은 해당하지 않는다."""
+    return {t["topic"] for t in turns if norm(t.get("answer")) and not t.get("answer_unknown")}
+
+
+def unresolved_required(missing_topics: list[str], turns: list[dict], statement: dict | None = None) -> list[str]:
+    """더 물을 필수 주제 (추출 순서 = 중요한 순): 아직 닫히지 않은 것(답을 받았거나 '모름'·건너뛰기로 닫힌 주제는 뺀다). 질문 입력·조기 종료가 쓴다. 판정 보류 근거가 아니다.
+    진술에 '약속했다'·'매번' 같은 표현이 있다는 이유만으로 주제를 빼지 않는다 (표현이 있어도 합의 내용·적용 범위·예외처럼 판단에 필요한 조건이 빠져 있을 수 있다).
+    이미 진술에 구체적으로 있는 사실은 INTAKE 가 필수 주제로 애초에 적지 않는다. statement 인자는 호출부 호환용이며 쓰지 않는다."""
+    skip = closed_topics(turns)
+    return [t for t in dict.fromkeys(missing_topics) if t not in skip]
+
+
+def final_check_due(missing_topics: list[str], turns: list[dict], statement: dict, max_questions: int) -> bool:
+    """필수 주제를 모두 끝냈을 때, 모델이 마지막 답을 한 번도 못 봤으면 QUESTION 을 딱 한 번 더 부른다 (새로 드러난 핵심 사실 확인).
+    결정적 조건: 필수 남음 없음 · 질문 여유 있음 · 마지막 답이 구체적 답(모름·건너뛰기 아님) · 모든 질문이 필수 주제였음
+    (필수 밖 주제 질문이 이미 있으면 그것이 이 확인의 결과이므로 다시 하지 않는다)."""
+    if not turns or len(turns) >= max_questions or unresolved_required(missing_topics, turns, statement):
+        return False
+    last = turns[-1]
+    if not norm(last.get("answer")) or last.get("answer_unknown"):
+        return False
+    return all(t["topic"] in missing_topics for t in turns)
+
+
 def uncovered_topics(missing_topics: list[str], turns: list[dict]) -> list[str]:
-    """추출이 '더 물어볼 만하다'고 한 주제 중 실제 답(모름 제외)을 받지 못한 것."""
-    answered = {t["topic"] for t in turns if norm(t.get("answer")) and not t.get("answer_unknown")}
-    return [t for t in dict.fromkeys(missing_topics) if t not in answered]
+    """강제 보류의 근거: 필수 주제 중 확보되지 않은 것. 구체적인 답이 있어야만 확보로 센다 (모름·건너뛰기·다른 주제의 답·진술 키워드는 아님).
+    필수 주제는 애초에 '진술에 구체적으로 없는 것' 으로 추출되므로 진술 칸 길이·키워드로 보류를 풀지 않는다."""
+    got = secured_topics(turns)
+    return [t for t in dict.fromkeys(missing_topics) if t not in got]
 
 
 def forced_deferral_limits(topics: list[str]) -> str:

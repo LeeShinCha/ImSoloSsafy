@@ -131,7 +131,7 @@ def test_ok_records_meta_and_tokens(case, fake):
 def test_llm_run_has_no_text_columns():
     cols = {r[0] for r in q("SELECT column_name FROM information_schema.columns WHERE table_name='llm_run'")}
     assert cols == {"id", "case_id", "purpose", "model_name", "prompt_version", "input_tokens", "output_tokens",
-                    "status", "latency_ms", "created_at"}
+                    "status", "latency_ms", "error_detail", "created_at"}
 
 
 def test_tokens_accumulate(case, fake):
@@ -289,7 +289,7 @@ def test_verdict_prompt_does_not_defer_for_missing_b_statement():
     assert "B 의 직접 진술이 없다는 이유만으로 판단을 보류하지 않습니다" in system
     assert "이 사실만으로 판단을 보류하지 않습니다" in system
     assert "입력에서 위험 신호를 발견하면 책임 비율과 지수를 산정하지 않고 result=DEFERRED 로 합니다" in system
-    assert PROMPT_VERSION == "v4-s3f"
+    assert PROMPT_VERSION == "v4-s2c"
 
 
 def test_verdict_only_phrases_do_not_leak():

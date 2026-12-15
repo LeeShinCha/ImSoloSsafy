@@ -18,7 +18,7 @@ import json
 from django.db import connection
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from cases import safety_gate
+from cases import safety_gate, verdict_rules
 from cases.llm import gateway as g
 from cases.llm import schemas as s
 
@@ -101,8 +101,11 @@ class PublicSummaryIn(_Strict):
 
 
 class QuestionIn(_Strict):
+    """QUESTION 입력 (S2 슬림): 추출 전체(events·views·facts·guesses) 대신, 서버가 계산한 '아직 해결되지 않은 필수 주제'(중요한 순)만 보낸다."""
+
     statement: StatementIn
-    extraction: s.IntakeExtraction
+    required_topics: list[s.Topic] = Field(max_length=7)
+    final_check: bool = False  # 필수 주제는 모두 끝났다. 마지막 답에서 새로 드러난 핵심 사실이 있는지 한 번만 확인한다
     turns: list[TurnIn] = Field(max_length=7)
     asked_topics: list[s.Topic] = Field(max_length=7)
     remaining_questions: int = Field(ge=0, le=7)
@@ -238,9 +241,12 @@ def build_payload(purpose: str, case_id: int, extra: dict | None = None) -> dict
         elif purpose == g.PUBLIC_SUMMARY:
             raw = {"statement": _statement(case_id), "turns": _turns(case_id)}
         elif purpose == g.QUESTION:
-            turns = _turns(case_id)
+            turns, st = _turns(case_id), _statement(case_id)
+            missing = _extraction(case_id).get("missing_topics", [])
             raw = {
-                "statement": _statement(case_id), "extraction": _extraction(case_id), "turns": turns,
+                "statement": st, "turns": turns,
+                "required_topics": verdict_rules.unresolved_required(missing, turns, st),
+                "final_check": verdict_rules.final_check_due(missing, turns, st, _max_questions()),
                 "asked_topics": [t["topic"] for t in turns],
                 "remaining_questions": max(0, _max_questions() - len(turns)),
             }

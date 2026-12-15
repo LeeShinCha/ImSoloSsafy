@@ -48,6 +48,10 @@
 | 47 | 2026-12-15 | PR #7 병합 최종 검수 | 낮음 | 철회 응답 TS nullable 타입 정합성 (WithdrawOut NULL vs Partial<PublicMine>) + jest (#4 와 함께) | `app/src/api/cases.ts`, `backend/cases/api.py` |
 | 48 | 2026-12-15 | PR #7 병합 최종 검수 | 낮음 | U9 이후 SQL 구역 분리 누락 방지 마이그레이션 경계 테스트 (0006 은 U8~파일 끝을 읽음) | `backend/cases/migrations/` |
 | 49 | 2026-12-15 | PR #7 병합 최종 검수 | 낮음 | 평가 Markdown 생성 시 줄 끝 공백 제거 (eval_cases.py ~L1018 빈 ID 목록) | `backend/cases/management/commands/eval_cases.py` |
+| 50 | 2026-12-15 | PR #7 병합 재검수 | 중간 | `_SELF_HARM_UTTER` 를 SELF_HARM 규칙에서도 실제로 참조하게 통합 (지금은 SELF_HARM 정규식에 같은 낱말을 따로 적음, 한쪽만 고치면 다시 어긋남) | `backend/cases/safety_gate.py` |
+| 51 | 2026-12-15 | PR #7 병합 재검수 | 낮음 | `assert _SELF_HARM_UTTER` 는 문자열 존재만 봄 → 두 규칙의 실제 공유 범위 검증으로 강화 | `backend/cases/tests/test_safety_gate.py` |
+| 52 | 2026-12-15 | PR #7 병합 재검수 | 낮음 | 자살골 등 복합어를 빈 문자열로 지워 앞뒤가 붙거나 정규식 거리가 달라지는 경우 회귀 테스트 (제외어가 늘면 문맥 보존 방식으로) | `backend/cases/safety_gate.py` detect_tiers |
+| 53 | 2026-12-15 | PR #7 병합 재검수 | 중간 | 상대를 향한 공격적 발언('죽어버려' 등, 이번에 COERCION 자해 협박 꼴에서 빠짐)을 문맥 의존 THREAT B 로 볼지 평가 | `backend/cases/safety_gate.py` |
 
 ## 완료
 

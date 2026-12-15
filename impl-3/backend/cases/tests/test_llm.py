@@ -131,7 +131,7 @@ def test_ok_records_meta_and_tokens(case, fake):
 def test_llm_run_has_no_text_columns():
     cols = {r[0] for r in q("SELECT column_name FROM information_schema.columns WHERE table_name='llm_run'")}
     assert cols == {"id", "case_id", "purpose", "model_name", "prompt_version", "input_tokens", "output_tokens",
-                    "status", "latency_ms", "created_at"}
+                    "status", "latency_ms", "error_detail", "created_at"}
 
 
 def test_tokens_accumulate(case, fake):

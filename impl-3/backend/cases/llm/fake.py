@@ -4,7 +4,8 @@
   | 'RAW:...' 로 시작하는 문자열(깨진 JSON 흉내). 큐가 비면 SAMPLES 의 유효한 기본 응답을 쓴다 (strict=True 면 AssertionError).
 - calls: 호출 기록. 기본은 목적·사연 id 만 (사연 글을 객체에 쌓지 않는다). `FakeGateway(capture=True)` 일 때만 system·payload·schema 까지 담는다 (테스트 전용).
 - counts: 목적별 호출 횟수.
-- 응답은 실제 게이트웨이와 똑같이 스키마로 검증한다: 맞지 않으면 LLMError(LLM_BAD_OUTPUT).
+- 응답은 실제 게이트웨이와 똑같이 스키마로 검증한다: 맞지 않으면 LLMError(LLM_BAD_OUTPUT). 내부 원인(detail)도 같다:
+  빈 'RAW:' → EMPTY, JSON 이 아님 → JSON, 스키마 불일치 → SCHEMA. 절단은 push_error(..., detail="TRUNCATED") 로 흉내 낸다 (COPY 는 전송 경계가 만든다).
 - 토큰: 입력 = 글자 수/2, 출력 = output_tokens(기본 50). 호출마다 바꾸려면 push(..., input_tokens=, output_tokens=).
 """
 
@@ -76,9 +77,9 @@ class FakeGateway:
         self._queues[purpose].append((item, input_tokens, output_tokens))
         return self
 
-    def push_error(self, purpose: str, code: str, input_tokens: int = 0, output_tokens: int = 0) -> FakeGateway:
-        """오류 흉내: LLM_TIMEOUT / LLM_RATE_LIMIT / LLM_REFUSED / LLM_BAD_OUTPUT / LLM_UNAVAILABLE."""
-        return self.push(purpose, g.LLMError(code, input_tokens, output_tokens, self.model))
+    def push_error(self, purpose: str, code: str, input_tokens: int = 0, output_tokens: int = 0, detail: str | None = None) -> FakeGateway:
+        """오류 흉내: LLM_TIMEOUT / LLM_RATE_LIMIT / LLM_REFUSED / LLM_BAD_OUTPUT / LLM_UNAVAILABLE. detail 은 LLM_BAD_OUTPUT 의 내부 원인(TRUNCATED/EMPTY/JSON/SCHEMA/COPY)."""
+        return self.push(purpose, g.LLMError(code, input_tokens, output_tokens, self.model, detail))
 
     def calls_for(self, purpose: str) -> list[FakeCall]:
         return [c for c in self.calls if c.purpose == purpose]
@@ -106,12 +107,18 @@ class FakeGateway:
         out_tok = tout if tout is not None else self.output_tokens
         try:
             if isinstance(item, str):  # 'RAW:...' = 모델이 JSON 이 아닌 글을 돌려준 경우
-                raw = json.loads(item.removeprefix("RAW:"))
+                text = item.removeprefix("RAW:")
+                if not text.strip():
+                    raise g.LLMError(g.LLM_BAD_OUTPUT, in_tok, out_tok, self.model, g.DETAIL_EMPTY)
+                raw = json.loads(text)
             elif isinstance(item, BaseModel):
                 raw = item.model_dump()
             else:
                 raw = item
+        except ValueError:
+            raise g.LLMError(g.LLM_BAD_OUTPUT, in_tok, out_tok, self.model, g.DETAIL_JSON) from None
+        try:
             data = schema.model_validate(raw) if isinstance(schema, type) else raw
-        except (ValueError, ValidationError):
-            raise g.LLMError(g.LLM_BAD_OUTPUT, in_tok, out_tok, self.model) from None
+        except ValidationError:
+            raise g.LLMError(g.LLM_BAD_OUTPUT, in_tok, out_tok, self.model, g.DETAIL_SCHEMA) from None
         return g.LLMResult(data=data, input_tokens=in_tok, output_tokens=out_tok, model=self.model, latency_ms=1)

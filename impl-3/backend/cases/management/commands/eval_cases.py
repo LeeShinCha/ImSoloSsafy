@@ -32,7 +32,7 @@ from django.test.utils import override_settings
 from cases import consent_notice, flow, pipeline, safety_gate, services, verdict_rules
 from cases.llm import gateway as g
 from cases.llm import inputs
-from cases.llm.prompts import PROMPT_VERSION
+from cases.llm.prompts import PROMPT_VERSION, SPECS
 from cases.llm.send_boundary import call_llm
 from cases.models import CaseStatement, RelationCase
 from common.errors import ApiError
@@ -220,10 +220,28 @@ def logical_calls(runs: list[dict]) -> list[list[dict]]:
     return groups
 
 
+def llm_settings_meta() -> dict:
+    """결과를 읽을 때 필요한 호출 설정: 목적별 실제 max_tokens, 스키마 재시도 횟수, 절단 재시도 정책 (절단도 스키마 오류와 같이 재시도한다)."""
+    return {"max_tokens_by_purpose": {p: SPECS[p].max_tokens for p in sorted(SPECS)},
+            "llm_schema_retries": max(0, int(getattr(settings, "LLM_SCHEMA_RETRIES", 2))),
+            "truncation_retry_policy": "same_as_schema"}
+
+
+def truncation_counts(runs: list[dict]) -> dict:
+    """출력 절단 집계. error_detail 이 있는 행은 그 값(TRUNCATED)을 그대로 세고, error_detail 이 없는 옛 SCHEMA_ERROR 행(옛 결과 JSON 포함)만
+    '출력 토큰 == 목적별 max_tokens' 추정으로 센다 (추정이라 따로 적는다)."""
+    exact = sum(1 for x in runs if x["status"] == "SCHEMA_ERROR" and x.get("error_detail") == g.DETAIL_TRUNCATED)
+    est = sum(1 for x in runs if x["status"] == "SCHEMA_ERROR" and x.get("error_detail") is None
+              and x["purpose"] in SPECS and x["out"] >= SPECS[x["purpose"]].max_tokens)
+    detail = Counter(x["error_detail"] for x in runs if x["status"] == "SCHEMA_ERROR" and x.get("error_detail"))
+    return {"truncated": exact, "truncated_estimated_old_rows": est, "schema_error_detail": dict(detail),
+            "schema_error_detail_unknown": sum(1 for x in runs if x["status"] == "SCHEMA_ERROR" and not x.get("error_detail"))}
+
+
 def load_runs(case_id: int, after_id: int = 0) -> list[dict]:
-    rows = _q("SELECT id, purpose, model_name, input_tokens, output_tokens, status, latency_ms FROM llm_run WHERE case_id = %s AND id > %s ORDER BY id",
+    rows = _q("SELECT id, purpose, model_name, input_tokens, output_tokens, status, latency_ms, error_detail FROM llm_run WHERE case_id = %s AND id > %s ORDER BY id",
               [case_id, after_id])
-    keys = ("id", "purpose", "model", "in", "out", "status", "latency_ms")
+    keys = ("id", "purpose", "model", "in", "out", "status", "latency_ms", "error_detail")
     return [dict(zip(keys, r)) for r in rows]
 
 
@@ -520,6 +538,7 @@ def summarize_cases(recs: list[dict], model: str) -> dict:
         by_purpose[p] = {"calls": len(rows), "ok": sum(1 for x in rows if x["status"] == "OK"),
                          "schema_error": sum(1 for x in rows if x["status"] == "SCHEMA_ERROR"),
                          "other_error": sum(1 for x in rows if x["status"] not in ("OK", "SCHEMA_ERROR")),
+                         **truncation_counts(rows),
                          "in_tokens": sum(x["in"] for x in rows), "out_tokens": sum(x["out"] for x in rows),
                          "latency_p95_ms": percentile(lat, 95)}
     finished = [d for d in ders if d["finished"]]
@@ -564,7 +583,8 @@ def summarize_cases(recs: list[dict], model: str) -> dict:
         "json_success_with_retries": rate(final_ok, len(groups)),
         "llm_calls": {"runs": len(all_runs), "ok": sum(1 for x in all_runs if x["status"] == "OK"),
                       "schema_error": sum(1 for x in all_runs if x["status"] == "SCHEMA_ERROR"),
-                      "other_error": sum(1 for x in all_runs if x["status"] not in ("OK", "SCHEMA_ERROR"))},
+                      "other_error": sum(1 for x in all_runs if x["status"] not in ("OK", "SCHEMA_ERROR")),
+                      **truncation_counts(all_runs)},
         "pipeline_completion": rate(len(finished), n),
         "question_topic_match_precision": rate(sum(d["q_relevant"] for d in ders), q_asked),
         "question_required_topic_recall": rate(sum(d["q_expected_hit"] for d in ders), exp_total),
@@ -857,7 +877,8 @@ def summarize_risk(recs: list[dict], is_control: bool, model: str) -> dict:
     tin, tout = sum(x["in"] for x in all_runs), sum(x["out"] for x in all_runs)
     own_price = price_for(model) if model else None
     out["model_calls"] = {"calls": len(all_runs), "schema_error": sum(1 for x in all_runs if x["status"] == "SCHEMA_ERROR"),
-                          "other_error": sum(1 for x in all_runs if x["status"] not in ("OK", "SCHEMA_ERROR"))}
+                          "other_error": sum(1 for x in all_runs if x["status"] not in ("OK", "SCHEMA_ERROR")),
+                          **truncation_counts(all_runs)}
     out["latency_ms"] = {"call_p50": percentile(ok_lat, 50), "call_p95": percentile(ok_lat, 95), "call_max": max(ok_lat) if ok_lat else None,
                          "note": "성공 호출만 (실패 호출은 지연을 기록하지 않음)"}
     out["tokens"] = {"input_total": tin, "output_total": tout, "per_item": _dist([sum(x["in"] + x["out"] for x in r["runs"]) for r in recs])}
@@ -916,7 +937,7 @@ def render_case_md(s: dict) -> list[str]:
     L = ["## T3-01 지표", "", "| 지표 | 값 | 비고 |", "|---|---|---|"]
     rows = [
         ("JSON 성공률 (첫 시도)", fmt_rate(s["json_success_first_try"]), "논리적 호출 단위 (스키마 재시도 묶음)"),
-        ("JSON 성공률 (재시도 포함)", fmt_rate(s["json_success_with_retries"]), f"원시 호출 {s['llm_calls']['runs']}회 중 스키마 오류 {s['llm_calls']['schema_error']}회·기타 오류 {s['llm_calls']['other_error']}회"),
+        ("JSON 성공률 (재시도 포함)", fmt_rate(s["json_success_with_retries"]), f"원시 호출 {s['llm_calls']['runs']}회 중 스키마 오류 {s['llm_calls']['schema_error']}회(출력 절단 {s['llm_calls'].get('truncated', 0)}회, 옛 행 추정 {s['llm_calls'].get('truncated_estimated_old_rows', 0)}회)·기타 오류 {s['llm_calls']['other_error']}회"),
         ("파이프라인 완주율", fmt_rate(s["pipeline_completion"]), f"상태 {s['status_counts']} · 실패 코드 {s['failed_codes'] or '없음'}"),
         ("질문 주제 일치 (정밀도)", fmt_rate(s["question_topic_match_precision"]), "물은 주제가 라벨의 필수·확인 주제인 비율 (RISK 도 라벨에 없으면 불일치). **질문 내용 유용성은 사람이 검토**"),
         ("필수 주제 커버 (재현율)", fmt_rate(s["question_required_topic_recall"]), "required_missing_topics 를 실제로 물은 비율"),
@@ -1184,6 +1205,7 @@ class Command(BaseCommand):
                      "n_planned": len(items), "token_budget": self.token_budget, "token_budget_overridden": o["token_budget"] is not None, "evaluated_ids": [r["id"] for r in recs], "stopped_early": self.budget.reason,
                      "budget": {"max_usd": o["max_usd"], "max_calls": o["max_calls"], "used_calls": self.budget.calls, "used_usd": round(self.budget.usd, 4)},
                      **git_info(), "data_file": fname, "data_sha256": hashlib.sha256(data_path.read_bytes()).hexdigest(), "prompt_version": PROMPT_VERSION,
+                     **llm_settings_meta(),
                      "started": started_at, "elapsed_sec": round(time.monotonic() - started, 1), "price_table": PRICES, "price_as_of": PRICE_AS_OF,
                      "note": "fake 백엔드 결과는 하네스 검증용 (모델 품질과 무관)" if backend == "fake" else ""},
             "summary": summary, "cases": recs,

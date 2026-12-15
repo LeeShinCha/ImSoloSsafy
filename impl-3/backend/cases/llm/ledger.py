@@ -80,8 +80,9 @@ def reserve(case_id: int, estimate: int) -> None:
 def settle(
     case_id: int, purpose: str, model: str, prompt_version: str, estimate: int,
     tokens_in: int, tokens_out: int, usage_known: bool, status: str, latency_ms: int | None, budgeted: bool = True,
+    error_detail: str | None = None,
 ) -> str | None:
-    """정산 + llm_run. 돌려주는 값: 결과를 써도 되면 None, 아니면 막는 이유 코드. budgeted=False 면 tokens_used 를 건드리지 않는다."""
+    """정산 + llm_run. error_detail 은 status=SCHEMA_ERROR 일 때만 허용 목록 값을 남긴다(DB CHECK). 돌려주는 값: 결과를 써도 되면 None, 아니면 막는 이유 코드. budgeted=False 면 tokens_used 를 건드리지 않는다."""
     delta = (tokens_in + tokens_out - estimate) if (usage_known and budgeted) else 0
     with _Txn() as cur:
         cur.execute(
@@ -93,10 +94,11 @@ def settle(
         if row is None:  # 호출 중에 사연이 지워졌다
             return "CONTENT_NOT_FOUND"
         cur.execute(
-            """INSERT INTO llm_run (case_id, purpose, model_name, prompt_version, input_tokens, output_tokens, status, latency_ms)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+            """INSERT INTO llm_run (case_id, purpose, model_name, prompt_version, input_tokens, output_tokens, status, latency_ms, error_detail)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             [case_id, purpose, (model or "unknown")[:60], prompt_version,
-             tokens_in if usage_known else 0, tokens_out if usage_known else 0, status, latency_ms],
+             tokens_in if usage_known else 0, tokens_out if usage_known else 0, status, latency_ms,
+             error_detail if status == "SCHEMA_ERROR" and error_detail in g.ERROR_DETAILS else None],
         )
     if row[0] == "SAFETY_REDIRECT":
         return "CASE_SAFETY_LOCKED"

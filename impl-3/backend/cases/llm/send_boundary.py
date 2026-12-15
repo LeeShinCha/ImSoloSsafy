@@ -156,19 +156,19 @@ def _clean_text(s: str) -> tuple[str, list[str]]:
 
 def clean_output(res: g.LLMResult, input_strings: list[str]) -> g.LLMResult:
     """출력 문자열을 마스킹하고(잔존 신호가 있으면 [삭제됨]) 입력 원문 80자 이상 통째 복사는 LLM_BAD_OUTPUT 으로 거른다."""
-    def bad():
-        return g.LLMError(g.LLM_BAD_OUTPUT, res.input_tokens, res.output_tokens, res.model)
+    def bad(detail: str):
+        return g.LLMError(g.LLM_BAD_OUTPUT, res.input_tokens, res.output_tokens, res.model, detail)
 
     raw = res.data.model_dump() if isinstance(res.data, BaseModel) else res.data
     if _copies_input(list(residual.strings_of(raw)), _grams(input_strings)):
-        raise bad() from None
+        raise bad(g.DETAIL_COPY) from None
     types: list[str] = []
     cleaned = _walk(raw, types, _clean_text)
     if isinstance(res.data, BaseModel):
         try:
             res.data = type(res.data).model_validate(cleaned)
-        except ValidationError:
-            raise bad() from None
+        except ValidationError:  # 마스킹 뒤 스키마 불일치
+            raise bad(g.DETAIL_SCHEMA) from None
     else:
         res.data = cleaned
     res.output_masked = types
@@ -212,11 +212,12 @@ def call_llm(
         except g.LLMError as e:
             known = (e.input_tokens + e.output_tokens) > 0
             ledger.settle(case_id, purpose, e.model or getattr(settings, "LLM_MODEL", ""), spec.version, est,
-                          e.input_tokens, e.output_tokens, known, _STATUS.get(e.code, "ERROR"), None, budgeted)
-            log.warning("llm failed purpose=%s case=%s code=%s attempt=%s", purpose, case_id, e.code, attempt)
+                          e.input_tokens, e.output_tokens, known, _STATUS.get(e.code, "ERROR"), None, budgeted,
+                          error_detail=e.detail if e.code == g.LLM_BAD_OUTPUT else None)
+            log.warning("llm failed purpose=%s case=%s code=%s detail=%s attempt=%s", purpose, case_id, e.code, e.detail, attempt)
             if e.code == g.LLM_BAD_OUTPUT and attempt < attempts:
                 continue
-            raise g.LLMError(e.code, e.input_tokens, e.output_tokens, e.model) from None
+            raise g.LLMError(e.code, e.input_tokens, e.output_tokens, e.model, e.detail) from None
         except Exception:  # noqa: BLE001  게이트웨이 구현이 규칙을 어겨도 원문이 새지 않게 코드로만
             ledger.settle(case_id, purpose, "", spec.version, est, 0, 0, False, "ERROR", None, budgeted)
             log.warning("llm failed purpose=%s case=%s code=%s attempt=%s", purpose, case_id, g.LLM_UNAVAILABLE, attempt)

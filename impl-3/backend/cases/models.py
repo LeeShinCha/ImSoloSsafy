@@ -146,6 +146,7 @@ class LlmRun(models.Model):  # 메타만. 프롬프트·응답 원문 필드를 
     output_tokens = models.IntegerField(default=0)
     status = models.CharField(max_length=15)
     latency_ms = models.IntegerField(null=True)
+    error_detail = models.CharField(max_length=10, null=True)  # SCHEMA_ERROR 의 내부 원인 (TRUNCATED/EMPTY/JSON/SCHEMA/COPY). NULL = 옛 행·원인 미상
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

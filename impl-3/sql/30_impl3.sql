@@ -797,3 +797,13 @@ END $$;
 ALTER TABLE relation_case
   ADD COLUMN question_end_detail VARCHAR(20)
     CHECK (question_end_detail IN ('SERVER_EARLY_STOP','MODEL_DONE','FINAL_CHECK_DONE','FINAL_CHECK_NO_NEW','NO_QUESTIONS','LIMIT','SKIPPED','DUPLICATE_TOPIC'));
+
+-- ========== U8 추가 (출력 오류 원인 구분: 절단·빈 출력·JSON·스키마·원문 복사) ==========
+-- 이 구역은 마이그레이션 0006 이 따로 적용한다 (0005 는 U7 표식부터 이 표식 앞까지만 읽는다). 맨 끝에 둔다.
+--  * llm_run.error_detail: status = SCHEMA_ERROR 일 때만, 공개 오류 코드(LLM_BAD_OUTPUT)는 그대로 두고 내부 원인을 적는다.
+--    TRUNCATED 출력 토큰 상한으로 끝남(stop_reason=max_tokens) · EMPTY 빈 출력 · JSON 파싱 실패 · SCHEMA 스키마 검증 실패(마스킹 뒤 포함) · COPY 입력 원문 80자 복사.
+--    NULL = 옛 행 또는 원인 미상 (옛 행은 채우지 않는다: 지금의 max_tokens 로 과거 절단을 확정할 수 없다)
+ALTER TABLE llm_run
+  ADD COLUMN error_detail VARCHAR(10),
+  ADD CONSTRAINT llm_run_error_detail_check
+    CHECK (error_detail IS NULL OR (status = 'SCHEMA_ERROR' AND error_detail IN ('TRUNCATED','EMPTY','JSON','SCHEMA','COPY')));

@@ -118,7 +118,10 @@ def is_confirmed(c: dict) -> bool:
     return c["input_ver"] > 0 and c["safety_ver"] == c["input_ver"]
 
 
-_CHECK_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext('case_safety_check'), %s::int)"  # 사연 하나당 한 줄로 세운다 (행 잠금은 쓰지 않는다: 모델 호출·원장이 사연 행을 갱신한다)
+# 사연 하나당 한 줄로 세운다 (행 잠금은 쓰지 않는다: 모델 호출·원장이 사연 행을 갱신한다).
+# id 는 BIGINT 라 int 로 줄이지 않고 '네임스페이스:id' 문자열을 64비트로 해시해 단일 BIGINT 키로 쓴다 (충돌해도 불필요하게 직렬화될 뿐 정확성은 그대로).
+# 배포 주의: 예전 두 INT 키(hashtext, id::int)와 잠금 공간이 달라서, 구버전·신버전 워커가 함께 도는 동안에는 서로 막지 못한다 (워커를 한 번에 교체).
+_CHECK_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtextextended('case_safety_check:' || %s::text, 0))"
 
 
 def _needs_check(c: dict | None) -> bool:

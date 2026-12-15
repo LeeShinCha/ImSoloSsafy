@@ -34,7 +34,7 @@ from cases.flow import _locked, _writable
 from cases.llm import gateway as g
 from cases.llm import ledger, residual
 from cases.llm.send_boundary import REMOVED, call_llm
-from cases.safety_info import DISCLAIMER
+from cases.safety_info import DISCLAIMER, safety_payload
 from common import moderation
 from common.errors import ApiError, db_errors
 from common.notify import notify
@@ -180,8 +180,13 @@ def _sweep() -> None:
 
 
 def _block_unsafe(case_id: int) -> None:
-    """안전 확인을 못 마쳤거나 재검사 중인 사연의 요약·AI 산출물을 막는다 (SAFETY_UNCERTAIN·SAFETY_CHECK_ERROR 409, 재검사 중이면 CASE_NOT_READY)."""
-    err = pipeline.safety_block_error(case_id)
+    """안전 확인을 못 마쳤거나 재검사 중이거나 이미 안전 전환(SAFETY_REDIRECT)된 사연의 요약·AI 산출물을 막는다
+    (SAFETY_UNCERTAIN·SAFETY_CHECK_ERROR 409, 재검사 중이면 CASE_NOT_READY, 안전 전환이면 CASE_SAFETY_LOCKED 409).
+    안전 전환 시 DB 트리거는 공개 사연을 WITHDRAWN 으로 내리지만 요약은 남기므로, 작성자 조회도 여기서 막아야 옛 요약이 나가지 않는다."""
+    st = pipeline.safety_state(case_id)  # 한 번 읽은 값으로만 가른다
+    if st["status"] == "SAFETY_REDIRECT":
+        raise ApiError("CASE_SAFETY_LOCKED", "안전 안내로 전환된 사연이에요", status=409, safety=safety_payload())
+    err = pipeline.safety_block_error(case_id, st)
     if err is not None:
         raise err
 

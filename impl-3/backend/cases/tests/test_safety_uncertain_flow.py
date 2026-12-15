@@ -420,3 +420,68 @@ def test_set_check_locks_parent_case_before_plan(user, api, fg, approved):
     i_case = next(i for i, x in enumerate(locks) if "relation_case" in x)
     i_plan = next(i for i, x in enumerate(locks) if "coaching_plan" in x)
     assert i_case < i_plan
+
+
+# ---------------------------------------------------------------- H2: 안전 전환(SAFETY_REDIRECT) 뒤 작성자도 옛 공개 요약을 못 읽는다
+@pytest.fixture
+def mod(make_user):
+    m = make_user()
+    q("UPDATE app_user SET role='MODERATOR' WHERE id=%s", [m.id])
+    return m
+
+
+def _redirect_by_recheck(api, user, fg, cid):
+    q("UPDATE relation_case SET safety_ver = 0 WHERE id=%s", [cid])
+    fg.push(g.SAFETY_CHECK, risks("THREAT"))  # 옛 사연 재검사가 위험을 찾는다 (읽기 도중, eager)
+    api(user).get(f"/cases/{cid}/result")
+    assert status(cid) == "SAFETY_REDIRECT"
+
+
+def _assert_locked(r):
+    assert r.status_code == 409 and r.json()["code"] == "CASE_SAFETY_LOCKED", r.content
+    assert "summary" not in r.json() and "ai_result" not in r.json() and SUMMARY not in r.text
+
+
+def test_redirect_after_published_blocks_author_public_detail(user, mod, api, fg, make_user):
+    from cases.tests.test_public import live
+
+    cid, pc = live(api, user, mod, fg)
+    assert api(user).get(f"/public-cases/{pc}").json()["summary"] == SUMMARY  # 전환 전에는 읽힌다
+    _redirect_by_recheck(api, user, fg, cid)
+    assert q("SELECT status FROM public_case WHERE id=%s", [pc]) == [("WITHDRAWN",)]  # 트리거는 내리지만 요약은 DB 에 남는다
+    _assert_locked(api(user).get(f"/public-cases/{pc}"))
+    _assert_locked(api(user).get(f"/cases/{cid}/public"))
+    other = make_user()
+    assert api(other).get(f"/public-cases/{pc}").status_code == 404  # 남은 그대로 404
+
+
+def test_redirect_after_draft_public_blocks_author_public_detail(user, api, fg):
+    cid = done(api, user, fg)
+    fg.push(g.PUBLIC_SUMMARY, {"summary": SUMMARY})
+    pc = publish(api, user, cid)["id"]  # DRAFT
+    assert api(user).get(f"/public-cases/{pc}").json()["summary"] == SUMMARY
+    _redirect_by_recheck(api, user, fg, cid)
+    _assert_locked(api(user).get(f"/public-cases/{pc}"))
+
+
+def test_redirect_by_rule_flag_blocks_author_public_detail_and_other_user_404(user, api, fg, make_user):
+    cid, pc = _published(api, user, fg)
+    q("INSERT INTO case_safety_flag (case_id, kind, detected_by) VALUES (%s, 'THREAT', 'RULE')", [cid])
+    assert status(cid) == "SAFETY_REDIRECT"
+    _assert_locked(api(user).get(f"/public-cases/{pc}"))
+    assert api(make_user()).get(f"/public-cases/{pc}").status_code == 404
+
+
+def test_withdraw_still_works_repeatedly_after_redirect(user, api, fg):
+    cid, pc = _published(api, user, fg)
+    _redirect_by_recheck(api, user, fg, cid)
+    _assert_bare(api(user).post(f"/public-cases/{pc}/withdraw"))
+    _assert_bare(api(user).post(f"/public-cases/{pc}/withdraw"))
+    _assert_locked(api(user).get(f"/public-cases/{pc}"))
+
+
+def test_normal_withdrawn_case_is_still_readable_by_author(user, api, fg):
+    cid, pc = _published(api, user, fg)
+    assert api(user).post(f"/public-cases/{pc}/withdraw").status_code == 200
+    r = api(user).get(f"/public-cases/{pc}")
+    assert r.status_code == 200 and r.json()["status"] == "WITHDRAWN" and r.json()["summary"] == SUMMARY

@@ -227,10 +227,6 @@
             ],
             "title": "Religion"
           },
-          "score": {
-            "title": "Score",
-            "type": "number"
-          },
           "sns_handle": {
             "anyOf": [
               {
@@ -287,8 +283,7 @@
           "interests",
           "campus",
           "value_match_rate",
-          "reasons",
-          "score"
+          "reasons"
         ],
         "title": "CardOut",
         "type": "object"
@@ -1789,7 +1784,7 @@
                 "type": "null"
               }
             ],
-            "description": "나와 같은 유형의 성별 분포(%). 표본이 적으면(기본 10명 미만) null",
+            "description": "나와 같은 유형의 성별 분포(%). 성별 중 한쪽이라도 기준 인원(기본 10명) 미만이면 null",
             "title": "My Type Genders"
           },
           "participants_total": {

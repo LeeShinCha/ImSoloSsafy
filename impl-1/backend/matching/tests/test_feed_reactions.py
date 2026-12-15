@@ -13,7 +13,21 @@ from safety.services import SafetyService
 from tests_support.factories import client_for, make_member, make_user
 
 pytestmark = pytest.mark.django_db
-FORBIDDEN = {"real_name", "email", "class_group", "conditions", "ideal", "target", "birth_year", "gender"}
+FORBIDDEN = {
+    "real_name",
+    "email",
+    "class_group",
+    "conditions",
+    "ideal",
+    "target",
+    "birth_year",
+    "gender",
+    # 점수가 보이면 내 특성을 바꿔 가며 상대의 비공개 이상형을 짐작할 수 있다
+    "score",
+    "score_ab",
+    "score_ba",
+    "rank_score",
+}
 
 
 def like(c: Any, target: Any, kind: str = "LIKE") -> Any:

@@ -1074,8 +1074,6 @@ export interface components {
             reasons: string[];
             /** Religion */
             religion: string | null;
-            /** Score */
-            score: number;
             /**
              * Sns Handle
              * @description 상대가 이 단계에서 공개하기로 한 경우만
@@ -1688,7 +1686,7 @@ export interface components {
             my_type: string | null;
             /**
              * My Type Genders
-             * @description 나와 같은 유형의 성별 분포(%). 표본이 적으면(기본 10명 미만) null
+             * @description 나와 같은 유형의 성별 분포(%). 성별 중 한쪽이라도 기준 인원(기본 10명) 미만이면 null
              */
             my_type_genders: {
                 [key: string]: number;

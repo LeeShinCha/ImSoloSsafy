@@ -40,6 +40,16 @@ def _percent(payload: dict[str, int], names: list[str]) -> dict[str, float]:
     return {name: round(100 * payload.get(name, 0) / total, 1) if total else 0.0 for name in names}
 
 
+def _gender_split(stat: AssessmentStat | None) -> dict[str, float] | None:
+    """성별마다 STATS_MIN_SAMPLE명 이상일 때만 비율을 낸다. 전체가 10명이어도 9:1이면 1명이 드러나므로 숨긴다."""
+    if stat is None:
+        return None
+    names = ["MALE", "FEMALE"]
+    if any(_visible(stat.payload.get(name, 0)) is None for name in names):
+        return None
+    return _percent(stat.payload, names)
+
+
 def value_stats() -> list[dict[str, object]]:
     """활성 가치관 문항 전체의 통계 (문항 순서대로)."""
     ids = assessments.value_question_ids()
@@ -82,6 +92,6 @@ def overview(user_id: UUID) -> dict[str, Any]:
         "love_language": distribution,
         "my_type": my_type,
         "same_type_ratio": everyone[my_type] if everyone and my_type else None,
-        "my_type_genders": _percent(genders.payload, ["MALE", "FEMALE"]) if genders else None,
+        "my_type_genders": _gender_split(genders),
         "min_sample": int(get_config("STATS_MIN_SAMPLE")),
     }

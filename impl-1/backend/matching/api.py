@@ -52,7 +52,7 @@ class PersonOut(Schema):
 class CardOut(PersonOut):
     value_match_rate: int | None = Field(description="가치관 일치율 %. 공통 응답이 10개 미만이면 null")
     reasons: list[str] = Field(description="공통점 문구 (공개 가능한 것만)")
-    score: float
+    # 궁합 점수는 보내지 않는다. 내 특성을 바꿔 가며 점수를 보면 상대의 비공개 이상형을 짐작할 수 있다.
 
 
 class FeedOut(Schema):

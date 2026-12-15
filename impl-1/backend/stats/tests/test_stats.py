@@ -65,7 +65,19 @@ def test_nine_people_hidden_ten_people_shown() -> None:
     assert body["same_type_ratio"] == 80.0
     assert body["my_type_genders"] is None  # 같은 유형은 8명이라 성별 분포는 숨김
     set_config("STATS_MIN_SAMPLE", 8)
+    assert c.get("/api/v1/stats/overview").json()["my_type_genders"] is None  # 같은 유형 8명이어도 성별로는 4명씩
+    set_config("STATS_MIN_SAMPLE", 4)
     assert c.get("/api/v1/stats/overview").json()["my_type_genders"] == {"MALE": 50.0, "FEMALE": 50.0}
+
+
+def test_gender_split_hides_small_group_even_when_total_is_enough() -> None:
+    """같은 유형 10명 중 여성이 1명이면 '여성 10%'가 그 한 사람을 드러내므로 숨긴다."""
+    users = [make_member(gender="MALE" if i < 9 else "FEMALE") for i in range(10)]
+    c = client_for(users[0])
+    StatsService.aggregate()
+    body = c.get("/api/v1/stats/overview").json()
+    assert body["same_type_ratio"] == 100.0  # 전체 10명이라 유형 비율은 보이고
+    assert body["my_type_genders"] is None  # 성별로 나누면 1명이라 숨김
 
 
 def test_heartbeat_counts_sessions_without_user_id() -> None:

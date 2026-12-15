@@ -96,9 +96,8 @@ class RecommendationSelector:
                 **people[cid],
                 "value_match_rate": _percent(vmr),
                 "reasons": _reason_texts(reasons, hobby_names),
-                "score": s,
             }
-            for cid, s, vmr, reasons, _ in rows
+            for cid, _, vmr, reasons, _ in rows
             if cid in people
         ]
         record_exposure(viewer_id, ids)

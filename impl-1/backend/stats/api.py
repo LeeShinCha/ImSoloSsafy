@@ -42,7 +42,9 @@ class OverviewOut(Schema):
     )
     my_type: str | None
     same_type_ratio: float | None = Field(description=f"나와 대표 유형이 같은 사람 비율(%). {HIDDEN}")
-    my_type_genders: dict[str, float] | None = Field(description=f"나와 같은 유형의 성별 분포(%). {HIDDEN}")
+    my_type_genders: dict[str, float] | None = Field(
+        description="나와 같은 유형의 성별 분포(%). 성별 중 한쪽이라도 기준 인원(기본 10명) 미만이면 null"
+    )
     min_sample: int
 
 

@@ -618,12 +618,13 @@ def test_claim_blocks_second_job_even_if_state_looks_current(user, api, fg, sett
     jobs.run_pending()  # SAFETY → INTAKE job 대기
     jobs.run_pending()  # INTAKE → QUESTION job 대기
     assert fg.counts[g.INTAKE_EXTRACT] == 1
-    assert ledger.claim(cid, 0, "QUESTION", "1") is True  # 다른 job 이 먼저 맡았다
-    assert ledger.claim(cid, 0, "QUESTION", "1") is False
+    token = ledger.claim(cid, 0, "QUESTION", "1")  # 다른 job 이 먼저 맡았다 (claimed_at 이 소유 표식)
+    assert token is not None
+    assert ledger.claim(cid, 0, "QUESTION", "1") is None
     jobs.run_pending()
     assert fg.counts[g.QUESTION] == 0 and status(cid) == "QUESTIONING"
-    ledger.release(cid, 0, "QUESTION", "1")
-    assert ledger.claim(cid, 0, "QUESTION", "1") is True
+    ledger.release(cid, 0, "QUESTION", "1", token)
+    assert ledger.claim(cid, 0, "QUESTION", "1") is not None
 
 
 def test_stale_generation_job_is_ignored_after_retry(user, api, fg):

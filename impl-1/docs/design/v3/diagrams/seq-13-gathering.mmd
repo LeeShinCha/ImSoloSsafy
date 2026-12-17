@@ -1,0 +1,27 @@
+sequenceDiagram
+  autonumber
+  actor H as 작성자
+  participant API as gatherings.api
+  participant GS as GatheringService
+  participant DB as PostgreSQL
+  participant N as NotificationService
+  actor P as 신청자 P
+  actor Q as 신청자 Q
+  H->>API: POST /api/v1/gatherings {activity, title, start_at, capacity(작성자 포함 2~10), meet_mode, area, conditions, meet_detail}
+  GS->>GS: 제목·설명 콘텐츠 검증
+  GS->>DB: campus = 작성자 가입 캠퍼스, 시작 7일 이내, 동시 3개·하루 5개
+  P->>API: GET /api/v1/gatherings?activities=GAME
+  API->>DB: gathering_can_see (차단·같은 반 숨김 상호)
+  P->>API: POST /api/v1/gatherings/{id}/applications → 신청 대기
+  Q->>API: 같은 모집 신청
+  par 마지막 한 자리에 동시 승인
+    H->>API: confirm P
+    DB->>DB: gathering FOR UPDATE, 확정 < 정원-1 → +1
+  and
+    H->>API: confirm Q
+    DB-->>API: GATHERING_FULL → 409
+  end
+  GS->>N: P에게 "참여가 확정됐어요"
+  P->>API: GET /api/v1/gatherings/{id} → meet_detail (확정자·작성자만)
+  Note over DB: 화면 상태: 모집중 / 마감 / 종료(시작 지남, 자동) / 취소. 시작 7일 뒤 삭제
+  H->>API: POST /api/v1/gatherings/{id}/cancel → 신청 전부 CANCELLED + 안내

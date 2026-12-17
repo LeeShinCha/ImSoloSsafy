@@ -1,0 +1,71 @@
+classDiagram
+  direction LR
+  namespace 공통 {
+    class AppUser { +id: UUID; +gender; +birth_year; +status; +role; +real_name() via MemberIdentity }
+    class Consent { +kind; +version; +withdrawn_at }
+    class Sanction { +scope; +kind; +ends_at; +is_active(now) }
+    class Report { +target_type; +target_id; +reason; +severity; +status }
+    class ModerationResult { +content_type; +content_id; +content_version; +decision; +final_decision }
+    class Appeal { +subject_type; +status }
+  }
+  namespace 구현점1 {
+    class Profile { +bio; +hide_campus; +mbti; +sns_visibility }
+    class ProfilePhoto { +is_primary; +review_status }
+    class SelfTrait { +factor; +value_code }
+    class IdealPreference { +factor; +value_code; +level }
+    class MatchSettings { +mode; +paused; +exclude_same_class; +is_eligible() }
+    class LoveLanguageResult { +perspective; +primary_types[] }
+    class ValueAnswer { +question_version; +is_ok }
+    class MatchCandidate { +score; +score_ab; +score_ba }
+    class MatchPair { +source; +status; +end(reason) }
+  }
+  namespace 구현점2 {
+    class FriendProfile { +display_name 자동 익명; +want_activities[]; +time_slots[]; +hide_from_class }
+    class FriendRequest { +status; +accept(); +decline() }
+    class FriendPair { +source; +a_reveal_at; +b_reveal_at; +names_revealed() }
+    class FriendChatMessage { +sender; +body; +read_at }
+    class FriendIntro { +purpose; +status; +published_revision }
+    class FriendIntroRevision { +rev_no; +state; +approve(); +request_changes(note) }
+    class Gathering { +capacity; +confirmed_count; +display_state(now) }
+  }
+  namespace 구현점3 {
+    class RelationCase { +status; +question_count; +transition(to) }
+    class CaseTurn { +topic; +answer_unknown }
+    class CaseSafetyFlag { +kind }
+    class CaseVerdict { +result; +responsibility_a; +responsibility_b; +limits }
+    class PublicCase { +summary; +status; +publish(reviewer) }
+    class CaseVote { +choice }
+  }
+  namespace 구현점4 {
+    class Post { +status; +version; +edit(); +publish_if_allowed() }
+    class PostAlias { +alias_no }
+    class Comment { +parent; +status; +version }
+    class Poll { +closes_at; +options[2..4] }
+    class BoardMute { +created_at; +source_post }
+  }
+  AppUser "1" -- "*" Consent
+  AppUser "1" -- "*" Sanction
+  Report "0..1" -- "*" Sanction
+  ModerationResult "1" -- "*" Appeal
+  AppUser "1" -- "0..1" Profile
+  AppUser "1" -- "0..6" ProfilePhoto
+  AppUser "1" -- "*" SelfTrait
+  AppUser "1" -- "*" IdealPreference
+  AppUser "1" -- "0..1" MatchSettings
+  AppUser "1" -- "0..2" LoveLanguageResult
+  AppUser "1" -- "*" ValueAnswer
+  AppUser "1" -- "0..100" MatchCandidate
+  AppUser "2" -- "*" MatchPair
+  AppUser "1" -- "0..1" FriendProfile
+  FriendRequest "0..1" -- "0..1" FriendPair
+  FriendIntro "1" *-- "1..*" FriendIntroRevision
+  AppUser "1" -- "*" Gathering
+  RelationCase "1" *-- "0..7" CaseTurn
+  RelationCase "1" -- "*" CaseSafetyFlag
+  RelationCase "1" -- "0..1" CaseVerdict
+  RelationCase "1" -- "0..1" PublicCase
+  PublicCase "1" -- "*" CaseVote
+  Post "1" *-- "1..*" PostAlias
+  Post "1" *-- "*" Comment
+  Post "1" -- "0..1" Poll
+  AppUser "1" -- "*" BoardMute

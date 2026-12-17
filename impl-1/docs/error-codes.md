@@ -1,0 +1,56 @@
+# 오류 코드 목록 (ADR-005)
+
+모든 오류 응답은 `{"code": "...", "message": "..."}` 형식이다. message는 사용자에게 보여도 되는 한국어 문장이며 입력값을 되풀이하지 않는다.
+새 코드를 쓰는 PR은 이 표에 추가하고, 앱의 오류 문구 매핑표(T-25)도 함께 고친다.
+
+| code | HTTP | 뜻 | 추가한 작업 |
+| --- | --- | --- | --- |
+| VALIDATION_ERROR | 422 | 요청 형식 오류 (틀린 필드 이름만 알려 줌) | T-02 |
+| UNAUTHENTICATED | 401 | 토큰 없음·만료·위조 | T-02 |
+| NOT_FOUND | 404 | 경로나 대상이 없음 | T-02 |
+| HTTP_ERROR | 4xx | 프레임워크가 낸 기타 HTTP 오류 | T-02 |
+| INTERNAL_ERROR | 500 | 예상하지 못한 서버 오류 (내용은 로그에만) | T-02 |
+| OTP_INVALID | 400 | 코드 불일치·만료·5회 오입력·이미 사용 | T-06 |
+| SIGNUP_REQUIRED | 409 | 첫 로그인: 같은 코드로 signup(실명·캠퍼스·반·기수·성별·출생연도·필수 동의 3종)을 붙여 다시 요청 | T-06, C-01 |
+| CONSENT_REQUIRED | 403 | 필요한 동의 없음. 기능별 동의는 `kind` 포함, 가입 시에는 필수 3종 미동의 | T-06, C-02 |
+| CONSENT_NOT_WITHDRAWABLE | 409 | 필수 동의 철회 시도 (`kind` 포함, 탈퇴로만 가능) | C-02 |
+| ADULT_ONLY | 403 | 연 나이 19세 미만이 연애 매칭 동의(DATING_ADULT) 시도 | C-02 |
+| CONTENT_NOT_FOUND | 404 | 없거나 볼 수 없는 콘텐츠 (신고 대상 포함) | C-04 |
+| APPEAL_SUBJECT_NOT_FOUND | 404 | 이의 제기 대상이 없거나 본인 건이 아님 | C-05 |
+| APPEAL_DUPLICATE | 409 | 같은 건에 이미 이의를 제기함 | C-05 |
+| MODERATION_SUGGEST_EDIT | 422 | 표현 수정 권고 (`reason_codes[]`: ABUSE·THREAT·HATE·SEXUAL·SELF_HARM_RISK·BANNED_WORD·CONTACT_INFO·REPETITION) | C-06 |
+| MODERATION_BLOCKED | 422 | 등록 제한 (`moderation_id`, `reason_codes[]`, 이의 제기 가능) | C-06 |
+| MODERATION_REQUIRED | 409 | 검증을 통과하지 않은 버전을 공개하려 함 | C-06 |
+| SIGNUP_CLOSED | 423 | 종료 D-7 이후 신규 가입 시도 (기존 회원 로그인은 가능) | C-08 |
+| PHOTO_INVALID | 422 | 사진 형식(JPEG·PNG·WebP)·크기(5MB) 오류 또는 깨진 파일 | T1-02 |
+| PHOTO_LIMIT | 409 | 사진 장수 초과 (`PHOTO_MAX`) | T1-02 |
+| PHOTO_NOT_FOUND | 404 | 내 사진이 아니거나 없음 | T1-02 |
+| PHOTO_FORBIDDEN | 403 | 서명 주소가 만료·위조됐거나, 차단·탈퇴·미승인으로 지금은 볼 수 없는 사진 | T1-02 |
+| SANCTIONED | 403 | 해당 기능 제재 중 (`scope`, `until` 포함, 무기한이면 until=null) | C-03 |
+| EMAIL_DOMAIN_NOT_ALLOWED | (202) | 허용 도메인 아님. 내부 기록용이며 외부 응답은 일반 OTP 요청과 같다 | C-01 |
+| ACCOUNT_SUSPENDED | 403 | 계정 상태가 ACTIVE가 아님 (관리자가 직접 막음). 기간제 정지는 SANCTIONED | T-06, C-03 |
+| TOKEN_INVALID | 401 | Refresh 토큰 없음·만료·재사용(재사용이면 그 사용자 토큰 전부 폐기) | T-06 |
+| PROFILE_NOT_FOUND | 404 | 프로필을 아직 만들지 않음 | T-08 |
+| USER_NOT_FOUND | 404 | 없거나 보이지 않는 사용자 (차단 사실을 드러내지 않음) | T-09 |
+| ANSWERS_INCOMPLETE | 422 | 사랑의 언어: 활성 문항 전부에 한 번씩 답하지 않음 | T-10 |
+| ASSESSMENT_UNAVAILABLE | 409 | 문항이 아직 없음 | T-10 |
+| LOVE_RECEIVE_REQUIRED | 409 | 사랑의 언어: 받고 싶은 방식(RECEIVE) 없이 표현하는 방식(GIVE)을 냄 | T1-06 |
+| QUESTION_NOT_FOUND | 404 | 오늘의 질문이 없거나 오늘 문항이 아님 (미래 문항 포함), 없는 밸런스 게임 문항 | T-11, T1-13 |
+| DUPLICATE_FACTOR | 400 | 이상형 TOP5에 같은 항목이 두 번 | T-12 |
+| INVALID_CURSOR | 422 | 추천 목록 cursor가 올바르지 않음 | T-15 |
+| ALREADY_REACTED | 409 | 이미 좋아요·패스했거나 매칭됐던(해제 포함) 사람 | T-16 |
+| REACTION_NOT_FOUND | 404 | 철회할 관심 표현이 없음 | T1-10 |
+| ALREADY_MATCHED | 409 | 매칭된 뒤 관심 철회 시도 (연결 해제를 써야 함) | T1-10 |
+| LIKE_LIMIT | 429 | 하루 좋아요 한도(DAILY_LIKE_LIMIT, 기본 30) 초과 | T-16 |
+| CRUSH_LIMIT | 409 | 짝사랑 3자리(활성 + 7일 쿨다운) 모두 사용 중 | T-17 |
+| MATCHING_NOT_READY | 409 | 매칭 참여 조건 부족. `missing[]`: ADULT·DATING_ADULT_CONSENT·WANT_GENDERS·PROFILE·PRIMARY_PHOTO·PHOTO_REVIEW·TRAIT_<요인>·INTERESTS·LOVE_LANGUAGE | T1-04 |
+| DEALBREAKER_LIMIT | 409 | 절대 양보 불가 가치관 문항 5개 초과 | T1-07 |
+| DEALBREAKER_NOT_ANSWERED | 422 | 절대 양보 불가: 답하지 않았거나 꺼진 가치관 문항 | T1-07 |
+| CRUSH_DUPLICATE | 409 | 이미 지정한 사람 | T-17 |
+| CRUSH_NOT_FOUND | 404 | 취소할 지정이 없음 | T-17 |
+| TEXT_REJECTED | 422 | 금칙어 포함 (어떤 단어인지 알려 주지 않음) | T-18 |
+| MATCH_NOT_FOUND | 404 | 매치가 없거나 당사자가 아니거나 ENDED | T-22 |
+| INVALID_BATCH | 422 | AI 결과 JSON 형식 오류 (관리자용) | T-21 |
+| LICENSE_REJECTED | 422 | 비상업(NC) 라이선스 모델의 결과 (관리자용) | T-21 |
+| WRITE_LOCKED | 423 | 종료 7일 전 쓰기 잠금 (탈퇴·차단·신고·로그인은 허용) | T-23 |
+| SERVICE_ENDED | 410 | 수료일 이후 모든 API | T-23 |

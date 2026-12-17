@@ -1,0 +1,20 @@
+sequenceDiagram
+  autonumber
+  actor U as 교육생
+  participant API as friends.api
+  participant SEL as FriendSearchSelector
+  participant E as FriendEngine (순수 함수)
+  participant DB as PostgreSQL
+  U->>API: GET /api/v1/friends/search?activities=&campuses=&meet_mode=&time_slots=&cursor=
+  Note over U,API: 첫 진입은 '모두' (activities 빈 배열). '없음' 선택지 없음
+  API->>SEL: search(viewer, filters)
+  SEL->>DB: 내 친구 프로필 참여 중? 아니면 빈 목록 + 참여 안내
+  SEL->>DB: friend_listable (참여·제재·차단·우리 반 숨김 상호)
+  SEL->>DB: 필터: 활동(OR), 캠퍼스(공개자만), 온/오프라인, 시간대
+  SEL->>E: score(viewer, target)
+  Note right of E: 관심사(카테고리+세부 태그) 40 · 원하는 친구 유형 25 · 시간 15 · 지역·캠퍼스 10 · 생활 패턴 10<br/>미입력 항목은 빼고 재정규화
+  E-->>SEL: 0~1
+  SEL-->>U: 20명 {자동 생성 익명 이름, 공통 관심사, 추천 이유, 캠퍼스(공개 시)} — 점수 숫자는 보여 주지 않음
+  alt 0건
+    SEL-->>U: "조건을 넓혀 볼까요?" (시간대·지역 해제 제안, 자동 변경 안 함)
+  end

@@ -1,0 +1,8 @@
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+watchPatterns = ["/infra/backup/**"]
+
+[deploy]
+cronSchedule = "30 18 * * *"
+restartPolicyType = "NEVER"

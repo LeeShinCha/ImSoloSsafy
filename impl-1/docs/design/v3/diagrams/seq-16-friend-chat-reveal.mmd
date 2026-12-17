@@ -1,0 +1,29 @@
+sequenceDiagram
+  autonumber
+  actor A as 교육생 A
+  participant API as friends.api
+  participant CS as FriendChatService
+  participant DB as PostgreSQL
+  participant N as NotificationService
+  actor B as 교육생 B
+  Note over A,B: 친구 수락 후 (friend_pair 있음). 이름은 서로 익명 이름만 보임
+  A->>API: POST /api/v1/friends/{B}/messages {body}
+  API->>CS: send(A, B, body)
+  CS->>DB: INSERT friend_chat_message (트리거: 친구 아님 FK 오류, 차단·FRIENDS 제재 거부)
+  CS->>N: B에게 새 메시지 알림 (내용 미리보기 없음)
+  B->>API: POST /api/v1/friends/{A}/messages {body}
+  CS->>DB: friend_reveal_eligible(A, B): A·B 각자 3개 이상?
+  alt 조건 충족 (처음)
+    CS->>N: A·B 둘 다에게 "3회 이상 서로 채팅을 하셨네요. 이제 실명을 보이게 할까요?"
+    A->>API: POST /api/v1/friends/{B}/reveal
+    API->>DB: friend_reveal_agree(A, B) → false (B 아직)
+    Note over A,B: 한쪽만 동의: 아무것도 공개 안 함, B에게 A가 눌렀다고 알리지 않음
+    B->>API: POST /api/v1/friends/{A}/reveal
+    API->>DB: friend_reveal_agree(B, A) → true
+    CS->>N: 둘 다에게 "서로 실명이 공개됐어요"
+    A->>API: GET /api/v1/friends/{B}/contact
+    DB-->>A: 실명 + B가 동의한 연락 메모
+  else 미충족
+    Note over CS: 질문 안 띄움. 직접 호출하면 409 FRIEND_REVEAL_NOT_READY
+  end
+  Note over A,B: 친구 해제·차단·탈퇴 → friend_pair 삭제 → 대화·공개 상태 함께 삭제

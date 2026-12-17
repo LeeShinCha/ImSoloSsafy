@@ -1,0 +1,187 @@
+---
+title: 핵심 25개 테이블 (job, audit_log, otp_code, withdrawn_email, recompute_request, banned_word, participation_counter, purge_record 8개는 schema.sql 참고)
+---
+erDiagram
+  roster_entry ||--o| app_user : "가입"
+  app_user ||--|| profile : has
+  app_user ||--o{ profile_interest : picks
+  interest ||--o{ profile_interest : ""
+  app_user ||--o| love_language_result : takes
+  app_user ||--o{ value_answer : answers
+  question ||--o{ value_answer : ""
+  app_user ||--o{ daily_answer : answers
+  question ||--o{ daily_answer : ""
+  app_user ||--o{ ideal_condition : sets
+  app_user ||--o{ ideal_priority : ranks
+  app_user ||--o{ match_candidate : "추천 목록(상위 K)"
+  app_user ||--o{ reaction : gives
+  app_user ||--o{ match_pair : "user_a / user_b"
+  match_pair ||--o| compat_report : has
+  app_user ||--o{ crush_selection : selects
+  app_user ||--o{ crush_slot_cooldown : ""
+  app_user ||--o{ block : blocks
+  app_user ||--o{ report : files
+  app_user ||--o{ refresh_token : holds
+  app_user ||--o{ device_token : registers
+  app_user ||--o{ notification : receives
+  content_batch ||--o{ manual_fragment : contains
+  content_batch ||--o{ compat_report : generated
+  question ||--o{ value_stat : aggregated
+  content_batch |o--o{ question : "AI 생성 출처"
+
+  roster_entry {
+    bigint id PK
+    varchar email UK
+    varchar real_name
+    varchar campus
+    varchar class_group
+    smallint generation
+  }
+  app_user {
+    uuid id PK
+    bigint roster_id FK
+    varchar email UK
+    varchar gender
+    smallint birth_year
+    varchar status
+    bool is_staff
+  }
+  profile {
+    uuid user_id PK
+    varchar nickname UK
+    varchar intro
+    bool hide_campus
+    varchar_arr match_campuses
+  }
+  interest {
+    smallint id PK
+    varchar category
+    varchar name
+  }
+  profile_interest {
+    uuid user_id PK
+    smallint interest_id PK
+  }
+  question {
+    int id PK
+    varchar kind
+    varchar body
+    jsonb options
+    date publish_date
+    bigint source_batch_id FK
+  }
+  love_language_result {
+    uuid user_id PK
+    smallint words
+    smallint quality_time
+    smallint gifts
+    smallint service
+    smallint touch
+    varchar primary_type
+  }
+  value_answer {
+    uuid user_id PK
+    int question_id PK
+    bool is_ok
+  }
+  daily_answer {
+    uuid user_id PK
+    int question_id PK
+    smallint choice
+  }
+  ideal_condition {
+    bigint id PK
+    uuid user_id FK
+    varchar factor
+    jsonb target
+    bool is_dealbreaker
+  }
+  ideal_priority {
+    uuid user_id PK
+    smallint rank PK
+    varchar factor
+  }
+  match_candidate {
+    uuid user_id PK
+    uuid candidate_id PK
+    numeric score
+    numeric value_match_rate
+  }
+  reaction {
+    uuid from_user PK
+    uuid to_user PK
+    varchar kind
+  }
+  match_pair {
+    bigint id PK
+    uuid user_a FK
+    uuid user_b FK
+    varchar source
+    varchar status
+  }
+  crush_selection {
+    bigint id PK
+    uuid from_user FK
+    char pair_hmac UK "HMAC(from:to), 대상 FK 없음"
+    bytea target_enc
+  }
+  crush_slot_cooldown {
+    bigint id PK
+    uuid user_id FK
+    timestamptz available_at
+  }
+  block {
+    uuid blocker_id PK
+    uuid blocked_id PK
+  }
+  report {
+    bigint id PK
+    uuid reporter_id FK
+    uuid target_user_id FK
+    varchar reason
+    varchar detail "당사자 탈퇴·처리 30일 후 NULL"
+    timestamptz detail_purged_at
+    varchar status
+    varchar action
+  }
+  refresh_token {
+    bigint id PK
+    uuid user_id FK
+    char token_hash UK
+    uuid family_id
+  }
+  device_token {
+    uuid user_id PK
+    varchar token PK
+  }
+  notification {
+    bigint id PK
+    uuid user_id FK
+    varchar kind
+    varchar ref_id
+  }
+  content_batch {
+    bigint id PK
+    varchar kind
+    varchar model_name
+    varchar model_license
+    varchar prompt_version
+  }
+  manual_fragment {
+    bigint id PK
+    bigint batch_id FK
+    varchar type_key
+    varchar section
+    varchar review_status
+  }
+  compat_report {
+    bigint match_id PK
+    bigint batch_id FK
+    varchar review_status
+  }
+  value_stat {
+    int question_id PK
+    varchar segment PK
+    int ok_count
+    int total
+  }

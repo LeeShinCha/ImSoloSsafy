@@ -1,0 +1,30 @@
+sequenceDiagram
+  autonumber
+  actor U as 교육생 (RN 앱)
+  participant API as accounts.api
+  participant Auth as AuthService
+  participant DB as PostgreSQL (member_identity·otp_code)
+  participant N as NotificationService (메일)
+  U->>API: POST /api/v1/auth/otp {email}
+  API->>Auth: request_otp(email)
+  Auth->>Auth: SSAFY 이메일 도메인 확인 (ALLOWED_EMAIL_DOMAINS)
+  Auth->>DB: withdrawn_email(sanctioned) 확인
+  alt 허용 도메인 아님·재가입 제한·D-7 이후 신규 가입
+    Auth-->>API: 같은 응답 (존재 여부 노출 안 함)
+  else 가입 가능
+    Auth->>Auth: 발송 한도 (email_hash 기준 1분 1회, 하루 10회)
+    Auth->>DB: otp_code(email_hash, code_hash, 5분) — 이메일 원문 저장 안 함
+    Auth->>N: OTP 메일
+  end
+  API-->>U: 202 "메일을 확인하세요"
+  U->>API: POST /api/v1/auth/verify {email, code, real_name, campus, class_group, generation, birth_year, gender, consents[]}
+  API->>Auth: verify_otp(...)
+  alt 코드 불일치 (5회 초과 시 무효)
+    Auth-->>U: 400 OTP_INVALID
+  else 일치
+    Auth->>DB: 첫 로그인이면 member_identity(본인 입력 실명·캠퍼스·반·기수, 진위 확인 없음) + app_user 생성 (생년월일 대신 출생 연도)
+    Auth->>DB: consent: TERMS·PRIVACY·COMMUNITY_POLICY 필수 (버전 기록)
+    Auth->>Auth: Access 15분 + Refresh 30일(family) — 앱은 Android Keystore에 보관
+    Auth-->>U: 200 {access, refresh, is_new_user}
+  end
+  Note over U,DB: 기능 참여는 따로: 연애 매칭(성인 동의·필수 프로필), 친구 찾기(친구 프로필), 사연(AI 처리 동의), 게시판(정책 동의만)

@@ -1,0 +1,84 @@
+---
+title: 구현점 4 · 익명 게시판 — 11개 테이블 (검증·신고·제재·이의 제기는 공통 테이블 사용)
+---
+erDiagram
+  board ||--o{ post : contains
+  app_user ||--o{ post : "author (응답 금지)"
+  post ||--|{ post_alias : "글별 익명 번호"
+  app_user ||--o{ post_alias : ""
+  post ||--o{ comment : has
+  comment |o--o{ comment : "대댓글 1단계"
+  app_user ||--o{ comment : author
+  post ||--o{ board_like : ""
+  comment ||--o{ board_like : ""
+  post ||--o{ bookmark : ""
+  post ||--o{ post_view_dedupe : "유효 조회"
+  post ||--o| poll : "밸런스게임"
+  poll ||--|{ poll_option : "2~4"
+  poll ||--o{ poll_vote : "1인 1회"
+  app_user ||--o{ board_mute : "게시판 차단"
+  post ||--o{ moderation_result : "버전별 검증"
+
+  board {
+    varchar code PK
+    varchar name
+    boolean allow_poll
+    boolean is_active
+  }
+  post {
+    bigint id PK
+    varchar board_code FK
+    uuid author_id FK
+    varchar title
+    varchar body "삭제 시 NULL"
+    varchar status "PENDING|PUBLISHED|REVIEW|BLOCKED|HIDDEN|DELETED"
+    int version "수정마다 +1"
+    int like_count
+    int comment_count
+    int bookmark_count
+    int view_count
+  }
+  post_alias {
+    bigint post_id PK,FK
+    uuid user_id PK,FK
+    smallint alias_no "0=작성자"
+  }
+  comment {
+    bigint id PK
+    bigint post_id FK
+    bigint parent_id FK
+    uuid author_id FK
+    varchar body
+    varchar status
+    int version
+  }
+  board_like {
+    varchar target_type PK
+    bigint target_id PK
+    uuid user_id PK,FK
+  }
+  bookmark {
+    uuid user_id PK,FK
+    bigint post_id PK,FK
+  }
+  post_view_dedupe {
+    bigint post_id PK,FK
+    char viewer_hash PK
+    timestamptz bucket PK
+  }
+  poll {
+    bigint post_id PK,FK
+    timestamptz closes_at
+    smallint option_count
+  }
+  poll_vote {
+    bigint post_id PK,FK
+    uuid user_id PK,FK
+    smallint option_idx
+  }
+  board_mute {
+    uuid muter_id PK,FK
+    uuid muted_id PK,FK
+    bigint source_post_id
+    timestamptz created_at "이후 작성분만 숨김"
+  }

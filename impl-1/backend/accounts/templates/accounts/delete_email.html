@@ -1,0 +1,9 @@
+{% extends "accounts/base.html" %}
+{% block content %}
+<p>앱을 쓸 수 없을 때 여기서 계정 삭제를 요청할 수 있습니다. 삭제하면 프로필, 테스트 답변, 이상형 조건, 좋아요·매칭, 짝사랑 지정, 알림이 즉시 지워지고 되돌릴 수 없습니다. 암호화 백업에는 최대 7일 남았다가 사라집니다.</p>
+<form method="post">{% csrf_token %}
+  <input type="hidden" name="step" value="email">
+  {{ form.as_p }}
+  <button type="submit">인증 코드 받기</button>
+</form>
+{% endblock %}

@@ -1,0 +1,58 @@
+"""사랑의 언어·가치관 유형 규칙 (T-10, T-11, T1-06). docs/scoring.md에 같은 내용이 있다."""
+
+# 사랑의 언어 5축. 이 순서가 벡터 순서이자 표시 순서다.
+# 동률 규칙(T1-06): 최고 점수가 같은 유형은 공동 대표 유형으로 모두 보여 준다. 단 최대 2개이고,
+# 셋 이상이 같으면 이 목록에서 앞선 2개를 고른다.
+LOVE_AXES: tuple[str, ...] = ("words", "quality_time", "gifts", "service", "touch")
+LOVE_TYPES: dict[str, str] = {
+    "words": "WORDS",
+    "quality_time": "QUALITY_TIME",
+    "gifts": "GIFTS",
+    "service": "SERVICE",
+    "touch": "TOUCH",
+}
+LOVE_TYPE_LABELS: dict[str, str] = {
+    "WORDS": "인정하는 말",
+    "QUALITY_TIME": "함께하는 시간",
+    "GIFTS": "선물",
+    "SERVICE": "봉사",
+    "TOUCH": "스킨십",
+}
+
+# 가치관 유형: '괜찮다' 비율로 3가지. 답한 문항이 VALUE_TYPE_MIN_ANSWERS개 미만이면 유형 없음.
+VALUE_TYPE_MIN_ANSWERS = 5
+VALUE_TYPES: dict[str, str] = {
+    "FREE": "자유로운 편",  # 괜찮다 비율 >= 2/3
+    "BALANCED": "균형형",  # 그 사이
+    "PLANNER": "신중한 편",  # 괜찮다 비율 <= 1/3
+}
+
+
+MAX_PRIMARY_LOVE_TYPES = 2
+MAX_VALUE_CHANGES_PER_DAY = 3  # 이보다 많이 바꾸면 그날은 추천에 바로 반영하지 않는다 (상대 응답 추론 방지)
+
+
+def primary_love_types(scores: dict[str, int]) -> list[str]:
+    """대표 유형 1~2개. 첫 번째가 유형 키(LL:...)에 쓰는 주 유형이다."""
+    top = max(scores.get(axis, 0) for axis in LOVE_AXES)
+    return [LOVE_TYPES[axis] for axis in LOVE_AXES if scores.get(axis, 0) == top][:MAX_PRIMARY_LOVE_TYPES]
+
+
+def primary_love_type(scores: dict[str, int]) -> str:
+    return primary_love_types(scores)[0]
+
+
+def love_ratios(scores: dict[str, int]) -> dict[str, float]:
+    """5유형 비율(%) 소수 첫째 자리. 총점이 0이면 모두 0."""
+    total = sum(scores.get(axis, 0) for axis in LOVE_AXES)
+    return {axis: round(scores.get(axis, 0) * 100 / total, 1) if total else 0.0 for axis in LOVE_AXES}
+
+
+def value_type(ok_count: int, total: int) -> str | None:
+    if total < VALUE_TYPE_MIN_ANSWERS:
+        return None
+    if ok_count * 3 >= total * 2:
+        return "FREE"
+    if ok_count * 3 <= total:
+        return "PLANNER"
+    return "BALANCED"

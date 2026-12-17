@@ -1,0 +1,29 @@
+sequenceDiagram
+  autonumber
+  actor U as 교육생
+  participant API as board.api
+  participant BS as BoardService
+  participant MOD as ModerationService
+  participant C as 분류 모델 (ONNX INT8, CPU)
+  participant DB as PostgreSQL
+  actor M as 운영자
+  U->>API: POST /api/v1/boards/LOVE/posts {title, body, poll?}
+  BS->>DB: INSERT post(PENDING) — 게시판 제재 시 SANCTIONED, PENDING이 아니면 트리거가 거부
+  BS->>MOD: check(POST, id, version=1, text)
+  MOD->>MOD: 1차: 유니코드 정규화·우회 문자·반복 문자, 전화·메일 정규식, 금칙어, 도배 빈도
+  MOD->>C: 2차: 다중 레이블 (욕설·모욕·외모 비하·성희롱·혐오·괴롭힘·위협·특정인 공격)
+  MOD->>MOD: 3차: 유형별 임계값 + 정책·문맥·개인정보 → 결정
+  MOD->>DB: moderation_result
+  alt ALLOW
+    BS->>DB: PUBLISHED (트리거가 같은 version의 ALLOW 확인)
+    API-->>U: 201 {post_id, alias: "작성자"}
+  else SUGGEST_EDIT
+    API-->>U: 422 {reason_codes: [APPEARANCE_ABUSE, TARGETED_ATTACK], 수정 방향} — 글을 대신 고치지 않음
+  else BLOCK
+    API-->>U: 422 등록 제한 + 이의 제기 버튼 (점수 확률은 공개 안 함)
+  else REVIEW
+    API-->>U: 202 검토 대기
+    M->>DB: 검토 → final_decision ALLOW/BLOCK
+  end
+  U->>API: PATCH /posts/{id} {body}
+  DB->>DB: 트리거: version+1, PENDING → 다시 검증 (직접 API 호출도 동일)

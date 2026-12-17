@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+backend/.photos/
+backend/staticfiles/*
+!backend/staticfiles/.gitkeep
+.openapi.check.json
+
+# 비밀 값 (ADR-003): .env.example만 올린다
+.env
+*.key
+*.age
+
+# Node / RN (app/.gitignore 참고)
+node_modules/
+
+# ML
+ml/**/outputs/
+ml/**/.ipynb_checkpoints/
+
+.DS_Store
+Thumbs.db

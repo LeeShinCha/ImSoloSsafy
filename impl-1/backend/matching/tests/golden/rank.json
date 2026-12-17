@@ -1,0 +1,11 @@
+{
+  "k": 3,
+  "expect": [["c1", 1.0], ["c2", 1.0], ["c4", 0.8769]],
+  "pool": [
+    {"id": "c3", "love": [0, 1, 0, 0, 0]},
+    {"id": "c2"},
+    {"id": "c4", "values": {"1": false, "2": false, "3": true, "4": true, "5": true, "6": true, "7": true, "8": true, "9": true, "10": true}},
+    {"id": "c1"},
+    {"id": "c5", "want_genders": ["FEMALE"]}
+  ]
+}

@@ -1,0 +1,45 @@
+flowchart TB
+  API["api.py — Django Ninja 라우터 (/api/v1)"]
+  subgraph C["공통"]
+    accounts["accounts<br/>계정·OTP·토큰·동의·탈퇴"]
+    safety["safety<br/>차단·신고·제재·이의 제기"]
+    moderation["moderation<br/>규칙 검사·한국어 분류 모델(ONNX)·검토 큐"]
+    notifications["notifications<br/>FCM·메일"]
+    lifecycle["lifecycle<br/>D-30/D-7/종료·파기"]
+    core["core (모든 모듈)<br/>설정·오류·작업 큐·hooks·감사 로그·지표"]
+  end
+  subgraph P1["구현점 1 · 성향·이상형"]
+    profiles["profiles<br/>프로필·사진·특성"]
+    assessments["assessments<br/>사랑의 언어·가치관·일일 질문·밸런스"]
+    preferences["preferences<br/>매칭 설정·이상형·절대 조건·TOP5"]
+    matching["matching<br/>점수 엔진·추천·관심 표현·매칭"]
+    crush["crush<br/>짝사랑 (P1)"]
+    stats["stats<br/>참여 인원·분포"]
+    ai_content["ai_content<br/>사용설명서·궁합 리포트·코칭 템플릿"]
+  end
+  subgraph P2["구현점 2 · 친구"]
+    friends["friends<br/>친구 프로필·추천·신청·소개"]
+    gatherings["gatherings<br/>지금 친구 구함"]
+  end
+  subgraph P3["구현점 3 · 관계 분석"]
+    cases["cases<br/>사연·상태 머신·판정·코칭"]
+    llm["llm<br/>LLM 게이트웨이·스키마 검증·예산"]
+    votes["case_votes<br/>공개 사연·투표"]
+    couples["couples<br/>커플 연동 (P1)"]
+  end
+  subgraph P4["구현점 4 · 익명 게시판"]
+    board["board<br/>글·댓글·익명 번호·공감·스크랩·투표"]
+  end
+
+  API --> P1 & P2 & P3 & P4
+  P1 --> accounts & safety & notifications
+  friends --> accounts & safety & moderation
+  gatherings --> friends
+  cases --> llm & safety & ai_content
+  votes --> cases & moderation
+  couples --> assessments
+  board --> safety & moderation & notifications
+  ai_content --> assessments & matching
+  lifecycle --> accounts & notifications
+  P2 -. "import 금지" .-x P1
+  P4 -. "import 금지 (익명성)" .-x P1

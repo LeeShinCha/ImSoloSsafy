@@ -1,0 +1,25 @@
+sequenceDiagram
+  autonumber
+  actor A as 교육생 A
+  participant API as matching.api
+  participant RS as ReactionService
+  participant DB as PostgreSQL
+  participant N as NotificationService
+  actor B as 교육생 B
+  A->>API: POST /api/v1/reactions {target: B, kind: LIKE}
+  RS->>DB: dating_pair_allowed(A, B)? 아니면 404 USER_NOT_FOUND
+  RS->>DB: reaction upsert (하루 30회 한도)
+  RS->>DB: B→A LIKE(철회 안 됨) 존재? (같은 트랜잭션, 행 잠금)
+  alt 상호 관심
+    RS->>DB: match_pair (user_a < user_b, UNIQUE) — 동시 요청이면 한쪽은 unique_violation → 기존 매칭 반환
+    RS->>N: 두 사람에게 "새 인연이 연결됐어요"
+    RS-->>A: 200 {matched: true}
+  else 일방
+    RS-->>A: 200 {matched: false}  (B에게는 알리지 않음)
+  end
+  A->>API: DELETE /api/v1/reactions/B (관심 철회)
+  RS->>DB: withdrawn_at = now (매칭 후면 409 ALREADY_MATCHED)
+  B->>API: POST /api/v1/matches/{id}/contact {contact_note} (동의)
+  A->>API: GET /api/v1/matches/{id} → 상대가 동의한 연락 수단만
+  A->>API: POST /api/v1/matches/{id}/end (연결 해제)
+  RS->>DB: dating_purge_pair(A, B, UNMATCH) — ENDED, 연락 수단 삭제

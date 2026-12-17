@@ -1,0 +1,24 @@
+sequenceDiagram
+  autonumber
+  actor U as 사연 작성자
+  participant API as case_votes.api
+  participant VS as CaseVoteService
+  participant L as LLMGateway
+  participant MOD as ModerationService
+  actor M as 운영자
+  actor V as 교육생 투표자
+  participant DB as PostgreSQL
+  U->>API: POST /cases/{id}/publish {consent: true}
+  VS->>DB: 상태 COMPLETED·DEFERRED, 안전 플래그 없음 (트리거)
+  VS->>L: DEIDENTIFY → 공개용 요약 초안 (A/B, 캠퍼스·반·날짜·장소·연락처·SNS 제거)
+  U->>API: 요약 확인·수정
+  VS->>MOD: check(PUBLIC_CASE) → ALLOW만 진행
+  VS->>DB: public_case(PENDING_REVIEW)
+  M->>VS: 비식별 검수 → 승인 (reviewed_by 필수, audit_log)
+  VS->>DB: PUBLISHED, vote_closes_at
+  V->>API: GET /public-cases/{id} — 요약만, AI 결과는 투표 후
+  V->>API: POST /public-cases/{id}/votes {A_MORE|B_MORE|BOTH|UNSURE}
+  VS->>DB: case_vote (PK 1인 1회, 작성자·당사자 불가)
+  API-->>V: 비율 (n ≥ 20일 때만) + AI 책임 비율은 '다른 지표'로 분리 표시
+  Note over V,DB: 댓글·대댓글 없음. 투표자·작성자 신원 비공개
+  U->>API: POST /public-cases/{id}/withdraw → 즉시 비공개 (언제든)

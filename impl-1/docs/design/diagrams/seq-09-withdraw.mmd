@@ -1,0 +1,20 @@
+sequenceDiagram
+  autonumber
+  actor U as 교육생 (앱 또는 웹)
+  participant API as accounts.api
+  participant Auth as AuthService
+  participant CS as CrushService
+  participant DB as PostgreSQL
+  participant N as NotificationService
+  U->>API: DELETE /api/v1/me (D-7 잠금 중에도 허용)
+  API->>Auth: withdraw(user)
+  Note over Auth,DB: 아래 3~7은 하나의 트랜잭션
+  Auth->>CS: purge_targeting(user)
+  CS->>CS: 모든 사용자 u에 대해 HMAC(key, u:user) 계산
+  CS->>DB: crush_selection에서 해당 pair_hmac 삭제 (지정한 사람에게 알림 없음, 쿨다운 없이 자리 반환)
+  Auth->>DB: withdrawn_email(email_digest, sanctioned) 기록
+  Auth->>DB: DELETE app_user
+  Note over DB: CASCADE: 프로필·답변·이상형·반응·match_pair·궁합 리포트·내 짝사랑·토큰·알림<br/>트리거: otp_code(email_hash) 삭제<br/>SET NULL + 트리거: report.detail 비움, 미처리 신고는 DISMISSED
+  Auth->>N: FCM 토큰 해제 요청 (커밋 후)
+  API-->>U: 204
+  Note over DB: 백업에는 최대 7일 남고 만료 후 사라짐 (ADR-010)

@@ -1,0 +1,23 @@
+sequenceDiagram
+  autonumber
+  actor R as 신고자
+  participant SS as SafetyService
+  participant DB as PostgreSQL
+  actor M as 운영자
+  actor W as 작성자
+  R->>SS: POST /reports {target_type: POST, target_id, reason: TARGETING_PRIVACY}
+  SS->>DB: report(evidence=신고 시점 본문 사본, target_user_id=내부 작성자)
+  alt CRITICAL (실명·연락처 노출, 위협)
+    SS->>DB: post.status = HIDDEN (임시 숨김), 인기글에서 제외
+  end
+  M->>DB: 검토 — 신원 확인이 필요하면 audit_log(VIEW_IDENTITY, purpose) 남기고 제한 열람
+  alt 문제없음
+    M->>DB: RESTORE → PUBLISHED
+  else 수정 요청
+    M->>W: EDIT_REQUEST 통지
+  else 삭제·제재
+    M->>DB: DELETED (본문 제거) + sanction(BOARD, RESTRICT 7일 등)
+    M->>W: 사유 코드 통지 + 이의 제기 안내
+    W->>SS: POST /appeals {subject: SANCTION}
+    M->>DB: UPHELD → revoked_at / REJECTED
+  end

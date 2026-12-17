@@ -1,0 +1,16 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">홈</a> &rsaquo;
+  <a href="{% url 'admin:ai_content_contentbatch_changelist' %}">AI 생성 배치</a> &rsaquo; 업로드
+</div>
+{% endblock %}
+{% block content %}
+<p>ml/notebooks/manual_generation.ipynb 가 만든 JSON을 올립니다. 비상업(NC) 라이선스 모델의 결과는 거부되고,
+올린 문단은 모두 검수 대기(PENDING)로 들어갑니다. 승인한 문단만 사용자에게 보입니다.</p>
+<form method="post" enctype="multipart/form-data">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <input type="submit" value="업로드">
+</form>
+{% endblock %}

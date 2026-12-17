@@ -1,0 +1,15 @@
+sequenceDiagram
+  autonumber
+  actor A as 교육생 A
+  participant SS as SafetyService
+  participant H as core.hooks
+  participant F as friends.handlers
+  participant DB as PostgreSQL
+  A->>SS: block(A, B)
+  SS->>DB: block 저장
+  SS->>H: USER_BLOCKED(A, B)
+  H->>F: on_user_blocked
+  F->>DB: friends_purge_pair(A, B) — 친구 관계·대기 신청·서로 쓴 소개글·연결 요청·서로의 모집 신청 정리
+  Note over DB: 이후 friend_listable / friend_can_see / gathering_can_see 모두 false (양방향, 즉시)
+  A->>SS: 탈퇴 (seq-09)
+  SS->>DB: CASCADE로 친구 프로필·신청·관계·소개글·모집·신청 삭제 (모집 확정 인원 트리거가 반환)

@@ -1,0 +1,15 @@
+sequenceDiagram
+  autonumber
+  actor U as 사연 작성자
+  participant SG as SafetyGate
+  participant DB as PostgreSQL
+  participant M as 운영자 알림
+  Note over U,SG: 사연 접수·답변·분석 어느 단계든
+  SG->>SG: 규칙(협박·폭력·스토킹·강압·자해 표현) + 분류 모델 + LLM SAFETY 판정
+  SG->>DB: INSERT case_safety_flag(kind, detected_by)
+  DB->>DB: 트리거: relation_case → SAFETY_REDIRECT, case_verdict·coaching_plan 삭제, public_case → WITHDRAWN
+  DB-->>U: 안전 확보·지원 기관 안내 화면 (오락적 점수·캐릭터 분석·투표·코칭 없음)
+  opt 자해 위험
+    SG->>M: 즉시 운영자 확인 요청 (사연 원문 열람은 목적 기록 후)
+  end
+  Note over DB: 이후 case_verdict·coaching_plan·public_case 생성은 트리거가 막는다

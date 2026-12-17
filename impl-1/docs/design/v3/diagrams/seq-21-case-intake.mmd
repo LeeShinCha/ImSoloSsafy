@@ -1,0 +1,35 @@
+sequenceDiagram
+  autonumber
+  actor U as 사연 작성자
+  participant API as cases.api
+  participant CS as CaseService
+  participant SG as SafetyGate (규칙+분류)
+  participant Q as job 큐
+  participant P as CasePipeline (워커)
+  participant L as LLMGateway (공개 가중치 LLM)
+  participant DB as PostgreSQL
+  U->>API: POST /api/v1/cases {title, event, own_view, partner_view, background, question}
+  CS->>DB: CASE_AI_PROCESSING 동의? 하루 사연 한도
+  CS->>SG: 개인정보 패턴(전화·이메일·실명 의심)·위험 키워드
+  alt 위험 감지
+    SG->>DB: case_safety_flag → SAFETY_REDIRECT (트리거)
+    API-->>U: 안전 지원 안내 화면 (점수·투표 없음)
+  else 통과
+    CS->>DB: relation_case(RECEIVED), case_statement(A)
+    CS->>Q: CASE_EXTRACT
+    API-->>U: 202
+  end
+  P->>L: EXTRACT (사연은 '신뢰할 수 없는 입력' 블록, 지시 무시) → JSON 스키마 검증, 실패 시 2회 재시도
+  P->>DB: case_extraction v1, 상태 QUESTIONING
+  loop 정보가 부족하고 질문 < 7
+    P->>L: QUESTION (이미 물은 주제 제외, 한 번에 하나)
+    P->>DB: case_turn(seq, topic, question) — 같은 주제 재질문은 UNIQUE로 차단
+    P-->>U: 푸시 "질문이 도착했어요"
+    U->>API: POST /cases/{id}/turns/{seq} {answer | unknown}
+    API->>SG: 답변 위험 검사
+  end
+  alt 충분
+    P->>DB: READY
+  else 7개를 다 물어도 부족
+    P->>DB: DEFERRED (판단 보류 + 부족한 정보 안내)
+  end

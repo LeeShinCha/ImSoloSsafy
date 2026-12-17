@@ -1,0 +1,97 @@
+classDiagram
+  direction TB
+  class AuthService {
+    +request_otp(email)
+    +verify_otp(email, code) TokenPair
+    +refresh(token) TokenPair
+    +withdraw(user)
+    +purge_otp_hourly()
+  }
+  class RosterService {
+    +import_csv(file) ImportResult
+  }
+  class AssessmentService {
+    +submit_love_language(user, answers) LoveLanguageResult
+    +submit_values(user, answers)
+    +answer_daily(user, question, choice)
+  }
+  class PreferenceService {
+    +set_conditions(user, conditions)
+    +set_priorities(user, top5)
+  }
+  class MatchingEngine {
+    <<pure>>
+    +hamming(a, b) float
+    +weighted_similarity(a, b, w) float
+    +jaccard(a, b) float
+    +directed_score(a, b, weights) float
+    +reciprocal(s_ab, s_ba) float
+    +rank_candidates(user_vec, pool) list
+  }
+  class MatchingService {
+    +request_recompute(user)
+    +recompute_batch(user_ids)
+    +recompute_all()
+  }
+  class RecommendationSelector {
+    +feed(viewer, cursor) Page
+  }
+  class ReactionService {
+    +react(user, target, kind) MatchPair?
+  }
+  class CrushService {
+    +select(user, target) CrushResult
+    +cancel(user, selection)
+    +purge_targeting(withdrawn_user)
+  }
+  class SafetySelector {
+    +visible_to(viewer) QuerySet
+  }
+  class SafetyService {
+    +block(user, target)
+    +report(user, target, reason, detail)
+    +check_text(text) FilterResult
+    +sanction(report, action)
+  }
+  class StatsService {
+    +increment_participation(kind)
+    +aggregate_values()
+    +value_stats(question, segment) Stat?
+  }
+  class AIContentService {
+    +export_inputs(kind) File
+    +import_batch(file, meta) ContentBatch
+    +review(item, approve)
+    +manual_for(user) Manual
+  }
+  class NotificationService {
+    +push(user, kind, ref)
+    +email(to, template, ctx)
+  }
+  class JobQueue {
+    +enqueue(kind, payload, run_after)
+    +run_worker()
+  }
+  class LifecycleService {
+    +phase(now) Phase
+    +run_daily()
+    +purge()
+    +housekeeping_nightly()
+  }
+
+  MatchingService ..> MatchingEngine
+  MatchingService ..> SafetySelector
+  RecommendationSelector ..> SafetySelector
+  ReactionService ..> NotificationService
+  ReactionService ..> JobQueue
+  CrushService ..> SafetySelector
+  CrushService ..> NotificationService
+  AssessmentService ..> MatchingService
+  AssessmentService ..> StatsService
+  PreferenceService ..> MatchingService
+  AuthService ..> RosterService
+  AuthService ..> NotificationService
+  AuthService ..> CrushService
+  AIContentService ..> MatchingService
+  LifecycleService ..> NotificationService
+  LifecycleService ..> JobQueue

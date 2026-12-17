@@ -1,0 +1,24 @@
+sequenceDiagram
+  autonumber
+  actor U as 교육생 (테스트만 해도 됨)
+  participant API as assessments.api
+  participant AS as AssessmentService
+  participant ST as StatsService
+  participant MS as MatchingService
+  participant W as worker (job 큐)
+  participant E as MatchingEngine (순수 함수)
+  U->>API: POST /api/v1/assessments/values {answers[{question_id, is_ok}]}
+  API->>AS: submit_values(user, answers)
+  AS->>AS: 활성 문항 버전인지 확인, value_answer upsert
+  AS->>ST: 오늘 참여 +1, heartbeat 세션 갱신
+  alt match_settings.mode = MATCHING
+    AS->>MS: request_recompute(user)
+  end
+  API-->>U: 200 {결과, 같은 응답 비율(표본 충분 시)}
+  Note over W: 5분마다 RECOMPUTE 작업, 매일 04:00 전체 재계산
+  W->>MS: recompute_batch(user_ids)
+  MS->>MS: 후보 풀 = dating_pair_allowed (참여·성인·차단·같은 반·성별·나이·캠퍼스·이상형 EXCLUDE·절대 조건)
+  MS->>E: directed(a→b), directed(b→a)
+  Note right of E: 가치관 40 · 이상형 25 · 사랑의 언어 20 · 생활 방식 10 · 취미 5<br/>(TOP5가 있으면 개인 가중치, 결측 항목은 빼고 재정규화)
+  E-->>MS: H = 2ab/(a+b)
+  MS->>MS: match_candidate 상위 100 교체 (score_ab·score_ba 저장, 사유는 공개 가능분만)

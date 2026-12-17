@@ -1,0 +1,21 @@
+sequenceDiagram
+  autonumber
+  actor M as 관리자
+  participant ADM as Django Admin
+  participant AI as AIContentService
+  participant C as Google Colab Pro+
+  participant DB as PostgreSQL
+  actor U as 교육생
+  M->>ADM: 생성 입력 내보내기 (유형 조합 / 매칭 성사 쌍)
+  ADM->>AI: export_inputs(kind)
+  AI-->>M: 가명 입력 파일 (점수·유형만, 실명·이메일 없음)
+  M->>C: 노트북 실행 (공개 가중치 LLM, 4비트)
+  C-->>M: 결과 JSON (model_name, license, prompt_version 포함)
+  M->>ADM: 결과 업로드
+  ADM->>AI: import_batch(file, meta)
+  AI->>DB: content_batch + manual_fragment(PENDING)
+  M->>ADM: 문단별 검수 (승인/반려)
+  ADM->>AI: review(item, approve)
+  U->>AI: GET /api/v1/me/manual
+  AI->>DB: 내 유형 키의 APPROVED 문단 조합
+  AI-->>U: AI 연애 사용설명서

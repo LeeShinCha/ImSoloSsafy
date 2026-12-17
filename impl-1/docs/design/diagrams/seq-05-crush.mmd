@@ -1,0 +1,29 @@
+sequenceDiagram
+  autonumber
+  actor B as 교육생 B
+  participant API as crush.api
+  participant CS as CrushService
+  participant S as SafetySelector
+  participant DB as PostgreSQL
+  participant N as NotificationService
+  actor A as 교육생 A (이미 B를 지정)
+  B->>API: POST /api/v1/crushes {target: A}
+  API->>CS: select(B, A)
+  CS->>S: 서로 보이는 사이인가? (차단·탈퇴 제외)
+  CS->>DB: 활성 지정 + 남은 쿨다운 < 3? (DB 트리거 crush_slot_limit도 강제)
+  alt 한도 초과
+    CS-->>B: 409 CRUSH_LIMIT
+  else 가능
+    CS->>CS: h_BA = HMAC(key, B:A), enc = Encrypt(key2, A)
+    CS->>DB: crush_selection 저장 (pair_hmac = h_BA)
+    CS->>DB: h_AB = HMAC(key, A:B) 존재?
+    alt 존재 (상호 짝사랑)
+      CS->>DB: match_pair(source=CRUSH) 생성, 두 지정 삭제
+      CS->>N: push(CRUSH_MATCHED) A, B 동시
+      CS-->>B: 200 {matched: true}
+    else 없음
+      CS-->>B: 200 {matched: false}
+      Note over CS,A: A에게는 아무 알림도 보내지 않음
+    end
+  end
+  Note over B,DB: 목록 조회 시 target_enc 복호화 결과가 없는 사용자면 그 행 삭제 (탈퇴 정리 안전망, 쿨다운 없이 자리 반환)

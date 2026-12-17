@@ -1,0 +1,25 @@
+sequenceDiagram
+  autonumber
+  actor A as 교육생 A
+  participant API as friends.api
+  participant RS as FriendRequestService
+  participant DB as PostgreSQL
+  participant N as NotificationService
+  actor B as 교육생 B
+  A->>API: POST /api/v1/friends/requests {to: B, activity, message}
+  RS->>RS: 메시지 콘텐츠 검증, 하루 20건
+  RS->>DB: INSERT friend_request (트리거)
+  alt 안 보임 (숨김·차단·참여 끔·제재)
+    DB-->>A: 404 USER_NOT_FOUND
+  else 이미 친구 / 대기 중 / 거절 후 14일
+    DB-->>A: 409 ALREADY_FRIENDS / 409 REQUEST_PENDING / 429 FRIEND_REQUEST_COOLDOWN
+  else 통과
+    RS->>N: B에게 "새 친구 신청" (이름·메시지 없이)
+  end
+  B->>API: POST /api/v1/friends/requests/{id}/accept
+  API->>DB: 트리거: PENDING만 전이, friend_pair 생성
+  RS->>N: A에게 "친구 신청이 수락됐어요"
+  A->>API: GET /api/v1/friends/{B}/contact
+  DB-->>A: B가 동의한 연락 메모 (실명은 채팅 후 둘 다 동의해야, seq-16)
+  A->>API: DELETE /api/v1/friends/{B} (친구 해제, 차단 없이)
+  API->>DB: friends_unfriend(A, B)

@@ -1,0 +1,9 @@
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+watchPatterns = ["/backend/**"]
+
+[deploy]
+startCommand = "python manage.py enqueue_cron LIFECYCLE_DAILY"
+cronSchedule = "5 15 * * *"
+restartPolicyType = "NEVER"

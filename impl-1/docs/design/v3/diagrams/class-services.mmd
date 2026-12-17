@@ -1,0 +1,64 @@
+classDiagram
+  direction LR
+  namespace 공통 {
+    class AuthService { +request_otp(email); +verify_otp(email, code); +refresh(token); +withdraw(user) }
+    class ConsentService { +agree(user, kind, version); +withdraw(user, kind) }
+    class SafetyService { +block(user, target); +report(user, target_type, target_id, reason, detail); +sanction(report, scope, kind, until); +appeal(user, subject) }
+    class ModerationService { +check(content_type, id, version, text) Decision; +review(result, final); +normalize(text) }
+    class ToxicityClassifier { <<ONNX INT8>> +predict(text) labels }
+    class JobQueue { +enqueue(kind, payload, run_after); +run_worker() }
+    class LifecycleService { +phase(now); +run_daily(); +purge() }
+    class NotificationService { +push(user, kind, ref); +email(to, template) }
+  }
+  namespace 구현점1 {
+    class ProfileService { +save(user, data); +upload_photo(user, file) strips EXIF; +set_traits(user, traits) }
+    class AssessmentService { +submit_love_language(user, perspective, answers); +submit_values(user, answers); +answer_choice(user, q, choice) }
+    class PreferenceService { +set_settings(user, settings); +set_preferences(user, prefs); +set_dealbreakers(user, ids) }
+    class MatchingEngine { <<pure>> +value_similarity(a, b, w, min); +preference_fit(a, b); +love_language_fit(a, b); +lifestyle_fit(a, b); +jaccard(a, b); +directed(a, b, weights); +harmonic(ab, ba) }
+    class MatchingService { +request_recompute(user); +recompute_batch(ids); +recompute_all() }
+    class RecommendationSelector { +feed(viewer, cursor) applies dampening }
+    class ReactionService { +like(a, b); +withdraw(a, b); +unmatch(a, match) }
+    class CrushService { +select(a, b); +cancel(a, sel); +purge_targeting(user) }
+  }
+  namespace 구현점2 {
+    class FriendProfileService { +save(user, data); +set_visibility(user, change) }
+    class FriendEngine { <<pure>> +score(a, b) 40/25/15/10/10 }
+    class FriendSearchSelector { +search(viewer, filters, cursor) }
+    class FriendRequestService { +send(a, b, activity, msg); +accept(req); +decline(req); +cancel(req); +unfriend(a, b) }
+    class FriendChatService { +send(a, b, body); +history(a, b, cursor); +reveal_status(a, b); +agree_reveal(me, other) }
+    class IntroService { +write(author, subject, fields); +revise(intro, fields); +approve(rev); +request_changes(rev, note); +reject(rev); +hide(intro); +connect(requester, intro); +respond(conn, accept) }
+    class GatheringService { +create(host, data); +apply(user, g); +confirm(g, user); +cancel(g) }
+  }
+  namespace 구현점3 {
+    class CaseService { +submit(author, statement); +answer(case, seq, answer); +request_publish(case, consent); +withdraw_publish(case) }
+    class CaseStateMachine { +transition(case, to) }
+    class SafetyGate { +screen(text) flags }
+    class LLMGateway { +call(purpose, persona, input, schema) validated JSON; +budget_ok(case) }
+    class CasePipeline { +next_question(case); +analyze(case); +verdict(case); +coach(case) }
+    class CaseVoteService { +review(public_case, reviewer, approve); +vote(user, pc, choice); +result(pc) }
+  }
+  namespace 구현점4 {
+    class BoardService { +write_post(user, board, title, body, poll?); +edit(post, body); +delete(post); +comment(user, post, parent, body) }
+    class AliasService { +alias_of(post, user) }
+    class BoardSelector { +list(viewer, board, sort, cursor); +hot(viewer) }
+    class BoardInteractionService { +like(user, target); +bookmark(user, post); +vote(user, poll, idx); +mute(user, post_or_comment) }
+  }
+  ModerationService ..> ToxicityClassifier
+  MatchingService ..> MatchingEngine
+  AssessmentService ..> MatchingService
+  PreferenceService ..> MatchingService
+  ReactionService ..> NotificationService
+  SafetyService ..> ReactionService : USER_BLOCKED hook
+  SafetyService ..> FriendRequestService : USER_BLOCKED hook
+  AuthService ..> CrushService
+  FriendSearchSelector ..> FriendEngine
+  IntroService ..> ModerationService
+  GatheringService ..> ModerationService
+  CaseService ..> CaseStateMachine
+  CaseService ..> JobQueue
+  CasePipeline ..> SafetyGate
+  CasePipeline ..> LLMGateway
+  CaseVoteService ..> ModerationService
+  BoardService ..> ModerationService
+  BoardService ..> AliasService
+  LifecycleService ..> JobQueue

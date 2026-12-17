@@ -1,0 +1,129 @@
+---
+title: 구현점 1 · 내 성향 및 이상형 찾기 — 핵심 테이블 (choice_answer, recompute_request, recommendation_exposure, active_session, assessment_stat, user_manual 생략)
+---
+erDiagram
+  app_user ||--o| profile : has
+  app_user ||--o{ profile_photo : "대표 1 + 추가 5"
+  app_user ||--o{ profile_interest : picks
+  interest ||--o{ profile_interest : ""
+  trait_factor ||--o{ self_trait : ""
+  trait_factor ||--o{ ideal_preference : ""
+  app_user ||--o{ self_trait : "내 특성"
+  app_user ||--o{ ideal_preference : "원하는 특성 (비공개)"
+  app_user ||--o| match_settings : "참여 방식·희망 조건"
+  app_user ||--o{ love_language_result : "RECEIVE / GIVE"
+  app_user ||--o{ value_answer : answers
+  question ||--o{ value_answer : "문항 버전별"
+  app_user ||--o{ value_dealbreaker : "최대 5"
+  question ||--o{ value_dealbreaker : ""
+  app_user ||--o{ ideal_priority : "TOP5"
+  app_user ||--o{ match_candidate : "상위 K"
+  app_user ||--o{ reaction : "관심 표현"
+  app_user ||--o{ match_pair : "user_a / user_b"
+  match_pair ||--o{ match_contact : "동의한 연락 수단"
+  match_pair ||--o| compat_report : has
+  app_user ||--o{ crush_selection : "최대 3"
+  content_batch ||--o{ manual_fragment : contains
+  content_batch |o--o{ question : "생성 출처"
+
+  profile {
+    uuid user_id PK,FK
+    varchar bio "300자"
+    boolean hide_campus
+    char mbti
+    varchar religion "동의 필요"
+    smallint height_cm
+    varchar sns_handle
+    varchar sns_visibility
+    varchar_arr date_styles
+    varchar_arr hashtags "<=5"
+  }
+  profile_photo {
+    bigint id PK
+    uuid user_id FK
+    varchar storage_key "비공개 버킷"
+    boolean is_primary "1장"
+    boolean exif_stripped "TRUE만"
+    varchar review_status
+  }
+  trait_factor {
+    varchar code PK "SMOKING, TATTOO, CLUB..."
+    varchar group_code
+    jsonb options
+    boolean is_public
+    boolean is_required
+    boolean is_lifestyle
+  }
+  self_trait {
+    uuid user_id PK,FK
+    varchar factor PK,FK
+    varchar value_code
+  }
+  ideal_preference {
+    uuid user_id PK,FK
+    varchar factor PK,FK
+    varchar value_code PK
+    varchar level "PREFER|OK|NEUTRAL|DISLIKE|EXCLUDE"
+  }
+  match_settings {
+    uuid user_id PK,FK
+    varchar mode "TEST_ONLY|MATCHING"
+    boolean paused
+    varchar_arr want_genders
+    smallint age_min
+    smallint age_max
+    varchar_arr match_campuses
+    boolean exclude_same_class "상호 적용"
+  }
+  question {
+    int id PK
+    varchar kind "LOVE_LANGUAGE|VALUE|DAILY|BALANCE"
+    varchar code "V01.."
+    smallint version
+    varchar category "8개"
+    numeric weight "w_i"
+  }
+  love_language_result {
+    uuid user_id PK,FK
+    varchar perspective PK
+    smallint words
+    smallint quality_time
+    smallint gifts
+    smallint service
+    smallint touch
+    varchar_arr primary_types "동률 2개"
+  }
+  value_answer {
+    uuid user_id PK,FK
+    int question_id PK,FK
+    boolean is_ok
+  }
+  match_candidate {
+    uuid user_id PK,FK
+    uuid candidate_id PK,FK
+    numeric score "조화평균"
+    numeric score_ab
+    numeric score_ba "응답 금지"
+    numeric value_match_rate
+    jsonb reasons "공개 가능분만"
+  }
+  reaction {
+    uuid from_user PK,FK
+    uuid to_user PK,FK
+    varchar kind
+    timestamptz withdrawn_at "매칭 전만"
+  }
+  match_pair {
+    bigint id PK
+    uuid user_a FK "a<b, UNIQUE"
+    uuid user_b FK
+    varchar source "LIKE|CRUSH"
+    varchar status "ACTIVE|ENDED"
+    varchar ended_reason
+  }
+  crush_selection {
+    bigint id PK
+    uuid from_user FK
+    char pair_hmac UK "대상 원문 없음"
+    bytea target_enc
+  }

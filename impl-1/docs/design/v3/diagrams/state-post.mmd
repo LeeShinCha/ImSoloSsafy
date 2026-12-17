@@ -1,0 +1,15 @@
+stateDiagram-v2
+  [*] --> PENDING : 작성 (version 1)
+  PENDING --> PUBLISHED : 검증 ALLOW
+  PENDING --> REVIEW : 검증 불확실
+  PENDING --> BLOCKED : 등록 제한
+  REVIEW --> PUBLISHED : 운영자 허용
+  REVIEW --> BLOCKED : 운영자 제한
+  BLOCKED --> PUBLISHED : 이의 제기 인용
+  PUBLISHED --> PENDING : 수정 (version+1, 재검증)
+  PUBLISHED --> HIDDEN : 신고 임시 숨김
+  HIDDEN --> PUBLISHED : 복구
+  PUBLISHED --> DELETED : 본인·운영자 삭제 (본문 제거)
+  HIDDEN --> DELETED
+  BLOCKED --> DELETED : 14일 후 정리
+  DELETED --> [*]

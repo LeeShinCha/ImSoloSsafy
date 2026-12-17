@@ -1,0 +1,21 @@
+sequenceDiagram
+  autonumber
+  actor U as 교육생
+  participant API as safety.api
+  participant SS as SafetyService
+  participant DB as PostgreSQL
+  actor M as 관리자 (Django Admin)
+  U->>API: POST /api/v1/blocks {target}
+  API->>SS: block(U, target)
+  SS->>DB: block 저장
+  SS->>DB: 두 사람 사이 reaction·match_candidate·crush_selection 삭제, match_pair ENDED
+  API-->>U: 204
+  U->>API: POST /api/v1/reports {target, reason, detail}
+  API->>SS: report(U, target, reason, detail)
+  SS->>DB: report(OPEN) 저장 + 자동 차단
+  API-->>U: 201
+  M->>DB: 신고 큐 조회 (OPEN 우선)
+  Note over M,DB: 열람 시 audit_log(VIEW_REPORT) 기록
+  M->>SS: sanction(report, WARN/SUSPEND/BAN)
+  SS->>DB: report ACTIONED, app_user.status 변경
+  Note over SS,DB: detail(원문)은 처리 완료 30일 후 밤 정리 작업이 NULL로 비움.<br/>신고자·대상자 중 한 명이 탈퇴하면 트리거가 즉시 비우고 사유 코드·조치만 남김

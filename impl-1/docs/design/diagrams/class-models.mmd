@@ -1,0 +1,111 @@
+classDiagram
+  direction LR
+  class RosterEntry {
+    +email
+    +real_name
+    +campus
+    +class_group
+    +generation
+  }
+  class AppUser {
+    +id: UUID
+    +email
+    +gender
+    +birth_year
+    +status
+    +is_staff
+  }
+  class Profile {
+    +nickname
+    +intro
+    +hide_campus
+    +match_campuses[]
+  }
+  class LoveLanguageResult {
+    +words
+    +quality_time
+    +gifts
+    +service
+    +touch
+    +primary_type
+    +vector()
+  }
+  class ValueAnswer {
+    +question
+    +is_ok
+  }
+  class IdealCondition {
+    +factor
+    +target
+    +is_dealbreaker
+  }
+  class IdealPriority {
+    +rank
+    +factor
+  }
+  class MatchCandidate {
+    +candidate
+    +score
+    +value_match_rate
+  }
+  class Reaction {
+    +to_user
+    +kind
+  }
+  class MatchPair {
+    +user_a
+    +user_b
+    +source
+    +status
+  }
+  class CrushSelection {
+    +pair_hmac
+    +target_enc
+  }
+  class Block {
+    +blocker
+    +blocked
+  }
+  class Report {
+    +reason
+    +detail
+    +status
+    +action
+  }
+  class ContentBatch {
+    +kind
+    +model_name
+    +model_license
+    +prompt_version
+  }
+  class ManualFragment {
+    +type_key
+    +section
+    +body
+    +review_status
+  }
+  class CompatReport {
+    +body
+    +review_status
+  }
+  class Job {
+    +kind
+    +payload
+    +run_after
+    +status
+  }
+
+  RosterEntry "1" -- "0..1" AppUser
+  AppUser "1" -- "1" Profile
+  AppUser "1" -- "0..1" LoveLanguageResult
+  AppUser "1" -- "*" ValueAnswer
+  AppUser "1" -- "*" IdealCondition
+  AppUser "1" -- "0..5" IdealPriority
+  AppUser "1" -- "0..100" MatchCandidate
+  AppUser "1" -- "*" Reaction
+  AppUser "2" -- "*" MatchPair
+  AppUser "1" -- "0..3" CrushSelection
+  AppUser "1" -- "*" Block
+  AppUser "1" -- "*" Report
+  ContentBatch "1" -- "*" ManualFragment
+  MatchPair "1" -- "0..1" CompatReport

@@ -1,0 +1,15 @@
+sequenceDiagram
+  autonumber
+  actor U as 교육생 (매칭 참여)
+  participant API as matching.api
+  participant R as RecommendationSelector
+  participant DB as PostgreSQL
+  participant ST as Storage (비공개 버킷)
+  U->>API: GET /api/v1/recommendations?cursor=
+  API->>R: feed(viewer, cursor)
+  R->>DB: dating_eligible(viewer)? 아니면 409 MATCHING_NOT_READY (빠진 항목 안내)
+  R->>DB: match_candidate JOIN 지금도 dating_pair_allowed, 반응한 사람 제외
+  R->>DB: recommendation_exposure로 많이 본 후보 순위 완화, 노출 기록
+  R->>ST: 대표 사진 서명 URL (5분 만료)
+  R-->>U: 카드 {실명, 나이, 캠퍼스(숨김 아니면), 흡연·음주, 취미, 사진, 가치관 일치율(공통 응답 충분 시), 공통점}
+  Note right of R: 응답 금지: 반, 이메일, 상대의 비공개 응답·이상형·제외 조건, score_ba, 일방 관심 여부

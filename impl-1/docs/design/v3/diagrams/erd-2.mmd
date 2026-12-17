@@ -1,0 +1,118 @@
+---
+title: 구현점 2 · 친구 찾기 및 친구 소개 — 13개 테이블 (구현점 1 테이블과 연결 없음)
+---
+erDiagram
+  app_user ||--o| friend_profile : has
+  friend_profile ||--o{ friend_profile_activity : "관심 카테고리"
+  activity ||--o{ friend_profile_activity : ""
+  activity ||--o{ activity_tag : "세부 관심사"
+  friend_profile ||--o{ friend_profile_tag : ""
+  activity_tag ||--o{ friend_profile_tag : "APPROVED만"
+  app_user ||--o{ friend_request : "from / to"
+  activity ||--o{ friend_request : ""
+  app_user ||--o{ friend_pair : "user_a / user_b"
+  friend_request |o--o| friend_pair : "수락"
+  friend_pair ||--o{ friend_chat_message : "채팅 (해제 시 삭제)"
+  app_user ||--o{ friend_intro : "author / subject"
+  friend_intro ||--|{ friend_intro_revision : "버전"
+  friend_intro ||--o{ intro_connection : "연결 요청"
+  app_user ||--o{ intro_connection : requester
+  app_user ||--o{ gathering : hosts
+  activity ||--o{ gathering : ""
+  gathering ||--o{ gathering_application : ""
+  app_user ||--o{ gathering_application : applies
+
+  activity {
+    varchar code PK "12개, ALL/NONE 금지"
+    varchar label
+    varchar first_message
+  }
+  activity_tag {
+    int id PK
+    varchar activity_code FK
+    varchar name
+    varchar status "APPROVED|PENDING|REJECTED"
+  }
+  friend_profile {
+    uuid user_id PK,FK
+    varchar display_name UK "자동 생성 익명"
+    varchar bio "200자"
+    varchar_arr want_activities "빈 배열 = 모두"
+    varchar_arr time_slots
+    varchar area "GPS 없음"
+    varchar meet_mode
+    varchar group_size
+    varchar life_pattern
+    boolean is_open
+    boolean hide_from_class "상호 적용"
+    boolean hide_campus
+    varchar contact_note "친구에게만"
+  }
+  friend_request {
+    bigint id PK
+    uuid from_user FK
+    uuid to_user FK
+    varchar activity_code FK
+    varchar status
+    timestamptz responded_at
+  }
+  friend_pair {
+    uuid user_a PK,FK
+    uuid user_b PK,FK
+    varchar source "REQUEST|INTRO"
+    timestamptz a_reveal_at "실명 공개 동의"
+    timestamptz b_reveal_at "둘 다 있어야 공개"
+  }
+  friend_chat_message {
+    bigint id PK
+    uuid user_a FK
+    uuid user_b FK
+    uuid sender_id FK
+    varchar body "500자"
+    timestamptz read_at
+  }
+  friend_intro {
+    bigint id PK
+    uuid author_id FK
+    uuid subject_id FK
+    varchar purpose "FRIEND|HOBBY|DATING"
+    varchar relationship
+    varchar status
+    int published_revision
+  }
+  friend_intro_revision {
+    bigint intro_id PK,FK
+    int rev_no PK
+    varchar personality
+    varchar hobbies
+    varchar reason
+    varchar good_match
+    varchar_arr hashtags
+    varchar state "PENDING|APPROVED|CHANGES_REQUESTED|REJECTED|SUPERSEDED"
+    varchar change_note
+  }
+  intro_connection {
+    bigint id PK
+    bigint intro_id FK
+    uuid requester_id FK
+    varchar status
+  }
+  gathering {
+    bigint id PK
+    uuid host_id FK
+    varchar activity_code FK
+    varchar campus
+    varchar meet_mode
+    varchar area
+    varchar conditions
+    varchar meet_detail "확정자만"
+    timestamptz start_at "7일 이내"
+    smallint capacity "작성자 포함 2~10"
+    smallint confirmed_count
+    varchar status
+  }
+  gathering_application {
+    bigint gathering_id PK,FK
+    uuid user_id PK,FK
+    varchar status "PENDING|CONFIRMED|..."
+  }

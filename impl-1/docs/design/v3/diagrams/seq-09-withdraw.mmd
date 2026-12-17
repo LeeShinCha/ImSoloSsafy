@@ -1,0 +1,17 @@
+sequenceDiagram
+  autonumber
+  actor U as 교육생
+  participant API as accounts.api
+  participant Auth as AuthService
+  participant CS as CrushService
+  participant DB as PostgreSQL
+  participant ST as 사진 저장소
+  U->>API: DELETE /api/v1/me (종료 잠금 중에도 허용)
+  Note over Auth,DB: 3~6은 하나의 트랜잭션
+  Auth->>CS: purge_targeting(user) — 모든 u에 대해 HMAC(u:user) 계산, 짝사랑 자리 반환
+  Auth->>DB: withdrawn_email(email_digest, sanctioned)
+  Auth->>DB: 사진 storage_key 목록 수집
+  Auth->>DB: DELETE app_user
+  Note over DB: CASCADE: 프로필·사진 행·특성·이상형·응답·매칭·친구·소개글·모집·사연·투표·커플·글·댓글·공감·스크랩·동의·토큰·알림<br/>트리거: OTP 삭제 / 신고 원문·사본 비움, 미처리 신고 DISMISSED<br/>상대 쪽: 매칭·친구 관계 사라짐, 공개 사연 내려감, 게시글 본문 삭제
+  Auth->>ST: 사진 객체 삭제 (커밋 후 job, 실패 시 재시도)
+  API-->>U: 204

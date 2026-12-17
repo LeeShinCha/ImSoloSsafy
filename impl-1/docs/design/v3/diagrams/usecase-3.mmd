@@ -1,0 +1,46 @@
+flowchart TB
+  author(["사연 작성자"])
+  partner(["상대 연인 (P1)"])
+  voter(["인증된 교육생"])
+  admin(["운영자"])
+  worker(["LLM 워커"])
+  subgraph S["구현점 3 · 연인 관계 분석 및 개선"]
+    UC1(("사연 접수<br/>비공개 기본·A/B 표기"))
+    UC2(("AI 추가 질문에 답하기<br/>최대 7개·모름 허용"))
+    UC3(("캐릭터별 분석 보기<br/>현실·마음·책임·행동 코치"))
+    UC4(("책임 비율·쓰레기 지수 보기<br/>또는 판단 보류"))
+    UC5(("짐승 솔루션 코칭·체크리스트"))
+    UC6(("공개 투표 신청 (별도 동의)"))
+    UC7(("공개 철회"))
+    UC8(("양측 진술 초대·참여 (P1)"))
+    UC9(("커플 연동·커플 질문 (P1)"))
+    UC10(("공개 사연에 투표<br/>댓글 없음·1인 1회"))
+    UC11(("투표 결과 보기<br/>충분한 표본만·투표 후 AI 결과"))
+    UC20(("비식별 검수·공개 승인"))
+    UC21(("안전 플래그 확인"))
+    UC30(("위험 분류·구조화·질문 생성"))
+    UC31(("분석·판정 JSON 생성·검증"))
+    UC32(("안전 지원 안내로 전환"))
+  end
+  author --> UC1 & UC2 & UC3 & UC4 & UC5 & UC6 & UC7 & UC8
+  partner --> UC8 & UC9
+  author --> UC9
+  voter --> UC10 & UC11
+  UC20 & UC21 --> admin
+  UC30 & UC31 & UC32 --> worker
+  UC1 -. include .-> UC30
+  UC30 -. extend .-> UC32
+  UC6 -. include .-> UC20
+  %% grid layout
+  UC1 ~~~ UC5
+  UC2 ~~~ UC6
+  UC3 ~~~ UC7
+  UC4 ~~~ UC8
+  UC5 ~~~ UC9
+  UC6 ~~~ UC10
+  UC7 ~~~ UC11
+  UC8 ~~~ UC20
+  UC9 ~~~ UC21
+  UC10 ~~~ UC30
+  UC11 ~~~ UC31
+  UC20 ~~~ UC32

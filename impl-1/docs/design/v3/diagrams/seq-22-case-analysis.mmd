@@ -1,0 +1,26 @@
+sequenceDiagram
+  autonumber
+  participant P as CasePipeline (워커)
+  participant L as LLMGateway
+  participant DB as PostgreSQL
+  actor U as 사연 작성자
+  P->>DB: READY → ANALYZING (상태 머신 트리거)
+  loop 캐릭터 4개 (같은 모델, System Prompt·Rubric·응답 형식만 다름)
+    P->>L: ANALYZE(persona, extraction, turns) — 토큰 예산 확인
+    L-->>P: JSON {summary, perspective, grounds[{claim_ref, STATED|ESTIMATED}], cautions}
+    P->>P: 스키마·근거 참조 검증 (없는 진술 인용 시 재시도)
+    P->>DB: case_analysis, llm_run(메타만)
+  end
+  P->>L: VERDICT(rubric v1) → 책임 비율 / 문제 행동 지수 / 판단 한계
+  alt 판단 가능
+    P->>DB: case_verdict SCORED (A+B=100, 지수 0~100, limits 필수)
+  else 정보 부족·상반된 진술
+    P->>DB: case_verdict DEFERRED (점수 없음)
+  end
+  opt 문제 행동 지수 ≥ 임계값 또는 반복 행동
+    P->>DB: coaching_plan (검수된 템플릿 + 개인화 문장)
+  end
+  P->>DB: COMPLETED
+  P-->>U: "분석이 끝났어요"
+  U->>DB: GET /cases/{id} — 본인만. "법적 판단·심리 진단이 아니며, 상대 진술은 확인되지 않았어요" 항상 표시
+  Note over P,L: 실패·시간 초과 → FAILED, 사용자가 재시도하면 READY로

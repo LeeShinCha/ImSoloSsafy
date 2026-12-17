@@ -1,0 +1,24 @@
+sequenceDiagram
+  autonumber
+  participant Cron as cron (매일)
+  participant L as LifecycleService
+  participant N as NotificationService
+  participant DB as PostgreSQL
+  participant R2 as Cloudflare R2
+  actor Ops as 담당자 2명
+  Cron->>L: run_daily()
+  L->>L: phase(now) 계산 (SERVICE_END_AT 기준)
+  alt D-30
+    L->>N: 앱 배너 + 이메일 고지
+  else D-7
+    L->>DB: 쓰기 기능 잠금 플래그
+    Note over L,DB: 잠금 예외(항상 허용): 탈퇴, 차단, 신고, 로그인·토큰 갱신, 조회
+  else D-Day
+    L->>L: 모든 API 410 Gone
+  else D+1
+    L->>DB: PII 테이블 삭제, purge_record 기록
+    L->>R2: 백업 객체 삭제 + 백업 키 파기
+    L->>N: FCM 토큰·메일 발송 기록 삭제 요청
+  end
+  Ops->>DB: purge_record 최종 확인 후 보고서 보관
+  Ops->>Ops: D+2 Railway 볼륨·프로젝트 삭제, Play 게시 중지, Drive 파일 삭제

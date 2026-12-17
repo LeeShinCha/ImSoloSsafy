@@ -1,0 +1,106 @@
+---
+title: 공통 (계정·동의·안전·검증·운영) — 20개 테이블
+---
+erDiagram
+  member_identity ||--o| app_user : "가입 시 본인 입력"
+  app_user ||--o{ consent : agrees
+  app_user ||--o{ refresh_token : holds
+  app_user ||--o{ device_token : registers
+  app_user ||--o{ notification : receives
+  app_user ||--o{ block : "blocker / blocked"
+  app_user |o--o{ report : "reporter / target (SET NULL)"
+  app_user ||--o{ sanction : "scope별 제재"
+  report |o--o{ sanction : "근거"
+  app_user ||--o{ appeal : files
+  moderation_result ||--o{ appeal : "MODERATION 대상"
+  sanction ||--o{ appeal : "SANCTION 대상"
+
+  member_identity {
+    bigint id PK
+    varchar email UK
+    varchar real_name
+    varchar campus
+    varchar class_group "같은 반 판정만"
+    smallint generation
+  }
+  app_user {
+    uuid id PK
+    bigint identity_id FK,UK
+    varchar email UK
+    varchar gender
+    smallint birth_year "생년월일 미수집"
+    varchar status "ACTIVE|SUSPENDED|CLOSED"
+    varchar role "USER|MODERATOR|ADMIN"
+  }
+  consent {
+    bigint id PK
+    uuid user_id FK
+    varchar kind "TERMS..CASE_PUBLIC"
+    varchar version
+    timestamptz withdrawn_at
+  }
+  otp_code {
+    bigint id PK
+    char email_hash "원문 없음"
+    char code_hash
+    smallint attempts "<=5"
+  }
+  withdrawn_email {
+    char email_hash PK
+    boolean sanctioned
+  }
+  block {
+    uuid blocker_id PK,FK
+    uuid blocked_id PK,FK
+  }
+  report {
+    bigint id PK
+    uuid reporter_id FK
+    uuid target_user_id FK
+    varchar target_type "PROFILE..POST|COMMENT"
+    varchar target_id
+    varchar reason
+    varchar detail "탈퇴·30일 후 NULL"
+    varchar evidence "신고 시점 사본"
+    varchar severity
+    boolean temp_hidden
+    varchar status
+    varchar action
+  }
+  sanction {
+    bigint id PK
+    uuid user_id FK
+    varchar scope "ALL|DATING|FRIENDS|CASE|BOARD"
+    varchar kind "WARN|RESTRICT|SUSPEND|BAN"
+    timestamptz ends_at
+    timestamptz revoked_at
+  }
+  moderation_result {
+    bigint id PK
+    varchar content_type
+    varchar content_id
+    int content_version "수정마다 +1"
+    jsonb rule_hits
+    jsonb labels "공개 안 함"
+    varchar decision "ALLOW|SUGGEST_EDIT|BLOCK|REVIEW"
+    varchar final_decision
+  }
+  appeal {
+    bigint id PK
+    uuid user_id FK
+    varchar subject_type
+    bigint subject_id
+    varchar status "OPEN|UPHELD|REJECTED"
+  }
+  service_config {
+    varchar key PK
+    jsonb value
+  }
+  audit_log {
+    bigint id PK
+    uuid actor_id
+    varchar action
+    varchar purpose "민감 열람 시 필수"
+    varchar target_type
+    varchar target_id
+  }

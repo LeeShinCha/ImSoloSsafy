@@ -1,0 +1,18 @@
+sequenceDiagram
+  autonumber
+  actor U as 교육생
+  participant API as profiles.api
+  participant PS as ProfileService
+  participant IM as 이미지 처리 (서버)
+  participant ST as 비공개 버킷
+  participant DB as PostgreSQL
+  actor M as 운영자
+  U->>API: POST /api/v1/me/photos (multipart, 5MB 이하)
+  PS->>DB: PHOTO_CONSENT 확인, 장수 한도 (트리거: 최대 6장)
+  PS->>IM: 형식 검사(JPEG/PNG/WebP, 매직 바이트), EXIF 제거, 리사이즈·썸네일
+  IM-->>PS: 정제된 파일
+  PS->>ST: put(storage_key)
+  PS->>DB: profile_photo(exif_stripped=TRUE, review_status=PENDING)
+  Note over PS,M: 공개 경량 이미지 모델 + 운영자 검수 → APPROVED만 추천 카드에 노출
+  M->>DB: 검수 승인
+  Note over API,ST: 조회는 항상 서명 URL(5분). 차단·탈퇴·종료 후 직접 URL 접근 불가 (6.1 시험 항목)

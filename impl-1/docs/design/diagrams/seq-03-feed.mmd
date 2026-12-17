@@ -1,0 +1,16 @@
+sequenceDiagram
+  autonumber
+  actor U as 교육생
+  participant API as matching.api
+  participant R as RecommendationSelector
+  participant S as SafetySelector
+  participant DB as PostgreSQL
+  U->>API: GET /api/v1/recommendations?cursor=
+  API->>R: feed(viewer, cursor)
+  R->>S: visible_to(viewer)
+  S-->>R: 차단(양방향)·탈퇴·정지·같은 반·캠퍼스 조건 반영 QuerySet
+  R->>DB: match_candidate JOIN 가시 사용자, 이미 반응한 사람 제외, score DESC
+  DB-->>R: 후보 20명
+  R->>R: 카드 생성 (닉네임, 유형, 관심사, 가치관 일치율, 캠퍼스는 hide_campus면 생략)
+  Note right of R: 실명·반·상대의 이상형 조건은 응답에 넣지 않음
+  R-->>U: 200 {items[], next_cursor}

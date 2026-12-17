@@ -1,0 +1,39 @@
+# 로컬 개발: make up → http://localhost:8000/api/v1/health
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: solossafy
+      POSTGRES_PASSWORD: solossafy
+      POSTGRES_DB: solossafy
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U solossafy"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  web:
+    build: ./backend
+    command: sh -c "python manage.py migrate --noinput && python manage.py runserver 0.0.0.0:8000"
+    env_file: [./backend/.env.example]
+    environment:
+      DATABASE_URL: postgres://solossafy:solossafy@db:5432/solossafy
+    ports: ["8000:8000"]
+    volumes: [./backend:/app, /app/.venv]
+    depends_on:
+      db: {condition: service_healthy}
+
+  worker:
+    build: ./backend
+    command: sh -c "sleep 5 && python manage.py run_worker"
+    env_file: [./backend/.env.example]
+    environment:
+      DATABASE_URL: postgres://solossafy:solossafy@db:5432/solossafy
+    volumes: [./backend:/app, /app/.venv]
+    depends_on:
+      db: {condition: service_healthy}
+
+volumes:
+  pgdata:

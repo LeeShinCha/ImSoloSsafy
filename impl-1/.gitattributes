@@ -1,0 +1,2 @@
+*.cmd text eol=crlf
+app/demo/dist/** linguist-generated=true -diff

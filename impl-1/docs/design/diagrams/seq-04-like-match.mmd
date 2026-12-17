@@ -1,0 +1,29 @@
+sequenceDiagram
+  autonumber
+  actor A as 교육생 A
+  participant API as matching.api
+  participant RS as ReactionService
+  participant S as SafetySelector
+  participant DB as PostgreSQL
+  participant Q as JobQueue
+  participant N as NotificationService (FCM)
+  actor B as 교육생 B
+  A->>API: POST /api/v1/reactions {target: B, kind: LIKE}
+  API->>RS: react(A, B, LIKE)
+  RS->>S: B가 A에게 보이는가?
+  alt 보이지 않음 (차단 등)
+    RS-->>A: 404 USER_NOT_FOUND
+  else 보임
+    RS->>DB: reaction upsert
+    RS->>DB: B→A LIKE 존재? (같은 트랜잭션, 행 잠금)
+    alt 상호 좋아요
+      RS->>DB: match_pair 생성 (user_a < user_b, UNIQUE)
+      RS->>Q: SEND_PUSH ×2, COMPAT_REPORT_INPUT 등록
+      Q-->>N: push(MATCHED)
+      N-->>A: "새 매칭이 있어요"
+      N-->>B: "새 매칭이 있어요"
+      RS-->>A: 200 {matched: true, match_id}
+    else 아직 일방
+      RS-->>A: 200 {matched: false}
+    end
+  end

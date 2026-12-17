@@ -1,0 +1,24 @@
+sequenceDiagram
+  autonumber
+  actor U as 교육생
+  participant API as safety.api
+  participant SS as SafetyService
+  participant H as core.hooks
+  participant DB as PostgreSQL
+  actor M as 운영자
+  U->>API: POST /api/v1/blocks {target}
+  SS->>DB: block 저장
+  SS->>H: USER_BLOCKED(a, b) — 같은 트랜잭션
+  H->>DB: dating_purge_pair · friends_purge_pair · 사연 투표 무관 · 게시판은 서로 안 보임
+  API-->>U: 204
+  U->>API: POST /api/v1/reports {target_type, target_id, reason, detail}
+  SS->>DB: 대상 작성자(익명 글 포함) 찾기, evidence = 신고 시점 문구 사본
+  SS->>SS: 위험도 분류 (CRITICAL: 위협·개인정보 노출 → temp_hidden)
+  SS->>DB: report(OPEN) — 신고 횟수만으로 자동 제재 안 함
+  M->>DB: 큐 조회 (severity·시간순), audit_log(VIEW_REPORT)
+  M->>SS: 처리 {RESTORE | EDIT_REQUEST | DELETE | WARN | RESTRICT(scope) | SUSPEND | BAN}
+  SS->>DB: report ACTIONED, sanction(scope, until)
+  SS->>U: 당사자 통지 (사유 코드, 이의 제기 방법)
+  U->>API: POST /api/v1/appeals {subject: SANCTION, body}
+  M->>SS: 인용 → sanction.revoked_at / 기각
+  Note over SS,DB: 원문(detail·evidence)은 처리 30일 후 비움, 당사자 탈퇴 시 즉시 비움

@@ -71,5 +71,10 @@ JOBS_EAGER = os.environ.get("JOBS_EAGER", "commit")  # commit | now | off
 # 게시글·댓글을 올리는 요청 안에서 AI 판정까지 끝낸다 (API 장애 시에는 job 으로 넘김)
 MODERATION_SYNC = os.environ.get("MODERATION_SYNC", "1") != "0"
 
+# 게시글 이미지 저장 위치 (기본: backend/media, git 에 안 올라감). 서버에서는 영구 볼륨 경로로 바꾼다.
+MEDIA_ROOT = os.environ.get("MEDIA_ROOT", str(BASE_DIR / "media"))
+FILE_UPLOAD_MAX_MEMORY_SIZE = 6 * 1024 * 1024
+DATA_UPLOAD_MAX_MEMORY_SIZE = 6 * 1024 * 1024
+
 # 조회수 중복 제거용 HMAC 키 (원 ID 복원 불가)
 VIEW_HASH_KEY = os.environ.get("VIEW_HASH_KEY", SECRET_KEY)

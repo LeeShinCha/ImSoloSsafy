@@ -682,6 +682,31 @@ export interface paths {
         patch: operations["board_api_edit_post"];
         trace?: never;
     };
+    "/api/v1/posts/{post_id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Image
+         * @description 공개된 이미지(또는 작성자 본인 것)만. 없으면 404 → 앱이 기본 이미지를 보여 준다.
+         */
+        get: operations["board_api_get_image"];
+        put?: never;
+        /**
+         * Put Image
+         * @description 이미지 1장 올리기·바꾸기 (multipart, 필드 이름 image). JPG·PNG·WEBP, 5MB 까지.
+         */
+        post: operations["board_api_put_image"];
+        /** Delete Image */
+        delete: operations["board_api_delete_image"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/posts/{post_id}/comments": {
         parameters: {
             query?: never;
@@ -1477,6 +1502,17 @@ export interface components {
             /** Allow Poll */
             allow_poll: boolean;
         };
+        /** ImageOut */
+        ImageOut: {
+            /** Url */
+            url: string;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /** Status */
+            status: string;
+        };
         /** PostSummary */
         PostSummary: {
             /** Id */
@@ -1503,6 +1539,7 @@ export interface components {
             bookmarked: boolean;
             /** Has Poll */
             has_poll: boolean;
+            image: components["schemas"]["ImageOut"] | null;
             /**
              * Created At
              * Format: date-time
@@ -1536,6 +1573,8 @@ export interface components {
              */
             created_at: string;
             moderation: components["schemas"]["ModerationOut"] | null;
+            image?: components["schemas"]["ImageOut"] | null;
+            image_moderation?: components["schemas"]["ModerationOut"] | null;
         };
         /** PollIn */
         PollIn: {
@@ -1632,6 +1671,7 @@ export interface components {
             bookmarked: boolean;
             /** Has Poll */
             has_poll: boolean;
+            image: components["schemas"]["ImageOut"] | null;
             /**
              * Created At
              * Format: date-time
@@ -1647,6 +1687,7 @@ export interface components {
             /** Comments */
             comments: components["schemas"]["CommentOut"][];
             moderation?: components["schemas"]["ModerationOut"] | null;
+            image_moderation?: components["schemas"]["ModerationOut"] | null;
         };
         /** PostEditIn */
         PostEditIn: {
@@ -2893,6 +2934,80 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MyPostOut"];
                 };
+            };
+        };
+    };
+    board_api_get_image: {
+        parameters: {
+            query?: {
+                v?: number | null;
+            };
+            header?: never;
+            path: {
+                post_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    board_api_put_image: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Image
+                     * Format: binary
+                     */
+                    image: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPostOut"];
+                };
+            };
+        };
+    };
+    board_api_delete_image: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

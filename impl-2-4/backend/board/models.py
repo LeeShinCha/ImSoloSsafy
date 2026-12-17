@@ -113,3 +113,23 @@ class BoardMute(models.Model):
     class Meta:
         managed = False
         db_table = "board_mute"
+
+
+class PostImage(models.Model):
+    """게시글 이미지 1장 (sql/41_impl4_post_image.sql). 검증 ALLOW 전에는 작성자 말고는 볼 수 없다."""
+
+    post = models.OneToOneField(Post, on_delete=models.DO_NOTHING, primary_key=True, related_name="+")
+    version = models.IntegerField(default=1)
+    storage_key = models.CharField(max_length=200)
+    mime = models.CharField(max_length=20, default="image/webp")
+    width = models.IntegerField()
+    height = models.IntegerField()
+    bytes = models.IntegerField()
+    sha256 = models.CharField(max_length=64)
+    status = models.CharField(max_length=10, default="PENDING")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = "post_image"

@@ -6,6 +6,7 @@ import { boardApi } from '../../api/board';
 import type { S } from '../../api/http';
 import { useNav } from '../../nav/Stack';
 import { Button, Card, Chip, Empty, ErrorText, Loading, s } from '../../ui/kit';
+import { PostImage } from '../../ui/PostImage';
 import { act, useLoad } from '../../ui/useLoad';
 
 export function ago(iso: string) {
@@ -19,10 +20,15 @@ export function ago(iso: string) {
 export function PostRow({ p, onPress }: { p: S['PostSummary']; onPress: () => void }) {
   return (
     <Card onPress={onPress} testID={`post-${p.id}`}>
-      <Text style={s.h2} numberOfLines={1}>{p.has_poll ? '🗳 ' : ''}{p.title}</Text>
-      <Text style={s.sub}>
-        {ago(p.created_at)} · 공감 {p.like_count} · 댓글 {p.comment_count} · 조회 {p.view_count}{p.is_mine ? ' · 내 글' : ''}
-      </Text>
+      <View style={s.row}>
+        <PostImage image={p.image} style={{ width: 64, height: 64, aspectRatio: 1, borderRadius: 8 }} />
+        <View style={{ flex: 1 }}>
+          <Text style={s.h2} numberOfLines={1}>{p.has_poll ? '🗳 ' : ''}{p.title}</Text>
+          <Text style={s.sub}>
+            {ago(p.created_at)} · 공감 {p.like_count} · 댓글 {p.comment_count} · 조회 {p.view_count}{p.is_mine ? ' · 내 글' : ''}
+          </Text>
+        </View>
+      </View>
     </Card>
   );
 }

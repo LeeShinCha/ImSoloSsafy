@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from ninja import Router, Schema, Status
+from django.http import HttpResponse
+from ninja import File, Router, Schema, Status
+from ninja.files import UploadedFile
 
+from board import images
 from board import services as svc
 from board.models import Board, Poll, Post
 
@@ -55,6 +58,13 @@ class ModerationOut(Schema):
     reason_codes: list[str]
 
 
+class ImageOut(Schema):
+    url: str            # API 출처 뒤에 붙인다. 인증 헤더를 같이 보내야 한다
+    width: int
+    height: int
+    status: str         # 작성자에게만 PENDING/REVIEW/BLOCKED 가 보인다
+
+
 class PostSummary(Schema):
     id: int
     board: str
@@ -68,6 +78,7 @@ class PostSummary(Schema):
     liked: bool
     bookmarked: bool
     has_poll: bool
+    image: ImageOut | None   # 없으면 앱이 기본 '나는 쏠로싸피' 이미지를 보여 준다
     created_at: datetime
 
 
@@ -90,6 +101,7 @@ class PostDetail(PostSummary):
     poll: PollOut | None
     comments: list[CommentOut]
     moderation: ModerationOut | None = None
+    image_moderation: ModerationOut | None = None
 
 
 class MyPostOut(Schema):
@@ -100,6 +112,8 @@ class MyPostOut(Schema):
     version: int
     created_at: datetime
     moderation: ModerationOut | None
+    image: ImageOut | None = None
+    image_moderation: ModerationOut | None = None
 
 
 class MyCommentOut(Schema):
@@ -145,11 +159,13 @@ def _summaries(viewer_id, posts: list[Post]) -> list[dict]:
     ids = [p.id for p in posts]
     liked, marked = svc.flags(viewer_id, ids)
     polls = set(Poll.objects.filter(post_id__in=ids).values_list("post_id", flat=True))
+    imgs = images.published_map(ids)
     return [{
         "id": p.id, "board": p.board_id, "title": p.title, "author_label": "작성자",
         "is_mine": str(p.author_id) == str(viewer_id), "like_count": p.like_count,
         "comment_count": p.comment_count, "bookmark_count": p.bookmark_count, "view_count": p.view_count,
-        "liked": p.id in liked, "bookmarked": p.id in marked, "has_poll": p.id in polls, "created_at": p.created_at,
+        "liked": p.id in liked, "bookmarked": p.id in marked, "has_poll": p.id in polls,
+        "image": images.info(viewer_id, p, imgs[p.id]) if p.id in imgs else None, "created_at": p.created_at,
     } for p in posts]
 
 
@@ -159,9 +175,17 @@ def _detail(viewer_id, p: Post) -> dict:
         "body": p.body, "status": p.status, "edited": p.version > 1,
         "poll": svc.poll_view(viewer_id, p), "comments": svc.comments_for(viewer_id, p),
     })
+    base["image"] = images.info(viewer_id, p)
     if base["is_mine"]:
         base["moderation"] = svc.moderation_of("POST", p.id, p.version)
+        if base["image"]:
+            base["image_moderation"] = _image_moderation(p.id)
     return base
+
+
+def _image_moderation(post_id: int):
+    img = images.PostImage.objects.filter(post_id=post_id).first()
+    return images.moderation_of(post_id, img.version) if img else None
 
 
 @router.get("/boards", response=list[BoardOut])
@@ -184,8 +208,10 @@ def create_post(request, body: PostIn):
 
 
 def _mine(p: Post) -> dict:
+    img = images.info(p.author_id, p)
     return {"id": p.id, "board": p.board_id, "title": p.title, "status": p.status, "version": p.version,
-            "created_at": p.created_at, "moderation": svc.moderation_of("POST", p.id, p.version)}
+            "created_at": p.created_at, "moderation": svc.moderation_of("POST", p.id, p.version),
+            "image": img, "image_moderation": _image_moderation(p.id) if img else None}
 
 
 @router.get("/posts/{post_id}", response=PostDetail)
@@ -206,6 +232,38 @@ def edit_post(request, post_id: int, body: PostEditIn):
 def delete_post(request, post_id: int):
     svc.delete_post(request.app_user.id, post_id)
     return Status(204, None)
+
+
+@router.post("/posts/{post_id}/image", response={202: MyPostOut})
+def put_image(request, post_id: int, image: File[UploadedFile]):
+    """이미지 1장 올리기·바꾸기 (multipart, 필드 이름 image). JPG·PNG·WEBP, 5MB 까지."""
+    if image.size and image.size > images.im.MAX_BYTES:
+        from common.errors import ApiError
+
+        raise ApiError("IMAGE_TOO_LARGE", "이미지는 5MB까지 올릴 수 있어요", status=413, field="image")
+    images.upload(request.app_user.id, post_id, image.read(images.im.MAX_BYTES + 1))
+    return Status(202, _mine(Post.objects.get(id=post_id)))
+
+
+@router.delete("/posts/{post_id}/image", response={204: None})
+def delete_image(request, post_id: int):
+    images.remove(request.app_user.id, post_id)
+    return Status(204, None)
+
+
+@router.get("/posts/{post_id}/image")
+def get_image(request, post_id: int, v: int | None = None):
+    """공개된 이미지(또는 작성자 본인 것)만. 없으면 404 → 앱이 기본 이미지를 보여 준다."""
+    from common.errors import ApiError
+
+    p = svc.get_visible_post(request.app_user.id, post_id)
+    img = images.viewable(request.app_user.id, p)
+    if img is None:
+        raise ApiError("CONTENT_NOT_FOUND", status=404)
+    resp = HttpResponse(images.read(img), content_type=img.mime)
+    resp["Cache-Control"] = "private, max-age=86400" if img.status == "PUBLISHED" else "private, no-store"
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
 
 
 @router.post("/posts/{post_id}/comments", response={202: MyCommentOut})

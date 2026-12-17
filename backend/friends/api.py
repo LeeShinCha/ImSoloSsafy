@@ -117,34 +117,34 @@ def list_tags(request, activity: str | None = None):
 
 @router.post("/activity-tags", response={201: TagOut})
 def propose_tag(request, body: TagProposeIn):
-    t = services.propose_tag(request.app_user.id, body.activity, body.name)
+    t = services.propose_tag(request.auth.id, body.activity, body.name)
     return Status(201, {"id": t.id, "activity": t.activity_id, "name": t.name, "status": t.status})
 
 
 # ---------- 친구 프로필 (T2-03) ----------
 @router.get("/friends/me", response=MyProfileOut)
 def get_my_profile(request):
-    return _my_profile(services.get_profile(request.app_user.id))
+    return _my_profile(services.get_profile(request.auth.id))
 
 
 @router.put("/friends/me", response=MyProfileOut)
 def put_my_profile(request, body: MyProfileIn):
-    return _my_profile(services.upsert_profile(request.app_user.id, body.dict()))
+    return _my_profile(services.upsert_profile(request.auth.id, body.dict()))
 
 
 @router.post("/friends/me/alias", response=AliasOut)
 def regenerate_alias(request):
-    return {"display_name": services.regenerate_alias(request.app_user.id)}
+    return {"display_name": services.regenerate_alias(request.auth.id)}
 
 
 @router.post("/friends/me/participation", response=MyProfileOut)
 def set_participation(request, body: ParticipationIn):
-    return _my_profile(services.set_participation(request.app_user.id, body.open, body.ack_reveal_notice))
+    return _my_profile(services.set_participation(request.auth.id, body.open, body.ack_reveal_notice))
 
 
 @router.post("/friends/me/visibility", response=MyProfileOut)
 def reduce_visibility(request, body: VisibilityIn):
-    return _my_profile(services.reduce_visibility(request.app_user.id, body.dict()))
+    return _my_profile(services.reduce_visibility(request.auth.id, body.dict()))
 
 
 # =====================================================================
@@ -265,32 +265,32 @@ def _req_out(viewer_id, r) -> dict:
 def friend_search(request, activities: str | None = None, campuses: str | None = None, meet_mode: str | None = None,
                   time_slots: str | None = None, cursor: str | None = None, limit: int = 20):
     """activities 비우면 '모두'. 쉼표로 여러 개."""
-    return search.search(request.app_user.id, _csv(activities), _csv(campuses), meet_mode, _csv(time_slots),
+    return search.search(request.auth.id, _csv(activities), _csv(campuses), meet_mode, _csv(time_slots),
                          cursor, limit)
 
 
 @router.get("/friends", response=list[FriendCard])
 def my_friends(request):
-    uid = request.app_user.id
+    uid = request.auth.id
     return search.cards(uid, relations.friend_ids(uid))
 
 
 @router.get("/friends/requests", response=list[RequestOut])
 def list_requests(request, box: str = "inbox"):
-    uid = request.app_user.id
+    uid = request.auth.id
     return [_req_out(uid, r) for r in relations.list_requests(uid, box)]
 
 
 @router.post("/friends/requests", response={201: RequestOut})
 def send_request(request, body: RequestIn):
-    uid = request.app_user.id
+    uid = request.auth.id
     r = relations.send_request(uid, body.to_user_id, body.activity, body.message)
     return Status(201, _req_out(uid, r))
 
 
 @router.post("/friends/requests/{req_id}/{action}", response=RequestOut)
 def act_request(request, req_id: int, action: str):
-    uid = request.app_user.id
+    uid = request.auth.id
     if action == "accept":
         r = relations.respond_request(uid, req_id, True)
     elif action == "decline":
@@ -306,7 +306,7 @@ def act_request(request, req_id: int, action: str):
 
 @router.get("/friends/{user_id}", response=FriendDetailOut)
 def friend_detail(request, user_id: UUID):
-    uid = request.app_user.id
+    uid = request.auth.id
     relations.require_visible(uid, user_id)
     card = _card(uid, user_id)
     return {**card, "relation": relations.relation_state(uid, user_id)}
@@ -314,41 +314,41 @@ def friend_detail(request, user_id: UUID):
 
 @router.get("/friends/{user_id}/contact", response=ContactOut)
 def friend_contact(request, user_id: UUID):
-    return relations.contact(request.app_user.id, user_id)
+    return relations.contact(request.auth.id, user_id)
 
 
 @router.delete("/friends/{user_id}", response={204: None})
 def unfriend(request, user_id: UUID):
-    relations.unfriend(request.app_user.id, user_id)
+    relations.unfriend(request.auth.id, user_id)
     return Status(204, None)
 
 
 @router.get("/friends/{user_id}/messages", response=list[MessageOut])
 def list_messages(request, user_id: UUID, before: int | None = None, limit: int = 30):
-    uid = str(request.app_user.id)
+    uid = str(request.auth.id)
     return [{"id": m.id, "mine": str(m.sender_id) == uid, "body": m.body, "created_at": m.created_at,
              "read_at": m.read_at} for m in relations.list_messages(uid, user_id, before, limit)]
 
 
 @router.post("/friends/{user_id}/messages", response={201: MessageOut})
 def send_message(request, user_id: UUID, body: MessageIn):
-    m = relations.send_message(request.app_user.id, user_id, body.body)
+    m = relations.send_message(request.auth.id, user_id, body.body)
     return Status(201, {"id": m.id, "mine": True, "body": m.body, "created_at": m.created_at, "read_at": None})
 
 
 @router.post("/friends/{user_id}/messages/read")
 def read_messages(request, user_id: UUID, body: ReadIn):
-    return {"updated": relations.mark_read(request.app_user.id, user_id, body.up_to)}
+    return {"updated": relations.mark_read(request.auth.id, user_id, body.up_to)}
 
 
 @router.get("/friends/{user_id}/reveal", response=RevealOut)
 def reveal_state(request, user_id: UUID):
-    return relations.reveal_state(request.app_user.id, user_id)
+    return relations.reveal_state(request.auth.id, user_id)
 
 
 @router.post("/friends/{user_id}/reveal", response=RevealOut)
 def agree_reveal(request, user_id: UUID):
-    return relations.agree_reveal(request.app_user.id, user_id)
+    return relations.agree_reveal(request.auth.id, user_id)
 
 
 # =====================================================================
@@ -413,36 +413,36 @@ def _conn_out(c) -> dict:
 
 @router.post("/friends/{user_id}/intros", response={201: IntroOut})
 def create_intro(request, user_id: UUID, body: IntroCreateIn):
-    uid = request.app_user.id
+    uid = request.auth.id
     i = intros.create(uid, user_id, body.purpose, body.relationship, body.dict())
     return Status(201, intros.view(uid, i.id))
 
 
 @router.get("/intros", response=list[IntroOut])
 def intro_feed(request, purpose: str | None = None, before: int | None = None, limit: int = 20):
-    return intros.feed(request.app_user.id, purpose, before, limit)
+    return intros.feed(request.auth.id, purpose, before, limit)
 
 
 @router.get("/intros/mine", response=list[IntroOut])
 def my_intros(request, role: str = "author"):
-    return intros.mine(request.app_user.id, role)
+    return intros.mine(request.auth.id, role)
 
 
 @router.get("/intros/{intro_id}", response=IntroOut)
 def get_intro(request, intro_id: int):
-    return intros.view(request.app_user.id, intro_id)
+    return intros.view(request.auth.id, intro_id)
 
 
 @router.patch("/intros/{intro_id}", response=IntroOut)
 def revise_intro(request, intro_id: int, body: IntroContentIn):
-    uid = request.app_user.id
+    uid = request.auth.id
     intros.revise(uid, intro_id, body.dict())
     return intros.view(uid, intro_id)
 
 
 @router.delete("/intros/{intro_id}", response=IntroOut)
 def delete_intro(request, intro_id: int):
-    uid = request.app_user.id
+    uid = request.auth.id
     intros.withdraw(uid, intro_id)
     return intros.view(uid, intro_id)
 
@@ -453,33 +453,33 @@ def decide_revision(request, intro_id: int, rev_no: int, action: str, body: Deci
 
     if action not in ("approve", "request-changes", "reject"):
         raise ApiError("NOT_FOUND", status=404)
-    uid = request.app_user.id
+    uid = request.auth.id
     intros.decide(uid, intro_id, rev_no, action, body.note if body else None)
     return intros.view(uid, intro_id)
 
 
 @router.post("/intros/{intro_id}/hide", response=IntroOut)
 def hide_intro(request, intro_id: int):
-    uid = request.app_user.id
+    uid = request.auth.id
     intros.hide(uid, intro_id)
     return intros.view(uid, intro_id)
 
 
 @router.post("/intros/{intro_id}/withdraw", response=IntroOut)
 def withdraw_intro(request, intro_id: int):
-    uid = request.app_user.id
+    uid = request.auth.id
     intros.withdraw(uid, intro_id)
     return intros.view(uid, intro_id)
 
 
 @router.post("/intros/{intro_id}/connections", response={201: ConnectionOut})
 def request_connection(request, intro_id: int, body: ConnectionIn):
-    return Status(201, _conn_out(intros.request_connection(request.app_user.id, intro_id, body.message)))
+    return Status(201, _conn_out(intros.request_connection(request.auth.id, intro_id, body.message)))
 
 
 @router.get("/connections", response=list[ConnectionOut])
 def list_connections(request, box: str = "inbox"):
-    return [_conn_out(c) for c in intros.list_connections(request.app_user.id, box)]
+    return [_conn_out(c) for c in intros.list_connections(request.auth.id, box)]
 
 
 @router.post("/connections/{conn_id}/{action}", response=ConnectionOut)
@@ -488,7 +488,7 @@ def act_connection(request, conn_id: int, action: str):
 
     if action not in ("accept", "decline", "cancel"):
         raise ApiError("NOT_FOUND", status=404)
-    return _conn_out(intros.respond_connection(request.app_user.id, conn_id, action))
+    return _conn_out(intros.respond_connection(request.auth.id, conn_id, action))
 
 
 # =====================================================================
@@ -541,31 +541,31 @@ class ApplyIn(Schema):
 
 @router.post("/gatherings", response={201: GatheringDetailOut})
 def create_gathering(request, body: GatheringIn):
-    uid = request.app_user.id
+    uid = request.auth.id
     g = gatherings.create(uid, body.dict())
     return Status(201, gatherings.detail(uid, g.id))
 
 
 @router.get("/gatherings", response=list[GatheringOut])
 def browse_gatherings(request, activity: str | None = None, campus: str | None = None):
-    return [gatherings.to_dict(g) for g in gatherings.browse(request.app_user.id, activity, campus)]
+    return [gatherings.to_dict(g) for g in gatherings.browse(request.auth.id, activity, campus)]
 
 
 @router.get("/gatherings/{gid}", response=GatheringDetailOut)
 def gathering_detail(request, gid: int):
-    return gatherings.detail(request.app_user.id, gid)
+    return gatherings.detail(request.auth.id, gid)
 
 
 @router.post("/gatherings/{gid}/apply", response=GatheringDetailOut)
 def apply_gathering(request, gid: int, body: ApplyIn):
-    uid = request.app_user.id
+    uid = request.auth.id
     gatherings.apply(uid, gid, body.message)
     return gatherings.detail(uid, gid)
 
 
 @router.post("/gatherings/{gid}/withdraw", response=GatheringDetailOut)
 def withdraw_gathering(request, gid: int):
-    uid = request.app_user.id
+    uid = request.auth.id
     gatherings.withdraw(uid, gid)
     return gatherings.detail(uid, gid)
 
@@ -576,13 +576,13 @@ def decide_application(request, gid: int, user_id: UUID, action: str):
 
     if action not in ("confirm", "decline"):
         raise ApiError("NOT_FOUND", status=404)
-    uid = request.app_user.id
+    uid = request.auth.id
     gatherings.host_decide(uid, gid, user_id, action == "confirm")
     return gatherings.detail(uid, gid)
 
 
 @router.post("/gatherings/{gid}/cancel", response=GatheringDetailOut)
 def cancel_gathering(request, gid: int):
-    uid = request.app_user.id
+    uid = request.auth.id
     gatherings.cancel(uid, gid)
     return gatherings.detail(uid, gid)

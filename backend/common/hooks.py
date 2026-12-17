@@ -1,21 +1,18 @@
-"""모듈 이벤트 훅 (signal 대신 명시적 등록). 각 앱의 AppConfig.ready() 에서 등록한다.
+"""모듈 이벤트 훅: core.hooks 의 on/emit 을 그대로 쓴다 (구현점 1과 같은 이벤트를 받는다).
 
-USER_BLOCKED(blocker_id, blocked_id): 사람 단위 차단 직후, 같은 트랜잭션 안에서 호출된다.
+USER_BLOCKED(blocker_id, blocked_id): 사람 단위 차단 직후, 같은 트랜잭션 안에서 호출된다 (safety 가 emit).
 """
 
-from collections import defaultdict
 from collections.abc import Callable
 
-_HOOKS: dict[str, list[Callable]] = defaultdict(list)
+from core.hooks import emit, on
 
 USER_BLOCKED = "USER_BLOCKED"
 
 
 def register(event: str, fn: Callable) -> None:
-    if fn not in _HOOKS[event]:
-        _HOOKS[event].append(fn)
+    on(event, fn)
 
 
 def fire(event: str, *args) -> None:
-    for fn in _HOOKS[event]:
-        fn(*args)
+    emit(event, *args)

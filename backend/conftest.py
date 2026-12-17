@@ -6,6 +6,14 @@ from django.test import Client
 from common.auth import issue_token
 from common.models import AppUser, MemberIdentity
 
+
+@pytest.fixture(autouse=True)
+def _fast_job_settings(settings):  # type: ignore[no-untyped-def]
+    settings.JOB_BACKOFF_BASE_SECONDS = 0
+    settings.JOB_POLL_INTERVAL_SECONDS = 0.01
+
+
+# ---------------------------------------------------------------- 구현점 2·3·4 테스트 도구 (impl-2-4·impl-3 conftest)
 _seq = itertools.count(1)
 
 
@@ -20,9 +28,7 @@ def make_user(db):
             class_group=class_group,
             generation=generation,
         )
-        return AppUser.objects.create(
-            identity=ident, email=ident.email, gender=gender, birth_year=1998, status=status
-        )
+        return AppUser.objects.create(identity=ident, email=ident.email, gender=gender, birth_year=1998, status=status)
 
     return _make
 

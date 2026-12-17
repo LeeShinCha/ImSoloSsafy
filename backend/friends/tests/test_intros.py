@@ -1,6 +1,7 @@
 """T2-07 친구 소개."""
 
 import pytest
+from django.db import connection
 
 from friends.models import FriendPair
 from friends.tests.helpers import befriend, profile
@@ -112,6 +113,9 @@ def test_report_intro_critical_hides(trio, api):
     iid = _create(api, a, s).json()["id"]
     api(s).post(f"/intros/{iid}/revisions/1/approve")
     r = api(reader).post("/reports", {"target_type": "FRIEND_INTRO", "target_id": str(iid),
-                                      "reason": "TARGETING_PRIVACY"})
-    assert r.status_code == 201 and r.json()["severity"] == "CRITICAL"
+                                      "reason": "THREAT_HARASSMENT"})
+    assert r.status_code == 201  # 신고는 safety(구현점 1) 하나로: 응답은 id·status 만, 위협·괴롭힘이 CRITICAL
+    with connection.cursor() as cur:
+        cur.execute("SELECT severity, temp_hidden FROM report WHERE id = %s", [r.json()["id"]])
+        assert cur.fetchone() == ("CRITICAL", True)
     assert api(reader).get(f"/intros/{iid}").status_code == 404

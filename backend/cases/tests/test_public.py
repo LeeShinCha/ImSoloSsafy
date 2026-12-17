@@ -532,7 +532,7 @@ def test_model_safety_flag_after_publish_withdraws_and_disappears(user, mod, mak
 def test_report_public_case(user, mod, make_user, api, fg):
     cid, pc = live(api, user, mod, fg)
     v = make_user()
-    r = api(v).post(f"/public-cases/{pc}/report", {"reason": "TARGETING_PRIVACY", "detail": "특정인이 드러나요"})
+    r = api(v).post(f"/public-cases/{pc}/report", {"reason": "THREAT_HARASSMENT", "detail": "특정인을 위협해요"})
     assert r.status_code == 201 and r.json()["target_type"] == "PUBLIC_CASE" and str(user.id) not in json.dumps(r.json())
     row = q("SELECT target_user_id, severity, temp_hidden FROM report WHERE target_id=%s", [str(pc)])[0]
     assert str(row[0]) == str(user.id) and row[1:] == ("CRITICAL", True)

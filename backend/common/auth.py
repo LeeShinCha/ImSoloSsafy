@@ -1,31 +1,7 @@
-"""임시 인증 (팀 공통 기반의 JWT가 들어오면 교체).
+"""인증: 구현점 1의 JWT(core.auth · accounts.auth.UserAuth)를 그대로 쓴다.
 
-토큰 = django.core.signing 으로 서명한 app_user.id. 개발·테스트 전용이다.
+구현점 2·3·4 코드와 테스트가 부르던 이름만 남겨 둔다. request.auth = AppUser.
 """
 
-from __future__ import annotations
-
-from django.conf import settings
-from django.core import signing
-from ninja.security import HttpBearer
-
-from common.models import AppUser
-
-_SALT = "impl24.dev-token"
-
-
-def issue_token(user_id) -> str:
-    return signing.dumps(str(user_id), salt=_SALT)
-
-
-class BearerAuth(HttpBearer):
-    def authenticate(self, request, token):
-        try:
-            user_id = signing.loads(token, salt=_SALT, max_age=settings.DEV_TOKEN_MAX_AGE)
-        except signing.BadSignature:
-            return None
-        user = AppUser.objects.filter(id=user_id, status="ACTIVE").first()
-        if user is None:
-            return None
-        request.app_user = user
-        return user
+from accounts.auth import UserAuth as BearerAuth  # noqa: F401
+from core.auth import issue_access_token as issue_token  # noqa: F401

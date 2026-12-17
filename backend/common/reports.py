@@ -1,22 +1,19 @@
-"""신고 (임시 공통, C-04 축소판). 대상별 해석기는 각 앱이 등록한다.
+"""신고: 구현점 1의 safety(ReportService) 하나로 받는다. 이 파일은 구현점 2·3·4 대상 해석기를 그쪽에 잇는 층이다.
 
-- 서버가 대상 작성자(target_user_id)와 신고 시점 문구 사본(evidence)을 채운다. 응답에는 작성자를 넣지 않는다.
-- 위험도: 사생활 노출·위협/괴롭힘 = CRITICAL → 대상 임시 숨김 훅, 성적/혐오·욕설 = HIGH, 그 밖 NORMAL.
-- 신고 횟수만으로 자동 제재하지 않는다.
+- 각 앱은 전처럼 register(target_type, resolver) 만 부른다. resolver(reporter_id, target_id) -> Target | None
+- core.content 등록부에 (보는 사람, id) → ContentRef 해석기와 임시 숨김 함수로 넣는다.
+- 임시 숨김(CRITICAL)은 신고 접수 때 해석한 Target.hide 를 쓴다. 숨김 해제(신고 기각)는 아직 각 앱에 없다.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from uuid import UUID
 
 from django.core.exceptions import ValidationError
-from django.db import connection, transaction
 
-from common.errors import ApiError, db_errors
-
-REASONS = ("TARGETING_PRIVACY", "ABUSE", "SEXUAL_HATE", "THREAT_HARASSMENT", "SPAM", "FAKE", "OTHER")
-SEVERITY = {"TARGETING_PRIVACY": "CRITICAL", "THREAT_HARASSMENT": "CRITICAL", "SEXUAL_HATE": "HIGH", "ABUSE": "HIGH"}
+from core import content
 
 
 @dataclass
@@ -26,43 +23,34 @@ class Target:
     hide: Callable[[], None] | None = None  # CRITICAL 임시 숨김
 
 
-# target_type -> resolver(reporter_id, target_id) -> Target | None (볼 수 없으면 None)
-RESOLVERS: dict[str, Callable[[str, str], Target | None]] = {}
+# 방금 해석한 대상의 숨김 함수 (같은 요청 안에서 ReportService 가 resolve → set_hidden 순서로 부른다)
+_last_hide: dict[tuple[str, str], Callable[[], None]] = {}
 
 
-def register(target_type: str, resolver) -> None:
-    RESOLVERS[target_type] = resolver
+def register(target_type: str, resolver: Callable[[str, str], Target | None]) -> None:
+    def resolve(viewer_id: UUID, target_id: str) -> content.ContentRef | None:
+        try:
+            t = resolver(str(viewer_id), str(target_id))
+        except (ValueError, TypeError, ValidationError):
+            return None
+        if t is None:
+            return None
+        if t.hide is not None:
+            _last_hide[(target_type, str(target_id))] = t.hide
+        return content.ContentRef(author_id=UUID(str(t.author_id)), evidence=t.evidence)
+
+    def hide(target_id: str, hidden: bool) -> None:
+        fn = _last_hide.pop((target_type, str(target_id)), None)
+        if hidden and fn is not None:
+            fn()
+
+    content.register_content(target_type, resolve, hide)
 
 
-@transaction.atomic
 def create_report(reporter_id, target_type: str, target_id: str, reason: str, detail: str | None) -> dict:
-    if reason not in REASONS:
-        raise ApiError("VALIDATION_ERROR", "신고 사유가 올바르지 않아요", status=422, field="reason")
-    if detail and len(detail) > 1000:
-        raise ApiError("VALIDATION_ERROR", "신고 내용은 1000자까지예요", status=422, field="detail")
-    resolver = RESOLVERS.get(target_type)
-    if resolver is None:
-        raise ApiError("VALIDATION_ERROR", "신고할 수 없는 대상이에요", status=422, field="target_type")
-    try:
-        target = resolver(str(reporter_id), str(target_id))
-    except (ValueError, TypeError, ValidationError):
-        target = None
-    if target is None:
-        raise ApiError("CONTENT_NOT_FOUND", status=404)
-    if str(target.author_id) == str(reporter_id):
-        raise ApiError("VALIDATION_ERROR", "자기 자신은 신고할 수 없어요", status=422)
-    severity = SEVERITY.get(reason, "NORMAL")
-    hidden = severity == "CRITICAL" and target.hide is not None
-    with db_errors(), connection.cursor() as cur:
-        cur.execute(
-            """INSERT INTO report (reporter_id, target_user_id, target_type, target_id, reason, detail, evidence,
-                                   severity, temp_hidden)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id, status, created_at""",
-            [str(reporter_id), str(target.author_id), target_type, str(target_id), reason, detail,
-             (target.evidence or "")[:2000] or None, severity, hidden],
-        )
-        rid, status, created = cur.fetchone()
-    if hidden:
-        target.hide()
-    return {"id": rid, "target_type": target_type, "target_id": str(target_id), "reason": reason,
-            "severity": severity, "status": status, "created_at": created}
+    """safety.ReportService 로 접수하고 구현점 2·3·4 응답 모양으로 돌려준다 (작성자는 넣지 않는다)."""
+    from safety.services import ReportService
+
+    r = ReportService.report(UUID(str(reporter_id)), str(target_id), reason, detail, target_type)
+    return {"id": r.id, "target_type": r.target_type, "target_id": r.target_id, "reason": r.reason,
+            "severity": r.severity, "status": r.status, "created_at": r.created_at}

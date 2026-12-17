@@ -2,9 +2,7 @@
 -- 원본은 저장하지 않는다. 서버가 다시 인코딩한 WEBP(위치정보 등 EXIF 제거)만 저장한다.
 -- 공개는 이미지 검증(moderation_result.content_type = 'POST_IMAGE', content_id = post_id, content_version = version)이 ALLOW 일 때만.
 
-ALTER TABLE moderation_result DROP CONSTRAINT moderation_result_content_type_check;
-ALTER TABLE moderation_result ADD CONSTRAINT moderation_result_content_type_check CHECK (content_type IN (
-  'PROFILE_BIO','FRIEND_BIO','FRIEND_INTRO','GATHERING','PUBLIC_CASE','POST','COMMENT','REQUEST_MESSAGE','POST_IMAGE'));
+-- moderation_result.content_type 의 'POST_IMAGE' 는 safety 모델(safety 0005 마이그레이션)이 더한다.
 
 CREATE TABLE post_image (
   post_id       BIGINT      PRIMARY KEY REFERENCES post(id) ON DELETE CASCADE,

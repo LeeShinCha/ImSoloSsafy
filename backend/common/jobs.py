@@ -1,4 +1,6 @@
-"""작업 큐 (job 테이블, 00_common.sql). 오래 걸리는 일(분류 모델 추론, 푸시)은 워커가 처리한다.
+"""작업 큐 (job 테이블). 구현점 1의 core.jobs 와 같은 테이블·같은 처리기 표를 쓴다.
+
+- handler(kind): core.jobs.handler 그대로. 그래서 `manage.py run_worker`(core) 가 구현점 2·3·4 작업도 처리한다.
 
 - enqueue(kind, payload): 트랜잭션 안에서 행만 넣는다.
 - run_pending(limit): 워커 한 번 돌기. `python manage.py run_worker` 가 반복 호출한다.
@@ -9,22 +11,15 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable
 
 from django.conf import settings
 from django.db import connection, transaction
 
+from core.jobs import _HANDLERS as HANDLERS  # 한 표를 같이 쓴다
+from core.jobs import handler  # noqa: F401
+
 log = logging.getLogger(__name__)
-HANDLERS: dict[str, Callable[[dict], None]] = {}
 MAX_ATTEMPTS = 5
-
-
-def handler(kind: str):
-    def deco(fn):
-        HANDLERS[kind] = fn
-        return fn
-
-    return deco
 
 
 def enqueue(kind: str, payload: dict) -> int:

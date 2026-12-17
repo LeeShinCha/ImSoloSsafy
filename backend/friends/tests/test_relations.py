@@ -171,12 +171,15 @@ def test_report_chat_message_hides_author_in_response(two, api):
     r = api(b).post("/reports", {"target_type": "FRIEND_CHAT", "target_id": str(mid), "reason": "ABUSE"})
     assert r.status_code == 201, r.content
     body = r.json()
-    assert body["severity"] == "HIGH" and "target_user_id" not in body
+    assert "target_user_id" not in body
     with connection.cursor() as cur:
-        cur.execute("SELECT target_user_id, evidence FROM report WHERE id = %s", [body["id"]])
-        assert cur.fetchone() == (a.id, "나쁜 말")
-    # 같은 대상 중복 신고 불가, 자기 메시지 신고 불가
-    assert api(b).post("/reports", {"target_type": "FRIEND_CHAT", "target_id": str(mid), "reason": "ABUSE"}).status_code == 409
+        cur.execute("SELECT target_user_id, evidence, severity FROM report WHERE id = %s", [body["id"]])
+        assert cur.fetchone() == (a.id, "나쁜 말", "NORMAL")
+    # 채팅 신고는 상대를 바로 차단한다 (safety AUTO_BLOCK_TYPES) → 그 메시지는 더 안 보여 다시 신고할 수 없다
+    with connection.cursor() as cur:
+        cur.execute("SELECT 1 FROM block WHERE blocker_id = %s AND blocked_id = %s", [b.id, a.id])
+        assert cur.fetchone() is not None
+    assert api(b).post("/reports", {"target_type": "FRIEND_CHAT", "target_id": str(mid), "reason": "ABUSE"}).status_code == 404
     assert api(a).post("/reports", {"target_type": "FRIEND_CHAT", "target_id": str(mid), "reason": "ABUSE"}).status_code == 404
 
 

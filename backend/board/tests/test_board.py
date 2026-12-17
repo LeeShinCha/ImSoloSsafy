@@ -106,10 +106,10 @@ def test_appeal_blocked(users, api):
     a, b, _ = users
     r = _post(api, a, body="그 사람 진짜 못생겼다")
     mid = r.json()["moderation_id"]
-    assert api(b).post("/appeals", {"moderation_id": mid, "body": "오탐이에요"}).status_code == 404
-    r = api(a).post("/appeals", {"moderation_id": mid, "body": "오탐이에요"})
+    assert api(b).post("/board/appeals", {"moderation_id": mid, "body": "오탐이에요"}).status_code == 404
+    r = api(a).post("/board/appeals", {"moderation_id": mid, "body": "오탐이에요"})
     assert r.status_code == 201 and r.json()["status"] == "OPEN"
-    assert api(a).post("/appeals", {"moderation_id": mid, "body": "다시"}).status_code == 409
+    assert api(a).post("/board/appeals", {"moderation_id": mid, "body": "다시"}).status_code == 409
 
 
 # ---------- 익명 번호 ----------

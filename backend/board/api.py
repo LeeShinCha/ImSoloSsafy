@@ -196,13 +196,13 @@ def boards(request):
 @router.get("/posts", response=list[PostSummary])
 def list_posts(request, board: str | None = None, q: str | None = None, sort: str = "new",
                before: int | None = None, limit: int = 20):
-    uid = request.app_user.id
+    uid = request.auth.id
     return _summaries(uid, svc.list_posts(uid, board, q, sort, before, limit))
 
 
 @router.post("/posts", response={202: MyPostOut})
 def create_post(request, body: PostIn):
-    uid = request.app_user.id
+    uid = request.auth.id
     p = svc.create_post(uid, body.board, body.title, body.body, body.poll.dict() if body.poll else None)
     return Status(202, _mine(p))
 
@@ -216,7 +216,7 @@ def _mine(p: Post) -> dict:
 
 @router.get("/posts/{post_id}", response=PostDetail)
 def get_post(request, post_id: int):
-    uid = request.app_user.id
+    uid = request.auth.id
     p = svc.get_visible_post(uid, post_id)
     svc.record_view(uid, post_id)
     p.refresh_from_db()
@@ -225,12 +225,12 @@ def get_post(request, post_id: int):
 
 @router.patch("/posts/{post_id}", response={202: MyPostOut})
 def edit_post(request, post_id: int, body: PostEditIn):
-    return Status(202, _mine(svc.edit_post(request.app_user.id, post_id, body.title, body.body)))
+    return Status(202, _mine(svc.edit_post(request.auth.id, post_id, body.title, body.body)))
 
 
 @router.delete("/posts/{post_id}", response={204: None})
 def delete_post(request, post_id: int):
-    svc.delete_post(request.app_user.id, post_id)
+    svc.delete_post(request.auth.id, post_id)
     return Status(204, None)
 
 
@@ -241,13 +241,13 @@ def put_image(request, post_id: int, image: File[UploadedFile]):
         from common.errors import ApiError
 
         raise ApiError("IMAGE_TOO_LARGE", "이미지는 5MB까지 올릴 수 있어요", status=413, field="image")
-    images.upload(request.app_user.id, post_id, image.read(images.im.MAX_BYTES + 1))
+    images.upload(request.auth.id, post_id, image.read(images.im.MAX_BYTES + 1))
     return Status(202, _mine(Post.objects.get(id=post_id)))
 
 
 @router.delete("/posts/{post_id}/image", response={204: None})
 def delete_image(request, post_id: int):
-    images.remove(request.app_user.id, post_id)
+    images.remove(request.auth.id, post_id)
     return Status(204, None)
 
 
@@ -256,8 +256,8 @@ def get_image(request, post_id: int, v: int | None = None):
     """공개된 이미지(또는 작성자 본인 것)만. 없으면 404 → 앱이 기본 이미지를 보여 준다."""
     from common.errors import ApiError
 
-    p = svc.get_visible_post(request.app_user.id, post_id)
-    img = images.viewable(request.app_user.id, p)
+    p = svc.get_visible_post(request.auth.id, post_id)
+    img = images.viewable(request.auth.id, p)
     if img is None:
         raise ApiError("CONTENT_NOT_FOUND", status=404)
     resp = HttpResponse(images.read(img), content_type=img.mime)
@@ -268,7 +268,7 @@ def get_image(request, post_id: int, v: int | None = None):
 
 @router.post("/posts/{post_id}/comments", response={202: MyCommentOut})
 def create_comment(request, post_id: int, body: CommentIn):
-    c = svc.create_comment(request.app_user.id, post_id, body.body, body.parent_id)
+    c = svc.create_comment(request.auth.id, post_id, body.body, body.parent_id)
     return Status(202, _my_comment(c))
 
 
@@ -279,85 +279,85 @@ def _my_comment(c) -> dict:
 
 @router.patch("/comments/{comment_id}", response={202: MyCommentOut})
 def edit_comment(request, comment_id: int, body: CommentEditIn):
-    return Status(202, _my_comment(svc.edit_comment(request.app_user.id, comment_id, body.body)))
+    return Status(202, _my_comment(svc.edit_comment(request.auth.id, comment_id, body.body)))
 
 
 @router.delete("/comments/{comment_id}", response={204: None})
 def delete_comment(request, comment_id: int):
-    svc.delete_comment(request.app_user.id, comment_id)
+    svc.delete_comment(request.auth.id, comment_id)
     return Status(204, None)
 
 
 @router.post("/posts/{post_id}/like")
 def like_post(request, post_id: int):
-    return {"like_count": svc.like(request.app_user.id, "POST", post_id, True)}
+    return {"like_count": svc.like(request.auth.id, "POST", post_id, True)}
 
 
 @router.delete("/posts/{post_id}/like")
 def unlike_post(request, post_id: int):
-    return {"like_count": svc.like(request.app_user.id, "POST", post_id, False)}
+    return {"like_count": svc.like(request.auth.id, "POST", post_id, False)}
 
 
 @router.post("/comments/{comment_id}/like")
 def like_comment(request, comment_id: int):
-    return {"like_count": svc.like(request.app_user.id, "COMMENT", comment_id, True)}
+    return {"like_count": svc.like(request.auth.id, "COMMENT", comment_id, True)}
 
 
 @router.delete("/comments/{comment_id}/like")
 def unlike_comment(request, comment_id: int):
-    return {"like_count": svc.like(request.app_user.id, "COMMENT", comment_id, False)}
+    return {"like_count": svc.like(request.auth.id, "COMMENT", comment_id, False)}
 
 
 @router.post("/posts/{post_id}/bookmark", response={204: None})
 def bookmark(request, post_id: int):
-    svc.bookmark(request.app_user.id, post_id, True)
+    svc.bookmark(request.auth.id, post_id, True)
     return Status(204, None)
 
 
 @router.delete("/posts/{post_id}/bookmark", response={204: None})
 def unbookmark(request, post_id: int):
-    svc.bookmark(request.app_user.id, post_id, False)
+    svc.bookmark(request.auth.id, post_id, False)
     return Status(204, None)
 
 
 @router.post("/posts/{post_id}/poll/vote", response=PollOut)
 def vote(request, post_id: int, body: VoteIn):
-    return svc.vote(request.app_user.id, post_id, body.option)
+    return svc.vote(request.auth.id, post_id, body.option)
 
 
 @router.get("/me/board/posts", response=list[MyPostOut])
 def my_posts(request):
-    return [_mine(p) for p in svc.my_posts(request.app_user.id)]
+    return [_mine(p) for p in svc.my_posts(request.auth.id)]
 
 
 @router.get("/me/board/comments", response=list[MyCommentOut])
 def my_comments(request):
-    return [_my_comment(c) for c in svc.my_comments(request.app_user.id)]
+    return [_my_comment(c) for c in svc.my_comments(request.auth.id)]
 
 
 @router.get("/me/board/bookmarks", response=list[PostSummary])
 def my_bookmarks(request):
-    uid = request.app_user.id
+    uid = request.auth.id
     return _summaries(uid, svc.my_bookmarks(uid))
 
 
 @router.post("/board/mutes", response={204: None})
 def mute(request, body: MuteIn):
-    svc.mute(request.app_user.id, body.post_id, body.comment_id)
+    svc.mute(request.auth.id, body.post_id, body.comment_id)
     return Status(204, None)
 
 
 @router.get("/board/mutes")
 def mute_count(request):
-    return {"count": svc.mute_count(request.app_user.id), "max": svc.MUTE_MAX}
+    return {"count": svc.mute_count(request.auth.id), "max": svc.MUTE_MAX}
 
 
 @router.delete("/board/mutes")
 def clear_mutes(request):
-    return {"cleared": svc.clear_mutes(request.app_user.id)}
+    return {"cleared": svc.clear_mutes(request.auth.id)}
 
 
-@router.post("/appeals", response={201: AppealOut})
+@router.post("/board/appeals", response={201: AppealOut})  # /appeals 는 safety(구현점 1)의 일반 이의 제기
 def appeal(request, body: AppealIn):
-    return Status(201, svc.appeal_moderation(request.app_user.id, body.moderation_id, body.body))
+    return Status(201, svc.appeal_moderation(request.auth.id, body.moderation_id, body.body))
 

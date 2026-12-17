@@ -72,38 +72,38 @@ class ConsentOut(Schema):
 
 @router.get("/cases/consents", response=list[ConsentOut])
 def my_consents(request):
-    return services.get_consents(request.app_user.id)
+    return services.get_consents(request.auth.id)
 
 
 @router.post("/cases/consents", response=ConsentOut)
 def grant_consent(request, body: ConsentIn):
-    return services.grant_consent(request.app_user.id, body.kind, body.version)
+    return services.grant_consent(request.auth.id, body.kind, body.version)
 
 
 @router.delete("/cases/consents/{kind}", response={204: None})
 def withdraw_consent(request, kind: str):
-    services.withdraw_consent(request.app_user.id, kind)
+    services.withdraw_consent(request.auth.id, kind)
     return Status(204, None)
 
 
 @router.post("/cases", response={201: CaseOut})
 def create_case(request, body: CaseIn):
-    return Status(201, services.submit_case(request.app_user.id, body.dict()))
+    return Status(201, services.submit_case(request.auth.id, body.dict()))
 
 
 @router.get("/cases", response=list[CaseSummaryOut])
 def my_cases(request):
-    return services.list_cases(request.app_user.id)
+    return services.list_cases(request.auth.id)
 
 
 @router.get("/cases/{case_id}", response=CaseOut)
 def case_detail(request, case_id: int):
-    return services.get_case(request.app_user.id, case_id)
+    return services.get_case(request.auth.id, case_id)
 
 
 @router.delete("/cases/{case_id}", response={204: None})
 def delete_case(request, case_id: int):
-    services.delete_case(request.app_user.id, case_id)
+    services.delete_case(request.auth.id, case_id)
     return Status(204, None)
 
 
@@ -202,42 +202,42 @@ class CoachingOut(Schema):
 
 @router.get("/cases/{case_id}/questions")
 def questions(request, case_id: int):
-    return flow.list_questions(request.app_user.id, case_id)
+    return flow.list_questions(request.auth.id, case_id)
 
 
 @router.post("/cases/{case_id}/turns/{seq}")  # 설계서 경로
 def answer_turn(request, case_id: int, seq: int, body: AnswerIn):
-    return flow.answer_question(request.app_user.id, case_id, seq, body.answer, body.unknown)
+    return flow.answer_question(request.auth.id, case_id, seq, body.answer, body.unknown)
 
 
 @router.post("/cases/{case_id}/questions/{seq}/answer")  # 같은 처리기의 별칭
 def answer_question(request, case_id: int, seq: int, body: AnswerIn):
-    return flow.answer_question(request.app_user.id, case_id, seq, body.answer, body.unknown)
+    return flow.answer_question(request.auth.id, case_id, seq, body.answer, body.unknown)
 
 
 @router.post("/cases/{case_id}/skip-questions")
 def skip_questions(request, case_id: int):
-    return flow.skip_questions(request.app_user.id, case_id)
+    return flow.skip_questions(request.auth.id, case_id)
 
 
 @router.post("/cases/{case_id}/retry")
 def retry_case(request, case_id: int):
-    return flow.retry_case(request.app_user.id, case_id)
+    return flow.retry_case(request.auth.id, case_id)
 
 
 @router.get("/cases/{case_id}/result", response=ResultOut)
 def case_result(request, case_id: int):
-    return flow.get_result(request.app_user.id, case_id)
+    return flow.get_result(request.auth.id, case_id)
 
 
 @router.get("/cases/{case_id}/coaching", response=CoachingOut)
 def case_coaching(request, case_id: int):
-    return flow.get_coaching(request.app_user.id, case_id)
+    return flow.get_coaching(request.auth.id, case_id)
 
 
 @router.post("/coaching/{plan_id}/checks/{step_idx}", response=PlanOut)
 def coaching_check(request, plan_id: int, step_idx: int, body: CheckIn):
-    return flow.set_check(request.app_user.id, plan_id, step_idx, body.done)
+    return flow.set_check(request.auth.id, plan_id, step_idx, body.done)
 
 
 # ---------------------------------------------------------------- 공개·투표 (T3-10)
@@ -372,55 +372,55 @@ class ReportBody(Schema):
 
 @router.post("/cases/{case_id}/publish", response={201: PublicCaseMineOut})
 def publish_case(request, case_id: int):
-    return Status(201, public.publish_case(request.app_user.id, case_id))
+    return Status(201, public.publish_case(request.auth.id, case_id))
 
 
 @router.get("/cases/{case_id}/public", response=PublicCaseMineOut)
 def my_public_case(request, case_id: int):
-    return public.get_mine_for_case(request.app_user.id, case_id)
+    return public.get_mine_for_case(request.auth.id, case_id)
 
 
 @router.patch("/public-cases/{pc_id}", response=PublicCaseMineOut)
 def edit_public_summary(request, pc_id: int, body: SummaryIn):
-    return public.edit_summary(request.app_user.id, pc_id, body.summary)
+    return public.edit_summary(request.auth.id, pc_id, body.summary)
 
 
 @router.post("/public-cases/{pc_id}/submit", response=PublicCaseMineOut)
 def submit_public_case(request, pc_id: int, body: SubmitIn):
-    return public.submit(request.app_user.id, pc_id, body.content_version)
+    return public.submit(request.auth.id, pc_id, body.content_version)
 
 
 @router.post("/public-cases/{pc_id}/withdraw", response=WithdrawOut)
 def withdraw_public_case(request, pc_id: int):
-    return public.withdraw(request.app_user.id, pc_id)
+    return public.withdraw(request.auth.id, pc_id)
 
 
 @router.get("/public-cases", response=PublicCaseListOut)
 def list_public_cases(request, cursor: str | None = None, limit: int = public.PAGE_DEFAULT):
-    return public.list_public(request.app_user.id, cursor, limit)
+    return public.list_public(request.auth.id, cursor, limit)
 
 
 @router.get("/public-cases/{pc_id}", response=PublicCaseOut)
 def public_case_detail(request, pc_id: int):
-    return public.get_public(request.app_user.id, pc_id)
+    return public.get_public(request.auth.id, pc_id)
 
 
 @router.post("/public-cases/{pc_id}/votes", response={201: PublicCaseOut})
 def vote_public_case(request, pc_id: int, body: VoteIn):
-    return Status(201, public.cast_vote(request.app_user.id, pc_id, body.choice))
+    return Status(201, public.cast_vote(request.auth.id, pc_id, body.choice))
 
 
 @router.post("/public-cases/{pc_id}/report", response={201: dict})
 def report_public_case(request, pc_id: int, body: ReportBody):
     """공통 신고(common.reports)에 PUBLIC_CASE 로 접수. 응답에 작성자는 없다."""
-    return Status(201, reports.create_report(request.app_user.id, "PUBLIC_CASE", str(pc_id), body.reason, body.detail))
+    return Status(201, reports.create_report(request.auth.id, "PUBLIC_CASE", str(pc_id), body.reason, body.detail))
 
 
 @router.get("/admin/public-cases", response=list[AdminPublicCaseOut])
 def admin_public_cases(request, status: str = "PENDING", before: int | None = None, limit: int = 30):
-    return public.admin_list(request.app_user, status, before, limit)
+    return public.admin_list(request.auth, status, before, limit)
 
 
 @router.post("/admin/public-cases/{pc_id}/review", response=ReviewOut)
 def admin_review_public_case(request, pc_id: int, body: ReviewIn):
-    return public.review(request.app_user, pc_id, body.decision, body.expected_content_version)
+    return public.review(request.auth, pc_id, body.decision, body.expected_content_version)

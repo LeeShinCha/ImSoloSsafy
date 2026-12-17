@@ -1,4 +1,6 @@
-"""API 오류. 코드 표는 기능명세서 v3 8장 + impl-2-4/docs/error-codes.md."""
+"""API 오류 (구현점 2·3·4). core.errors.ApiError 를 이어받아 같은 처리기·같은 응답 형식을 쓴다.
+
+여기에는 DB 트리거가 던진 코드 → HTTP 상태 표와 db_errors() 만 더한다."""
 
 from __future__ import annotations
 
@@ -6,7 +8,8 @@ import re
 from contextlib import contextmanager
 
 from django.db import DatabaseError
-from django.http import JsonResponse
+
+from core.errors import ApiError as _CoreApiError
 
 # DB 트리거 예외 메시지(코드) → HTTP 상태. 서비스 계층이 같은 이름의 코드로 바꾼다.
 DB_ERROR_STATUS: dict[str, int] = {
@@ -70,6 +73,7 @@ CONSTRAINT_CODES: dict[str, tuple[str, int]] = {
     "poll_vote_pkey": ("ALREADY_VOTED", 409),
     "board_mute_pkey": ("ALREADY_MUTED", 409),
     "appeal_user_id_subject_type_subject_id_key": ("APPEAL_DUPLICATE", 409),
+    "appeal_user_subject_key": ("APPEAL_DUPLICATE", 409),  # 구현점 1 safety 모델의 제약 이름
     # 구현점 3 (impl-3에서 추가)
     "case_vote_pkey": ("ALREADY_VOTED", 409),
     "case_turn_case_id_topic_key": ("CASE_TOPIC_REPEATED", 409),
@@ -81,18 +85,11 @@ CONSTRAINT_CODES: dict[str, tuple[str, int]] = {
 _CODE_RE = re.compile(r"\b(" + "|".join(sorted(DB_ERROR_STATUS, key=len, reverse=True)) + r")\b")
 
 
-class ApiError(Exception):
+class ApiError(_CoreApiError):
+    """message 를 비우면 code 를 쓰고, status 를 비우면 DB_ERROR_STATUS 표(없으면 400)를 쓴다."""
+
     def __init__(self, code: str, message: str = "", status: int | None = None, **extra):
-        super().__init__(code)
-        self.code = code
-        self.message = message or code
-        self.status = status or DB_ERROR_STATUS.get(code, 400)
-        self.extra = extra
-
-
-def api_error_handler(request, exc: ApiError):
-    body = {"code": exc.code, "message": exc.message, **exc.extra}
-    return JsonResponse(body, status=exc.status)
+        super().__init__(code, message or code, status or DB_ERROR_STATUS.get(code, 400), **extra)
 
 
 @contextmanager

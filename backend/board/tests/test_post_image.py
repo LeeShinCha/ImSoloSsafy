@@ -157,7 +157,7 @@ def test_contact_image_blocked_and_hidden(users, api):
     mine = api(a).get(f"/posts/{pid}").json()
     assert mine["image"]["status"] == "BLOCKED" and mine["image_moderation"]["decision"] == "BLOCK"
     # 이의 제기 가능
-    r = api(a).post("/appeals", {"moderation_id": mine["image_moderation"]["moderation_id"], "body": "제 번호 아님"})
+    r = api(a).post("/board/appeals", {"moderation_id": mine["image_moderation"]["moderation_id"], "body": "제 번호 아님"})
     assert r.status_code == 201
 
 

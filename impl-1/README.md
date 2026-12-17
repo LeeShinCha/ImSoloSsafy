@@ -1,3 +1,30 @@
+# impl-1 — 구현점 1 (연애 성향 테스트 · 이상형 · 추천 매칭)
+
+팀 저장소 안에서 구현점 1만 따로 두는 폴더다. 다른 구현점 폴더(`impl-2-4/`, `impl-3/`)는 건드리지 않는다.
+설계 기준: 기능명세서 v3 · 작업명세서 v3 (2026-12-10), 작업 C-01~C-08 · T1-01~T1-13.
+
+```
+impl-1/
+  docs/design/v3/sql/  설계 SQL v3. docs/design/sql/schema.sql 이 마이그레이션 비교 기준
+  docs/openapi.json    API 스냅샷 (앱 타입 생성 원본)
+  backend/             Django 5.2 + django-ninja + PostgreSQL 16 모듈러 모놀리스 (업무 모듈 11개 + core)
+  app/                 React Native (Android) — 구현점 1 화면
+```
+
+## 다른 구현점 폴더와 다른 점
+
+- 공통 기능(계정·동의·차단·제재·신고·이의 제기·작업 큐)은 임시 `common/` 이 아니라 `backend/core`, `accounts`, `safety`, `lifecycle` 모듈에 정식으로 들어 있다.
+  나중에 합칠 때 어느 쪽 공통 기능을 기준으로 할지 팀에서 정한다.
+- 아래 원래 안내의 `make` 명령은 모두 이 `impl-1/` 폴더에서 실행한다.
+- `impl-1/.github/` 의 CI 설정은 저장소 맨 위가 아니라서 GitHub에서 자동으로 돌지 않는다. 올리기 전에 `make lint test schema-check` 를 직접 돌린다.
+
+## 확인 상태 (2026-12-17)
+
+pytest 314개, 앱 jest 23개, ruff · mypy · import-linter 13개 규칙, tsc · ESLint 통과.
+schema-check: 설계 schema.sql 과 마이그레이션 DB 47개 테이블 차이 0, smoke test 통과.
+
+---
+
 # 나는 쏠로싸피 (iamsolossafy)
 
 SSAFY 교육생 전용 매칭 서비스. 구현점 1(성향·이상형 매칭)부터 만든다.

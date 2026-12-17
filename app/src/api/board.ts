@@ -24,7 +24,7 @@ export const boardApi = {
   myPosts: () => call<S['MyPostOut'][]>('GET', '/me/board/posts'),
   myComments: () => call<S['MyCommentOut'][]>('GET', '/me/board/comments'),
   bookmarks: () => call<S['PostSummary'][]>('GET', '/me/board/bookmarks'),
-  appeal: (moderation_id: number, body: string) => call<S['AppealOut']>('POST', '/board/appeals', { moderation_id, body }),
+  appeal: (moderation_id: number, body: string) => call<S['BoardAppealOut']>('POST', '/board/appeals', { moderation_id, body }),
   /** 이미지 1장 올리기·바꾸기 (JPG·PNG·WEBP, 5MB). 서버가 위치정보를 지우고 AI 검증 뒤 공개한다. */
   uploadImage: (postId: number, img: PickedImage) => {
     const form = new FormData();

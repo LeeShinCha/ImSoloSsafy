@@ -56,12 +56,12 @@ class CaseOut(CaseSummaryOut):
     failure: dict | None = None  # FAILED 일 때만: {"code", "step"} (기록이 없으면 None)
 
 
-class ConsentIn(Schema):
+class CaseConsentIn(Schema):
     kind: str  # CASE_AI_PROCESSING | CASE_PUBLIC (그 밖의 값은 422)
     version: str = Field(..., min_length=1, max_length=20)  # 서버가 정한 현재 고지문 버전이어야 한다 (아니면 422 CONSENT_VERSION_INVALID)
 
 
-class ConsentOut(Schema):
+class CaseConsentOut(Schema):
     kind: str
     current_version: str
     notice: dict
@@ -70,13 +70,13 @@ class ConsentOut(Schema):
     agreed_at: datetime | None = None
 
 
-@router.get("/cases/consents", response=list[ConsentOut])
+@router.get("/cases/consents", response=list[CaseConsentOut])
 def my_consents(request):
     return services.get_consents(request.auth.id)
 
 
-@router.post("/cases/consents", response=ConsentOut)
-def grant_consent(request, body: ConsentIn):
+@router.post("/cases/consents", response=CaseConsentOut)
+def grant_consent(request, body: CaseConsentIn):
     return services.grant_consent(request.auth.id, body.kind, body.version)
 
 

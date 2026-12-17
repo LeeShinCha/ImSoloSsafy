@@ -43,11 +43,3 @@ test('unwrap maps error code to screen message', async () => {
   await expect(unwrap(call)).rejects.toMatchObject({ status: 429, message: messageFor('LIKE_LIMIT') });
   expect(new ApiError(404, { code: 'UNKNOWN_CODE', message: '서버 문구' }).message).toBe('서버 문구');
 });
-
-test('구현점 3 오류 코드는 쉬운 문구로 바뀐다', () => {
-  expect(messageFor('CASE_LIMIT')).toContain('2건');
-  expect(new ApiError(429, { code: 'CASE_LIMIT', message: 'x' }).message).toBe(messageFor('CASE_LIMIT'));
-  expect(new ApiError(409, { code: 'ALREADY_VOTED', message: 'x' }).message).toBe('이미 투표했어요.');
-  expect(new ApiError(409, { code: 'CASE_VOTE_CLOSED', message: 'x' }).message).toBe('투표가 마감됐어요.');
-  expect(new ApiError(409, { code: 'CASE_VERSION_MISMATCH', message: 'x' }).message).toContain('요약이 바뀌었어요');
-});

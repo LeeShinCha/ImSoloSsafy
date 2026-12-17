@@ -215,16 +215,28 @@
       "AppealIn": {
         "properties": {
           "body": {
+            "maxLength": 1000,
+            "minLength": 1,
             "title": "Body",
             "type": "string"
           },
-          "moderation_id": {
-            "title": "Moderation Id",
+          "subject_id": {
+            "title": "Subject Id",
             "type": "integer"
+          },
+          "subject_type": {
+            "enum": [
+              "MODERATION",
+              "SANCTION",
+              "REPORT_ACTION"
+            ],
+            "title": "Subject Type",
+            "type": "string"
           }
         },
         "required": [
-          "moderation_id",
+          "subject_type",
+          "subject_id",
           "body"
         ],
         "title": "AppealIn",
@@ -232,11 +244,6 @@
       },
       "AppealOut": {
         "properties": {
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -248,8 +255,7 @@
         },
         "required": [
           "id",
-          "status",
-          "created_at"
+          "status"
         ],
         "title": "AppealOut",
         "type": "object"
@@ -370,6 +376,48 @@
           "name"
         ],
         "title": "BlockedOut",
+        "type": "object"
+      },
+      "BoardAppealIn": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "moderation_id": {
+            "title": "Moderation Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "moderation_id",
+          "body"
+        ],
+        "title": "BoardAppealIn",
+        "type": "object"
+      },
+      "BoardAppealOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "created_at"
+        ],
+        "title": "BoardAppealOut",
         "type": "object"
       },
       "BoardOut": {
@@ -610,6 +658,78 @@
           "reasons"
         ],
         "title": "CardOut",
+        "type": "object"
+      },
+      "CaseConsentIn": {
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "version"
+        ],
+        "title": "CaseConsentIn",
+        "type": "object"
+      },
+      "CaseConsentOut": {
+        "properties": {
+          "agreed": {
+            "title": "Agreed",
+            "type": "boolean"
+          },
+          "agreed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agreed At"
+          },
+          "agreed_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agreed Version"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "notice": {
+            "additionalProperties": true,
+            "title": "Notice",
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "current_version",
+          "notice",
+          "agreed"
+        ],
+        "title": "CaseConsentOut",
         "type": "object"
       },
       "CaseIn": {
@@ -1225,19 +1345,23 @@
       "ConsentIn": {
         "properties": {
           "kind": {
+            "enum": [
+              "TERMS",
+              "PRIVACY",
+              "COMMUNITY_POLICY",
+              "DATING_ADULT",
+              "SENSITIVE_RELIGION",
+              "PHOTO_PROCESSING",
+              "CASE_AI_PROCESSING",
+              "CASE_PUBLIC",
+              "PUSH"
+            ],
             "title": "Kind",
-            "type": "string"
-          },
-          "version": {
-            "maxLength": 20,
-            "minLength": 1,
-            "title": "Version",
             "type": "string"
           }
         },
         "required": [
-          "kind",
-          "version"
+          "kind"
         ],
         "title": "ConsentIn",
         "type": "object"
@@ -1260,17 +1384,6 @@
             ],
             "title": "Agreed At"
           },
-          "agreed_version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Agreed Version"
-          },
           "current_version": {
             "title": "Current Version",
             "type": "string"
@@ -1279,17 +1392,34 @@
             "title": "Kind",
             "type": "string"
           },
-          "notice": {
-            "additionalProperties": true,
-            "title": "Notice",
-            "type": "object"
+          "needs_renewal": {
+            "title": "Needs Renewal",
+            "type": "boolean"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
           "kind",
+          "required",
+          "agreed",
+          "version",
+          "agreed_at",
           "current_version",
-          "notice",
-          "agreed"
+          "needs_renewal"
         ],
         "title": "ConsentOut",
         "type": "object"
@@ -1883,6 +2013,65 @@
           "relation"
         ],
         "title": "FriendDetailOut",
+        "type": "object"
+      },
+      "FriendMessageOut": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At"
+          }
+        },
+        "required": [
+          "id",
+          "mine",
+          "body",
+          "created_at",
+          "read_at"
+        ],
+        "title": "FriendMessageOut",
+        "type": "object"
+      },
+      "FriendReadIn": {
+        "properties": {
+          "up_to": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Up To"
+          }
+        },
+        "title": "FriendReadIn",
         "type": "object"
       },
       "GatheringDetailOut": {
@@ -3041,42 +3230,13 @@
       },
       "MessageOut": {
         "properties": {
-          "body": {
-            "title": "Body",
+          "message": {
+            "title": "Message",
             "type": "string"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "mine": {
-            "title": "Mine",
-            "type": "boolean"
-          },
-          "read_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Read At"
           }
         },
         "required": [
-          "id",
-          "mine",
-          "body",
-          "created_at",
-          "read_at"
+          "message"
         ],
         "title": "MessageOut",
         "type": "object"
@@ -3257,6 +3417,151 @@
           "cooldown_until"
         ],
         "title": "MyCrushesOut",
+        "type": "object"
+      },
+      "MyFriendProfileOut": {
+        "properties": {
+          "activities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Activities",
+            "type": "array"
+          },
+          "area": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Area"
+          },
+          "bio": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bio"
+          },
+          "contact_agreed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Agreed At"
+          },
+          "contact_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Note"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "group_size": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Size"
+          },
+          "hide_campus": {
+            "title": "Hide Campus",
+            "type": "boolean"
+          },
+          "hide_from_class": {
+            "title": "Hide From Class",
+            "type": "boolean"
+          },
+          "is_open": {
+            "title": "Is Open",
+            "type": "boolean"
+          },
+          "life_pattern": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Life Pattern"
+          },
+          "meet_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meet Mode"
+          },
+          "tag_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Tag Ids",
+            "type": "array"
+          },
+          "time_slots": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Time Slots",
+            "type": "array"
+          },
+          "want_activities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Want Activities",
+            "type": "array"
+          }
+        },
+        "required": [
+          "display_name",
+          "bio",
+          "activities",
+          "tag_ids",
+          "want_activities",
+          "time_slots",
+          "area",
+          "meet_mode",
+          "group_size",
+          "life_pattern",
+          "is_open",
+          "hide_from_class",
+          "hide_campus",
+          "contact_note",
+          "contact_agreed_at"
+        ],
+        "title": "MyFriendProfileOut",
         "type": "object"
       },
       "MyPhotoOut": {
@@ -3491,25 +3796,8 @@
         "type": "object"
       },
       "MyProfileOut": {
+        "description": "내 프로필. 이메일·반은 넣지 않는다.",
         "properties": {
-          "activities": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Activities",
-            "type": "array"
-          },
-          "area": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Area"
-          },
           "bio": {
             "anyOf": [
               {
@@ -3521,19 +3809,7 @@
             ],
             "title": "Bio"
           },
-          "contact_agreed_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Contact Agreed At"
-          },
-          "contact_note": {
+          "campus": {
             "anyOf": [
               {
                 "type": "string"
@@ -3542,95 +3818,109 @@
                 "type": "null"
               }
             ],
-            "title": "Contact Note"
+            "description": "내 캠퍼스 (가입 정보, 수정 불가)",
+            "title": "Campus"
           },
-          "display_name": {
-            "title": "Display Name",
-            "type": "string"
+          "date_styles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Date Styles",
+            "type": "array"
           },
-          "group_size": {
+          "hashtags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hashtags",
+            "type": "array"
+          },
+          "height_cm": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Group Size"
+            "title": "Height Cm"
           },
           "hide_campus": {
             "title": "Hide Campus",
             "type": "boolean"
           },
-          "hide_from_class": {
-            "title": "Hide From Class",
-            "type": "boolean"
-          },
-          "is_open": {
-            "title": "Is Open",
-            "type": "boolean"
-          },
-          "life_pattern": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Life Pattern"
-          },
-          "meet_mode": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Meet Mode"
-          },
-          "tag_ids": {
+          "interest_ids": {
             "items": {
               "type": "integer"
             },
-            "title": "Tag Ids",
+            "title": "Interest Ids",
             "type": "array"
           },
-          "time_slots": {
+          "mbti": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mbti"
+          },
+          "name": {
+            "description": "실명 (가입 정보, 수정 불가)",
+            "title": "Name",
+            "type": "string"
+          },
+          "photos": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/MyPhotoOut"
             },
-            "title": "Time Slots",
+            "title": "Photos",
             "type": "array"
           },
-          "want_activities": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Want Activities",
-            "type": "array"
+          "religion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Religion"
+          },
+          "sns_handle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sns Handle"
+          },
+          "sns_visibility": {
+            "title": "Sns Visibility",
+            "type": "string"
           }
         },
         "required": [
-          "display_name",
+          "name",
+          "campus",
           "bio",
-          "activities",
-          "tag_ids",
-          "want_activities",
-          "time_slots",
-          "area",
-          "meet_mode",
-          "group_size",
-          "life_pattern",
-          "is_open",
-          "hide_from_class",
           "hide_campus",
-          "contact_note",
-          "contact_agreed_at"
+          "interest_ids",
+          "mbti",
+          "religion",
+          "height_cm",
+          "sns_handle",
+          "sns_visibility",
+          "date_styles",
+          "hashtags",
+          "photos"
         ],
         "title": "MyProfileOut",
         "type": "object"
@@ -5202,16 +5492,20 @@
       },
       "ReadIn": {
         "properties": {
-          "up_to": {
+          "ids": {
             "anyOf": [
               {
-                "type": "integer"
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Up To"
+            "description": "비우면 전부 읽음",
+            "title": "Ids"
           }
         },
         "title": "ReadIn",
@@ -7764,7 +8058,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AppealIn"
+                "$ref": "#/components/schemas/BoardAppealIn"
               }
             }
           },
@@ -7775,7 +8069,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AppealOut"
+                  "$ref": "#/components/schemas/BoardAppealOut"
                 }
               }
             },
@@ -7966,7 +8260,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/ConsentOut"
+                    "$ref": "#/components/schemas/CaseConsentOut"
                   },
                   "title": "Response",
                   "type": "array"
@@ -7993,7 +8287,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ConsentIn"
+                "$ref": "#/components/schemas/CaseConsentIn"
               }
             }
           },
@@ -8004,7 +8298,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConsentOut"
+                  "$ref": "#/components/schemas/CaseConsentOut"
                 }
               }
             },
@@ -8993,7 +9287,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MyProfileOut"
+                  "$ref": "#/components/schemas/MyFriendProfileOut"
                 }
               }
             },
@@ -9028,7 +9322,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MyProfileOut"
+                  "$ref": "#/components/schemas/MyFriendProfileOut"
                 }
               }
             },
@@ -9092,7 +9386,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MyProfileOut"
+                  "$ref": "#/components/schemas/MyFriendProfileOut"
                 }
               }
             },
@@ -9129,7 +9423,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MyProfileOut"
+                  "$ref": "#/components/schemas/MyFriendProfileOut"
                 }
               }
             },
@@ -9589,7 +9883,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/MessageOut"
+                    "$ref": "#/components/schemas/FriendMessageOut"
                   },
                   "title": "Response",
                   "type": "array"
@@ -9638,7 +9932,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MessageOut"
+                  "$ref": "#/components/schemas/FriendMessageOut"
                 }
               }
             },
@@ -9675,7 +9969,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReadIn"
+                "$ref": "#/components/schemas/FriendReadIn"
               }
             }
           },

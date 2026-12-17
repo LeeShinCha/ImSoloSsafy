@@ -3,10 +3,10 @@ import { ScrollView, Text } from 'react-native';
 
 import { ApiError } from '../../api/client';
 import { consentApi, PublicMine, publicApi, summaryErrorMessages } from '../../api/cases';
-import { useNav } from '../../nav/Stack';
-import { Button, Card, ErrorText, Field, s } from '../../ui/kit';
-import { useLock } from '../../ui/useLock';
-import { errMsg } from '../../ui/useLoad';
+import { useNav } from '../../community/Stack';
+import { Button, Card, ErrorText, Field, s } from '../../community/ui/kit';
+import { useLock } from '../../community/ui/useLock';
+import { errMsg } from '../../community/ui/useLoad';
 import { ConsentCard, useConsents } from './Consent';
 
 const STATUS_TEXT: Record<string, string> = {

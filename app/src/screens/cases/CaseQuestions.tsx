@@ -3,11 +3,11 @@ import { ScrollView, Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
 import { casesApi, CaseStatus, LIMITS, Questions, isSafetyBlock } from '../../api/cases';
-import { useNav } from '../../nav/Stack';
-import { Button, Card, ErrorText, Field, Loading, s, color } from '../../ui/kit';
-import { shouldPoll, usePolling } from '../../ui/poll';
-import { useLock } from '../../ui/useLock';
-import { errMsg, useLoad } from '../../ui/useLoad';
+import { useNav } from '../../community/Stack';
+import { Button, Card, ErrorText, Field, Loading, s, color } from '../../community/ui/kit';
+import { shouldPoll, usePolling } from '../../community/ui/poll';
+import { useLock } from '../../community/ui/useLock';
+import { errMsg, useLoad } from '../../community/ui/useLoad';
 import { SafetyUncertainView } from './CaseSafety';
 import { STATUS_LABEL } from './labels';
 

@@ -144,12 +144,12 @@ class MuteIn(Schema):
     comment_id: int | None = None
 
 
-class AppealIn(Schema):
+class BoardAppealIn(Schema):
     moderation_id: int
     body: str
 
 
-class AppealOut(Schema):
+class BoardAppealOut(Schema):
     id: int
     status: str
     created_at: datetime
@@ -357,7 +357,7 @@ def clear_mutes(request):
     return {"cleared": svc.clear_mutes(request.auth.id)}
 
 
-@router.post("/board/appeals", response={201: AppealOut})  # /appeals 는 safety(구현점 1)의 일반 이의 제기
-def appeal(request, body: AppealIn):
+@router.post("/board/appeals", response={201: BoardAppealOut})  # /appeals 는 safety(구현점 1)의 일반 이의 제기
+def appeal(request, body: BoardAppealIn):
     return Status(201, svc.appeal_moderation(request.auth.id, body.moderation_id, body.body))
 

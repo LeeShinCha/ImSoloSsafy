@@ -3,10 +3,10 @@ import { useState } from 'react';
 import { Alert, ScrollView, Text, View } from 'react-native';
 
 import { friendsApi, safetyApi } from '../../api/friends';
-import { useNav } from '../../nav/Stack';
-import { askReport } from '../../ui/report';
-import { Button, Chip, ErrorText, Field, Loading, s } from '../../ui/kit';
-import { act, useLoad } from '../../ui/useLoad';
+import { useNav } from '../../community/Stack';
+import { askReport } from '../../community/ui/report';
+import { Button, Chip, ErrorText, Field, Loading, s } from '../../community/ui/kit';
+import { act, useLoad } from '../../community/ui/useLoad';
 import { FriendCardView } from './FriendHome';
 
 export function FriendDetail({ params }: { params: { userId: string } }) {

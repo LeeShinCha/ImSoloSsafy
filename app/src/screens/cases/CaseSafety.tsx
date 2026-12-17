@@ -1,9 +1,9 @@
 import { ScrollView, Text } from 'react-native';
 
 import { casesApi, Safety, UNCERTAIN_FALLBACK } from '../../api/cases';
-import { Button, Card, ErrorText, Loading, s } from '../../ui/kit';
-import { useLoad } from '../../ui/useLoad';
-import { useNav } from '../../nav/Stack';
+import { Button, Card, ErrorText, Loading, s } from '../../community/ui/kit';
+import { useLoad } from '../../community/ui/useLoad';
+import { useNav } from '../../community/Stack';
 
 /** 안전 안내: 서버가 내려 준 문구와 연락처를 그대로 보여 준다. 사연 본문은 보여 주지 않는다. */
 export function SafetyView({ safety, title = '먼저 안전이 중요해요' }: { safety: Safety; title?: string }) {

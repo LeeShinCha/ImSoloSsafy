@@ -4,15 +4,15 @@ import { Alert, ScrollView, Switch, Text, View } from 'react-native';
 
 import { friendsApi } from '../../api/friends';
 import type { S } from '../../api/http';
-import { Button, Chip, ErrorText, Field, Loading, s } from '../../ui/kit';
-import { act, useLoad } from '../../ui/useLoad';
+import { Button, Chip, ErrorText, Field, Loading, s } from '../../community/ui/kit';
+import { act, useLoad } from '../../community/ui/useLoad';
 import { GROUP_SIZES, LIFE, MEET_MODES, TIME_SLOTS, toggle } from './labels';
 
 export function FriendProfileEdit() {
   const me = useLoad(() => friendsApi.me(), []);
   const acts = useLoad(() => friendsApi.activities(), []);
   const tags = useLoad(() => friendsApi.tags(), []);
-  const [form, setForm] = useState<S['MyProfileOut'] | null>(null);
+  const [form, setForm] = useState<S['MyFriendProfileOut'] | null>(null);
   const [agree, setAgree] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -25,7 +25,7 @@ export function FriendProfileEdit() {
   if (!form) {
     return me.error ? <ErrorText message={me.error} /> : <Loading />;
   }
-  const set = (patch: Partial<S['MyProfileOut']>) => { setSaved(false); setForm({ ...form, ...patch }); };
+  const set = (patch: Partial<S['MyFriendProfileOut']>) => { setSaved(false); setForm({ ...form, ...patch }); };
 
   const save = () =>
     act(async () => {

@@ -6,10 +6,10 @@ import { launchImageLibrary } from 'react-native-image-picker';
 import { boardApi, PickedImage, reasonsText } from '../../api/board';
 import { ApiError } from '../../api/client';
 import type { S } from '../../api/http';
-import { useNav } from '../../nav/Stack';
-import { Button, Card, Chip, ErrorText, Field, s } from '../../ui/kit';
-import { PostImage } from '../../ui/PostImage';
-import { errMsg, useLoad } from '../../ui/useLoad';
+import { useNav } from '../../community/Stack';
+import { Button, Card, Chip, ErrorText, Field, s } from '../../community/ui/kit';
+import { PostImage } from '../../community/ui/PostImage';
+import { errMsg, useLoad } from '../../community/ui/useLoad';
 
 type Mod = { moderation_id?: number | null; decision?: string; reason_codes?: string[] | null };
 

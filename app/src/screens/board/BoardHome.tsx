@@ -4,10 +4,10 @@ import { FlatList, ScrollView, Text, TextInput, View } from 'react-native';
 
 import { boardApi } from '../../api/board';
 import type { S } from '../../api/http';
-import { useNav } from '../../nav/Stack';
-import { Button, Card, Chip, Empty, ErrorText, Loading, s } from '../../ui/kit';
-import { PostImage } from '../../ui/PostImage';
-import { act, useLoad } from '../../ui/useLoad';
+import { useNav } from '../../community/Stack';
+import { Button, Card, Chip, Empty, ErrorText, Loading, s } from '../../community/ui/kit';
+import { PostImage } from '../../community/ui/PostImage';
+import { act, useLoad } from '../../community/ui/useLoad';
 
 export function ago(iso: string) {
   const m = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);

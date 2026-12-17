@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 
 import { casesApi } from '../../api/cases';
-import { useNav } from '../../nav/Stack';
-import { Button, Card, Empty, ErrorText, Loading, s } from '../../ui/kit';
-import { useLoad } from '../../ui/useLoad';
+import { useNav } from '../../community/Stack';
+import { Button, Card, Empty, ErrorText, Loading, s } from '../../community/ui/kit';
+import { useLoad } from '../../community/ui/useLoad';
 import { NoticeText, useConsents } from './Consent';
 import { routeFor, STATUS_LABEL } from './labels';
 

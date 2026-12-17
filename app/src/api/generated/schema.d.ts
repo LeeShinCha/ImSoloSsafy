@@ -4,91 +4,6 @@
  */
 
 export interface paths {
-    "/api/v1/health": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Health */
-        get: operations["config_api_health"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/blocks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Block */
-        post: operations["common_api_block"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/blocks/{user_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Unblock */
-        delete: operations["common_api_unblock"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/reports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Report */
-        post: operations["common_api_report"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/notifications": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Notifications */
-        get: operations["common_api_notifications"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/activities": {
         parameters: {
             query?: never;
@@ -118,6 +33,749 @@ export interface paths {
         put?: never;
         /** Propose Tag */
         post: operations["friends_api_propose_tag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/public-cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Admin Public Cases */
+        get: operations["cases_api_admin_public_cases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/public-cases/{pc_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Review Public Case */
+        post: operations["cases_api_admin_review_public_case"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/appeals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 이의 제기 (같은 건에 한 번) */
+        post: operations["safety_api_appeal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assessments/love-language": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 사랑의 언어 제출 (관점별, 다시 내면 덮어씀) */
+        post: operations["assessments_api_submit_love"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assessments/love-language/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 사랑의 언어 결과 (받고 싶은 방식, 표현하는 방식 순. 안 한 관점은 빠짐) */
+        get: operations["assessments_api_my_love"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assessments/love-language/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 사랑의 언어 문항 */
+        get: operations["assessments_api_love_questions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assessments/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 가치관 답 제출 */
+        post: operations["assessments_api_submit_values"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assessments/values/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 가치관 답 (이어서 하기·수정용, 본인만) */
+        get: operations["assessments_api_my_values"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assessments/values/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 가치관 문항 (괜찮다 / 안 괜찮다) */
+        get: operations["assessments_api_value_questions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 로그아웃 (이 기기의 토큰 폐기) */
+        post: operations["accounts_api_logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/otp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 인증 코드 메일 요청
+         * @description 허용 도메인이든 아니든, 가입했든 아니든 같은 응답을 준다 (가입 가능 여부를 알 수 없게).
+         */
+        post: operations["accounts_api_request_otp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 토큰 갱신 (회전) */
+        post: operations["accounts_api_refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 인증 코드 확인 → 토큰 발급 (처음이면 가입) */
+        post: operations["accounts_api_verify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/balance-games": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 밸런스 게임 (매칭 점수에 쓰지 않음) */
+        get: operations["assessments_api_balance_games"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/balance-games/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 밸런스 게임 답하기 (다시 고르면 바뀜) */
+        post: operations["assessments_api_answer_balance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내가 차단한 사람 */
+        get: operations["safety_api_list_blocks"];
+        put?: never;
+        /** 차단 */
+        post: operations["safety_api_block"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/blocks/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 차단 해제 */
+        delete: operations["safety_api_unblock"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/board/appeals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Appeal */
+        post: operations["board_api_appeal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/board/mutes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Mute Count */
+        get: operations["board_api_mute_count"];
+        put?: never;
+        /** Mute */
+        post: operations["board_api_mute"];
+        /** Clear Mutes */
+        delete: operations["board_api_clear_mutes"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/boards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Boards */
+        get: operations["board_api_boards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My Cases */
+        get: operations["cases_api_my_cases"];
+        put?: never;
+        /** Create Case */
+        post: operations["cases_api_create_case"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/consents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My Consents */
+        get: operations["cases_api_my_consents"];
+        put?: never;
+        /** Grant Consent */
+        post: operations["cases_api_grant_consent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/consents/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Withdraw Consent */
+        delete: operations["cases_api_withdraw_consent"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Case Detail */
+        get: operations["cases_api_case_detail"];
+        put?: never;
+        post?: never;
+        /** Delete Case */
+        delete: operations["cases_api_delete_case"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/coaching": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Case Coaching */
+        get: operations["cases_api_case_coaching"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/public": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My Public Case */
+        get: operations["cases_api_my_public_case"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish Case */
+        post: operations["cases_api_publish_case"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Questions */
+        get: operations["cases_api_questions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/questions/{seq}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer Question */
+        post: operations["cases_api_answer_question"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Case Result */
+        get: operations["cases_api_case_result"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry Case */
+        post: operations["cases_api_retry_case"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/skip-questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Skip Questions */
+        post: operations["cases_api_skip_questions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/turns/{seq}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer Turn */
+        post: operations["cases_api_answer_turn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/coaching/{plan_id}/checks/{step_idx}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Coaching Check */
+        post: operations["cases_api_coaching_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/comments/{comment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Comment */
+        delete: operations["board_api_delete_comment"];
+        options?: never;
+        head?: never;
+        /** Edit Comment */
+        patch: operations["board_api_edit_comment"];
+        trace?: never;
+    };
+    "/api/v1/comments/{comment_id}/like": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Like Comment */
+        post: operations["board_api_like_comment"];
+        /** Unlike Comment */
+        delete: operations["board_api_unlike_comment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Connections */
+        get: operations["friends_api_list_connections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{conn_id}/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Act Connection */
+        post: operations["friends_api_act_connection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crushes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 짝사랑 지정 목록 (본인만) */
+        get: operations["crush_api_list_crushes"];
+        put?: never;
+        /** 짝사랑 지정 (서로 지정했을 때만 알림) */
+        post: operations["crush_api_select_crush"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crushes/{selection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 짝사랑 취소 (7일 쿨다운) */
+        delete: operations["crush_api_cancel_crush"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/daily-question": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 오늘의 질문 (Asia/Seoul 기준) */
+        get: operations["assessments_api_get_daily"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/daily-question/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 오늘의 질문 답하기 */
+        post: operations["assessments_api_answer_daily"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/friends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My Friends */
+        get: operations["friends_api_my_friends"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -193,43 +851,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/friends/search": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Friend Search
-         * @description activities 비우면 '모두'. 쉼표로 여러 개.
-         */
-        get: operations["friends_api_friend_search"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/friends": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** My Friends */
-        get: operations["friends_api_my_friends"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/friends/requests": {
         parameters: {
             query?: never;
@@ -265,6 +886,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/friends/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Friend Search
+         * @description activities 비우면 '모두'. 쉼표로 여러 개.
+         */
+        get: operations["friends_api_friend_search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/friends/{user_id}": {
         parameters: {
             query?: never;
@@ -294,6 +935,23 @@ export interface paths {
         get: operations["friends_api_friend_contact"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/friends/{user_id}/intros": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Intro */
+        post: operations["friends_api_create_intro"];
         delete?: never;
         options?: never;
         head?: never;
@@ -353,7 +1011,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/friends/{user_id}/intros": {
+    "/api/v1/gatherings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Browse Gatherings */
+        get: operations["friends_api_browse_gatherings"];
+        put?: never;
+        /** Create Gathering */
+        post: operations["friends_api_create_gathering"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gatherings/{gid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gathering Detail */
+        get: operations["friends_api_gathering_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gatherings/{gid}/applications/{user_id}/{action}": {
         parameters: {
             query?: never;
             header?: never;
@@ -362,8 +1055,93 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Intro */
-        post: operations["friends_api_create_intro"];
+        /** Decide Application */
+        post: operations["friends_api_decide_application"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gatherings/{gid}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply Gathering */
+        post: operations["friends_api_apply_gathering"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gatherings/{gid}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Gathering */
+        post: operations["friends_api_cancel_gathering"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gatherings/{gid}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw Gathering */
+        post: operations["friends_api_withdraw_gathering"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 상태 확인 */
+        get: operations["core_api_health"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/interests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 관심사 목록 */
+        get: operations["profiles_api_list_interests"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -423,7 +1201,7 @@ export interface paths {
         patch: operations["friends_api_revise_intro"];
         trace?: never;
     };
-    "/api/v1/intros/{intro_id}/revisions/{rev_no}/{action}": {
+    "/api/v1/intros/{intro_id}/connections": {
         parameters: {
             query?: never;
             header?: never;
@@ -432,8 +1210,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Decide Revision */
-        post: operations["friends_api_decide_revision"];
+        /** Request Connection */
+        post: operations["friends_api_request_connection"];
         delete?: never;
         options?: never;
         head?: never;
@@ -457,6 +1235,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/intros/{intro_id}/revisions/{rev_no}/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide Revision */
+        post: operations["friends_api_decide_revision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/intros/{intro_id}/withdraw": {
         parameters: {
             query?: never;
@@ -474,32 +1269,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/intros/{intro_id}/connections": {
+    "/api/v1/matches": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
-        /** Request Connection */
-        post: operations["friends_api_request_connection"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/connections": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Connections */
-        get: operations["friends_api_list_connections"];
+        /** 내 매치 (ACTIVE) */
+        get: operations["matching_api_matches"];
         put?: never;
         post?: never;
         delete?: never;
@@ -508,50 +1286,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/connections/{conn_id}/{action}": {
+    "/api/v1/matches/{match_id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
-        /** Act Connection */
-        post: operations["friends_api_act_connection"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/gatherings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Browse Gatherings */
-        get: operations["friends_api_browse_gatherings"];
-        put?: never;
-        /** Create Gathering */
-        post: operations["friends_api_create_gathering"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/gatherings/{gid}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Gathering Detail */
-        get: operations["friends_api_gathering_detail"];
+        /** 매칭 상대 프로필과 연락 수단 */
+        get: operations["matching_api_match_detail"];
         put?: never;
         post?: never;
         delete?: never;
@@ -560,7 +1303,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/gatherings/{gid}/apply": {
+    "/api/v1/matches/{match_id}/contact": {
         parameters: {
             query?: never;
             header?: never;
@@ -569,15 +1312,16 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Apply Gathering */
-        post: operations["friends_api_apply_gathering"];
-        delete?: never;
+        /** 이 상대에게 내 연락 수단 공유 (다시 내면 변경) */
+        post: operations["matching_api_share_contact"];
+        /** 연락 수단 공유 취소 */
+        delete: operations["matching_api_unshare_contact"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/gatherings/{gid}/withdraw": {
+    "/api/v1/matches/{match_id}/end": {
         parameters: {
             query?: never;
             header?: never;
@@ -586,15 +1330,32 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Withdraw Gathering */
-        post: operations["friends_api_withdraw_gathering"];
+        /** 연결 해제 (연락 수단 삭제, 상대에게 누가 끊었는지 알리지 않음) */
+        post: operations["matching_api_end_match"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/gatherings/{gid}/applications/{user_id}/{action}": {
+    "/api/v1/matches/{match_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** AI 궁합 리포트 (매치 당사자만) */
+        get: operations["ai_content_api_match_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me": {
         parameters: {
             query?: never;
             header?: never;
@@ -603,15 +1364,84 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Decide Application */
-        post: operations["friends_api_decide_application"];
+        post?: never;
+        /** 탈퇴 (모든 개인정보 즉시 삭제) */
+        delete: operations["accounts_api_withdraw_me"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/board/bookmarks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My Bookmarks */
+        get: operations["board_api_my_bookmarks"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/gatherings/{gid}/cancel": {
+    "/api/v1/me/board/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My Comments */
+        get: operations["board_api_my_comments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/board/posts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My Posts */
+        get: operations["board_api_my_posts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/consents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 동의 상태 */
+        get: operations["accounts_api_list_consents"];
+        put?: never;
+        /** 동의 (현재 문서 버전) */
+        post: operations["accounts_api_agree_consent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/consents/{kind}": {
         parameters: {
             query?: never;
             header?: never;
@@ -620,23 +1450,287 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Cancel Gathering */
-        post: operations["friends_api_cancel_gathering"];
-        delete?: never;
+        post?: never;
+        /** 동의 철회 (필수 동의는 탈퇴로만) */
+        delete: operations["accounts_api_withdraw_consent"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/boards": {
+    "/api/v1/me/dealbreakers": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Boards */
-        get: operations["board_api_boards"];
+        /** 내 절대 양보 불가 가치관 문항 (본인만) */
+        get: operations["preferences_api_get_dealbreakers"];
+        /** 절대 양보 불가 문항 전체 바꾸기 (두 사람 모두 답했는데 답이 다르면 서로 추천에서 빠짐) */
+        put: operations["preferences_api_put_dealbreakers"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 푸시 기기 등록 */
+        post: operations["notifications_api_add_device"];
+        /** 푸시 기기 해제 (로그아웃 시) */
+        delete: operations["notifications_api_remove_device"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/manual": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** AI 연애 사용설명서 (검수 완료 문단만) */
+        get: operations["ai_content_api_my_manual"];
+        /** 사용설명서 문단 고치기 (본인만 봄) */
+        put: operations["ai_content_api_edit_manual"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/match-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 매칭 설정과 참여 준비 상태 */
+        get: operations["preferences_api_get_match_settings"];
+        /** 매칭 설정 저장 (MATCHING으로 바꾸면 참여 조건 검사) */
+        put: operations["preferences_api_put_match_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/matching/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 매칭 참여 끄기 (종료 잠금 중에도 가능) */
+        post: operations["preferences_api_leave_matching"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 사진과 검수 상태 */
+        get: operations["profiles_api_list_my_photos"];
+        put?: never;
+        /** 사진 올리기 (JPEG·PNG·WebP 5MB, 승인 뒤 공개) */
+        post: operations["profiles_api_upload_photo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/photos/{photo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 사진 삭제 */
+        delete: operations["profiles_api_delete_photo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/photos/{photo_id}/primary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 대표 사진 정하기 */
+        post: operations["profiles_api_set_primary_photo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내가 원하는 특성 (본인만) */
+        get: operations["preferences_api_get_preferences"];
+        /** 원하는 특성 전체 바꾸기 (보내지 않은 값은 상관없음) */
+        put: operations["preferences_api_put_preferences"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/priorities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 우선순위 TOP5 */
+        get: operations["preferences_api_get_priorities"];
+        /** TOP5 정하기 (1위 2배 ~ 5위 1배 가중치) */
+        put: operations["preferences_api_put_priorities"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 프로필 */
+        get: operations["profiles_api_get_my_profile"];
+        /** 내 프로필 만들기·수정 */
+        put: operations["profiles_api_put_my_profile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/sanctions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 제재와 이의 제기 상태 */
+        get: operations["safety_api_my_sanctions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/traits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 특성 */
+        get: operations["profiles_api_get_traits"];
+        /** 내 특성 전체 바꾸기 */
+        put: operations["profiles_api_put_traits"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 알림 (최근 50개) */
+        get: operations["notifications_api_list_notifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 알림 읽음 표시 */
+        post: operations["notifications_api_read_notifications"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/photos/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 사진 열기 (서명 주소, 열 때마다 권한 확인) */
+        get: operations["profiles_api_open_photo"];
         put?: never;
         post?: never;
         delete?: never;
@@ -682,6 +1776,41 @@ export interface paths {
         patch: operations["board_api_edit_post"];
         trace?: never;
     };
+    "/api/v1/posts/{post_id}/bookmark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bookmark */
+        post: operations["board_api_bookmark"];
+        /** Unbookmark */
+        delete: operations["board_api_unbookmark"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/posts/{post_id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Comment */
+        post: operations["board_api_create_comment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/posts/{post_id}/image": {
         parameters: {
             query?: never;
@@ -707,41 +1836,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/posts/{post_id}/comments": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Create Comment */
-        post: operations["board_api_create_comment"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/comments/{comment_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete Comment */
-        delete: operations["board_api_delete_comment"];
-        options?: never;
-        head?: never;
-        /** Edit Comment */
-        patch: operations["board_api_edit_comment"];
-        trace?: never;
-    };
     "/api/v1/posts/{post_id}/like": {
         parameters: {
             query?: never;
@@ -755,42 +1849,6 @@ export interface paths {
         post: operations["board_api_like_post"];
         /** Unlike Post */
         delete: operations["board_api_unlike_post"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/comments/{comment_id}/like": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Like Comment */
-        post: operations["board_api_like_comment"];
-        /** Unlike Comment */
-        delete: operations["board_api_unlike_comment"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/posts/{post_id}/bookmark": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Bookmark */
-        post: operations["board_api_bookmark"];
-        /** Unbookmark */
-        delete: operations["board_api_unbookmark"];
         options?: never;
         head?: never;
         patch?: never;
@@ -813,326 +1871,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me/board/posts": {
+    "/api/v1/public-cases": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** My Posts */
-        get: operations["board_api_my_posts"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/me/board/comments": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** My Comments */
-        get: operations["board_api_my_comments"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/me/board/bookmarks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** My Bookmarks */
-        get: operations["board_api_my_bookmarks"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/board/mutes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Mute Count */
-        get: operations["board_api_mute_count"];
-        put?: never;
-        /** Mute */
-        post: operations["board_api_mute"];
-        /** Clear Mutes */
-        delete: operations["board_api_clear_mutes"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/appeals": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Appeal */
-        post: operations["board_api_appeal"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cases/consents": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** My Consents */
-        get: operations["cases_api_my_consents"];
-        put?: never;
-        /** Grant Consent */
-        post: operations["cases_api_grant_consent"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cases/consents/{kind}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Withdraw Consent */
-        delete: operations["cases_api_withdraw_consent"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cases": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** My Cases */
-        get: operations["cases_api_my_cases"];
-        put?: never;
-        /** Create Case */
-        post: operations["cases_api_create_case"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cases/{case_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Case Detail */
-        get: operations["cases_api_case_detail"];
-        put?: never;
-        post?: never;
-        /** Delete Case */
-        delete: operations["cases_api_delete_case"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cases/{case_id}/questions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Questions */
-        get: operations["cases_api_questions"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cases/{case_id}/turns/{seq}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Answer Turn */
-        post: operations["cases_api_answer_turn"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cases/{case_id}/questions/{seq}/answer": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Answer Question */
-        post: operations["cases_api_answer_question"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cases/{case_id}/skip-questions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Skip Questions */
-        post: operations["cases_api_skip_questions"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cases/{case_id}/retry": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Retry Case */
-        post: operations["cases_api_retry_case"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cases/{case_id}/result": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Case Result */
-        get: operations["cases_api_case_result"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cases/{case_id}/coaching": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Case Coaching */
-        get: operations["cases_api_case_coaching"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/coaching/{plan_id}/checks/{step_idx}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Coaching Check */
-        post: operations["cases_api_coaching_check"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cases/{case_id}/publish": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Publish Case */
-        post: operations["cases_api_publish_case"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cases/{case_id}/public": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** My Public Case */
-        get: operations["cases_api_my_public_case"];
+        /** List Public Cases */
+        get: operations["cases_api_list_public_cases"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1159,6 +1906,26 @@ export interface paths {
         patch: operations["cases_api_edit_public_summary"];
         trace?: never;
     };
+    "/api/v1/public-cases/{pc_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report Public Case
+         * @description 공통 신고(common.reports)에 PUBLIC_CASE 로 접수. 응답에 작성자는 없다.
+         */
+        post: operations["cases_api_report_public_case"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public-cases/{pc_id}/submit": {
         parameters: {
             query?: never;
@@ -1170,40 +1937,6 @@ export interface paths {
         put?: never;
         /** Submit Public Case */
         post: operations["cases_api_submit_public_case"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/public-cases/{pc_id}/withdraw": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Withdraw Public Case */
-        post: operations["cases_api_withdraw_public_case"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/public-cases": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Public Cases */
-        get: operations["cases_api_list_public_cases"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1227,7 +1960,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/public-cases/{pc_id}/report": {
+    "/api/v1/public-cases/{pc_id}/withdraw": {
         parameters: {
             query?: never;
             header?: never;
@@ -1236,26 +1969,40 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Report Public Case
-         * @description 공통 신고(common.reports)에 PUBLIC_CASE 로 접수. 응답에 작성자는 없다.
-         */
-        post: operations["cases_api_report_public_case"];
+        /** Withdraw Public Case */
+        post: operations["cases_api_withdraw_public_case"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/public-cases": {
+    "/api/v1/reactions": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Admin Public Cases */
-        get: operations["cases_api_admin_public_cases"];
+        get?: never;
+        put?: never;
+        /** 좋아요 / 패스 */
+        post: operations["matching_api_react"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reactions/sent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내가 보낸 관심 (매칭 전, 철회 가능) */
+        get: operations["matching_api_sent_likes"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1264,7 +2011,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/public-cases/{pc_id}/review": {
+    "/api/v1/reactions/{target_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1273,8 +2020,161 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Admin Review Public Case */
-        post: operations["cases_api_admin_review_public_case"];
+        post?: never;
+        /** 관심 철회 (매칭 전까지만) */
+        delete: operations["matching_api_withdraw_reaction"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recommendations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 추천 목록 (점수순, 20명씩) */
+        get: operations["matching_api_recommendations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 신고 (운영자 검토) */
+        post: operations["safety_api_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 서비스 종료 단계 (앱 배너용) */
+        get: operations["lifecycle_api_service_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stats/heartbeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 테스트 중 신호 (1분마다) */
+        post: operations["stats_api_heartbeat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stats/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 테스트 통계 요약 (1시간마다 갱신) */
+        get: operations["stats_api_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stats/participation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 오늘 참여 인원 (숫자만) */
+        get: operations["stats_api_participation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stats/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 가치관 문항 전체 통계 (1시간마다 갱신) */
+        get: operations["stats_api_all_value_stats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stats/values/{question_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 가치관 문항 통계 */
+        get: operations["stats_api_value_stats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/traits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 특성 항목과 보기 */
+        get: operations["profiles_api_list_traits"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1285,6 +2185,132 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActivityOut */
+        ActivityOut: {
+            /** Code */
+            code: string;
+            /** First Message */
+            first_message: string;
+            /** Label */
+            label: string;
+        };
+        /** AdminPublicCaseOut */
+        AdminPublicCaseOut: {
+            /** Case Id */
+            case_id: number;
+            /** Content Version */
+            content_version: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            moderation: components["schemas"]["ModerationBriefOut"];
+            /** Status */
+            status: string;
+            /** Summary */
+            summary: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** AiResultOut */
+        AiResultOut: {
+            /** Disclaimer */
+            disclaimer: string;
+            /** Limits */
+            limits: string;
+            /** Note */
+            note: string;
+            /** Responsibility A */
+            responsibility_a?: number | null;
+            /** Responsibility B */
+            responsibility_b?: number | null;
+            /** Result */
+            result: string;
+        };
+        /** AliasOut */
+        AliasOut: {
+            /** Display Name */
+            display_name: string;
+        };
+        /** AnalysisBodyOut */
+        AnalysisBodyOut: {
+            /** Advice */
+            advice: string;
+            /** Headline */
+            headline: string;
+            /** Limits */
+            limits: string;
+            /** Points */
+            points: components["schemas"]["PointOut"][];
+        };
+        /** AnalysisOut */
+        AnalysisOut: {
+            body: components["schemas"]["AnalysisBodyOut"];
+            /** Display Name */
+            display_name: string;
+            /** Persona Code */
+            persona_code: string;
+        };
+        /** AnswerIn */
+        AnswerIn: {
+            /** Answer */
+            answer?: string | null;
+            /**
+             * Unknown
+             * @default false
+             */
+            unknown: boolean;
+        };
+        /** AppealIn */
+        AppealIn: {
+            /** Body */
+            body: string;
+            /** Subject Id */
+            subject_id: number;
+            /**
+             * Subject Type
+             * @enum {string}
+             */
+            subject_type: "MODERATION" | "SANCTION" | "REPORT_ACTION";
+        };
+        /** AppealOut */
+        AppealOut: {
+            /** Id */
+            id: number;
+            /** Status */
+            status: string;
+        };
+        /** ApplicationOut */
+        ApplicationOut: {
+            /** Display Name */
+            display_name: string;
+            /** Message */
+            message: string | null;
+            /** Status */
+            status: string;
+            /** User Id */
+            user_id: string;
+        };
+        /** ApplyIn */
+        ApplyIn: {
+            /** Message */
+            message?: string | null;
+        };
+        /** AreaOut */
+        AreaOut: {
+            /** Area */
+            area: string;
+            /** Assessable */
+            assessable: boolean;
+            /** Ground Idx */
+            ground_idx: number[];
+        };
         /** BlockIn */
         BlockIn: {
             /**
@@ -1293,202 +2319,51 @@ export interface components {
              */
             user_id: string;
         };
-        /** ReportOut */
-        ReportOut: {
+        /** BlockedOut */
+        BlockedOut: {
+            /** Name */
+            name: string | null;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /** BoardAppealIn */
+        BoardAppealIn: {
+            /** Body */
+            body: string;
+            /** Moderation Id */
+            moderation_id: number;
+        };
+        /** BoardAppealOut */
+        BoardAppealOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
             /** Id */
             id: number;
-            /** Target Type */
-            target_type: string;
-            /** Target Id */
-            target_id: string;
-            /** Reason */
-            reason: string;
-            /** Severity */
-            severity: string;
             /** Status */
             status: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
         };
-        /** ReportIn */
-        ReportIn: {
-            /** Target Type */
-            target_type: string;
-            /** Target Id */
-            target_id: string;
-            /** Reason */
-            reason: string;
-            /** Detail */
-            detail?: string | null;
-        };
-        /** NotificationOut */
-        NotificationOut: {
-            /** Id */
-            id: number;
-            /** Kind */
-            kind: string;
-            /** Ref Type */
-            ref_type: string | null;
-            /** Ref Id */
-            ref_id: string | null;
-            /** Read At */
-            read_at: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-        };
-        /** ActivityOut */
-        ActivityOut: {
+        /** BoardOut */
+        BoardOut: {
+            /** Allow Poll */
+            allow_poll: boolean;
             /** Code */
             code: string;
-            /** Label */
-            label: string;
-            /** First Message */
-            first_message: string;
-        };
-        /** TagOut */
-        TagOut: {
-            /** Id */
-            id: number;
-            /** Activity */
-            activity: string;
-            /** Name */
-            name: string;
-            /** Status */
-            status: string;
-        };
-        /** TagProposeIn */
-        TagProposeIn: {
-            /** Activity */
-            activity: string;
             /** Name */
             name: string;
         };
-        /** MyProfileOut */
-        MyProfileOut: {
-            /** Display Name */
-            display_name: string;
-            /** Bio */
-            bio: string | null;
-            /** Activities */
-            activities: string[];
-            /** Tag Ids */
-            tag_ids: number[];
-            /** Want Activities */
-            want_activities: string[];
-            /** Time Slots */
-            time_slots: string[];
-            /** Area */
-            area: string | null;
-            /** Meet Mode */
-            meet_mode: string | null;
-            /** Group Size */
-            group_size: string | null;
-            /** Life Pattern */
-            life_pattern: string | null;
-            /** Is Open */
-            is_open: boolean;
-            /** Hide From Class */
-            hide_from_class: boolean;
-            /** Hide Campus */
-            hide_campus: boolean;
-            /** Contact Note */
-            contact_note: string | null;
-            /** Contact Agreed At */
-            contact_agreed_at: string | null;
-        };
-        /** MyProfileIn */
-        MyProfileIn: {
-            /** Bio */
-            bio?: string | null;
+        /** CancelOut */
+        CancelOut: {
             /**
-             * Activities
-             * @default []
+             * Slot Available At
+             * Format: date-time
              */
-            activities: string[];
-            /**
-             * Tag Ids
-             * @default []
-             */
-            tag_ids: number[];
-            /**
-             * Want Activities
-             * @default []
-             */
-            want_activities: string[];
-            /**
-             * Time Slots
-             * @default []
-             */
-            time_slots: string[];
-            /** Area */
-            area?: string | null;
-            /** Meet Mode */
-            meet_mode?: string | null;
-            /** Group Size */
-            group_size?: string | null;
-            /** Life Pattern */
-            life_pattern?: string | null;
-            /**
-             * Hide From Class
-             * @default false
-             */
-            hide_from_class: boolean;
-            /**
-             * Hide Campus
-             * @default false
-             */
-            hide_campus: boolean;
-            /** Contact Note */
-            contact_note?: string | null;
-            /**
-             * Contact Agree
-             * @default false
-             */
-            contact_agree: boolean;
-        };
-        /** AliasOut */
-        AliasOut: {
-            /** Display Name */
-            display_name: string;
-        };
-        /** ParticipationIn */
-        ParticipationIn: {
-            /** Open */
-            open: boolean;
-            /**
-             * Ack Reveal Notice
-             * @default false
-             */
-            ack_reveal_notice: boolean;
-        };
-        /** VisibilityIn */
-        VisibilityIn: {
-            /**
-             * Close
-             * @default false
-             */
-            close: boolean;
-            /**
-             * Hide From Class
-             * @default false
-             */
-            hide_from_class: boolean;
-            /**
-             * Hide Campus
-             * @default false
-             */
-            hide_campus: boolean;
-            /**
-             * Clear Contact
-             * @default false
-             */
-            clear_contact: boolean;
+            slot_available_at: string;
         };
         /** CardActivity */
         CardActivity: {
@@ -1497,509 +2372,1392 @@ export interface components {
             /** Label */
             label: string;
         };
-        /** FriendCard */
-        FriendCard: {
-            /** User Id */
-            user_id: string;
-            /** Display Name */
-            display_name: string;
+        /** CardOut */
+        CardOut: {
+            /** Age */
+            age: number;
             /** Bio */
             bio: string | null;
-            /** Activities */
-            activities: components["schemas"]["CardActivity"][];
-            /** Tags */
-            tags: string[];
-            /** Time Slots */
-            time_slots: string[];
-            /** Area */
-            area: string | null;
-            /** Campus */
+            /**
+             * Campus
+             * @description 상대가 캠퍼스를 숨겼으면 null
+             */
             campus: string | null;
-            /** Meet Mode */
-            meet_mode: string | null;
-            /** Group Size */
-            group_size: string | null;
-            /** Life Pattern */
-            life_pattern: string | null;
-            /** Common Interests */
-            common_interests: string[];
-            /** Reasons */
-            reasons: string[];
-        };
-        /** RelaxOut */
-        RelaxOut: {
-            /** Remove */
-            remove: string;
-            /** Result Count */
-            result_count: number;
-        };
-        /** SearchOut */
-        SearchOut: {
-            /** Items */
-            items: components["schemas"]["FriendCard"][];
-            /** Next Cursor */
-            next_cursor: string | null;
-            /** Participation Required */
-            participation_required: boolean;
-            /** Relax */
-            relax: components["schemas"]["RelaxOut"][];
-        };
-        /** RequestOut */
-        RequestOut: {
-            /** Id */
-            id: number;
-            /** From User Id */
-            from_user_id: string;
-            /** To User Id */
-            to_user_id: string;
-            /** Activity */
-            activity: string;
-            /** Message */
-            message: string | null;
-            /** Status */
-            status: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Responded At */
-            responded_at: string | null;
-            other?: components["schemas"]["FriendCard"] | null;
-        };
-        /** RequestIn */
-        RequestIn: {
-            /**
-             * To User Id
-             * Format: uuid
-             */
-            to_user_id: string;
-            /** Activity */
-            activity: string;
-            /** Message */
-            message?: string | null;
-        };
-        /** FriendDetailOut */
-        FriendDetailOut: {
-            /** User Id */
-            user_id: string;
-            /** Display Name */
-            display_name: string;
-            /** Bio */
-            bio: string | null;
-            /** Activities */
-            activities: components["schemas"]["CardActivity"][];
-            /** Tags */
-            tags: string[];
-            /** Time Slots */
-            time_slots: string[];
-            /** Area */
-            area: string | null;
-            /** Campus */
-            campus: string | null;
-            /** Meet Mode */
-            meet_mode: string | null;
-            /** Group Size */
-            group_size: string | null;
-            /** Life Pattern */
-            life_pattern: string | null;
-            /** Common Interests */
-            common_interests: string[];
-            /** Reasons */
-            reasons: string[];
-            relation: components["schemas"]["RelationOut"];
-        };
-        /** RelationOut */
-        RelationOut: {
-            /** Is Friend */
-            is_friend: boolean;
-            /** Request Sent */
-            request_sent: number | null;
-            /** Request Received */
-            request_received: number | null;
-        };
-        /** ContactOut */
-        ContactOut: {
-            /** Real Name */
-            real_name: string | null;
-            /** Contact Note */
-            contact_note: string | null;
-        };
-        /** MessageOut */
-        MessageOut: {
-            /** Id */
-            id: number;
-            /** Mine */
-            mine: boolean;
-            /** Body */
-            body: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Read At */
-            read_at: string | null;
-        };
-        /** MessageIn */
-        MessageIn: {
-            /** Body */
-            body: string;
-        };
-        /** ReadIn */
-        ReadIn: {
-            /** Up To */
-            up_to?: number | null;
-        };
-        /** RevealOut */
-        RevealOut: {
-            /** Eligible */
-            eligible: boolean;
-            /** Agreed */
-            agreed: boolean;
-            /** Revealed */
-            revealed: boolean;
-            /** Ask */
-            ask: boolean;
-        };
-        /** IntroOut */
-        IntroOut: {
-            /** Id */
-            id: number;
-            /** Subject Id */
-            subject_id: string;
-            /** Purpose */
-            purpose: string;
-            /** Relationship */
-            relationship: string;
-            /** Status */
-            status: string;
-            published: components["schemas"]["RevisionOut"] | null;
-            /** Revisions */
-            revisions: components["schemas"]["RevisionOut"][] | null;
-        };
-        /** RevisionOut */
-        RevisionOut: {
-            /** Rev No */
-            rev_no: number;
-            /** Personality */
-            personality: string;
-            /** Hobbies */
-            hobbies: string | null;
-            /** Reason */
-            reason: string;
-            /** Good Match */
-            good_match: string | null;
+            /** Date Styles */
+            date_styles: string[];
             /** Hashtags */
             hashtags: string[];
-            /** State */
-            state: string;
+            /** Height Cm */
+            height_cm: number | null;
+            /** Interests */
+            interests: string[];
+            /** Love Language Label */
+            love_language_label: string | null;
+            /** Love Language Type */
+            love_language_type: string | null;
+            /** Mbti */
+            mbti: string | null;
+            /** Name */
+            name: string;
+            /** Photos */
+            photos: components["schemas"]["PhotoUrlOut"][];
+            /**
+             * Reasons
+             * @description 공통점 문구 (공개 가능한 것만)
+             */
+            reasons: string[];
+            /** Religion */
+            religion: string | null;
+            /**
+             * Sns Handle
+             * @description 상대가 이 단계에서 공개하기로 한 경우만
+             */
+            sns_handle: string | null;
+            /**
+             * Traits
+             * @description 공개 특성 (흡연·음주)
+             */
+            traits: components["schemas"]["TraitOut"][];
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /**
+             * Value Match Rate
+             * @description 가치관 일치율 %. 공통 응답이 10개 미만이면 null
+             */
+            value_match_rate: number | null;
+        };
+        /** CaseConsentIn */
+        CaseConsentIn: {
+            /** Kind */
+            kind: string;
+            /** Version */
+            version: string;
+        };
+        /** CaseConsentOut */
+        CaseConsentOut: {
+            /** Agreed */
+            agreed: boolean;
+            /** Agreed At */
+            agreed_at?: string | null;
+            /** Agreed Version */
+            agreed_version?: string | null;
+            /** Current Version */
+            current_version: string;
+            /** Kind */
+            kind: string;
+            /** Notice */
+            notice: {
+                [key: string]: unknown;
+            };
+        };
+        /** CaseIn */
+        CaseIn: {
+            /** Background */
+            background?: string | null;
+            /** Event */
+            event: string;
+            /**
+             * Mode
+             * @default SOLO
+             */
+            mode: string;
+            /** Own View */
+            own_view?: string | null;
+            /** Partner View */
+            partner_view?: string | null;
+            /** Question */
+            question?: string | null;
+            /** Relationship Period */
+            relationship_period?: string | null;
+            /** Title */
+            title: string;
+        };
+        /** CaseOut */
+        CaseOut: {
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
-            /** Change Note */
-            change_note?: string | null;
-        };
-        /** IntroCreateIn */
-        IntroCreateIn: {
-            /** Personality */
-            personality: string;
-            /** Hobbies */
-            hobbies?: string | null;
-            /** Reason */
-            reason: string;
-            /** Good Match */
-            good_match?: string | null;
-            /**
-             * Hashtags
-             * @default []
-             */
-            hashtags: string[];
-            /** Purpose */
-            purpose: string;
-            /** Relationship */
-            relationship: string;
-        };
-        /** IntroContentIn */
-        IntroContentIn: {
-            /** Personality */
-            personality: string;
-            /** Hobbies */
-            hobbies?: string | null;
-            /** Reason */
-            reason: string;
-            /** Good Match */
-            good_match?: string | null;
-            /**
-             * Hashtags
-             * @default []
-             */
-            hashtags: string[];
-        };
-        /** DecideIn */
-        DecideIn: {
-            /** Note */
-            note?: string | null;
-        };
-        /** ConnectionOut */
-        ConnectionOut: {
+            /** Disclaimer */
+            disclaimer: string;
+            /** Failure */
+            failure?: {
+                [key: string]: unknown;
+            } | null;
             /** Id */
             id: number;
-            /** Intro Id */
-            intro_id: number;
-            /** Requester Id */
-            requester_id: string;
-            /** Message */
-            message: string | null;
+            /** Mode */
+            mode?: string | null;
+            /** Pii Masked */
+            pii_masked?: string[] | null;
+            /** Question Count */
+            question_count?: number | null;
+            /** Relationship Period */
+            relationship_period?: string | null;
+            safety?: components["schemas"]["SafetyOut"] | null;
+            /** Safety Check */
+            safety_check?: string | null;
+            statement?: components["schemas"]["StatementOut"] | null;
             /** Status */
             status: string;
+            /** Title */
+            title: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /** CaseSummaryOut */
+        CaseSummaryOut: {
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Id */
+            id: number;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string | null;
+        };
+        /** CheckIn */
+        CheckIn: {
+            /** Done */
+            done: boolean;
+        };
+        /** ChoiceIn */
+        ChoiceIn: {
+            /** Choice */
+            choice: number;
+            /** Question Id */
+            question_id: number;
+        };
+        /** ChoiceQuestionOut */
+        ChoiceQuestionOut: {
+            /** Body */
+            body: string;
+            /**
+             * Choice Counts
+             * @description 보기별 사람 수. 내가 답하기 전이거나 답한 사람이 적으면 null
+             */
+            choice_counts: {
+                [key: string]: number;
+            } | null;
+            /** Id */
+            id: number;
+            /** My Choice */
+            my_choice: number | null;
+            /** Options */
+            options: components["schemas"]["OptionOut"][];
+        };
+        /** CoachingOut */
+        CoachingOut: {
+            /** Case Status */
+            case_status: string;
+            coaching_status: components["schemas"]["CoachingStatusOut"];
+            /** Note */
+            note: string;
+            /** Plans */
+            plans: components["schemas"]["PlanOut"][];
+        };
+        /** CoachingStatusOut */
+        CoachingStatusOut: {
+            /** Code */
+            code?: string | null;
+            /** Status */
+            status: string;
+        };
+        /** CommentEditIn */
+        CommentEditIn: {
+            /** Body */
+            body: string;
+        };
+        /** CommentIn */
+        CommentIn: {
+            /** Body */
+            body: string;
+            /** Parent Id */
+            parent_id?: number | null;
+        };
+        /** CommentOut */
+        CommentOut: {
+            /** Author Label */
+            author_label: string | null;
+            /** Body */
+            body: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Deleted */
+            deleted: boolean;
+            /** Id */
+            id: number;
+            /** Is Mine */
+            is_mine: boolean;
+            /** Like Count */
+            like_count: number;
+            /** Liked */
+            liked: boolean;
+            /** Parent Id */
+            parent_id: number | null;
         };
         /** ConnectionIn */
         ConnectionIn: {
             /** Message */
             message?: string | null;
         };
-        /** ApplicationOut */
-        ApplicationOut: {
-            /** User Id */
-            user_id: string;
-            /** Display Name */
-            display_name: string;
+        /** ConnectionOut */
+        ConnectionOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Intro Id */
+            intro_id: number;
             /** Message */
             message: string | null;
+            /** Requester Id */
+            requester_id: string;
             /** Status */
             status: string;
         };
-        /** GatheringDetailOut */
-        GatheringDetailOut: {
+        /** ConsentErrorOut */
+        ConsentErrorOut: {
+            /** Code */
+            code: string;
+            /** Kind */
+            kind?: string | null;
+            /** Message */
+            message: string;
+        };
+        /** ConsentIn */
+        ConsentIn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "TERMS" | "PRIVACY" | "COMMUNITY_POLICY" | "DATING_ADULT" | "SENSITIVE_RELIGION" | "PHOTO_PROCESSING" | "CASE_AI_PROCESSING" | "CASE_PUBLIC" | "PUSH";
+        };
+        /** ConsentOut */
+        ConsentOut: {
+            /** Agreed */
+            agreed: boolean;
+            /** Agreed At */
+            agreed_at: string | null;
+            /** Current Version */
+            current_version: string;
+            /** Kind */
+            kind: string;
+            /** Needs Renewal */
+            needs_renewal: boolean;
+            /** Required */
+            required: boolean;
+            /** Version */
+            version: string | null;
+        };
+        /** ContactIn */
+        ContactIn: {
+            /**
+             * Agree
+             * @description 이 상대에게 공개하는 데 동의 (true만 가능)
+             * @constant
+             */
+            agree: true;
+            /**
+             * Contact Note
+             * @description 오픈채팅 링크·SNS 등
+             */
+            contact_note: string;
+        };
+        /** ContactOut */
+        ContactOut: {
+            /** Contact Note */
+            contact_note: string | null;
+            /** Real Name */
+            real_name: string | null;
+        };
+        /** CrushIn */
+        CrushIn: {
+            /**
+             * Target Id
+             * Format: uuid
+             */
+            target_id: string;
+        };
+        /** CrushItemOut */
+        CrushItemOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
             /** Id */
             id: number;
-            /** Activity */
-            activity: string;
-            /** Campus */
-            campus: string;
-            /** Meet Mode */
-            meet_mode: string;
+            /** Name */
+            name: string;
+            /**
+             * Target Id
+             * Format: uuid
+             */
+            target_id: string;
+        };
+        /** CrushResultOut */
+        CrushResultOut: {
+            /** Matched */
+            matched: boolean;
+            /** Selection Id */
+            selection_id: number | null;
+        };
+        /** DailyQuestionOut */
+        DailyQuestionOut: {
+            /** Body */
+            body: string;
+            /**
+             * Choice Counts
+             * @description 보기별 사람 수. 내가 답하기 전이거나 답한 사람이 적으면 null
+             */
+            choice_counts: {
+                [key: string]: number;
+            } | null;
+            /** Id */
+            id: number;
+            /** My Choice */
+            my_choice: number | null;
+            /** Options */
+            options: components["schemas"]["OptionOut"][];
+            /**
+             * Participants Today
+             * @description 오늘 참여 인원. 10명 미만이면 null
+             */
+            participants_today: number | null;
+            /** Publish Date */
+            publish_date: string;
+        };
+        /** DealbreakersIO */
+        DealbreakersIO: {
+            /**
+             * Question Ids
+             * @description 절대 양보 불가 가치관 문항 id (최대 5개, 답한 문항만). 빈 목록=해제
+             */
+            question_ids: number[];
+        };
+        /** DealbreakersOut */
+        DealbreakersOut: {
+            /**
+             * Max Count
+             * @default 5
+             */
+            max_count: number;
+            /**
+             * Question Ids
+             * @description 절대 양보 불가 가치관 문항 id (최대 5개, 답한 문항만). 빈 목록=해제
+             */
+            question_ids: number[];
+        };
+        /** DecideIn */
+        DecideIn: {
+            /** Note */
+            note?: string | null;
+        };
+        /** DeviceIn */
+        DeviceIn: {
+            /**
+             * Token
+             * @description FCM 등록 토큰
+             */
+            token: string;
+        };
+        /** ErrorOut */
+        ErrorOut: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /** FeedOut */
+        FeedOut: {
+            /**
+             * Empty Reason
+             * @description 첫 페이지가 비었을 때: NOT_JOINED / PAUSED / NOT_READY / PREPARING / NO_CANDIDATES / ALL_SEEN
+             */
+            empty_reason: string | null;
+            /** Items */
+            items: components["schemas"]["CardOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** FriendCard */
+        FriendCard: {
+            /** Activities */
+            activities: components["schemas"]["CardActivity"][];
             /** Area */
             area: string | null;
-            /** Title */
-            title: string;
-            /** Description */
-            description: string | null;
+            /** Bio */
+            bio: string | null;
+            /** Campus */
+            campus: string | null;
+            /** Common Interests */
+            common_interests: string[];
+            /** Display Name */
+            display_name: string;
+            /** Group Size */
+            group_size: string | null;
+            /** Life Pattern */
+            life_pattern: string | null;
+            /** Meet Mode */
+            meet_mode: string | null;
+            /** Reasons */
+            reasons: string[];
+            /** Tags */
+            tags: string[];
+            /** Time Slots */
+            time_slots: string[];
+            /** User Id */
+            user_id: string;
+        };
+        /** FriendDetailOut */
+        FriendDetailOut: {
+            /** Activities */
+            activities: components["schemas"]["CardActivity"][];
+            /** Area */
+            area: string | null;
+            /** Bio */
+            bio: string | null;
+            /** Campus */
+            campus: string | null;
+            /** Common Interests */
+            common_interests: string[];
+            /** Display Name */
+            display_name: string;
+            /** Group Size */
+            group_size: string | null;
+            /** Life Pattern */
+            life_pattern: string | null;
+            /** Meet Mode */
+            meet_mode: string | null;
+            /** Reasons */
+            reasons: string[];
+            relation: components["schemas"]["RelationOut"];
+            /** Tags */
+            tags: string[];
+            /** Time Slots */
+            time_slots: string[];
+            /** User Id */
+            user_id: string;
+        };
+        /** FriendMessageOut */
+        FriendMessageOut: {
+            /** Body */
+            body: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Mine */
+            mine: boolean;
+            /** Read At */
+            read_at: string | null;
+        };
+        /** FriendReadIn */
+        FriendReadIn: {
+            /** Up To */
+            up_to?: number | null;
+        };
+        /** GatheringDetailOut */
+        GatheringDetailOut: {
+            /** Activity */
+            activity: string;
+            /** Applications */
+            applications?: components["schemas"]["ApplicationOut"][] | null;
+            /** Area */
+            area: string | null;
+            /** Campus */
+            campus: string;
+            /** Capacity */
+            capacity: number;
             /** Conditions */
             conditions: string | null;
+            /** Confirmed Count */
+            confirmed_count: number;
+            /** Description */
+            description: string | null;
+            /** Id */
+            id: number;
+            /** Is Host */
+            is_host: boolean;
+            /** Meet Detail */
+            meet_detail: string | null;
+            /** Meet Mode */
+            meet_mode: string;
+            /** My Application */
+            my_application: string | null;
             /**
              * Start At
              * Format: date-time
              */
             start_at: string;
-            /** Capacity */
-            capacity: number;
-            /** Confirmed Count */
-            confirmed_count: number;
             /** State */
             state: string;
-            /** Meet Detail */
-            meet_detail: string | null;
-            /** Is Host */
-            is_host: boolean;
-            /** My Application */
-            my_application: string | null;
-            /** Applications */
-            applications?: components["schemas"]["ApplicationOut"][] | null;
+            /** Title */
+            title: string;
         };
         /** GatheringIn */
         GatheringIn: {
             /** Activity */
             activity: string;
-            /** Title */
-            title: string;
-            /** Meet Mode */
-            meet_mode: string;
             /** Area */
             area?: string | null;
-            /** Description */
-            description?: string | null;
+            /** Capacity */
+            capacity: number;
             /** Conditions */
             conditions?: string | null;
+            /** Description */
+            description?: string | null;
             /** Meet Detail */
             meet_detail?: string | null;
+            /** Meet Mode */
+            meet_mode: string;
             /**
              * Start At
              * Format: date-time
              */
             start_at: string;
-            /** Capacity */
-            capacity: number;
+            /** Title */
+            title: string;
         };
         /** GatheringOut */
         GatheringOut: {
-            /** Id */
-            id: number;
             /** Activity */
             activity: string;
-            /** Campus */
-            campus: string;
-            /** Meet Mode */
-            meet_mode: string;
             /** Area */
             area: string | null;
-            /** Title */
-            title: string;
-            /** Description */
-            description: string | null;
+            /** Campus */
+            campus: string;
+            /** Capacity */
+            capacity: number;
             /** Conditions */
             conditions: string | null;
+            /** Confirmed Count */
+            confirmed_count: number;
+            /** Description */
+            description: string | null;
+            /** Id */
+            id: number;
+            /** Meet Mode */
+            meet_mode: string;
             /**
              * Start At
              * Format: date-time
              */
             start_at: string;
-            /** Capacity */
-            capacity: number;
-            /** Confirmed Count */
-            confirmed_count: number;
             /** State */
             state: string;
+            /** Title */
+            title: string;
         };
-        /** ApplyIn */
-        ApplyIn: {
-            /** Message */
-            message?: string | null;
+        /** GroundOut */
+        GroundOut: {
+            /** Basis */
+            basis: string;
+            /** Quote */
+            quote?: string | null;
+            /** Ref */
+            ref?: string | null;
+            /** Text */
+            text: string;
         };
-        /** BoardOut */
-        BoardOut: {
-            /** Code */
-            code: string;
-            /** Name */
-            name: string;
-            /** Allow Poll */
-            allow_poll: boolean;
+        /** HealthOut */
+        HealthOut: {
+            /** Database */
+            database: string;
+            /** Status */
+            status: string;
+        };
+        /** HeartbeatIn */
+        HeartbeatIn: {
+            /**
+             * Session
+             * @description 앱을 켤 때 만든 임의 값. 계정과 관계없는 값
+             */
+            session: string;
+            /**
+             * Test Kind
+             * @enum {string}
+             */
+            test_kind: "LOVE_LANGUAGE" | "VALUE" | "DAILY" | "BALANCE";
+        };
+        /** HeartbeatOut */
+        HeartbeatOut: {
+            /**
+             * Active
+             * @description 표본이 적으면(기본 10명 미만) null
+             */
+            active: number | null;
         };
         /** ImageOut */
         ImageOut: {
-            /** Url */
-            url: string;
-            /** Width */
-            width: number;
             /** Height */
             height: number;
             /** Status */
             status: string;
+            /** Url */
+            url: string;
+            /** Width */
+            width: number;
         };
-        /** PostSummary */
-        PostSummary: {
+        /** InterestOut */
+        InterestOut: {
+            /** Category */
+            category: string;
             /** Id */
             id: number;
-            /** Board */
-            board: string;
-            /** Title */
-            title: string | null;
-            /** Author Label */
-            author_label: string;
-            /** Is Mine */
-            is_mine: boolean;
-            /** Like Count */
-            like_count: number;
-            /** Comment Count */
-            comment_count: number;
-            /** Bookmark Count */
-            bookmark_count: number;
-            /** View Count */
-            view_count: number;
-            /** Liked */
-            liked: boolean;
-            /** Bookmarked */
-            bookmarked: boolean;
-            /** Has Poll */
-            has_poll: boolean;
-            image: components["schemas"]["ImageOut"] | null;
+            /** Name */
+            name: string;
+        };
+        /** IntroContentIn */
+        IntroContentIn: {
+            /** Good Match */
+            good_match?: string | null;
+            /**
+             * Hashtags
+             * @default []
+             */
+            hashtags: string[];
+            /** Hobbies */
+            hobbies?: string | null;
+            /** Personality */
+            personality: string;
+            /** Reason */
+            reason: string;
+        };
+        /** IntroCreateIn */
+        IntroCreateIn: {
+            /** Good Match */
+            good_match?: string | null;
+            /**
+             * Hashtags
+             * @default []
+             */
+            hashtags: string[];
+            /** Hobbies */
+            hobbies?: string | null;
+            /** Personality */
+            personality: string;
+            /** Purpose */
+            purpose: string;
+            /** Reason */
+            reason: string;
+            /** Relationship */
+            relationship: string;
+        };
+        /** IntroOut */
+        IntroOut: {
+            /** Id */
+            id: number;
+            published: components["schemas"]["RevisionOut"] | null;
+            /** Purpose */
+            purpose: string;
+            /** Relationship */
+            relationship: string;
+            /** Revisions */
+            revisions: components["schemas"]["RevisionOut"][] | null;
+            /** Status */
+            status: string;
+            /** Subject Id */
+            subject_id: string;
+        };
+        /** LoveAnswerIn */
+        LoveAnswerIn: {
+            /** Choice */
+            choice: number;
+            /** Question Id */
+            question_id: number;
+        };
+        /** LoveLanguageIn */
+        LoveLanguageIn: {
+            /** Answers */
+            answers: components["schemas"]["LoveAnswerIn"][];
+            /**
+             * Perspective
+             * @description RECEIVE=받고 싶은 방식(필수, 먼저), GIVE=표현하는 방식(선택)
+             * @default RECEIVE
+             * @enum {string}
+             */
+            perspective: "RECEIVE" | "GIVE";
+        };
+        /** LoveLanguageOut */
+        LoveLanguageOut: {
+            /**
+             * Participants Today
+             * @description 오늘 참여 인원. 10명 미만이면 null
+             */
+            participants_today: number | null;
+            /** Perspective */
+            perspective: string;
+            /** Primary Label */
+            primary_label: string;
+            /** Primary Labels */
+            primary_labels: string[];
+            /**
+             * Primary Type
+             * @description 주 대표 유형 (primary_types의 첫 번째)
+             */
+            primary_type: string;
+            /**
+             * Primary Types
+             * @description 대표 유형 1~2개. 최고 점수가 같으면 공동 대표
+             */
+            primary_types: string[];
+            /** Question Version */
+            question_version: number;
+            /**
+             * Ratios
+             * @description 5유형 비율(%)
+             */
+            ratios: {
+                [key: string]: number;
+            };
+            /** Scores */
+            scores: {
+                [key: string]: number;
+            };
+        };
+        /** LoveLanguageResultOut */
+        LoveLanguageResultOut: {
+            /** Perspective */
+            perspective: string;
+            /** Primary Label */
+            primary_label: string;
+            /** Primary Labels */
+            primary_labels: string[];
+            /**
+             * Primary Type
+             * @description 주 대표 유형 (primary_types의 첫 번째)
+             */
+            primary_type: string;
+            /**
+             * Primary Types
+             * @description 대표 유형 1~2개. 최고 점수가 같으면 공동 대표
+             */
+            primary_types: string[];
+            /** Question Version */
+            question_version: number;
+            /**
+             * Ratios
+             * @description 5유형 비율(%)
+             */
+            ratios: {
+                [key: string]: number;
+            };
+            /** Scores */
+            scores: {
+                [key: string]: number;
+            };
+        };
+        /** ManualEditIn */
+        ManualEditIn: {
+            /**
+             * Body
+             * @description 비우면 원래 문구로 돌아간다
+             */
+            body: string;
+            /**
+             * Section
+             * @enum {string}
+             */
+            section: "SUMMARY" | "DO" | "DONT" | "DATE_TIP";
+        };
+        /** ManualOut */
+        ManualOut: {
+            /** Love Language Type */
+            love_language_type: string | null;
+            /** Sections */
+            sections: components["schemas"]["SectionOut"][];
+            /** Type Key */
+            type_key: string | null;
+            /** Value Type */
+            value_type: string | null;
+        };
+        /** MatchDetailOut */
+        MatchDetailOut: {
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Match Id */
+            match_id: number;
+            /** My Contact */
+            my_contact: string | null;
+            partner: components["schemas"]["PersonOut"] | null;
+            /**
+             * Partner Contact
+             * @description 상대가 공유하지 않았으면 null
+             */
+            partner_contact: string | null;
+            /** Source */
+            source: string;
+        };
+        /** MatchOut */
+        MatchOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Match Id */
+            match_id: number;
+            partner: components["schemas"]["PartnerOut"];
+            /** Source */
+            source: string;
+        };
+        /** MatchSettingsIn */
+        MatchSettingsIn: {
+            /** Age Max */
+            age_max?: number | null;
+            /**
+             * Age Min
+             * @description 연 나이 19~60
+             */
+            age_min?: number | null;
+            /**
+             * Exclude Same Class
+             * @description 같은 반 제외. 둘 중 한 명이라도 켜면 서로 안 보인다
+             * @default true
+             */
+            exclude_same_class: boolean;
+            /**
+             * Match Campuses
+             * @description 추천받을 캠퍼스. 비우면 전체
+             */
+            match_campuses?: string[];
+            /**
+             * Mode
+             * @description TEST_ONLY면 추천에 나오지 않는다
+             * @enum {string}
+             */
+            mode: "TEST_ONLY" | "MATCHING";
+            /**
+             * Paused
+             * @description 일시 중지: 추천에서 빠지고 기존 매칭은 유지
+             * @default false
+             */
+            paused: boolean;
+            /**
+             * Want Genders
+             * @description MATCHING이면 1개 이상
+             */
+            want_genders?: ("MALE" | "FEMALE")[];
+        };
+        /** MatchSettingsOut */
+        MatchSettingsOut: {
+            /** Age Max */
+            age_max?: number | null;
+            /**
+             * Age Min
+             * @description 연 나이 19~60
+             */
+            age_min?: number | null;
+            /**
+             * Exclude Same Class
+             * @description 같은 반 제외. 둘 중 한 명이라도 켜면 서로 안 보인다
+             * @default true
+             */
+            exclude_same_class: boolean;
+            /**
+             * Match Campuses
+             * @description 추천받을 캠퍼스. 비우면 전체
+             */
+            match_campuses?: string[];
+            /**
+             * Missing
+             * @description 참여에 아직 필요한 것: ADULT, DATING_ADULT_CONSENT, WANT_GENDERS, PROFILE, PRIMARY_PHOTO, PHOTO_REVIEW, TRAIT_<요인>, INTERESTS, LOVE_LANGUAGE
+             */
+            missing: string[];
+            /**
+             * Mode
+             * @description TEST_ONLY면 추천에 나오지 않는다
+             * @enum {string}
+             */
+            mode: "TEST_ONLY" | "MATCHING";
+            /** Opted In At */
+            opted_in_at: string | null;
+            /**
+             * Paused
+             * @description 일시 중지: 추천에서 빠지고 기존 매칭은 유지
+             * @default false
+             */
+            paused: boolean;
+            /**
+             * Want Genders
+             * @description MATCHING이면 1개 이상
+             */
+            want_genders?: ("MALE" | "FEMALE")[];
+        };
+        /** MessageIn */
+        MessageIn: {
+            /** Body */
+            body: string;
+        };
+        /** MessageOut */
+        MessageOut: {
+            /** Message */
+            message: string;
+        };
+        /** ModerationBriefOut */
+        ModerationBriefOut: {
+            /** Decision */
+            decision?: string | null;
+            /** Final Decision */
+            final_decision?: string | null;
+            /**
+             * Reason Codes
+             * @default []
+             */
+            reason_codes: string[];
         };
         /** ModerationOut */
         ModerationOut: {
-            /** Moderation Id */
-            moderation_id: number;
             /** Decision */
             decision: string;
+            /** Moderation Id */
+            moderation_id: number;
             /** Reason Codes */
             reason_codes: string[];
         };
-        /** MyPostOut */
-        MyPostOut: {
+        /** MuteIn */
+        MuteIn: {
+            /** Comment Id */
+            comment_id?: number | null;
+            /** Post Id */
+            post_id: number;
+        };
+        /** MyCommentOut */
+        MyCommentOut: {
+            /** Body */
+            body: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
             /** Id */
             id: number;
-            /** Board */
-            board: string;
-            /** Title */
-            title: string | null;
+            moderation: components["schemas"]["ModerationOut"] | null;
+            /** Post Id */
+            post_id: number;
             /** Status */
             status: string;
             /** Version */
             version: number;
+        };
+        /** MyCrushesOut */
+        MyCrushesOut: {
+            /** Cooldown Until */
+            cooldown_until: string[];
+            /** Items */
+            items: components["schemas"]["CrushItemOut"][];
+            /** Slots Total */
+            slots_total: number;
+            /** Slots Used */
+            slots_used: number;
+        };
+        /** MyFriendProfileOut */
+        MyFriendProfileOut: {
+            /** Activities */
+            activities: string[];
+            /** Area */
+            area: string | null;
+            /** Bio */
+            bio: string | null;
+            /** Contact Agreed At */
+            contact_agreed_at: string | null;
+            /** Contact Note */
+            contact_note: string | null;
+            /** Display Name */
+            display_name: string;
+            /** Group Size */
+            group_size: string | null;
+            /** Hide Campus */
+            hide_campus: boolean;
+            /** Hide From Class */
+            hide_from_class: boolean;
+            /** Is Open */
+            is_open: boolean;
+            /** Life Pattern */
+            life_pattern: string | null;
+            /** Meet Mode */
+            meet_mode: string | null;
+            /** Tag Ids */
+            tag_ids: number[];
+            /** Time Slots */
+            time_slots: string[];
+            /** Want Activities */
+            want_activities: string[];
+        };
+        /** MyPhotoOut */
+        MyPhotoOut: {
+            /** Id */
+            id: number;
+            /** Is Primary */
+            is_primary: boolean;
+            /**
+             * Review Status
+             * @description PENDING 검수 중 / APPROVED / REJECTED
+             */
+            review_status: string;
+            /** Thumb Url */
+            thumb_url: string;
+            /** Url */
+            url: string;
+        };
+        /** MyPostOut */
+        MyPostOut: {
+            /** Board */
+            board: string;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
-            moderation: components["schemas"]["ModerationOut"] | null;
+            /** Id */
+            id: number;
             image?: components["schemas"]["ImageOut"] | null;
             image_moderation?: components["schemas"]["ModerationOut"] | null;
+            moderation: components["schemas"]["ModerationOut"] | null;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string | null;
+            /** Version */
+            version: number;
+        };
+        /** MyProfileIn */
+        MyProfileIn: {
+            /**
+             * Activities
+             * @default []
+             */
+            activities: string[];
+            /** Area */
+            area?: string | null;
+            /** Bio */
+            bio?: string | null;
+            /**
+             * Contact Agree
+             * @default false
+             */
+            contact_agree: boolean;
+            /** Contact Note */
+            contact_note?: string | null;
+            /** Group Size */
+            group_size?: string | null;
+            /**
+             * Hide Campus
+             * @default false
+             */
+            hide_campus: boolean;
+            /**
+             * Hide From Class
+             * @default false
+             */
+            hide_from_class: boolean;
+            /** Life Pattern */
+            life_pattern?: string | null;
+            /** Meet Mode */
+            meet_mode?: string | null;
+            /**
+             * Tag Ids
+             * @default []
+             */
+            tag_ids: number[];
+            /**
+             * Time Slots
+             * @default []
+             */
+            time_slots: string[];
+            /**
+             * Want Activities
+             * @default []
+             */
+            want_activities: string[];
+        };
+        /**
+         * MyProfileOut
+         * @description 내 프로필. 이메일·반은 넣지 않는다.
+         */
+        MyProfileOut: {
+            /** Bio */
+            bio: string | null;
+            /**
+             * Campus
+             * @description 내 캠퍼스 (가입 정보, 수정 불가)
+             */
+            campus: string | null;
+            /** Date Styles */
+            date_styles: string[];
+            /** Hashtags */
+            hashtags: string[];
+            /** Height Cm */
+            height_cm: number | null;
+            /** Hide Campus */
+            hide_campus: boolean;
+            /** Interest Ids */
+            interest_ids: number[];
+            /** Mbti */
+            mbti: string | null;
+            /**
+             * Name
+             * @description 실명 (가입 정보, 수정 불가)
+             */
+            name: string;
+            /** Photos */
+            photos: components["schemas"]["MyPhotoOut"][];
+            /** Religion */
+            religion: string | null;
+            /** Sns Handle */
+            sns_handle: string | null;
+            /** Sns Visibility */
+            sns_visibility: string;
+        };
+        /**
+         * MyValuesOut
+         * @description 본인만 본다. 활성 문항의 답만 (문항이 바뀌었으면 다시 답해야 한다).
+         */
+        MyValuesOut: {
+            /** Answers */
+            answers: components["schemas"]["ValueAnswerIn"][];
+            /**
+             * Total
+             * @description 활성 문항 수
+             */
+            total: number;
+            /** Value Type */
+            value_type: string | null;
+            /** Value Type Label */
+            value_type_label: string | null;
+        };
+        /** NotReadyOut */
+        NotReadyOut: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Missing */
+            missing?: string[];
+        };
+        /** NotificationOut */
+        NotificationOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /** Read At */
+            read_at: string | null;
+            /** Ref Id */
+            ref_id: string | null;
+        };
+        /** OptionOut */
+        OptionOut: {
+            /** Index */
+            index: number;
+            /** Label */
+            label: string;
+        };
+        /** OtpIn */
+        OtpIn: {
+            /** Email */
+            email: string;
+        };
+        /** OverviewOut */
+        OverviewOut: {
+            /**
+             * Active Now
+             * @description 최근 5분 안에 테스트 중인 세션 수. 표본이 적으면(기본 10명 미만) null
+             */
+            active_now: {
+                [key: string]: number | null;
+            };
+            /**
+             * Love Language
+             * @description 대표 유형 분포(%): ALL·MALE·FEMALE → {유형: %}. 표본이 적으면(기본 10명 미만) null
+             */
+            love_language: {
+                [key: string]: {
+                    [key: string]: number;
+                } | null;
+            };
+            /** Min Sample */
+            min_sample: number;
+            /** My Type */
+            my_type: string | null;
+            /**
+             * My Type Genders
+             * @description 나와 같은 유형의 성별 분포(%). 성별 중 한쪽이라도 기준 인원(기본 10명) 미만이면 null
+             */
+            my_type_genders: {
+                [key: string]: number;
+            } | null;
+            /**
+             * Participants Total
+             * @description 테스트에 한 번이라도 참여한 사람 수. 표본이 적으면(기본 10명 미만) null
+             */
+            participants_total: number | null;
+            /**
+             * Same Type Ratio
+             * @description 나와 대표 유형이 같은 사람 비율(%). 표본이 적으면(기본 10명 미만) null
+             */
+            same_type_ratio: number | null;
+        };
+        /** ParticipationIn */
+        ParticipationIn: {
+            /**
+             * Ack Reveal Notice
+             * @default false
+             */
+            ack_reveal_notice: boolean;
+            /** Open */
+            open: boolean;
+        };
+        /** ParticipationOut */
+        ParticipationOut: {
+            /** Daily */
+            daily: number | null;
+            /** Day */
+            day: string;
+            /**
+             * Love Language
+             * @description 표본이 적으면(기본 10명 미만) null
+             */
+            love_language: number | null;
+            /** Value */
+            value: number | null;
+        };
+        /** PartnerOut */
+        PartnerOut: {
+            /** Love Language Type */
+            love_language_type: string | null;
+            /** Name */
+            name: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /**
+         * PersonOut
+         * @description 실명과 본인이 공개한 것만. 반·이메일·상대의 이상형 조건은 넣지 않는다 (스키마 테스트).
+         */
+        PersonOut: {
+            /** Age */
+            age: number;
+            /** Bio */
+            bio: string | null;
+            /**
+             * Campus
+             * @description 상대가 캠퍼스를 숨겼으면 null
+             */
+            campus: string | null;
+            /** Date Styles */
+            date_styles: string[];
+            /** Hashtags */
+            hashtags: string[];
+            /** Height Cm */
+            height_cm: number | null;
+            /** Interests */
+            interests: string[];
+            /** Love Language Label */
+            love_language_label: string | null;
+            /** Love Language Type */
+            love_language_type: string | null;
+            /** Mbti */
+            mbti: string | null;
+            /** Name */
+            name: string;
+            /** Photos */
+            photos: components["schemas"]["PhotoUrlOut"][];
+            /** Religion */
+            religion: string | null;
+            /**
+             * Sns Handle
+             * @description 상대가 이 단계에서 공개하기로 한 경우만
+             */
+            sns_handle: string | null;
+            /**
+             * Traits
+             * @description 공개 특성 (흡연·음주)
+             */
+            traits: components["schemas"]["TraitOut"][];
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /** PhotoUrlOut */
+        PhotoUrlOut: {
+            /** Is Primary */
+            is_primary: boolean;
+            /** Thumb Url */
+            thumb_url: string;
+            /**
+             * Url
+             * @description 5분 동안, 이 사용자에게만 유효한 주소
+             */
+            url: string;
+        };
+        /** PlanOut */
+        PlanOut: {
+            /** Behavior */
+            behavior: string;
+            /** Case Id */
+            case_id: number;
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
+            /** Note */
+            note?: string | null;
+            /** Status */
+            status: string;
+            /** Steps */
+            steps: components["schemas"]["StepOut"][];
+        };
+        /** PointOut */
+        PointOut: {
+            /** Basis */
+            basis: string;
+            /** Claim */
+            claim: string;
+            /** Evidence */
+            evidence?: string | null;
         };
         /** PollIn */
         PollIn: {
-            /** Options */
-            options: string[];
             /**
              * Closes At
              * Format: date-time
              */
             closes_at: string;
-        };
-        /** PostIn */
-        PostIn: {
-            /** Board */
-            board: string;
-            /** Title */
-            title: string;
-            /** Body */
-            body: string;
-            poll?: components["schemas"]["PollIn"] | null;
-        };
-        /** CommentOut */
-        CommentOut: {
-            /** Id */
-            id: number;
-            /** Parent Id */
-            parent_id: number | null;
-            /** Author Label */
-            author_label: string | null;
-            /** Is Mine */
-            is_mine: boolean;
-            /** Body */
-            body: string | null;
-            /** Deleted */
-            deleted: boolean;
-            /** Like Count */
-            like_count: number;
-            /** Liked */
-            liked: boolean;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
+            /** Options */
+            options: string[];
         };
         /** PollOptionOut */
         PollOptionOut: {
@@ -2012,13 +3770,13 @@ export interface components {
         };
         /** PollOut */
         PollOut: {
+            /** Closed */
+            closed: boolean;
             /**
              * Closes At
              * Format: date-time
              */
             closes_at: string;
-            /** Closed */
-            closed: boolean;
             /** My Vote */
             my_vote: number | null;
             /** Options */
@@ -2028,514 +3786,186 @@ export interface components {
         };
         /** PostDetail */
         PostDetail: {
-            /** Id */
-            id: number;
-            /** Board */
-            board: string;
-            /** Title */
-            title: string | null;
             /** Author Label */
             author_label: string;
+            /** Board */
+            board: string;
+            /** Body */
+            body: string | null;
+            /** Bookmark Count */
+            bookmark_count: number;
+            /** Bookmarked */
+            bookmarked: boolean;
+            /** Comment Count */
+            comment_count: number;
+            /** Comments */
+            comments: components["schemas"]["CommentOut"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Edited */
+            edited: boolean;
+            /** Has Poll */
+            has_poll: boolean;
+            /** Id */
+            id: number;
+            image: components["schemas"]["ImageOut"] | null;
+            image_moderation?: components["schemas"]["ModerationOut"] | null;
             /** Is Mine */
             is_mine: boolean;
             /** Like Count */
             like_count: number;
-            /** Comment Count */
-            comment_count: number;
-            /** Bookmark Count */
-            bookmark_count: number;
-            /** View Count */
-            view_count: number;
             /** Liked */
             liked: boolean;
-            /** Bookmarked */
-            bookmarked: boolean;
-            /** Has Poll */
-            has_poll: boolean;
-            image: components["schemas"]["ImageOut"] | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Body */
-            body: string | null;
+            moderation?: components["schemas"]["ModerationOut"] | null;
+            poll: components["schemas"]["PollOut"] | null;
             /** Status */
             status: string;
-            /** Edited */
-            edited: boolean;
-            poll: components["schemas"]["PollOut"] | null;
-            /** Comments */
-            comments: components["schemas"]["CommentOut"][];
-            moderation?: components["schemas"]["ModerationOut"] | null;
-            image_moderation?: components["schemas"]["ModerationOut"] | null;
+            /** Title */
+            title: string | null;
+            /** View Count */
+            view_count: number;
         };
         /** PostEditIn */
         PostEditIn: {
+            /** Body */
+            body: string;
             /** Title */
             title: string;
+        };
+        /** PostIn */
+        PostIn: {
+            /** Board */
+            board: string;
             /** Body */
             body: string;
-        };
-        /** MyCommentOut */
-        MyCommentOut: {
-            /** Id */
-            id: number;
-            /** Post Id */
-            post_id: number;
-            /** Body */
-            body: string | null;
-            /** Status */
-            status: string;
-            /** Version */
-            version: number;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            moderation: components["schemas"]["ModerationOut"] | null;
-        };
-        /** CommentIn */
-        CommentIn: {
-            /** Body */
-            body: string;
-            /** Parent Id */
-            parent_id?: number | null;
-        };
-        /** CommentEditIn */
-        CommentEditIn: {
-            /** Body */
-            body: string;
-        };
-        /** VoteIn */
-        VoteIn: {
-            /** Choice */
-            choice: string;
-        };
-        /** MuteIn */
-        MuteIn: {
-            /** Post Id */
-            post_id: number;
-            /** Comment Id */
-            comment_id?: number | null;
-        };
-        /** AppealOut */
-        AppealOut: {
-            /** Id */
-            id: number;
-            /** Status */
-            status: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-        };
-        /** AppealIn */
-        AppealIn: {
-            /** Moderation Id */
-            moderation_id: number;
-            /** Body */
-            body: string;
-        };
-        /** ConsentOut */
-        ConsentOut: {
-            /** Kind */
-            kind: string;
-            /** Current Version */
-            current_version: string;
-            /** Notice */
-            notice: {
-                [key: string]: unknown;
-            };
-            /** Agreed */
-            agreed: boolean;
-            /** Agreed Version */
-            agreed_version?: string | null;
-            /** Agreed At */
-            agreed_at?: string | null;
-        };
-        /** ConsentIn */
-        ConsentIn: {
-            /** Kind */
-            kind: string;
-            /** Version */
-            version: string;
-        };
-        /** CaseOut */
-        CaseOut: {
-            /** Id */
-            id: number;
-            /** Status */
-            status: string;
-            /** Title */
-            title: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Mode */
-            mode?: string | null;
-            /** Relationship Period */
-            relationship_period?: string | null;
-            /** Question Count */
-            question_count?: number | null;
-            /** Updated At */
-            updated_at?: string | null;
-            statement?: components["schemas"]["StatementOut"] | null;
-            /** Disclaimer */
-            disclaimer: string;
-            safety?: components["schemas"]["SafetyOut"] | null;
-            /** Pii Masked */
-            pii_masked?: string[] | null;
-            /** Safety Check */
-            safety_check?: string | null;
-            /** Failure */
-            failure?: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /** SafetyOut */
-        SafetyOut: {
-            /** Guidance */
-            guidance: string;
-            /** Contacts */
-            contacts: {
-                [key: string]: unknown;
-            }[];
-        };
-        /** StatementOut */
-        StatementOut: {
-            /** Event */
-            event: string;
-            /** Own View */
-            own_view: string | null;
-            /** Partner View */
-            partner_view: string | null;
-            /** Background */
-            background: string | null;
-            /** Question */
-            question: string | null;
-        };
-        /** CaseIn */
-        CaseIn: {
+            poll?: components["schemas"]["PollIn"] | null;
             /** Title */
             title: string;
-            /** Event */
-            event: string;
-            /** Own View */
-            own_view?: string | null;
-            /** Partner View */
-            partner_view?: string | null;
-            /** Background */
-            background?: string | null;
-            /** Question */
-            question?: string | null;
-            /** Relationship Period */
-            relationship_period?: string | null;
-            /**
-             * Mode
-             * @default SOLO
-             */
-            mode: string;
         };
-        /** CaseSummaryOut */
-        CaseSummaryOut: {
-            /** Id */
-            id: number;
-            /** Status */
-            status: string;
-            /** Title */
-            title: string | null;
+        /** PostSummary */
+        PostSummary: {
+            /** Author Label */
+            author_label: string;
+            /** Board */
+            board: string;
+            /** Bookmark Count */
+            bookmark_count: number;
+            /** Bookmarked */
+            bookmarked: boolean;
+            /** Comment Count */
+            comment_count: number;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
-        };
-        /** AnswerIn */
-        AnswerIn: {
-            /** Answer */
-            answer?: string | null;
-            /**
-             * Unknown
-             * @default false
-             */
-            unknown: boolean;
-        };
-        /** AnalysisBodyOut */
-        AnalysisBodyOut: {
-            /** Headline */
-            headline: string;
-            /** Points */
-            points: components["schemas"]["PointOut"][];
-            /** Advice */
-            advice: string;
-            /** Limits */
-            limits: string;
-        };
-        /** AnalysisOut */
-        AnalysisOut: {
-            /** Persona Code */
-            persona_code: string;
-            /** Display Name */
-            display_name: string;
-            body: components["schemas"]["AnalysisBodyOut"];
-        };
-        /** AreaOut */
-        AreaOut: {
-            /** Area */
-            area: string;
-            /** Assessable */
-            assessable: boolean;
-            /** Ground Idx */
-            ground_idx: number[];
-        };
-        /** CoachingStatusOut */
-        CoachingStatusOut: {
-            /** Status */
-            status: string;
-            /** Code */
-            code?: string | null;
-        };
-        /** GroundOut */
-        GroundOut: {
-            /** Text */
-            text: string;
-            /** Basis */
-            basis: string;
-            /** Ref */
-            ref?: string | null;
-            /** Quote */
-            quote?: string | null;
-        };
-        /** PointOut */
-        PointOut: {
-            /** Claim */
-            claim: string;
-            /** Basis */
-            basis: string;
-            /** Evidence */
-            evidence?: string | null;
-        };
-        /** ResultOut */
-        ResultOut: {
+            /** Has Poll */
+            has_poll: boolean;
             /** Id */
             id: number;
-            /** Status */
-            status: string;
-            verdict?: components["schemas"]["VerdictOut"] | null;
-            /** Analyses */
-            analyses?: components["schemas"]["AnalysisOut"][] | null;
-            coaching_status?: components["schemas"]["CoachingStatusOut"] | null;
-            safety?: components["schemas"]["SafetyOut"] | null;
-            /** Disclaimer */
-            disclaimer: string;
-        };
-        /** VerdictOut */
-        VerdictOut: {
-            /** Result */
-            result: string;
-            /** Responsibility A */
-            responsibility_a?: number | null;
-            /** Responsibility B */
-            responsibility_b?: number | null;
-            /** Trash A */
-            trash_a?: number | null;
-            /** Grounds */
-            grounds: components["schemas"]["GroundOut"][];
-            /** Limits */
-            limits: string;
-            /** Areas */
-            areas: components["schemas"]["AreaOut"][];
-            /** Rubric Version */
-            rubric_version?: string | null;
-        };
-        /** CoachingOut */
-        CoachingOut: {
-            /** Case Status */
-            case_status: string;
-            coaching_status: components["schemas"]["CoachingStatusOut"];
-            /** Plans */
-            plans: components["schemas"]["PlanOut"][];
-            /** Note */
-            note: string;
-        };
-        /** PlanOut */
-        PlanOut: {
-            /** Id */
-            id: number;
-            /** Case Id */
-            case_id: number;
-            /** Behavior */
-            behavior: string;
-            /** Label */
-            label: string;
-            /** Status */
-            status: string;
-            /** Note */
-            note?: string | null;
-            /** Steps */
-            steps: components["schemas"]["StepOut"][];
-        };
-        /** StepOut */
-        StepOut: {
-            /** Idx */
-            idx: number;
-            /** Text */
-            text: string;
-            /** Done */
-            done: boolean;
-            /** Done At */
-            done_at?: string | null;
-        };
-        /** CheckIn */
-        CheckIn: {
-            /** Done */
-            done: boolean;
-        };
-        /** PublicCaseMineOut */
-        PublicCaseMineOut: {
-            /** Id */
-            id: number;
-            /** Case Id */
-            case_id: number;
-            /** Status */
-            status: string;
-            /** Summary */
-            summary: string;
-            /** Content Version */
-            content_version: number;
-            /** Vote Closes At */
-            vote_closes_at?: string | null;
-            /** Published At */
-            published_at?: string | null;
-            /** Updated At */
-            updated_at?: string | null;
-            /** Pii Masked */
-            pii_masked?: string[] | null;
-        };
-        /** SummaryIn */
-        SummaryIn: {
-            /** Summary */
-            summary: string;
-        };
-        /** AiResultOut */
-        AiResultOut: {
-            /** Result */
-            result: string;
-            /** Responsibility A */
-            responsibility_a?: number | null;
-            /** Responsibility B */
-            responsibility_b?: number | null;
-            /** Limits */
-            limits: string;
-            /** Disclaimer */
-            disclaimer: string;
-            /** Note */
-            note: string;
-        };
-        /** PublicCaseOut */
-        PublicCaseOut: {
-            /** Id */
-            id: number;
-            /** Status */
-            status: string;
-            /** Summary */
-            summary: string;
+            image: components["schemas"]["ImageOut"] | null;
             /** Is Mine */
             is_mine: boolean;
-            /** Published At */
-            published_at?: string | null;
-            /** Vote Closes At */
-            vote_closes_at?: string | null;
-            /** Closed */
-            closed: boolean;
-            /** Vote Options */
-            vote_options: components["schemas"]["VoteOptionOut"][];
-            /** My Vote */
-            my_vote?: string | null;
-            /** Can Vote */
-            can_vote: boolean;
-            result: components["schemas"]["VoteResultOut"];
-            ai_result?: components["schemas"]["AiResultOut"] | null;
-            /** Disclaimer */
-            disclaimer: string;
+            /** Like Count */
+            like_count: number;
+            /** Liked */
+            liked: boolean;
+            /** Title */
+            title: string | null;
+            /** View Count */
+            view_count: number;
         };
-        /** VoteBucketOut */
-        VoteBucketOut: {
-            /** Choice */
-            choice: string;
-            /** Percent */
-            percent: number;
-        };
-        /** VoteOptionOut */
-        VoteOptionOut: {
-            /** Choice */
-            choice: string;
-            /** Label */
-            label: string;
-        };
-        /** VoteResultOut */
-        VoteResultOut: {
-            /** Visible */
-            visible: boolean;
-            /** Final */
-            final: boolean;
-            /** Min Sample */
-            min_sample: number;
+        /** PreferenceIO */
+        PreferenceIO: {
             /**
-             * Options
-             * @default []
+             * Factor
+             * @description GET /traits의 code
              */
-            options: components["schemas"]["VoteBucketOut"][];
+            factor: string;
+            /**
+             * Level
+             * @description EXCLUDE면 서로 추천에서 빠짐
+             * @enum {string}
+             */
+            level: "PREFER" | "OK" | "NEUTRAL" | "DISLIKE" | "EXCLUDE";
+            /**
+             * Value Code
+             * @description 상대의 특성 값
+             */
+            value_code: string;
         };
-        /** SubmitIn */
-        SubmitIn: {
-            /** Content Version */
-            content_version: number;
+        /** PreferencesIn */
+        PreferencesIn: {
+            /** Items */
+            items: components["schemas"]["PreferenceIO"][];
+        };
+        /** PrioritiesIO */
+        PrioritiesIO: {
+            /**
+             * Factors
+             * @description 1위부터 순서대로 5개 (VALUES, IDEAL, LOVE_LANGUAGE, LIFESTYLE, INTERESTS). 빈 목록이면 기본
+             */
+            factors: string[];
         };
         /**
-         * WithdrawOut
-         * @description 철회 응답. 안전 확인이 안 된 사연은 id·status 만 온다 (요약 등은 없다).
+         * ProfileIn
+         * @description 이름·캠퍼스는 가입 정보라서 받지 않는다.
          */
-        WithdrawOut: {
-            /** Id */
-            id: number;
-            /** Status */
-            status: string;
-            /** Case Id */
-            case_id?: number | null;
-            /** Summary */
-            summary?: string | null;
-            /** Content Version */
-            content_version?: number | null;
-            /** Vote Closes At */
-            vote_closes_at?: string | null;
-            /** Published At */
-            published_at?: string | null;
-            /** Updated At */
-            updated_at?: string | null;
+        ProfileIn: {
+            /** Bio */
+            bio?: string | null;
+            /** Date Styles */
+            date_styles?: string[];
+            /**
+             * Hashtags
+             * @description 5개까지
+             */
+            hashtags?: string[];
+            /** Height Cm */
+            height_cm?: number | null;
+            /**
+             * Hide Campus
+             * @default false
+             */
+            hide_campus: boolean;
+            /** Interest Ids */
+            interest_ids?: number[];
+            /** Mbti */
+            mbti?: string | null;
+            /**
+             * Religion
+             * @description SENSITIVE_RELIGION 동의가 있어야 저장된다
+             */
+            religion?: ("NONE" | "CHRISTIAN" | "CATHOLIC" | "BUDDHIST" | "OTHER") | null;
+            /** Sns Handle */
+            sns_handle?: string | null;
+            /**
+             * Sns Visibility
+             * @default MATCHED_ONLY
+             * @enum {string}
+             */
+            sns_visibility: "HIDDEN" | "MATCHED_ONLY" | "RECOMMENDED";
         };
         /** PublicCaseItemOut */
         PublicCaseItemOut: {
+            /** Closed */
+            closed: boolean;
             /** Id */
             id: number;
-            /** Summary */
-            summary: string;
+            /** Is Mine */
+            is_mine: boolean;
             /**
              * Published At
              * Format: date-time
              */
             published_at: string;
+            /** Summary */
+            summary: string;
             /** Vote Closes At */
             vote_closes_at?: string | null;
-            /** Closed */
-            closed: boolean;
-            /** Is Mine */
-            is_mine: boolean;
             /** Voted */
             voted: boolean;
         };
@@ -2546,61 +3976,245 @@ export interface components {
             /** Next Cursor */
             next_cursor?: string | null;
         };
-        /** ReportBody */
-        ReportBody: {
-            /** Reason */
-            reason: string;
-            /** Detail */
-            detail?: string | null;
-        };
-        /** AdminPublicCaseOut */
-        AdminPublicCaseOut: {
-            /** Id */
-            id: number;
+        /** PublicCaseMineOut */
+        PublicCaseMineOut: {
             /** Case Id */
             case_id: number;
-            /** Summary */
-            summary: string;
             /** Content Version */
             content_version: number;
+            /** Id */
+            id: number;
+            /** Pii Masked */
+            pii_masked?: string[] | null;
+            /** Published At */
+            published_at?: string | null;
             /** Status */
             status: string;
+            /** Summary */
+            summary: string;
+            /** Updated At */
+            updated_at?: string | null;
+            /** Vote Closes At */
+            vote_closes_at?: string | null;
+        };
+        /** PublicCaseOut */
+        PublicCaseOut: {
+            ai_result?: components["schemas"]["AiResultOut"] | null;
+            /** Can Vote */
+            can_vote: boolean;
+            /** Closed */
+            closed: boolean;
+            /** Disclaimer */
+            disclaimer: string;
+            /** Id */
+            id: number;
+            /** Is Mine */
+            is_mine: boolean;
+            /** My Vote */
+            my_vote?: string | null;
+            /** Published At */
+            published_at?: string | null;
+            result: components["schemas"]["VoteResultOut"];
+            /** Status */
+            status: string;
+            /** Summary */
+            summary: string;
+            /** Vote Closes At */
+            vote_closes_at?: string | null;
+            /** Vote Options */
+            vote_options: components["schemas"]["VoteOptionOut"][];
+        };
+        /** QuestionOut */
+        QuestionOut: {
+            /** Body */
+            body: string;
+            /**
+             * Category
+             * @description 가치관 카테고리 8개 중 하나. 가치관 외 문항은 null
+             */
+            category: string | null;
+            /**
+             * Category Label
+             * @description 화면에 보일 카테고리 이름
+             */
+            category_label?: string | null;
+            /**
+             * Code
+             * @description 문항 안정 ID (예: V01). 내용이 바뀌어도 그대로
+             */
+            code: string;
+            /**
+             * Id
+             * @description 문항 버전 id. 답을 낼 때 이 값을 보낸다
+             */
+            id: number;
+            /** Options */
+            options?: components["schemas"]["OptionOut"][];
+            /** Version */
+            version: number;
+        };
+        /** ReactionIn */
+        ReactionIn: {
+            /** Kind */
+            kind: string;
+            /**
+             * Target Id
+             * Format: uuid
+             */
+            target_id: string;
+        };
+        /** ReactionOut */
+        ReactionOut: {
+            /** Match Id */
+            match_id?: number | null;
+            /** Matched */
+            matched: boolean;
+        };
+        /** ReadIn */
+        ReadIn: {
+            /**
+             * Ids
+             * @description 비우면 전부 읽음
+             */
+            ids?: number[] | null;
+        };
+        /** RefreshIn */
+        RefreshIn: {
+            /** Refresh */
+            refresh: string;
+        };
+        /** RelationOut */
+        RelationOut: {
+            /** Is Friend */
+            is_friend: boolean;
+            /** Request Received */
+            request_received: number | null;
+            /** Request Sent */
+            request_sent: number | null;
+        };
+        /** RelaxOut */
+        RelaxOut: {
+            /** Remove */
+            remove: string;
+            /** Result Count */
+            result_count: number;
+        };
+        /** ReportBody */
+        ReportBody: {
+            /** Detail */
+            detail?: string | null;
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * ReportIn
+         * @description target_id는 사람이면 사용자 id, 글이면 글 id. 작성자는 서버가 찾으므로 보내지 않는다.
+         */
+        ReportIn: {
+            /** Detail */
+            detail?: string | null;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "TARGETING_PRIVACY" | "ABUSE" | "SEXUAL_HATE" | "THREAT_HARASSMENT" | "SPAM" | "FAKE" | "OTHER";
+            /** Target Id */
+            target_id: string;
+            /**
+             * Target Type
+             * @default USER
+             * @enum {string}
+             */
+            target_type: "MATCH_PROFILE" | "PHOTO" | "FRIEND_PROFILE" | "FRIEND_REQUEST" | "FRIEND_INTRO" | "FRIEND_CHAT" | "GATHERING" | "PUBLIC_CASE" | "POST" | "COMMENT" | "USER";
+        };
+        /**
+         * ReportOut
+         * @description 일치하지 않은 문항 목록은 넣지 않는다.
+         */
+        ReportOut: {
+            /** Body */
+            body: string | null;
+            /** Match Id */
+            match_id: number;
+            /** My Love Type */
+            my_love_type: string | null;
+            /** Partner Love Type */
+            partner_love_type: string | null;
+            /**
+             * Reasons
+             * @description 공통점 문구 (추천 카드와 같은 규칙)
+             */
+            reasons: string[];
+            /**
+             * Status
+             * @description AI 설명 상태: ready / preparing
+             */
+            status: string;
+            /**
+             * Value Match Rate
+             * @description 가치관 일치율 %. 공통 응답이 적거나 계산 전이면 null
+             */
+            value_match_rate: number | null;
+        };
+        /** RequestIn */
+        RequestIn: {
+            /** Activity */
+            activity: string;
+            /** Message */
+            message?: string | null;
+            /**
+             * To User Id
+             * Format: uuid
+             */
+            to_user_id: string;
+        };
+        /** RequestOut */
+        RequestOut: {
+            /** Activity */
+            activity: string;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-            moderation: components["schemas"]["ModerationBriefOut"];
-        };
-        /** ModerationBriefOut */
-        ModerationBriefOut: {
-            /** Decision */
-            decision?: string | null;
-            /**
-             * Reason Codes
-             * @default []
-             */
-            reason_codes: string[];
-            /** Final Decision */
-            final_decision?: string | null;
-        };
-        /** ReviewOut */
-        ReviewOut: {
+            /** From User Id */
+            from_user_id: string;
             /** Id */
             id: number;
+            /** Message */
+            message: string | null;
+            other?: components["schemas"]["FriendCard"] | null;
+            /** Responded At */
+            responded_at: string | null;
             /** Status */
             status: string;
-            /** Content Version */
-            content_version: number;
-            /** Vote Closes At */
-            vote_closes_at?: string | null;
-            /** Published At */
-            published_at?: string | null;
+            /** To User Id */
+            to_user_id: string;
+        };
+        /** ResultOut */
+        ResultOut: {
+            /** Analyses */
+            analyses?: components["schemas"]["AnalysisOut"][] | null;
+            coaching_status?: components["schemas"]["CoachingStatusOut"] | null;
+            /** Disclaimer */
+            disclaimer: string;
+            /** Id */
+            id: number;
+            safety?: components["schemas"]["SafetyOut"] | null;
+            /** Status */
+            status: string;
+            verdict?: components["schemas"]["VerdictOut"] | null;
+        };
+        /** RevealOut */
+        RevealOut: {
+            /** Agreed */
+            agreed: boolean;
+            /** Ask */
+            ask: boolean;
+            /** Eligible */
+            eligible: boolean;
+            /** Revealed */
+            revealed: boolean;
         };
         /** ReviewIn */
         ReviewIn: {
@@ -2608,6 +4222,427 @@ export interface components {
             decision: string;
             /** Expected Content Version */
             expected_content_version: number;
+        };
+        /** ReviewOut */
+        ReviewOut: {
+            /** Content Version */
+            content_version: number;
+            /** Id */
+            id: number;
+            /** Published At */
+            published_at?: string | null;
+            /** Status */
+            status: string;
+            /** Vote Closes At */
+            vote_closes_at?: string | null;
+        };
+        /** RevisionOut */
+        RevisionOut: {
+            /** Change Note */
+            change_note?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Good Match */
+            good_match: string | null;
+            /** Hashtags */
+            hashtags: string[];
+            /** Hobbies */
+            hobbies: string | null;
+            /** Personality */
+            personality: string;
+            /** Reason */
+            reason: string;
+            /** Rev No */
+            rev_no: number;
+            /** State */
+            state: string;
+        };
+        /** SafetyOut */
+        SafetyOut: {
+            /** Contacts */
+            contacts: {
+                [key: string]: unknown;
+            }[];
+            /** Guidance */
+            guidance: string;
+        };
+        /** SanctionOut */
+        SanctionOut: {
+            /** Active */
+            active: boolean;
+            /** Appeal Status */
+            appeal_status: string | null;
+            /** Ends At */
+            ends_at: string | null;
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /** Reason */
+            reason: string;
+            /** Revoked */
+            revoked: boolean;
+            /** Scope */
+            scope: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+        };
+        /** SearchOut */
+        SearchOut: {
+            /** Items */
+            items: components["schemas"]["FriendCard"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Participation Required */
+            participation_required: boolean;
+            /** Relax */
+            relax: components["schemas"]["RelaxOut"][];
+        };
+        /** SectionOut */
+        SectionOut: {
+            /** Body */
+            body: string;
+            /** Is Default */
+            is_default: boolean;
+            /**
+             * Is Edited
+             * @description 내가 고친 문단
+             */
+            is_edited: boolean;
+            /** Section */
+            section: string;
+            /** Title */
+            title: string;
+        };
+        /** SentLikeOut */
+        SentLikeOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Name */
+            name: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /** ServiceStatusOut */
+        ServiceStatusOut: {
+            /** Banner */
+            banner: string | null;
+            /**
+             * End At
+             * Format: date-time
+             */
+            end_at: string;
+            /** Phase */
+            phase: string;
+            /** Write Locked */
+            write_locked: boolean;
+        };
+        /**
+         * SignupIn
+         * @description 처음 가입할 때 본인이 입력 (C-01). 명단 대조·진위 확인은 하지 않는다. 반은 화면에 보이지 않는다.
+         */
+        SignupIn: {
+            /** Birth Year */
+            birth_year: number;
+            /**
+             * Campus
+             * @enum {string}
+             */
+            campus: "SEOUL" | "DAEJEON" | "GUMI" | "GWANGJU" | "BUSAN";
+            /** Class Group */
+            class_group: string;
+            /** Community Policy Agreed */
+            community_policy_agreed: boolean;
+            /**
+             * Gender
+             * @enum {string}
+             */
+            gender: "MALE" | "FEMALE";
+            /** Generation */
+            generation: number;
+            /** Privacy Agreed */
+            privacy_agreed: boolean;
+            /** Real Name */
+            real_name: string;
+            /** Terms Agreed */
+            terms_agreed: boolean;
+        };
+        /** StatementOut */
+        StatementOut: {
+            /** Background */
+            background: string | null;
+            /** Event */
+            event: string;
+            /** Own View */
+            own_view: string | null;
+            /** Partner View */
+            partner_view: string | null;
+            /** Question */
+            question: string | null;
+        };
+        /** StepOut */
+        StepOut: {
+            /** Done */
+            done: boolean;
+            /** Done At */
+            done_at?: string | null;
+            /** Idx */
+            idx: number;
+            /** Text */
+            text: string;
+        };
+        /** SubmitIn */
+        SubmitIn: {
+            /** Content Version */
+            content_version: number;
+        };
+        /** SummaryIn */
+        SummaryIn: {
+            /** Summary */
+            summary: string;
+        };
+        /** TagOut */
+        TagOut: {
+            /** Activity */
+            activity: string;
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Status */
+            status: string;
+        };
+        /** TagProposeIn */
+        TagProposeIn: {
+            /** Activity */
+            activity: string;
+            /** Name */
+            name: string;
+        };
+        /** TokenOut */
+        TokenOut: {
+            /** Access */
+            access: string;
+            /** Expires In */
+            expires_in: number;
+            /**
+             * Is New User
+             * @default false
+             */
+            is_new_user: boolean;
+            /** Refresh */
+            refresh: string;
+        };
+        /** TraitFactorOut */
+        TraitFactorOut: {
+            /** Code */
+            code: string;
+            /** Group Code */
+            group_code: string;
+            /**
+             * Is Public
+             * @description true면 내 값이 추천 카드에 보인다
+             */
+            is_public: boolean;
+            /**
+             * Is Required
+             * @description true면 매칭 참여에 꼭 필요하다
+             */
+            is_required: boolean;
+            /** Label */
+            label: string;
+            /** Needs Consent */
+            needs_consent: string | null;
+            /** Options */
+            options: components["schemas"]["TraitOptionOut"][];
+        };
+        /** TraitOptionOut */
+        TraitOptionOut: {
+            /** Code */
+            code: string;
+            /** Label */
+            label: string;
+        };
+        /** TraitOut */
+        TraitOut: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
+        /** TraitsIO */
+        TraitsIO: {
+            /**
+             * Traits
+             * @description {"SMOKING": "NON", ...}. 보내지 않은 항목은 미입력이 된다
+             */
+            traits: {
+                [key: string]: string;
+            };
+        };
+        /** ValueAnswerIn */
+        ValueAnswerIn: {
+            /** Is Ok */
+            is_ok: boolean;
+            /** Question Id */
+            question_id: number;
+        };
+        /** ValueStatOut */
+        ValueStatOut: {
+            /** Computed At */
+            computed_at?: string | null;
+            /**
+             * Hidden
+             * @description 세그먼트 인원이 10명 미만이면 true, 숫자는 null
+             */
+            hidden: boolean;
+            /** Ok Rate */
+            ok_rate: number | null;
+            /** Question Id */
+            question_id: number;
+            /** Segment */
+            segment: string;
+            /** Total */
+            total: number | null;
+        };
+        /** ValuesIn */
+        ValuesIn: {
+            /** Answers */
+            answers: components["schemas"]["ValueAnswerIn"][];
+        };
+        /** ValuesOut */
+        ValuesOut: {
+            /** Answered */
+            answered: number;
+            /**
+             * Participants Today
+             * @description 오늘 참여 인원. 10명 미만이면 null
+             */
+            participants_today: number | null;
+            /**
+             * Value Type
+             * @description FREE / BALANCED / PLANNER. 5문항 미만이면 null
+             */
+            value_type: string | null;
+            /** Value Type Label */
+            value_type_label: string | null;
+        };
+        /** VerdictOut */
+        VerdictOut: {
+            /** Areas */
+            areas: components["schemas"]["AreaOut"][];
+            /** Grounds */
+            grounds: components["schemas"]["GroundOut"][];
+            /** Limits */
+            limits: string;
+            /** Responsibility A */
+            responsibility_a?: number | null;
+            /** Responsibility B */
+            responsibility_b?: number | null;
+            /** Result */
+            result: string;
+            /** Rubric Version */
+            rubric_version?: string | null;
+            /** Trash A */
+            trash_a?: number | null;
+        };
+        /** VerifyIn */
+        VerifyIn: {
+            /** Code */
+            code: string;
+            /** Email */
+            email: string;
+            signup?: components["schemas"]["SignupIn"] | null;
+        };
+        /** VisibilityIn */
+        VisibilityIn: {
+            /**
+             * Clear Contact
+             * @default false
+             */
+            clear_contact: boolean;
+            /**
+             * Close
+             * @default false
+             */
+            close: boolean;
+            /**
+             * Hide Campus
+             * @default false
+             */
+            hide_campus: boolean;
+            /**
+             * Hide From Class
+             * @default false
+             */
+            hide_from_class: boolean;
+        };
+        /** VoteBucketOut */
+        VoteBucketOut: {
+            /** Choice */
+            choice: string;
+            /** Percent */
+            percent: number;
+        };
+        /** VoteIn */
+        VoteIn: {
+            /** Option */
+            option: number;
+        };
+        /** VoteOptionOut */
+        VoteOptionOut: {
+            /** Choice */
+            choice: string;
+            /** Label */
+            label: string;
+        };
+        /** VoteResultOut */
+        VoteResultOut: {
+            /** Final */
+            final: boolean;
+            /** Min Sample */
+            min_sample: number;
+            /**
+             * Options
+             * @default []
+             */
+            options: components["schemas"]["VoteBucketOut"][];
+            /** Visible */
+            visible: boolean;
+        };
+        /**
+         * WithdrawOut
+         * @description 철회 응답. 안전 확인이 안 된 사연은 id·status 만 온다 (요약 등은 없다).
+         */
+        WithdrawOut: {
+            /** Case Id */
+            case_id?: number | null;
+            /** Content Version */
+            content_version?: number | null;
+            /** Id */
+            id: number;
+            /** Published At */
+            published_at?: string | null;
+            /** Status */
+            status: string;
+            /** Summary */
+            summary?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+            /** Vote Closes At */
+            vote_closes_at?: string | null;
         };
     };
     responses: never;
@@ -2618,113 +4653,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    config_api_health: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    common_api_block: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BlockIn"];
-            };
-        };
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    common_api_unblock: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                user_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    common_api_report: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReportIn"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReportOut"];
-                };
-            };
-        };
-    };
-    common_api_notifications: {
-        parameters: {
-            query?: {
-                before?: number | null;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NotificationOut"][];
-                };
-            };
-        };
-    };
     friends_api_list_activities: {
         parameters: {
             query?: never;
@@ -2791,6 +4719,1344 @@ export interface operations {
             };
         };
     };
+    cases_api_admin_public_cases: {
+        parameters: {
+            query?: {
+                status?: string;
+                before?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPublicCaseOut"][];
+                };
+            };
+        };
+    };
+    cases_api_admin_review_public_case: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pc_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewOut"];
+                };
+            };
+        };
+    };
+    safety_api_appeal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppealIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppealOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    assessments_api_submit_love: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoveLanguageIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoveLanguageOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    assessments_api_my_love: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoveLanguageResultOut"][];
+                };
+            };
+        };
+    };
+    assessments_api_love_questions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionOut"][];
+                };
+            };
+        };
+    };
+    assessments_api_submit_values: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ValuesIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValuesOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    assessments_api_my_values: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyValuesOut"];
+                };
+            };
+        };
+    };
+    assessments_api_value_questions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionOut"][];
+                };
+            };
+        };
+    };
+    accounts_api_logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefreshIn"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    accounts_api_request_otp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OtpIn"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    accounts_api_refresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefreshIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    accounts_api_verify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    assessments_api_balance_games: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChoiceQuestionOut"][];
+                };
+            };
+        };
+    };
+    assessments_api_answer_balance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChoiceIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChoiceQuestionOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    safety_api_list_blocks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlockedOut"][];
+                };
+            };
+        };
+    };
+    safety_api_block: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlockIn"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    safety_api_unblock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    board_api_appeal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardAppealIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardAppealOut"];
+                };
+            };
+        };
+    };
+    board_api_mute_count: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    board_api_mute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MuteIn"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    board_api_clear_mutes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    board_api_boards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardOut"][];
+                };
+            };
+        };
+    };
+    cases_api_my_cases: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseSummaryOut"][];
+                };
+            };
+        };
+    };
+    cases_api_create_case: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaseIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseOut"];
+                };
+            };
+        };
+    };
+    cases_api_my_consents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseConsentOut"][];
+                };
+            };
+        };
+    };
+    cases_api_grant_consent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaseConsentIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseConsentOut"];
+                };
+            };
+        };
+    };
+    cases_api_withdraw_consent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cases_api_case_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseOut"];
+                };
+            };
+        };
+    };
+    cases_api_delete_case: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cases_api_case_coaching: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoachingOut"];
+                };
+            };
+        };
+    };
+    cases_api_my_public_case: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicCaseMineOut"];
+                };
+            };
+        };
+    };
+    cases_api_publish_case: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicCaseMineOut"];
+                };
+            };
+        };
+    };
+    cases_api_questions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cases_api_answer_question: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+                seq: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cases_api_case_result: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultOut"];
+                };
+            };
+        };
+    };
+    cases_api_retry_case: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cases_api_skip_questions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cases_api_answer_turn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+                seq: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cases_api_coaching_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: number;
+                step_idx: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanOut"];
+                };
+            };
+        };
+    };
+    board_api_delete_comment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                comment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    board_api_edit_comment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                comment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentEditIn"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyCommentOut"];
+                };
+            };
+        };
+    };
+    board_api_like_comment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                comment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    board_api_unlike_comment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                comment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    friends_api_list_connections: {
+        parameters: {
+            query?: {
+                box?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionOut"][];
+                };
+            };
+        };
+    };
+    friends_api_act_connection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conn_id: number;
+                action: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionOut"];
+                };
+            };
+        };
+    };
+    crush_api_list_crushes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyCrushesOut"];
+                };
+            };
+        };
+    };
+    crush_api_select_crush: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CrushIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrushResultOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    crush_api_cancel_crush: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                selection_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    assessments_api_get_daily: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyQuestionOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    assessments_api_answer_daily: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChoiceIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyQuestionOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    friends_api_my_friends: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FriendCard"][];
+                };
+            };
+        };
+    };
     friends_api_get_my_profile: {
         parameters: {
             query?: never;
@@ -2806,7 +6072,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MyProfileOut"];
+                    "application/json": components["schemas"]["MyFriendProfileOut"];
                 };
             };
         };
@@ -2830,7 +6096,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MyProfileOut"];
+                    "application/json": components["schemas"]["MyFriendProfileOut"];
                 };
             };
         };
@@ -2874,7 +6140,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MyProfileOut"];
+                    "application/json": components["schemas"]["MyFriendProfileOut"];
                 };
             };
         };
@@ -2898,54 +6164,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MyProfileOut"];
-                };
-            };
-        };
-    };
-    friends_api_friend_search: {
-        parameters: {
-            query?: {
-                activities?: string | null;
-                campuses?: string | null;
-                meet_mode?: string | null;
-                time_slots?: string | null;
-                cursor?: string | null;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SearchOut"];
-                };
-            };
-        };
-    };
-    friends_api_my_friends: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FriendCard"][];
+                    "application/json": components["schemas"]["MyFriendProfileOut"];
                 };
             };
         };
@@ -3019,6 +6238,33 @@ export interface operations {
             };
         };
     };
+    friends_api_friend_search: {
+        parameters: {
+            query?: {
+                activities?: string | null;
+                campuses?: string | null;
+                meet_mode?: string | null;
+                time_slots?: string | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchOut"];
+                };
+            };
+        };
+    };
     friends_api_friend_detail: {
         parameters: {
             query?: never;
@@ -3083,6 +6329,32 @@ export interface operations {
             };
         };
     };
+    friends_api_create_intro: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntroCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntroOut"];
+                };
+            };
+        };
+    };
     friends_api_list_messages: {
         parameters: {
             query?: {
@@ -3103,7 +6375,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MessageOut"][];
+                    "application/json": components["schemas"]["FriendMessageOut"][];
                 };
             };
         };
@@ -3129,7 +6401,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MessageOut"];
+                    "application/json": components["schemas"]["FriendMessageOut"];
                 };
             };
         };
@@ -3145,7 +6417,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ReadIn"];
+                "application/json": components["schemas"]["FriendReadIn"];
             };
         };
         responses: {
@@ -3202,18 +6474,39 @@ export interface operations {
             };
         };
     };
-    friends_api_create_intro: {
+    friends_api_browse_gatherings: {
+        parameters: {
+            query?: {
+                activity?: string | null;
+                campus?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatheringOut"][];
+                };
+            };
+        };
+    };
+    friends_api_create_gathering: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                user_id: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["IntroCreateIn"];
+                "application/json": components["schemas"]["GatheringIn"];
             };
         };
         responses: {
@@ -3223,7 +6516,163 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["IntroOut"];
+                    "application/json": components["schemas"]["GatheringDetailOut"];
+                };
+            };
+        };
+    };
+    friends_api_gathering_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatheringDetailOut"];
+                };
+            };
+        };
+    };
+    friends_api_decide_application: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gid: number;
+                user_id: string;
+                action: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatheringDetailOut"];
+                };
+            };
+        };
+    };
+    friends_api_apply_gathering: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatheringDetailOut"];
+                };
+            };
+        };
+    };
+    friends_api_cancel_gathering: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatheringDetailOut"];
+                };
+            };
+        };
+    };
+    friends_api_withdraw_gathering: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatheringDetailOut"];
+                };
+            };
+        };
+    };
+    core_api_health: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthOut"];
+                };
+            };
+        };
+    };
+    profiles_api_list_interests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterestOut"][];
                 };
             };
         };
@@ -3344,6 +6793,54 @@ export interface operations {
             };
         };
     };
+    friends_api_request_connection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                intro_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionOut"];
+                };
+            };
+        };
+    };
+    friends_api_hide_intro: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                intro_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntroOut"];
+                };
+            };
+        };
+    };
     friends_api_decide_revision: {
         parameters: {
             query?: never;
@@ -3360,28 +6857,6 @@ export interface operations {
                 "application/json": components["schemas"]["DecideIn"] | null;
             };
         };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IntroOut"];
-                };
-            };
-        };
-    };
-    friends_api_hide_intro: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                intro_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
         responses: {
             /** @description OK */
             200: {
@@ -3416,18 +6891,638 @@ export interface operations {
             };
         };
     };
-    friends_api_request_connection: {
+    matching_api_matches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchOut"][];
+                };
+            };
+        };
+    };
+    matching_api_match_detail: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                intro_id: number;
+                match_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchDetailOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    matching_api_share_contact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                match_id: number;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ConnectionIn"];
+                "application/json": components["schemas"]["ContactIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchDetailOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    matching_api_unshare_contact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                match_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    matching_api_end_match: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                match_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    ai_content_api_match_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                match_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    accounts_api_withdraw_me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    board_api_my_bookmarks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostSummary"][];
+                };
+            };
+        };
+    };
+    board_api_my_comments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyCommentOut"][];
+                };
+            };
+        };
+    };
+    board_api_my_posts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPostOut"][];
+                };
+            };
+        };
+    };
+    accounts_api_list_consents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentOut"][];
+                };
+            };
+        };
+    };
+    accounts_api_agree_consent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsentIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentOut"][];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    accounts_api_withdraw_consent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "TERMS" | "PRIVACY" | "COMMUNITY_POLICY" | "DATING_ADULT" | "SENSITIVE_RELIGION" | "PHOTO_PROCESSING" | "CASE_AI_PROCESSING" | "CASE_PUBLIC" | "PUSH";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentOut"][];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    preferences_api_get_dealbreakers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealbreakersOut"];
+                };
+            };
+        };
+    };
+    preferences_api_put_dealbreakers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DealbreakersIO"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealbreakersOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    notifications_api_add_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceIn"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    notifications_api_remove_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceIn"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ai_content_api_my_manual: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualOut"];
+                };
+            };
+        };
+    };
+    ai_content_api_edit_manual: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualEditIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    preferences_api_get_match_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchSettingsOut"];
+                };
+            };
+        };
+    };
+    preferences_api_put_match_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchSettingsOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotReadyOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    preferences_api_leave_matching: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchSettingsOut"];
+                };
+            };
+        };
+    };
+    profiles_api_list_my_photos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPhotoOut"][];
+                };
+            };
+        };
+    };
+    profiles_api_upload_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * File
+                     * Format: binary
+                     */
+                    file: string;
+                };
             };
         };
         responses: {
@@ -3437,40 +7532,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConnectionOut"];
+                    "application/json": components["schemas"]["MyPhotoOut"][];
                 };
             };
-        };
-    };
-    friends_api_list_connections: {
-        parameters: {
-            query?: {
-                box?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConnectionOut"][];
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
     };
-    friends_api_act_connection: {
+    profiles_api_delete_photo: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                conn_id: number;
-                action: string;
+                photo_id: number;
             };
             cookie?: never;
         };
@@ -3482,17 +7581,54 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConnectionOut"];
+                    "application/json": components["schemas"]["MyPhotoOut"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
     };
-    friends_api_browse_gatherings: {
+    profiles_api_set_primary_photo: {
         parameters: {
-            query?: {
-                activity?: string | null;
-                campus?: string | null;
+            query?: never;
+            header?: never;
+            path: {
+                photo_id: number;
             };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPhotoOut"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    preferences_api_get_preferences: {
+        parameters: {
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -3505,12 +7641,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GatheringOut"][];
+                    "application/json": components["schemas"]["PreferenceIO"][];
                 };
             };
         };
     };
-    friends_api_create_gathering: {
+    preferences_api_put_preferences: {
         parameters: {
             query?: never;
             header?: never;
@@ -3519,55 +7655,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["GatheringIn"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GatheringDetailOut"];
-                };
-            };
-        };
-    };
-    friends_api_gathering_detail: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                gid: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GatheringDetailOut"];
-                };
-            };
-        };
-    };
-    friends_api_apply_gathering: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                gid: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ApplyIn"];
+                "application/json": components["schemas"]["PreferencesIn"];
             };
         };
         responses: {
@@ -3577,80 +7665,30 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GatheringDetailOut"];
+                    "application/json": components["schemas"]["PreferenceIO"][];
                 };
             };
-        };
-    };
-    friends_api_withdraw_gathering: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                gid: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GatheringDetailOut"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
-        };
-    };
-    friends_api_decide_application: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                gid: number;
-                user_id: string;
-                action: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
+            /** @description Unprocessable Content */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GatheringDetailOut"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
     };
-    friends_api_cancel_gathering: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                gid: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GatheringDetailOut"];
-                };
-            };
-        };
-    };
-    board_api_boards: {
+    preferences_api_get_priorities: {
         parameters: {
             query?: never;
             header?: never;
@@ -3665,8 +7703,265 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BoardOut"][];
+                    "application/json": components["schemas"]["PrioritiesIO"];
                 };
+            };
+        };
+    };
+    preferences_api_put_priorities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrioritiesIO"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrioritiesIO"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    profiles_api_get_my_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyProfileOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    profiles_api_put_my_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyProfileOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    safety_api_my_sanctions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SanctionOut"][];
+                };
+            };
+        };
+    };
+    profiles_api_get_traits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraitsIO"];
+                };
+            };
+        };
+    };
+    profiles_api_put_traits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TraitsIO"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraitsIO"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    notifications_api_list_notifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationOut"][];
+                };
+            };
+        };
+    };
+    notifications_api_read_notifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadIn"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    profiles_api_open_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -3788,6 +8083,72 @@ export interface operations {
             };
         };
     };
+    board_api_bookmark: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    board_api_unbookmark: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    board_api_create_comment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentIn"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyCommentOut"];
+                };
+            };
+        };
+    };
     board_api_get_image: {
         parameters: {
             query?: {
@@ -3862,78 +8223,6 @@ export interface operations {
             };
         };
     };
-    board_api_create_comment: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                post_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CommentIn"];
-            };
-        };
-        responses: {
-            /** @description Accepted */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MyCommentOut"];
-                };
-            };
-        };
-    };
-    board_api_delete_comment: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                comment_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    board_api_edit_comment: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                comment_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CommentEditIn"];
-            };
-        };
-        responses: {
-            /** @description Accepted */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MyCommentOut"];
-                };
-            };
-        };
-    };
     board_api_like_post: {
         parameters: {
             query?: never;
@@ -3974,86 +8263,6 @@ export interface operations {
             };
         };
     };
-    board_api_like_comment: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                comment_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    board_api_unlike_comment: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                comment_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    board_api_bookmark: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                post_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    board_api_unbookmark: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                post_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     board_api_vote: {
         parameters: {
             query?: never;
@@ -4080,9 +8289,12 @@ export interface operations {
             };
         };
     };
-    board_api_my_posts: {
+    cases_api_list_public_cases: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4095,504 +8307,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MyPostOut"][];
-                };
-            };
-        };
-    };
-    board_api_my_comments: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MyCommentOut"][];
-                };
-            };
-        };
-    };
-    board_api_my_bookmarks: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PostSummary"][];
-                };
-            };
-        };
-    };
-    board_api_mute_count: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    board_api_mute: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MuteIn"];
-            };
-        };
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    board_api_clear_mutes: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    board_api_appeal: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AppealIn"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AppealOut"];
-                };
-            };
-        };
-    };
-    cases_api_my_consents: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConsentOut"][];
-                };
-            };
-        };
-    };
-    cases_api_grant_consent: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ConsentIn"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConsentOut"];
-                };
-            };
-        };
-    };
-    cases_api_withdraw_consent: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                kind: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    cases_api_my_cases: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CaseSummaryOut"][];
-                };
-            };
-        };
-    };
-    cases_api_create_case: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CaseIn"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CaseOut"];
-                };
-            };
-        };
-    };
-    cases_api_case_detail: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                case_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CaseOut"];
-                };
-            };
-        };
-    };
-    cases_api_delete_case: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                case_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    cases_api_questions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                case_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    cases_api_answer_turn: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                case_id: number;
-                seq: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AnswerIn"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    cases_api_answer_question: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                case_id: number;
-                seq: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AnswerIn"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    cases_api_skip_questions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                case_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    cases_api_retry_case: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                case_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    cases_api_case_result: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                case_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ResultOut"];
-                };
-            };
-        };
-    };
-    cases_api_case_coaching: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                case_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CoachingOut"];
-                };
-            };
-        };
-    };
-    cases_api_coaching_check: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                plan_id: number;
-                step_idx: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CheckIn"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PlanOut"];
-                };
-            };
-        };
-    };
-    cases_api_publish_case: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                case_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PublicCaseMineOut"];
-                };
-            };
-        };
-    };
-    cases_api_my_public_case: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                case_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PublicCaseMineOut"];
+                    "application/json": components["schemas"]["PublicCaseListOut"];
                 };
             };
         };
@@ -4645,6 +8360,34 @@ export interface operations {
             };
         };
     };
+    cases_api_report_public_case: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pc_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     cases_api_submit_public_case: {
         parameters: {
             query?: never;
@@ -4667,51 +8410,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublicCaseMineOut"];
-                };
-            };
-        };
-    };
-    cases_api_withdraw_public_case: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pc_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WithdrawOut"];
-                };
-            };
-        };
-    };
-    cases_api_list_public_cases: {
-        parameters: {
-            query?: {
-                cursor?: string | null;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PublicCaseListOut"];
                 };
             };
         };
@@ -4742,7 +8440,7 @@ export interface operations {
             };
         };
     };
-    cases_api_report_public_case: {
+    cases_api_withdraw_public_case: {
         parameters: {
             query?: never;
             header?: never;
@@ -4751,31 +8449,141 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReportBody"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description Created */
-            201: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["WithdrawOut"];
                 };
             };
         };
     };
-    cases_api_admin_public_cases: {
+    matching_api_react: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReactionIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReactionOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    matching_api_sent_likes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SentLikeOut"][];
+                };
+            };
+        };
+    };
+    matching_api_withdraw_reaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    matching_api_recommendations: {
         parameters: {
             query?: {
-                status?: string;
-                before?: number | null;
-                limit?: number;
+                cursor?: string | null;
             };
             header?: never;
             path?: never;
@@ -4789,23 +8597,92 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminPublicCaseOut"][];
+                    "application/json": components["schemas"]["FeedOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
     };
-    cases_api_admin_review_public_case: {
+    safety_api_report: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                pc_id: number;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ReviewIn"];
+                "application/json": components["schemas"]["ReportIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    lifecycle_api_service_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceStatusOut"];
+                };
+            };
+        };
+    };
+    stats_api_heartbeat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HeartbeatIn"];
             };
         };
         responses: {
@@ -4815,7 +8692,129 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReviewOut"];
+                    "application/json": components["schemas"]["HeartbeatOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    stats_api_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverviewOut"];
+                };
+            };
+        };
+    };
+    stats_api_participation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipationOut"];
+                };
+            };
+        };
+    };
+    stats_api_all_value_stats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValueStatOut"][];
+                };
+            };
+        };
+    };
+    stats_api_value_stats: {
+        parameters: {
+            query?: {
+                segment?: string;
+            };
+            header?: never;
+            path: {
+                question_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValueStatOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    profiles_api_list_traits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraitFactorOut"][];
                 };
             };
         };

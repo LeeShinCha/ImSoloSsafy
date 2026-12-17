@@ -6,12 +6,12 @@ export const friendsApi = {
   tags: (activity?: string) => call<S['TagOut'][]>('GET', '/activity-tags', undefined, { activity }),
   proposeTag: (activity: string, name: string) => call<S['TagOut']>('POST', '/activity-tags', { activity, name }),
 
-  me: () => call<S['MyProfileOut']>('GET', '/friends/me'),
-  saveMe: (body: S['MyProfileIn']) => call<S['MyProfileOut']>('PUT', '/friends/me', body),
+  me: () => call<S['MyFriendProfileOut']>('GET', '/friends/me'),
+  saveMe: (body: S['MyProfileIn']) => call<S['MyFriendProfileOut']>('PUT', '/friends/me', body),
   rerollAlias: () => call<S['AliasOut']>('POST', '/friends/me/alias'),
   participate: (open: boolean, ack = false) =>
-    call<S['MyProfileOut']>('POST', '/friends/me/participation', { open, ack_reveal_notice: ack }),
-  visibility: (body: S['VisibilityIn']) => call<S['MyProfileOut']>('POST', '/friends/me/visibility', body),
+    call<S['MyFriendProfileOut']>('POST', '/friends/me/participation', { open, ack_reveal_notice: ack }),
+  visibility: (body: S['VisibilityIn']) => call<S['MyFriendProfileOut']>('POST', '/friends/me/visibility', body),
 
   search: (q: { activities?: string[]; campuses?: string[]; meet_mode?: string; time_slots?: string[]; cursor?: string }) =>
     call<S['SearchOut']>('GET', '/friends/search', undefined, q),
@@ -27,8 +27,8 @@ export const friendsApi = {
     call<S['RequestOut']>('POST', `/friends/requests/${id}/${action}`),
 
   messages: (userId: string, before?: number) =>
-    call<S['MessageOut'][]>('GET', `/friends/${userId}/messages`, undefined, { before }),
-  send: (userId: string, body: string) => call<S['MessageOut']>('POST', `/friends/${userId}/messages`, { body }),
+    call<S['FriendMessageOut'][]>('GET', `/friends/${userId}/messages`, undefined, { before }),
+  send: (userId: string, body: string) => call<S['FriendMessageOut']>('POST', `/friends/${userId}/messages`, { body }),
   read: (userId: string) => call<unknown>('POST', `/friends/${userId}/messages/read`, {}),
   reveal: (userId: string) => call<S['RevealOut']>('GET', `/friends/${userId}/reveal`),
   agreeReveal: (userId: string) => call<S['RevealOut']>('POST', `/friends/${userId}/reveal`),

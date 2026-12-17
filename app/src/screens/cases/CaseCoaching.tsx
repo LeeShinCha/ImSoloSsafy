@@ -3,10 +3,10 @@ import { ScrollView, Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
 import { casesApi, Coaching, Plan } from '../../api/cases';
-import { useNav } from '../../nav/Stack';
-import { Button, Card, Chip, ErrorText, Loading, s } from '../../ui/kit';
-import { usePolling } from '../../ui/poll';
-import { errMsg, useLoad } from '../../ui/useLoad';
+import { useNav } from '../../community/Stack';
+import { Button, Card, Chip, ErrorText, Loading, s } from '../../community/ui/kit';
+import { usePolling } from '../../community/ui/poll';
+import { errMsg, useLoad } from '../../community/ui/useLoad';
 
 const STATUS_TEXT: Record<string, string> = {
   PENDING: '코칭 과제를 만들고 있어요. 잠시 뒤에 자동으로 나타나요.',

@@ -2,14 +2,14 @@ import { useState } from 'react';
 import { Alert, ScrollView, Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
-import { useNav } from '../../nav/Stack';
-import { ReportModal } from '../../ui/ReportModal';
-import { useLock } from '../../ui/useLock';
+import { useNav } from '../../community/Stack';
+import { ReportModal } from '../../community/ui/ReportModal';
+import { useLock } from '../../community/ui/useLock';
 
 import { AiResult, PublicDetail as Detail, publicApi, VoteResult, voteResultView } from '../../api/cases';
-import { Bar, Disclaimer } from '../../ui/Disclaimer';
-import { Button, Card, Chip, ErrorText, Loading, s } from '../../ui/kit';
-import { errMsg, useLoad } from '../../ui/useLoad';
+import { Bar, Disclaimer } from '../../community/ui/Disclaimer';
+import { Button, Card, Chip, ErrorText, Loading, s } from '../../community/ui/kit';
+import { errMsg, useLoad } from '../../community/ui/useLoad';
 import { VOTE_LABEL } from './labels';
 
 export function VoteResultView({ result, labels }: { result: VoteResult; labels: Record<string, string> }) {

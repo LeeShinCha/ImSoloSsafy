@@ -3,10 +3,10 @@ import { Alert, ScrollView, Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
 import { Analysis, CaseResult as Result, casesApi, CoachingStatus, Ground, isSafetyBlock } from '../../api/cases';
-import { useNav } from '../../nav/Stack';
-import { Disclaimer, Bar } from '../../ui/Disclaimer';
-import { Button, Card, Chip, ErrorText, Loading, s, color } from '../../ui/kit';
-import { errMsg } from '../../ui/useLoad';
+import { useNav } from '../../community/Stack';
+import { Disclaimer, Bar } from '../../community/ui/Disclaimer';
+import { Button, Card, Chip, ErrorText, Loading, s, color } from '../../community/ui/kit';
+import { errMsg } from '../../community/ui/useLoad';
 import { SafetyView } from './CaseSafety';
 
 const BASIS: Record<string, string> = { STATED: '진술', INFERRED: '추정' };

@@ -4,9 +4,9 @@ import { Alert, FlatList, ScrollView, Text, View } from 'react-native';
 
 import { friendsApi } from '../../api/friends';
 import type { S } from '../../api/http';
-import { useNav } from '../../nav/Stack';
-import { Button, Card, Chip, Empty, ErrorText, Loading, s } from '../../ui/kit';
-import { act, useLoad } from '../../ui/useLoad';
+import { useNav } from '../../community/Stack';
+import { Button, Card, Chip, Empty, ErrorText, Loading, s } from '../../community/ui/kit';
+import { act, useLoad } from '../../community/ui/useLoad';
 import { CAMPUSES, label, MEET_MODES, PURPOSES, RELATIONSHIPS, TIME_SLOTS, toggle } from './labels';
 
 type Tab = 'search' | 'friends' | 'inbox' | 'gatherings' | 'intros';

@@ -4,12 +4,12 @@ import { Alert, ScrollView, Text, TextInput, View } from 'react-native';
 
 import { boardApi } from '../../api/board';
 import type { S } from '../../api/http';
-import { useNav } from '../../nav/Stack';
-import { askReport } from '../../ui/report';
-import { Button, Card, Chip, color, ErrorText, Loading, s } from '../../ui/kit';
-import { act, useLoad } from '../../ui/useLoad';
+import { useNav } from '../../community/Stack';
+import { askReport } from '../../community/ui/report';
+import { Button, Card, Chip, color, ErrorText, Loading, s } from '../../community/ui/kit';
+import { act, useLoad } from '../../community/ui/useLoad';
 import { ago } from './BoardHome';
-import { PostImage } from '../../ui/PostImage';
+import { PostImage } from '../../community/ui/PostImage';
 import { imageNotice, moderationNotice } from './PostWrite';
 
 function Poll({ post, onChange }: { post: S['PostDetail']; onChange: (p: S['PollOut']) => void }) {

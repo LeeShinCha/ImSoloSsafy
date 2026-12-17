@@ -31,7 +31,7 @@ class TagProposeIn(Schema):
     name: str = Field(..., max_length=30)
 
 
-class MyProfileOut(Schema):
+class MyFriendProfileOut(Schema):
     display_name: str
     bio: str | None
     activities: list[str]
@@ -122,12 +122,12 @@ def propose_tag(request, body: TagProposeIn):
 
 
 # ---------- 친구 프로필 (T2-03) ----------
-@router.get("/friends/me", response=MyProfileOut)
+@router.get("/friends/me", response=MyFriendProfileOut)
 def get_my_profile(request):
     return _my_profile(services.get_profile(request.auth.id))
 
 
-@router.put("/friends/me", response=MyProfileOut)
+@router.put("/friends/me", response=MyFriendProfileOut)
 def put_my_profile(request, body: MyProfileIn):
     return _my_profile(services.upsert_profile(request.auth.id, body.dict()))
 
@@ -137,12 +137,12 @@ def regenerate_alias(request):
     return {"display_name": services.regenerate_alias(request.auth.id)}
 
 
-@router.post("/friends/me/participation", response=MyProfileOut)
+@router.post("/friends/me/participation", response=MyFriendProfileOut)
 def set_participation(request, body: ParticipationIn):
     return _my_profile(services.set_participation(request.auth.id, body.open, body.ack_reveal_notice))
 
 
-@router.post("/friends/me/visibility", response=MyProfileOut)
+@router.post("/friends/me/visibility", response=MyFriendProfileOut)
 def reduce_visibility(request, body: VisibilityIn):
     return _my_profile(services.reduce_visibility(request.auth.id, body.dict()))
 
@@ -225,7 +225,7 @@ class MessageIn(Schema):
     body: str
 
 
-class MessageOut(Schema):
+class FriendMessageOut(Schema):
     id: int
     mine: bool
     body: str
@@ -233,7 +233,7 @@ class MessageOut(Schema):
     read_at: datetime | None
 
 
-class ReadIn(Schema):
+class FriendReadIn(Schema):
     up_to: int | None = None
 
 
@@ -323,21 +323,21 @@ def unfriend(request, user_id: UUID):
     return Status(204, None)
 
 
-@router.get("/friends/{user_id}/messages", response=list[MessageOut])
+@router.get("/friends/{user_id}/messages", response=list[FriendMessageOut])
 def list_messages(request, user_id: UUID, before: int | None = None, limit: int = 30):
     uid = str(request.auth.id)
     return [{"id": m.id, "mine": str(m.sender_id) == uid, "body": m.body, "created_at": m.created_at,
              "read_at": m.read_at} for m in relations.list_messages(uid, user_id, before, limit)]
 
 
-@router.post("/friends/{user_id}/messages", response={201: MessageOut})
+@router.post("/friends/{user_id}/messages", response={201: FriendMessageOut})
 def send_message(request, user_id: UUID, body: MessageIn):
     m = relations.send_message(request.auth.id, user_id, body.body)
     return Status(201, {"id": m.id, "mine": True, "body": m.body, "created_at": m.created_at, "read_at": None})
 
 
 @router.post("/friends/{user_id}/messages/read")
-def read_messages(request, user_id: UUID, body: ReadIn):
+def read_messages(request, user_id: UUID, body: FriendReadIn):
     return {"updated": relations.mark_read(request.auth.id, user_id, body.up_to)}
 
 

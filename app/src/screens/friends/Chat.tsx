@@ -4,15 +4,15 @@ import { Alert, FlatList, Pressable, Text, TextInput, View } from 'react-native'
 
 import { friendsApi, safetyApi } from '../../api/friends';
 import type { S } from '../../api/http';
-import { useNav } from '../../nav/Stack';
-import { askReport } from '../../ui/report';
-import { Button, Card, color, ErrorText, s } from '../../ui/kit';
-import { act, errMsg } from '../../ui/useLoad';
+import { useNav } from '../../community/Stack';
+import { askReport } from '../../community/ui/report';
+import { Button, Card, color, ErrorText, s } from '../../community/ui/kit';
+import { act, errMsg } from '../../community/ui/useLoad';
 
 export function Chat({ params }: { params: { userId: string; name: string } }) {
   const nav = useNav();
   const { userId } = params;
-  const [messages, setMessages] = useState<S['MessageOut'][]>([]);
+  const [messages, setMessages] = useState<S['FriendMessageOut'][]>([]);
   const [reveal, setReveal] = useState<S['RevealOut'] | null>(null);
   const [contact, setContact] = useState<S['ContactOut'] | null>(null);
   const [text, setText] = useState('');

@@ -3,9 +3,9 @@ import { useState } from 'react';
 import { Alert, ScrollView, Text, View } from 'react-native';
 
 import { friendsApi } from '../../api/friends';
-import { useNav } from '../../nav/Stack';
-import { Button, Chip, ErrorText, Field, s } from '../../ui/kit';
-import { act } from '../../ui/useLoad';
+import { useNav } from '../../community/Stack';
+import { Button, Chip, ErrorText, Field, s } from '../../community/ui/kit';
+import { act } from '../../community/ui/useLoad';
 import { PURPOSES, RELATIONSHIPS } from './labels';
 
 export function IntroWrite({ params }: { params: { userId: string; name: string } }) {

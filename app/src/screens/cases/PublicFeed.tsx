@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 
 import { PublicItem, publicApi } from '../../api/cases';
-import { useNav } from '../../nav/Stack';
-import { Button, Card, Empty, ErrorText, Loading, s } from '../../ui/kit';
-import { errMsg } from '../../ui/useLoad';
+import { useNav } from '../../community/Stack';
+import { Button, Card, Empty, ErrorText, Loading, s } from '../../community/ui/kit';
+import { errMsg } from '../../community/ui/useLoad';
 
 export function PublicFeed() {
   const nav = useNav();

@@ -4,10 +4,10 @@ import { ScrollView, Text, View } from 'react-native';
 
 import { friendsApi } from '../../api/friends';
 import type { S } from '../../api/http';
-import { useNav } from '../../nav/Stack';
-import { askReport } from '../../ui/report';
-import { Button, Card, Chip, ErrorText, Field, Loading, s } from '../../ui/kit';
-import { act, useLoad } from '../../ui/useLoad';
+import { useNav } from '../../community/Stack';
+import { askReport } from '../../community/ui/report';
+import { Button, Card, Chip, ErrorText, Field, Loading, s } from '../../community/ui/kit';
+import { act, useLoad } from '../../community/ui/useLoad';
 import { label, MEET_MODES } from './labels';
 
 const APP_STATUS: Record<string, string> = { PENDING: '확인 대기', CONFIRMED: '확정', DECLINED: '거절됨', WITHDRAWN: '취소함' };

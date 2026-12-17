@@ -3,9 +3,9 @@ import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 
 import { boardApi } from '../../api/board';
-import { useNav } from '../../nav/Stack';
-import { Button, Card, Chip, Empty, ErrorText, Loading, s } from '../../ui/kit';
-import { act, useLoad } from '../../ui/useLoad';
+import { useNav } from '../../community/Stack';
+import { Button, Card, Chip, Empty, ErrorText, Loading, s } from '../../community/ui/kit';
+import { act, useLoad } from '../../community/ui/useLoad';
 import { PostRow } from './BoardHome';
 import { AppealBox, moderationNotice } from './PostWrite';
 

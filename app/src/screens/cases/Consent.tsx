@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
 
 import { ConsentState } from '../../api/cases';
-import { Button, Card, Chip, s } from '../../ui/kit';
+import { Button, Card, Chip, s } from '../../community/ui/kit';
 
 /** 서버가 준 고지문을 그대로 보여 준다. 확정되지 않은 항목은 서버 문구의 <확정 필요> 로 보인다. */
 export function NoticeText({ st }: { st: ConsentState }) {
@@ -49,7 +49,7 @@ export function ConsentCard({ st, checked, onToggle, onWithdraw, withdrawLabel =
 import { useCallback, useEffect, useState } from 'react';
 
 import { consentApi, ConsentKind, stateOf } from '../../api/cases';
-import { errMsg } from '../../ui/useLoad';
+import { errMsg } from '../../community/ui/useLoad';
 
 /** 동의 상태 불러오기. 철회는 서버에 알린 뒤 목록을 다시 읽는다. */
 export function useConsents() {

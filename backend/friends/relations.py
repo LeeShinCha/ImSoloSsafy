@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from django.db import connection, transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -16,6 +18,7 @@ REQUEST_DAILY_LIMIT = 20
 MESSAGE_MAX = 100
 CHAT_MAX = 500
 CHAT_PAGE_MAX = 100
+CHAT_RATE_WINDOW, CHAT_RATE_MAX = timedelta(minutes=1), 30  # 1분에 30개 넘게 보내면 도배로 본다
 
 
 def _ordered(a, b):
@@ -147,6 +150,10 @@ def send_message(sender_id, other_id, body: str) -> FriendChatMessage:
     if not body or len(body) > CHAT_MAX:
         raise ApiError("VALIDATION_ERROR", "메시지는 1~500자예요", status=422, field="body")
     ua, ub = _ordered(sender_id, other_id)
+    since = timezone.now() - CHAT_RATE_WINDOW
+    if FriendChatMessage.objects.filter(sender_id=sender_id, created_at__gte=since).count() >= CHAT_RATE_MAX:
+        raise ApiError("WRITE_TOO_FAST", "잠시 뒤에 다시 보내 주세요", status=429,
+                       limit=CHAT_RATE_MAX, window_seconds=int(CHAT_RATE_WINDOW.total_seconds()))
     # 사전 검증은 하지 않고 신고로 처리한다 (F2-03a). 차단·제재는 트리거가 막는다
     with db_errors():
         msg = FriendChatMessage.objects.create(user_a=ua, user_b=ub, sender_id=sender_id, body=body)

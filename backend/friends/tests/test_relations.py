@@ -191,3 +191,15 @@ def test_detail_visibility(make_user, api):
     befriend(a, b)  # 친구면 같은 반 숨김이어도 상세는 보인다
     d = api(b).get(f"/friends/{a.id}").json()
     assert d["relation"]["is_friend"] is True and "real_name" not in d
+
+
+def test_chat_rate_limit(two, api, monkeypatch):
+    from friends import relations
+
+    a, b = two
+    befriend(a, b)
+    monkeypatch.setattr(relations, "CHAT_RATE_MAX", 3)
+    for i in range(3):
+        assert api(a).post(f"/friends/{b.id}/messages", {"body": f"m{i}"}).status_code == 201
+    r = api(a).post(f"/friends/{b.id}/messages", {"body": "m4"})
+    assert r.status_code == 429 and r.json()["code"] == "WRITE_TOO_FAST"

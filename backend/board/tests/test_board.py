@@ -302,3 +302,33 @@ def test_ai_off_without_key_publishes_by_rules(users, api):
     moderation.set_classifier(moderation.ToxicityClassifier())
     a, *_ = users
     assert _post(api, a, body="그 사람 진짜 못생겼다").json()["status"] == "PUBLISHED"
+
+
+# ---------- 도배 제한 ----------
+def test_post_rate_limit(users, api):
+    a, *_ = users
+    for i in range(5):
+        assert _post(api, a, title=f"글 {i}").status_code in (201, 202)
+    r = _post(api, a, title="여섯 번째")
+    assert r.status_code == 429 and r.json()["code"] == "WRITE_TOO_FAST"
+    Post.objects.filter(author_id=a.id).update(created_at=timezone.now() - timedelta(minutes=11))
+    assert _post(api, a, title="10분 뒤").status_code in (201, 202)
+
+
+def test_same_post_twice_rejected(users, api):
+    a, *_ = users
+    assert _post(api, a, title="같은 글").status_code in (201, 202)
+    r = _post(api, a, title="같은 글")
+    assert r.status_code == 409 and r.json()["code"] == "DUPLICATE_CONTENT"
+
+
+def test_comment_flood(users, api):
+    a, b, _ = users
+    pid = _post(api, a).json()["id"]
+    for _i in range(2):
+        assert api(b).post(f"/posts/{pid}/comments", {"body": "도배"}).status_code in (201, 202)
+    r = api(b).post(f"/posts/{pid}/comments", {"body": "도배"})
+    assert r.status_code == 409 and r.json()["code"] == "DUPLICATE_CONTENT"
+    for i in range(8):
+        assert api(b).post(f"/posts/{pid}/comments", {"body": f"댓글 {i}"}).status_code in (201, 202)
+    assert api(b).post(f"/posts/{pid}/comments", {"body": "열한 번째"}).json()["code"] == "WRITE_TOO_FAST"

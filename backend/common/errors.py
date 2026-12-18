@@ -57,6 +57,9 @@ DB_ERROR_STATUS: dict[str, int] = {
     "CASE_IMMUTABLE_FIELD": 409,
     "CASE_QUESTION_PENDING": 409,
     "COACHING_TEMPLATE_NOT_READY": 409,
+    # 도배 제한 (게시판 글·댓글, 친구 채팅)
+    "WRITE_TOO_FAST": 429,
+    "DUPLICATE_CONTENT": 409,
 }
 
 # 유니크 인덱스·제약 이름 → 오류 코드 (중복 생성 시도)

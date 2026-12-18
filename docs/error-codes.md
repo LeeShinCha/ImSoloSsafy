@@ -41,6 +41,8 @@
 | ALREADY_REACTED | 409 | 이미 좋아요·패스했거나 매칭됐던(해제 포함) 사람 | T-16 |
 | REACTION_NOT_FOUND | 404 | 철회할 관심 표현이 없음 | T1-10 |
 | ALREADY_MATCHED | 409 | 매칭된 뒤 관심 철회 시도 (연결 해제를 써야 함) | T1-10 |
+| WRITE_TOO_FAST | 429 | 도배 제한: 글 10분 5개·하루 30개, 댓글 1분 10개·하루 300개, 친구 채팅 1분 30개 (`limit`, `window_seconds`) | 탐지 보강 |
+| DUPLICATE_CONTENT | 409 | 같은 제목·본문 글을 1시간 안에 다시, 같은 댓글을 10분 안에 3번째 | 탐지 보강 |
 | LIKE_LIMIT | 429 | 하루 좋아요 한도(DAILY_LIKE_LIMIT, 기본 30) 초과 | T-16 |
 | CRUSH_LIMIT | 409 | 짝사랑 3자리(활성 + 7일 쿨다운) 모두 사용 중 | T-17 |
 | MATCHING_NOT_READY | 409 | 매칭 참여 조건 부족. `missing[]`: ADULT·DATING_ADULT_CONSENT·WANT_GENDERS·PROFILE·PRIMARY_PHOTO·PHOTO_REVIEW·TRAIT_<요인>·INTERESTS·LOVE_LANGUAGE | T1-04 |

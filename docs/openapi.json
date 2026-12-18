@@ -4947,6 +4947,40 @@
         "title": "PostSummary",
         "type": "object"
       },
+      "PrecheckIn": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "PrecheckIn",
+        "type": "object"
+      },
+      "PrecheckOut": {
+        "properties": {
+          "decision": {
+            "title": "Decision",
+            "type": "string"
+          },
+          "reason_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reason Codes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "decision",
+          "reason_codes"
+        ],
+        "title": "PrecheckOut",
+        "type": "object"
+      },
       "PreferenceIO": {
         "properties": {
           "factor": {
@@ -8148,6 +8182,44 @@
           }
         ],
         "summary": "Mute",
+        "tags": [
+          "board"
+        ]
+      }
+    },
+    "/api/v1/board/precheck": {
+      "post": {
+        "description": "올리기 전 미리 보기: 신고·차단될 수 있는 표현이 있는지 사유 코드만 알려 준다. 기록하지 않는다.",
+        "operationId": "board_api_precheck",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrecheckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrecheckOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Precheck",
         "tags": [
           "board"
         ]

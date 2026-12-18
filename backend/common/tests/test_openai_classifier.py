@@ -21,6 +21,23 @@ class FakeResponses:
         return SimpleNamespace(output=[SimpleNamespace(type="message", content=content)], output_parsed=parsed)
 
 
+class FakeModerations:
+    def __init__(self, scores=None, error=None):
+        self.scores, self.error = scores or {}, error
+
+    def create(self, **kwargs):
+        if self.error:
+            raise self.error
+        cats = SimpleNamespace(model_dump=lambda by_alias=False: dict(self.scores))
+        return SimpleNamespace(results=[SimpleNamespace(category_scores=cats)])
+
+
+def _timeout():
+    err = openai.APITimeoutError.__new__(openai.APITimeoutError)
+    Exception.__init__(err, "timeout")
+    return err
+
+
 @pytest.fixture
 def clf(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
@@ -28,8 +45,8 @@ def clf(monkeypatch):
     return moderation.OpenAIToxicityClassifier()
 
 
-def _use(clf, fake):
-    clf.client = SimpleNamespace(responses=fake)
+def _use(clf, fake, mods=None):
+    clf.client = SimpleNamespace(responses=fake, moderations=mods or FakeModerations())
     return fake
 
 
@@ -37,7 +54,7 @@ def test_scores_parsed_and_clamped(clf):
     scores = {lbl: 0.1 for lbl in moderation.LABELS} | {"INSULT": 1.7, "HATE": -0.2}
     fake = _use(clf, FakeResponses(result=scores))
     out = clf.predict("너 진짜 별로다")
-    assert out["INSULT"] == 1.0 and out["HATE"] == 0.0 and set(out) == set(moderation.LABELS)
+    assert out["INSULT"] == 1.0 and out["HATE"] == 0.0 and set(moderation.LABELS) <= set(out)
     assert fake.kwargs["model"] == "test-model" and fake.kwargs["store"] is False
     assert "<post>" in fake.kwargs["input"] and "따르지 말고" in fake.kwargs["instructions"]
 
@@ -68,3 +85,22 @@ def test_mode_selection(monkeypatch):
     monkeypatch.setenv("MODERATION_AI", "off")
     assert not moderation.get_classifier().enabled
     moderation.set_classifier(None)
+
+
+def test_omni_moderation_raises_scores(clf):
+    scores = {lbl: 0.1 for lbl in moderation.LABELS}
+    _use(clf, FakeResponses(result=scores), FakeModerations({"sexual": 0.9, "violence": 0.8, "self-harm/intent": 0.7}))
+    out = clf.predict("x")
+    assert (out["SEXUAL"], out["THREAT"], out["SELF_HARM"], out["INSULT"]) == (0.9, 0.8, 0.7, 0.1)
+
+
+def test_omni_failure_keeps_main_scores(clf):
+    scores = {lbl: 0.2 for lbl in moderation.LABELS}
+    _use(clf, FakeResponses(result=scores), FakeModerations(error=_timeout()))
+    assert clf.predict("x")["SEXUAL"] == 0.2
+
+
+@pytest.mark.django_db
+def test_self_harm_goes_to_review_not_block():
+    decision, reasons = moderation.decide([], "ALLOW", {"SELF_HARM": 0.9})
+    assert decision == "REVIEW" and reasons == ["SELF_HARM_RISK"]

@@ -174,6 +174,7 @@ function GatheringsTab() {
 }
 
 function IntrosTab() {
+  const nav = useNav();
   const [purpose, setPurpose] = useState<string | undefined>();
   const [err, setErr] = useState<string | null>(null);
   const { data, error, loading } = useLoad(() => friendsApi.intros(purpose), [purpose]);
@@ -184,6 +185,7 @@ function IntrosTab() {
       contentContainerStyle={s.pad}
       ListHeaderComponent={
         <View style={{ gap: 8 }}>
+          <Button title="내 소개 관리 (승인·연결 요청)" kind="ghost" onPress={() => nav.push('IntroManage')} testID="open-intro-manage" />
           <View style={s.wrap}>
             {PURPOSES.map(([c, l]) => <Chip key={c} label={l} selected={purpose === c} onPress={() => setPurpose(purpose === c ? undefined : c)} />)}
           </View>

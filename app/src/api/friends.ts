@@ -36,8 +36,14 @@ export const friendsApi = {
   writeIntro: (userId: string, body: S['IntroCreateIn']) => call<S['IntroOut']>('POST', `/friends/${userId}/intros`, body),
   intros: (purpose?: string) => call<S['IntroOut'][]>('GET', '/intros', undefined, { purpose }),
   myIntros: (role: 'author' | 'subject') => call<S['IntroOut'][]>('GET', '/intros/mine', undefined, { role }),
-  decideRevision: (id: number, rev: number, action: 'approve' | 'request-changes' | 'reject') =>
-    call<S['IntroOut']>('POST', `/intros/${id}/revisions/${rev}/${action}`, {}),
+  decideRevision: (id: number, rev: number, action: 'approve' | 'request-changes' | 'reject', note?: string) =>
+    call<S['IntroOut']>('POST', `/intros/${id}/revisions/${rev}/${action}`, note ? { note } : {}),
+  reviseIntro: (id: number, body: S['IntroContentIn']) => call<S['IntroOut']>('PATCH', `/intros/${id}`, body),
+  hideIntro: (id: number) => call<S['IntroOut']>('POST', `/intros/${id}/hide`),
+  withdrawIntro: (id: number) => call<S['IntroOut']>('POST', `/intros/${id}/withdraw`),
+  connections: (box: 'inbox' | 'outbox') => call<S['ConnectionOut'][]>('GET', '/connections', undefined, { box }),
+  respondConnection: (id: number, action: 'accept' | 'decline' | 'cancel') =>
+    call<S['ConnectionOut']>('POST', `/connections/${id}/${action}`),
   connect: (introId: number, message?: string) =>
     call<S['ConnectionOut']>('POST', `/intros/${introId}/connections`, { message }),
 

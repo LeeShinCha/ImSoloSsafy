@@ -20,6 +20,7 @@ DEFAULTS: dict[str, Any] = {
     "ALLOWED_EMAIL_DOMAINS": [],
     "MODERATION_THRESHOLDS": {},
     "PHOTO_MAX": 6,
+    "REPORT_HIDE_MIN_REPORTERS": 3,  # 서로 다른 신고자 수가 이 이상이면 검토 전까지 콘텐츠 임시 숨김
 }
 
 

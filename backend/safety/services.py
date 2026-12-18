@@ -37,6 +37,10 @@ from safety.models import (
 
 logger = logging.getLogger(__name__)
 
+# 단계별 제재 (조치, 기간 일수). 최근 STEP_WINDOW_DAYS일의 제재 횟수가 0, 1, 2 이상일 때
+SANCTION_STEPS: list[tuple[str, int]] = [("WARN", 0), ("RESTRICT", 7), ("SUSPEND", 30)]
+STEP_WINDOW_DAYS = 180
+
 
 class SafetyService:
     @staticmethod
@@ -177,10 +181,19 @@ class ModerationService:
     @staticmethod
     def review(result_id: int, allow: bool, staff_id: UUID | None) -> None:
         with transaction.atomic():
+            final = "ALLOW" if allow else "BLOCK"
             ModerationResult.objects.filter(id=result_id).update(
-                final_decision="ALLOW" if allow else "BLOCK", reviewed_by=staff_id, reviewed_at=timezone.now()
+                final_decision=final, reviewed_by=staff_id, reviewed_at=timezone.now()
             )
+            ModerationService._apply_final(result_id, final)
             audit(staff_id, "REVIEW_MODERATION", "moderation_result", result_id)
+
+    @staticmethod
+    def _apply_final(result_id: int, final: str) -> None:
+        """확정 결정을 콘텐츠 상태에 반영한다 (게시판 검토 대기·등록 제한 글을 공개하거나 막는다)."""
+        row = ModerationResult.objects.filter(id=result_id).first()
+        if row is not None:
+            content.apply_review(row.content_type, row.content_id, row.content_version, final)
 
     @staticmethod
     def on_withdraw(user_id: UUID) -> None:
@@ -238,6 +251,7 @@ class ReportService:
         """신고 접수. 작성자와 문구 사본은 서버가 찾는다 (신고자가 보낸 값을 믿지 않는다).
 
         사람이 드러나 있는 대상은 바로 차단한다 (Play UGC 정책). CRITICAL은 운영자가 볼 때까지 임시로 숨긴다.
+        사유와 관계없이 서로 다른 3명이 신고해도 운영자가 볼 때까지 숨긴다 (_hide_if_many).
         처리 전 같은 대상을 다시 신고하면 기존 신고를 돌려준다.
         """
         if reason not in REPORT_REASONS or target_type not in REPORT_TARGET_TYPES:
@@ -259,7 +273,7 @@ class ReportService:
             if target_type in AUTO_BLOCK_TYPES:
                 SafetyService.block(reporter_id, ref.author_id)
             severity = REASON_SEVERITY.get(reason, "NORMAL")
-            return Report.objects.create(
+            report = Report.objects.create(
                 reporter_id=reporter_id,
                 target_user_id=ref.author_id,
                 target_type=target_type,
@@ -270,6 +284,27 @@ class ReportService:
                 severity=severity,
                 temp_hidden=severity == "CRITICAL" and content.set_hidden(target_type, key, True),
             )
+            ReportService._hide_if_many(report)
+            report.refresh_from_db(fields=["temp_hidden"])
+            return report
+
+    @staticmethod
+    def _hide_if_many(report: Report) -> None:
+        """서로 다른 신고자가 REPORT_HIDE_MIN_REPORTERS명(기본 3) 이상이면 운영자가 볼 때까지 대상을 숨긴다.
+
+        콘텐츠만 숨기고 사람 제재는 하지 않는다 (2026-12-18 상욱 결정). 미처리 신고를 모두 숨김 표시해
+        전부 처리될 때까지 숨김이 유지된다 (_unhide와 같은 규칙).
+        """
+        if report.temp_hidden:
+            return
+        open_reports = Report.objects.filter(
+            target_type=report.target_type, target_id=report.target_id, status__in=["OPEN", "IN_REVIEW"]
+        )
+        reporters = open_reports.exclude(reporter_id=None).values("reporter_id").distinct().count()
+        if reporters < int(get_config("REPORT_HIDE_MIN_REPORTERS", 3)):
+            return
+        if content.set_hidden(report.target_type, report.target_id, True):
+            open_reports.update(temp_hidden=True)
 
     @staticmethod
     def _unhide(report: Report) -> None:
@@ -308,6 +343,43 @@ class ReportService:
                     SanctionService.impose(target, scope or default, action, report.reason, staff_id, days, report.id)
         report.refresh_from_db()
         return report
+
+    @staticmethod
+    def next_step(user_id: UUID) -> tuple[str, int]:
+        """단계별 제재: 최근 STEP_WINDOW_DAYS일 안의 (해제되지 않은) 제재 횟수로 다음 단계를 고른다.
+
+        경고 → 신고된 기능 7일 제한 → 전체 30일 정지. 영구 제재(BAN)는 자동으로 고르지 않는다 (운영자가 따로 선택).
+        """
+        since = timezone.now() - timedelta(days=STEP_WINDOW_DAYS)
+        n = Sanction.objects.filter(user_id=user_id, created_at__gte=since, revoked_at__isnull=True).count()
+        return SANCTION_STEPS[min(n, len(SANCTION_STEPS) - 1)]
+
+    @staticmethod
+    def sanction_step(report_id: int, staff_id: UUID | None) -> Report:
+        """다음 단계로 조치한다. 같은 사람의 같은 건을 여러 신고로 한꺼번에 처리해도 한 단계만 올린다:
+        한 시간 안에 이 경로로 준 제재가 있으면 새 제재 없이 같은 조치로 신고만 닫는다."""
+        report = Report.objects.get(id=report_id)
+        target = report.target_user_id
+        if target is None:  # 작성자가 탈퇴함: 기록만
+            return ReportService.sanction(report_id, "WARN", staff_id)
+        recent = (
+            Sanction.objects.filter(
+                user_id=target, created_at__gte=timezone.now() - timedelta(hours=1), revoked_at__isnull=True
+            )
+            .filter(report_id__isnull=False)
+            .order_by("-created_at")
+            .first()
+        )
+        if recent is not None:
+            with transaction.atomic():
+                Report.objects.filter(id=report_id).update(
+                    status="ACTIONED", action=recent.kind, handled_by=staff_id, handled_at=timezone.now()
+                )
+                audit(staff_id, f"SANCTION_{recent.kind}", "report", report_id)
+            report.refresh_from_db()
+            return report
+        action, days = ReportService.next_step(target)
+        return ReportService.sanction(report_id, action, staff_id, days=days or SANCTION_DEFAULT_DAYS)
 
     @staticmethod
     def dismiss(report_id: int, staff_id: UUID | None) -> None:
@@ -374,6 +446,7 @@ class AppealService:
                     ModerationResult.objects.filter(id=appeal.subject_id).update(
                         final_decision="ALLOW", reviewed_by=staff_id, reviewed_at=now
                     )
+                    ModerationService._apply_final(appeal.subject_id, "ALLOW")
             audit(staff_id, f"APPEAL_{appeal.status}", "appeal", appeal.id)
             NotificationService.notify(appeal.user_id, "APPEAL_DECIDED", ref_id=str(appeal.id))
         return appeal

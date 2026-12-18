@@ -116,3 +116,59 @@ def test_blocked_bio_can_be_appealed_then_saved() -> None:
 
     assert client.delete("/api/v1/me").status_code == 204
     assert not ModerationResult.objects.exists()
+
+
+# ---------------------------------------------------------------- 우회 욕설·외부 유도 보강
+EVASION = [
+    ("tlqkf 진짜", "BLOCK"),  # 영문 자판으로 친 "시발"
+    ("qudtls", "BLOCK"),  # "병신"
+    ("ㅆㅂ", "SUGGEST_EDIT"),
+    ("ㅄ", "SUGGEST_EDIT"),
+    ("씌발", "BLOCK"),
+    ("c발", "BLOCK"),
+    ("18놈아", "BLOCK"),
+    ("개색기", "BLOCK"),
+    ("sibal", "BLOCK"),
+]
+
+
+@pytest.mark.parametrize("text,decision", EVASION)
+def test_evasion_variants(text: str, decision: str) -> None:
+    v = moderation.evaluate(text)
+    assert (v.decision, v.reason_codes) == (decision, ["ABUSE"])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "hello world, typescript and python",  # 평범한 영어는 영타 변환에 걸리지 않는다
+        "2018년에 입사했어요",
+        "온라인 lol 같이 해요",
+        "우리 반 10명이 모였어요",
+        "오늘 회의 2시에 해요",
+    ],
+)
+def test_benign_not_flagged(text: str) -> None:
+    assert moderation.evaluate(text).decision == "ALLOW"
+
+
+@pytest.mark.parametrize(
+    "text,kind",
+    [
+        ("공일공 일이삼사 오육칠팔로 연락", "PHONE"),
+        ("o1o-1234-5678", "PHONE"),
+        ("텔레그램 @abcd 로 와", "MESSENGER"),
+        ("디코 abc#1234", "MESSENGER"),
+        ("오픈채팅 링크 줄게요", "MESSENGER"),
+        ("국민 123456-78-901234 로 입금해 주세요", "BANK_ACCOUNT"),
+        ("계좌 3333-01-1234567", "BANK_ACCOUNT"),
+    ],
+)
+def test_contact_kinds(text: str, kind: str) -> None:
+    assert kind in moderation.contact_kinds(text)
+    assert moderation.evaluate(text).decision == "SUGGEST_EDIT"
+
+
+def test_dubeol_composition() -> None:
+    assert moderation._dubeol("dkssudgktpdy") == "안녕하세요"
+    assert moderation._dubeol("rkqt") == "값"

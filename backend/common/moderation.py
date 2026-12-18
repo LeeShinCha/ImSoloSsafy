@@ -2,6 +2,7 @@
 
 1차 규칙: 유니코드 정규화(NFKC)·자모/기호 끼우기 제거·반복 문자 축약 → 연락처 패턴, 금칙어(banned_word), 도배
 2차 분류: ToxicityClassifier — OpenAI API(OPENAI_API_KEY)로 유형별 점수를 받는다. 키가 없으면 규칙만
+         + Moderation API(omni-moderation-latest, 무료)를 보조로 함께 불러 높은 점수를 쓴다 (MODERATION_OMNI=off로 끔)
 3차 정책: 유형별 임계값(service_config.MODERATION_THRESHOLDS) → ALLOW / SUGGEST_EDIT / BLOCK / REVIEW
 결과는 moderation_result 에 규칙 코드·점수만 기록한다(원문 조각 없음).
 """
@@ -17,15 +18,26 @@ from dataclasses import dataclass, field
 
 from django.db import connection
 
+from safety import moderation as lexicon  # 내장 욕설 사전·우회 정규화·연락처 탐지 (DB 접근 없는 순수 함수)
+
 LABELS = ("PROFANITY", "INSULT", "APPEARANCE", "SEXUAL", "HATE", "HARASSMENT", "THREAT", "TARGETED")
 # 사용자에게 보여 줄 표현 유형 코드
-REASON_CODE = {
+REASON_CODE = {"SELF_HARM": "SELF_HARM_RISK",
     "PROFANITY": "PROFANITY", "INSULT": "INSULT", "APPEARANCE": "APPEARANCE_ABUSE", "SEXUAL": "SEXUAL_HARASSMENT",
     "HATE": "HATE_SPEECH", "HARASSMENT": "HARASSMENT", "THREAT": "THREAT", "TARGETED": "TARGETED_ATTACK",
 }
 # 기본 임계값 (T4-01 결과로 service_config 에서 덮어쓴다): suggest 이상 → 수정 권고, block 이상 → 등록 제한
 DEFAULT_THRESHOLDS = {lbl: {"suggest": 0.5, "block": 0.85} for lbl in LABELS}
 DEFAULT_THRESHOLDS["THREAT"] = {"suggest": 0.4, "block": 0.7}
+# Moderation API(무료)에서만 오는 유형: 자해 위험. 막지 않고 사람이 본다 (block 이상 → REVIEW)
+DEFAULT_THRESHOLDS["SELF_HARM"] = {"suggest": 2.0, "block": 0.5}
+REVIEW_LABELS = ("TARGETED", "THREAT", "SELF_HARM")  # 모델 점수만으로 막지 않고 사람 검토로 보내는 유형
+# omni-moderation 분류 → 우리 유형. 두 판정 중 높은 점수를 쓴다
+OMNI_MAP = {
+    "sexual": "SEXUAL", "sexual/minors": "SEXUAL", "hate": "HATE", "hate/threatening": "HATE",
+    "harassment": "HARASSMENT", "harassment/threatening": "THREAT", "violence": "THREAT",
+    "self-harm": "SELF_HARM", "self-harm/intent": "SELF_HARM", "self-harm/instructions": "SELF_HARM",
+}
 
 PHONE_RE = re.compile(r"(?:\+?82[-\s]?)?0?1[016789][-\s.]?\d{3,4}[-\s.]?\d{4}")
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
@@ -36,6 +48,10 @@ _REPEAT_RE = re.compile(r"(.)\1{2,}")
 
 # 금칙어와 글자가 겹치지만 정상인 말 (squash 한 뒤 지우고 금칙어를 찾는다)
 ALLOW_PHRASES = ("시발점", "시발역", "시발택시", "새끼손가락", "새끼발가락", "새끼고양이", "새끼강아지", "새끼줄")
+
+# safety.moderation 내장 사전의 사유 코드 → 규칙 코드. 위협은 규칙으로 막지 않고 AI 판정 → 사람 검토(REVIEW)로 보낸다
+LEXICON_CODE = {"ABUSE": "BANNED_WORD", "HATE": "LEXICON_HATE", "SEXUAL": "LEXICON_SEXUAL"}
+LEXICON_REASON = {"LEXICON_HATE": "HATE_SPEECH", "LEXICON_SEXUAL": "SEXUAL_HARASSMENT"}
 
 # 이 정도 길이 + 같은 문장 반복 비율이면 도배
 FLOOD_MIN_LEN, FLOOD_RATIO = 40, 0.6
@@ -146,7 +162,29 @@ class OpenAIToxicityClassifier(ToxicityClassifier):
         parsed = resp.output_parsed
         if parsed is None:
             raise ClassifierUnavailable("no_output")
-        return {lbl: round(min(1.0, max(0.0, float(v))), 4) for lbl, v in parsed.model_dump().items()}
+        scores = {lbl: float(v) for lbl, v in parsed.model_dump().items()}
+        for lbl, v in self._omni(text).items():
+            scores[lbl] = max(scores.get(lbl, 0.0), v)
+        return {lbl: round(min(1.0, max(0.0, v)), 4) for lbl, v in scores.items()}
+
+    def _omni(self, text: str) -> dict[str, float]:
+        """Moderation API(omni-moderation-latest, 무료)로 한 번 더 본다. 보조 판정이라 실패해도 글 판정은 계속한다."""
+        import logging
+
+        import openai
+
+        if os.environ.get("MODERATION_OMNI", "on") == "off":
+            return {}
+        try:
+            mod = self.client.moderations.create(model="omni-moderation-latest", input=text[:6000])
+        except openai.APIError as e:
+            logging.getLogger(__name__).warning("omni moderation failed: %s", type(e).__name__)
+            return {}
+        raw = mod.results[0].category_scores.model_dump(by_alias=True)
+        out: dict[str, float] = {}
+        for cat, lbl in OMNI_MAP.items():
+            out[lbl] = max(out.get(lbl, 0.0), float(raw.get(cat) or 0.0))
+        return out
 
 
 _classifier: ToxicityClassifier | None = None
@@ -219,6 +257,11 @@ def rule_check(text: str, *, forbid_contact: bool = False) -> tuple[list[str], s
         contact.append("CONTACT_URL")
     if KAKAO_ID_RE.search(norm):
         contact.append("CONTACT_SNS_ID")
+    kinds = lexicon.contact_kinds(text)
+    for kind, code in (("PHONE", "CONTACT_PHONE"), ("EMAIL", "CONTACT_EMAIL"), ("URL", "CONTACT_URL"),
+                       ("MESSENGER", "CONTACT_SNS_ID"), ("BANK_ACCOUNT", "CONTACT_ACCOUNT")):
+        if kind in kinds and code not in contact:
+            contact.append(code)
     if contact:
         hits += contact
         bump("BLOCK" if forbid_contact else "SUGGEST_EDIT")
@@ -231,6 +274,17 @@ def rule_check(text: str, *, forbid_contact: bool = False) -> tuple[list[str], s
             if "BANNED_WORD" not in hits:
                 hits.append("BANNED_WORD")
             bump("BLOCK" if sev == "BLOCK" else "SUGGEST_EDIT")
+
+    # 내장 사전: 욕설은 금칙어와 같은 BANNED_WORD, 위협·혐오·성적 표현은 따로 남긴다.
+    # 따옴표 인용은 사람이 보도록 한 단계 낮춘다 (safety.moderation.evaluate 규칙 그대로)
+    for hit in lexicon.evaluate(text).rule_hits:
+        code, d = str(hit["code"]), str(hit["decision"])
+        if code not in LEXICON_CODE or d not in ("SUGGEST_EDIT", "BLOCK"):
+            continue
+        mapped = LEXICON_CODE[code]
+        if mapped not in hits:
+            hits.append(mapped)
+        bump(d)
 
     sentences = [s for s in re.split(r"[.!?\n]+", norm) if s.strip()]
     if len(norm) >= FLOOD_MIN_LEN and sentences:
@@ -254,7 +308,7 @@ def decide(rule_hits, rule_decision, scores: dict[str, float], refused: bool = F
             continue
         if p >= th["block"]:
             # 특정인 공격·위협은 모델 단독으로 막지 않고 사람 검토로 보낸다 (모델 단독 영구 조치 금지)
-            d = "REVIEW" if lbl in ("TARGETED", "THREAT") else "BLOCK"
+            d = "REVIEW" if lbl in REVIEW_LABELS else "BLOCK"
         elif p >= th["suggest"]:
             d = "SUGGEST_EDIT"
         else:
@@ -263,6 +317,9 @@ def decide(rule_hits, rule_decision, scores: dict[str, float], refused: bool = F
         decision = max(decision, d, key=order.index)
     if "BANNED_WORD" in rule_hits and "PROFANITY" not in reasons:
         reasons.append("PROFANITY")
+    for hit, reason in LEXICON_REASON.items():
+        if hit in rule_hits and reason not in reasons:
+            reasons.append(reason)
     if any(h.startswith("CONTACT_") for h in rule_hits):
         reasons.append("PERSONAL_INFO")
     if "FLOOD" in rule_hits:

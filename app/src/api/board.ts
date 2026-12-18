@@ -24,6 +24,8 @@ export const boardApi = {
   myPosts: () => call<S['MyPostOut'][]>('GET', '/me/board/posts'),
   myComments: () => call<S['MyCommentOut'][]>('GET', '/me/board/comments'),
   bookmarks: () => call<S['PostSummary'][]>('GET', '/me/board/bookmarks'),
+  /** 올리기 전 미리 보기 (규칙만, 기록 없음). 사유 코드만 돌려준다 */
+  precheck: (text: string) => call<S['PrecheckOut']>('POST', '/board/precheck', { text }),
   appeal: (moderation_id: number, body: string) => call<S['BoardAppealOut']>('POST', '/board/appeals', { moderation_id, body }),
   /** 이미지 1장 올리기·바꾸기 (JPG·PNG·WEBP, 5MB). 서버가 위치정보를 지우고 AI 검증 뒤 공개한다. */
   uploadImage: (postId: number, img: PickedImage) => {
@@ -51,6 +53,7 @@ export const REASON_TEXT: Record<string, string> = {
   GRAPHIC_CONTENT: '잔인한 이미지',
   VIOLENT_CONTENT: '폭력적인 이미지',
   SELF_HARM: '자해 관련',
+  SELF_HARM_RISK: '자해 위험',
   PERSON_PHOTO: '사람 얼굴 사진',
   PRIVATE_CAPTURE: '대화·개인 기록 캡처',
 };

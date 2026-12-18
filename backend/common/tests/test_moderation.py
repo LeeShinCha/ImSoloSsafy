@@ -70,3 +70,24 @@ def test_default_banned_words_and_allow_phrases():
     assert moderation.rule_check("이 새끼 뭐야")[1] == "SUGGEST_EDIT"
     for ok in ["오늘이 내 연애의 시발점이다", "새끼손가락 걸고 약속", "애자일 회의 보지 마세요", "바닥 청소 자지 말고 해"]:
         assert moderation.rule_check(ok)[1] == "ALLOW", ok
+
+
+@pytest.mark.parametrize("text", ["tlqkf", "ㅆㅂ 뭐야", "18놈", "c발 진짜"])
+def test_builtin_lexicon_applies_without_db_words(text):
+    hits, decision = moderation.rule_check(text)
+    assert "BANNED_WORD" in hits and decision in ("SUGGEST_EDIT", "BLOCK")
+
+
+def test_threat_words_left_to_ai_review():
+    assert moderation.rule_check("죽여버린다") == ([], "ALLOW")  # 규칙으로 막지 않고 AI → 사람 검토
+
+
+@pytest.mark.parametrize("text,code", [
+    ("공일공 일이삼사 오육칠팔", "CONTACT_PHONE"),
+    ("텔레 @abcd", "CONTACT_SNS_ID"),
+    ("국민 123456-78-901234", "CONTACT_ACCOUNT"),
+])
+def test_more_contact_patterns(text, code):
+    hits, d = moderation.rule_check(text)
+    assert code in hits and d == "SUGGEST_EDIT"
+    assert "PERSONAL_INFO" in moderation.decide(hits, d, {})[1]

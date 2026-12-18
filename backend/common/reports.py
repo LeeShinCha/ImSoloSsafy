@@ -2,7 +2,8 @@
 
 - 각 앱은 전처럼 register(target_type, resolver) 만 부른다. resolver(reporter_id, target_id) -> Target | None
 - core.content 등록부에 (보는 사람, id) → ContentRef 해석기와 임시 숨김 함수로 넣는다.
-- 임시 숨김(CRITICAL)은 신고 접수 때 해석한 Target.hide 를 쓴다. 숨김 해제(신고 기각)는 아직 각 앱에 없다.
+- 임시 숨김(CRITICAL·신고자 여러 명)은 신고 접수 때 해석한 Target.hide 를 쓴다.
+- 숨김 해제(신고 기각·경고만·이의 인용)는 register(..., unhide=) 로 받은 함수를 쓴다. 없으면 숨긴 채로 둔다.
 """
 
 from __future__ import annotations
@@ -27,7 +28,11 @@ class Target:
 _last_hide: dict[tuple[str, str], Callable[[], None]] = {}
 
 
-def register(target_type: str, resolver: Callable[[str, str], Target | None]) -> None:
+def register(
+    target_type: str,
+    resolver: Callable[[str, str], Target | None],
+    unhide: Callable[[str], None] | None = None,
+) -> None:
     def resolve(viewer_id: UUID, target_id: str) -> content.ContentRef | None:
         try:
             t = resolver(str(viewer_id), str(target_id))
@@ -40,8 +45,12 @@ def register(target_type: str, resolver: Callable[[str, str], Target | None]) ->
         return content.ContentRef(author_id=UUID(str(t.author_id)), evidence=t.evidence)
 
     def hide(target_id: str, hidden: bool) -> None:
+        if not hidden:
+            if unhide is not None:
+                unhide(str(target_id))
+            return
         fn = _last_hide.pop((target_type, str(target_id)), None)
-        if hidden and fn is not None:
+        if fn is not None:
             fn()
 
     content.register_content(target_type, resolve, hide)

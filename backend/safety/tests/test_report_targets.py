@@ -107,3 +107,53 @@ def test_rejected_appeal_keeps_sanction(author: AppUser) -> None:
     a = AppealService.submit(author.id, "SANCTION", s.id, "억울해요")
     AppealService.decide(a.id, False, None)
     assert not selectors.user_can_use(author.id, "DATING")
+
+
+def test_three_distinct_reporters_hide_until_all_handled(author: AppUser, hidden: dict[Any, bool]) -> None:
+    first = make_member()
+    ids = [ReportService.report(first.id, "7", "ABUSE", None, "COMMENT").id]
+    ReportService.report(first.id, "7", "ABUSE", None, "COMMENT")  # 같은 사람이 다시 신고해도 한 명
+    ids.append(ReportService.report(make_member().id, "7", "SPAM", None, "COMMENT").id)
+    assert hidden == {}
+    third = ReportService.report(make_member().id, "7", "OTHER", None, "COMMENT")
+    ids.append(third.id)
+    assert hidden == {("COMMENT", "7"): True} and third.temp_hidden
+    assert Report.objects.filter(temp_hidden=True).count() == 3
+    for rid in ids[:2]:
+        ReportService.dismiss(rid, None)
+    assert hidden == {("COMMENT", "7"): True}  # 하나라도 남아 있으면 숨김 유지
+    ReportService.dismiss(ids[2], None)
+    assert hidden == {("COMMENT", "7"): False}
+    assert not Sanction.objects.exists()  # 신고 횟수만으로 사람을 제재하지 않는다
+
+
+def test_hide_threshold_from_config(author: AppUser, hidden: dict[Any, bool]) -> None:
+    from core.config import set_config
+
+    set_config("REPORT_HIDE_MIN_REPORTERS", 2)
+    ReportService.report(make_member().id, "7", "ABUSE", None, "POST")
+    ReportService.report(make_member().id, "7", "ABUSE", None, "POST")
+    assert hidden == {("POST", "7"): True}
+
+
+def test_step_sanctions_escalate_once_per_batch(author: AppUser, hidden: dict[Any, bool]) -> None:
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    def report() -> int:
+        return ReportService.report(make_member().id, "7", "ABUSE", None, "POST").id
+
+    first, same_case = report(), report()
+    assert ReportService.next_step(author.id) == ("WARN", 0)
+    assert ReportService.sanction_step(first, None).action == "WARN"
+    assert ReportService.sanction_step(same_case, None).action == "WARN"  # 같은 건이면 한 단계만
+    assert Sanction.objects.count() == 1
+    Sanction.objects.update(created_at=timezone.now() - timedelta(hours=2))
+    assert ReportService.sanction_step(report(), None).action == "RESTRICT"
+    Sanction.objects.update(created_at=timezone.now() - timedelta(hours=2))
+    third = ReportService.sanction_step(report(), None)
+    s = Sanction.objects.get(report_id=third.id)
+    assert (third.action, s.scope, (s.ends_at - s.starts_at).days) == ("SUSPEND", "ALL", 30)
+    Sanction.objects.update(created_at=timezone.now() - timedelta(hours=2))
+    assert ReportService.next_step(author.id) == ("SUSPEND", 30)  # 영구 제재는 자동으로 고르지 않는다

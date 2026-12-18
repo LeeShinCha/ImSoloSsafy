@@ -19,6 +19,11 @@ TITLE_MAX, POST_MAX, COMMENT_MAX = 100, 5000, 1000
 MUTE_MAX = 100
 POLL_MAX_DAYS = 14
 PAGE_MAX = 50
+# 도배 제한: (기간, 최대 개수). 막힌·지운 글도 센다 (지우고 다시 쓰기로 피하지 못하게)
+POST_RATE = ((timedelta(minutes=10), 5), (timedelta(days=1), 30))
+COMMENT_RATE = ((timedelta(minutes=1), 10), (timedelta(days=1), 300))
+SAME_POST_WINDOW = timedelta(hours=1)  # 같은 제목·본문은 이 시간 안에 다시 못 올린다
+SAME_COMMENT_WINDOW, SAME_COMMENT_MAX = timedelta(minutes=10), 2
 VISIBLE_POST = "board_visible(%s, post.author_id, post.id, post.created_at, post.status)"
 VISIBLE_COMMENT = "board_visible(%s, comment.author_id, comment.post_id, comment.created_at, comment.status)"
 
@@ -95,6 +100,41 @@ def _validate_post(title: str, body: str):
     return title, body
 
 
+# ---------- 도배 제한 ----------
+def _rate_check(rows, rate) -> None:
+    now = timezone.now()
+    for window, limit in rate:
+        if rows.filter(created_at__gte=now - window).count() >= limit:
+            raise ApiError("WRITE_TOO_FAST", "잠시 뒤에 다시 써 주세요", status=429,
+                           limit=limit, window_seconds=int(window.total_seconds()))
+
+
+def _no_flood_post(user_id, title: str, body: str) -> None:
+    mine = Post.objects.filter(author_id=user_id)
+    _rate_check(mine, POST_RATE)
+    if mine.filter(created_at__gte=timezone.now() - SAME_POST_WINDOW, title=title, body=body).exists():
+        raise ApiError("DUPLICATE_CONTENT", "같은 글을 방금 올렸어요", status=409)
+
+
+def _no_flood_comment(user_id, body: str) -> None:
+    mine = Comment.objects.filter(author_id=user_id)
+    _rate_check(mine, COMMENT_RATE)
+    recent = mine.filter(created_at__gte=timezone.now() - SAME_COMMENT_WINDOW, body=body).count()
+    if recent >= SAME_COMMENT_MAX:
+        raise ApiError("DUPLICATE_CONTENT", "같은 댓글을 여러 번 달 수 없어요", status=409)
+
+
+# ---------- 올리기 전 미리 보기 ----------
+def precheck(text: str) -> dict:
+    """규칙으로만 본다 (AI 비용 없음, 기록 없음). 어떤 낱말인지는 알려 주지 않고 사유 코드만 준다."""
+    text = (text or "")[:POST_MAX + TITLE_MAX + 1]
+    if not text.strip():
+        return {"decision": "ALLOW", "reason_codes": []}
+    hits, rule_decision = moderation.rule_check(text)
+    decision, reasons = moderation.decide(hits, rule_decision, {})
+    return {"decision": decision, "reason_codes": reasons}
+
+
 # ---------- 글 ----------
 def create_post(user_id, board_code: str, title: str, body: str, poll: dict | None = None) -> Post:
     board = Board.objects.filter(code=board_code, is_active=True).first()
@@ -103,6 +143,7 @@ def create_post(user_id, board_code: str, title: str, body: str, poll: dict | No
     title, body = _validate_post(title, body)
     if poll and not board.allow_poll:
         raise ApiError("VALIDATION_ERROR", "이 게시판에는 투표를 붙일 수 없어요", status=422, field="poll")
+    _no_flood_post(user_id, title, body)
     # 검증 결과(422)를 돌려줄 때도 글은 PENDING/BLOCKED 로 남아야 하므로 트랜잭션을 나눈다
     with transaction.atomic(), db_errors():
         p = Post.objects.create(board=board, author_id=user_id, title=title, body=body)
@@ -194,6 +235,7 @@ def create_comment(user_id, post_id, body: str, parent_id: int | None = None) ->
         raise ApiError("VALIDATION_ERROR", "댓글은 1~1000자예요", status=422, field="body")
     if parent_id and not visible_comments(user_id).filter(id=parent_id, post_id=post_id).exists():
         raise ApiError("COMMENT_PARENT_INVALID", status=422)
+    _no_flood_comment(user_id, body)
     with transaction.atomic(), db_errors():
         c = Comment.objects.create(post_id=post_id, parent_id=parent_id, author_id=user_id, body=body)
     _precheck("COMMENT", c.id, 1, body)

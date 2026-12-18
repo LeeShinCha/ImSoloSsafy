@@ -18,6 +18,13 @@ LOCK_EXEMPT = [
     ("POST", re.compile(r"^/api/v1/matches/[^/]+/end$")),
     ("POST", re.compile(r"^/api/v1/me/matching/leave$")),  # 매칭 참여 끄기
     ("POST", re.compile(r"^/api/v1/intros/[^/]+/(hide|withdraw)$")),
+    # 구현점 2·4의 줄이는 동작: 공개 줄이기, 신청·연결 거절·취소, 모집 철회·취소, 게시판 이의 제기·차단
+    ("POST", re.compile(r"^/api/v1/friends/me/visibility$")),
+    ("POST", re.compile(r"^/api/v1/friends/requests/[^/]+/(decline|cancel)$")),
+    ("POST", re.compile(r"^/api/v1/connections/[^/]+/(decline|cancel)$")),
+    ("POST", re.compile(r"^/api/v1/intros/[^/]+/revisions/[^/]+/reject$")),
+    ("POST", re.compile(r"^/api/v1/gatherings/[^/]+/(withdraw|cancel)$")),
+    ("POST", re.compile(r"^/api/v1/board/(appeals|mutes)$")),
     ("POST", re.compile(r"^/api/v1/public-cases/[^/]+/withdraw$")),
     ("POST", re.compile(r"^/api/v1/notifications/read$")),
 ]

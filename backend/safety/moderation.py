@@ -18,7 +18,12 @@ _QUOTED = {BLOCK: REVIEW, REVIEW: ALLOW, SUGGEST_EDIT: ALLOW, ALLOW: ALLOW}
 # (사유 코드, 결정, 단어). 운영 중 늘리는 단어는 banned_word 표에 넣는다
 LEXICON: list[tuple[str, str, tuple[str, ...]]] = [
     ("ABUSE", BLOCK, ("시발", "씨발", "씨팔", "병신", "개새끼", "좆같", "미친놈", "미친년")),
-    ("ABUSE", SUGGEST_EDIT, ("지랄", "닥쳐", "ㅅㅂ", "ㅂㅅ", "ㅈㄹ")),
+    # 철자를 바꿔 쓴 욕설 (자모 분리·숫자 끼우기·영타는 fold·_recompose·_dubeol이 따로 잡는다)
+    ("ABUSE", BLOCK, ("씌발", "씨빨", "시빨", "쉬발", "c발", "씹새", "씹년", "씹할", "씹창", "좆", "썅년", "썅놈")),
+    ("ABUSE", BLOCK, ("개새기", "개색기", "개색히", "개새키", "개쌔끼", "븅신", "등신새끼")),
+    ("ABUSE", BLOCK, ("느금마", "니미럴", "엠창")),
+    ("ABUSE", BLOCK, ("sibal", "ssibal", "shibal", "byungsin", "byeongsin")),
+    ("ABUSE", SUGGEST_EDIT, ("지랄", "닥쳐", "ㅅㅂ", "ㅂㅅ", "ㅈㄹ", "ㅆㅂ", "ㅄ", "ㅅㄲ", "썅", "꺼져")),
     ("THREAT", BLOCK, ("죽여버릴", "죽여버린다", "죽여버리겠", "죽일거야")),
     ("HATE", BLOCK, ("김치녀", "한남충", "맘충", "틀딱충")),
     ("SEXUAL", BLOCK, ("섹파", "조건만남")),
@@ -32,6 +37,45 @@ CONTACT = [
     re.compile(r"[\w.+\-]+@[\w\-]+\.[a-z]{2,}"),
     re.compile(r"https?://|www\.|open\.kakao|\b[\w\-]+\.(?:com|net|kr|me|gg)/", re.ASCII),
 ]
+# 숫자를 낱말 경계로 보는 fold로는 못 잡는 숫자 욕설 ("18놈"). (사유 코드, 결정, 패턴)
+PATTERNS: list[tuple[str, str, re.Pattern[str]]] = [
+    ("ABUSE", BLOCK, re.compile(r"(?<!\d)1\s*8\s*(?:놈|년|새끼|새기|색기)")),
+]
+# 한글로 읽은 숫자 ("공일공 일이삼사…")와 숫자처럼 쓴 글자를 숫자로 바꿔 전화번호를 찾는다
+_DIGIT_WORDS = str.maketrans("공영빵일이삼사오육칠팔구oO", "000123456789" + "00")
+_PHONE = re.compile(r"(?<!\d)01[016789][\s.\-]*\d{3,4}[\s.\-]*\d{4}(?!\d)")
+# 메신저·SNS 아이디나 오픈채팅으로 밖에서 만나자고 하는 경우
+MESSENGER = re.compile(
+    r"(?<![가-힣a-z])(?:카톡|카카오톡|katalk|kakao|텔레그램|텔레|telegram|디스코드|디코|discord|라인|line|위챗|wechat|"
+    r"인스타|insta(?:gram)?|dm)\s*(?:아이디|id)?\s*[:：]?\s*@?[a-z0-9._#\-]{3,}"
+    r"|오픈\s*(?:채팅|채팅방|톡|카톡)|오카방|갠톡\s*(?:주세요|줘|해요|ㄱ)",
+    re.IGNORECASE,
+)
+# 은행 이름이나 "계좌" 바로 뒤의 숫자 묶음 (10자리 이상): 송금 유도·사기
+_BANKS = (
+    "계좌|국민|신한|우리|하나|농협|기업|카카오뱅크|카뱅|토스뱅크|토스|케이뱅크|새마을|우체국|수협|씨티|sc제일|"
+    "부산|대구|경남|광주|전북|제주|신협|산업"
+)
+BANK_ACCOUNT = re.compile(rf"(?:{_BANKS})(?:은행)?\s*(?:계좌)?\s*[:：]?\s*((?:\d[\s\-]?){{10,16}})", re.IGNORECASE)
+
+
+def contact_kinds(text: str) -> set[str]:
+    """밖으로 연락·송금을 유도하는 정보의 종류: PHONE, EMAIL, URL, MESSENGER, BANK_ACCOUNT. 원문은 돌려주지 않는다."""
+    plain = unicodedata.normalize("NFKC", text).lower()
+    kinds = set()
+    if CONTACT[0].search(plain) or _PHONE.search(plain.translate(_DIGIT_WORDS)):
+        kinds.add("PHONE")
+    if CONTACT[1].search(plain):
+        kinds.add("EMAIL")
+    if CONTACT[2].search(plain):
+        kinds.add("URL")
+    if MESSENGER.search(plain):
+        kinds.add("MESSENGER")
+    if any(len(re.sub(r"\D", "", m.group(1))) >= 10 for m in BANK_ACCOUNT.finditer(plain)):
+        kinds.add("BANK_ACCOUNT")
+    return kinds
+
+
 REPEAT = re.compile(r"(\S)\1{14,}|(\S{2,10})(?:\s*\2){5,}")
 QUOTES = re.compile(r"\"[^\"]{1,200}\"|“[^”]{1,200}”|‘[^’]{1,200}’|'[^']{1,200}'")
 
@@ -109,6 +153,58 @@ _CHO_TO_JONG = {
 }  # fmt: skip
 
 
+# 한글 자판으로 칠 것을 영문 상태로 친 글자 ("tlqkf" = 시발). 대문자는 쌍자음·ㅒ·ㅖ만 다르다
+_KEYS = dict(zip("qwertyuiopasdfghjklzxcvbnm", "ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔㅁㄴㅇㄹㅎㅗㅓㅏㅣㅋㅌㅊㅍㅠㅜㅡ", strict=True))
+_KEYS.update(dict(zip("QWERTOP", "ㅃㅉㄸㄲㅆㅒㅖ", strict=True)))
+_CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
+_JUNG = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"
+_JONG = ["", *"ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ"]
+_JUNG_PAIR = {"ㅗㅏ": "ㅘ", "ㅗㅐ": "ㅙ", "ㅗㅣ": "ㅚ", "ㅜㅓ": "ㅝ", "ㅜㅔ": "ㅞ", "ㅜㅣ": "ㅟ", "ㅡㅣ": "ㅢ"}
+_JONG_PAIR = {
+    "ㄱㅅ": "ㄳ", "ㄴㅈ": "ㄵ", "ㄴㅎ": "ㄶ", "ㄹㄱ": "ㄺ", "ㄹㅁ": "ㄻ", "ㄹㅂ": "ㄼ", "ㄹㅅ": "ㄽ",
+    "ㄹㅌ": "ㄾ", "ㄹㅍ": "ㄿ", "ㄹㅎ": "ㅀ", "ㅂㅅ": "ㅄ",
+}  # fmt: skip
+_LATIN_RUN = re.compile(r"[A-Za-z]{3,}")
+
+
+def _compose(jamo: str) -> str:
+    """두벌식 자모열을 음절로 모은다 (자판 입력기와 같은 규칙: 모음 앞의 자음은 다음 글자의 초성)."""
+    out, i, n = [], 0, len(jamo)
+
+    def vowel(k: int) -> bool:
+        return k < n and jamo[k] in _JUNG
+
+    while i < n:
+        c = jamo[i]
+        if c not in _CHO or not vowel(i + 1):
+            out.append(c)
+            i += 1
+            continue
+        v, i = jamo[i + 1], i + 2
+        if i < n and v + jamo[i] in _JUNG_PAIR:
+            v, i = _JUNG_PAIR[v + jamo[i]], i + 1
+        jong = ""
+        if i < n and jamo[i] in _JONG and not vowel(i + 1):
+            jong, i = jamo[i], i + 1
+            if i < n and jong + jamo[i] in _JONG_PAIR and not vowel(i + 1):
+                jong, i = _JONG_PAIR[jong + jamo[i]], i + 1
+        out.append(chr(0xAC00 + (_CHO.index(c) * 21 + _JUNG.index(v)) * 28 + _JONG.index(jong)))
+    return "".join(out)
+
+
+def _dubeol(text: str) -> str:
+    """영문 상태로 친 한글을 되돌린다. 세 글자 이상 이어진 로마자만 바꾼다 (비교용 사본에만 쓴다)."""
+
+    def convert(m: re.Match[str]) -> str:
+        return _compose("".join(_KEYS.get(ch, _KEYS.get(ch.lower(), ch)) for ch in m.group()))
+
+    return _LATIN_RUN.sub(convert, text)
+
+
+def _variants(text: str) -> list[_Folded]:
+    return [fold(text), fold(_recompose(text)), fold(_dubeol(text))]
+
+
 def _matches(folded: _Folded, word: str) -> bool:
     """낱말 안에서 이어지면 바로 일치. 경계를 건너면 "다시 발표"처럼 우연히 이어진 경우를 거른다."""
     start = folded.text.find(word)
@@ -140,11 +236,11 @@ def _benign(text: str, start: int, end: int) -> bool:
 def contains(text: str, word: str) -> bool:
     """우회 문자(띄어쓰기·기호·전각·숫자·자모 분리)를 걷어 내고 낱말이 들어 있는지 본다."""
     w = fold(word).text
-    return bool(w) and any(_matches(fold(t), w) for t in (text, _recompose(text)))
+    return bool(w) and any(_matches(v, w) for v in _variants(text))
 
 
 def _scan(text: str, banned: Iterable[tuple[str, str]]) -> list[tuple[str, str]]:
-    variants = [fold(text), fold(_recompose(text))]
+    variants = _variants(text)
     entries = [(code, decision, w) for code, decision, words in LEXICON for w in words]
     entries += [("BANNED_WORD", SUGGEST_EDIT if sev == "SUGGEST" else BLOCK, w) for w, sev in banned]
     hits = []
@@ -152,6 +248,8 @@ def _scan(text: str, banned: Iterable[tuple[str, str]]) -> list[tuple[str, str]]
         word = fold(raw).text
         if word and any(_matches(v, word) for v in variants):
             hits.append((code, decision))
+    plain = unicodedata.normalize("NFKC", text)
+    hits += [(code, decision) for code, decision, rx in PATTERNS if rx.search(plain)]
     return hits
 
 
@@ -179,8 +277,11 @@ def evaluate(
             if lowered != ALLOW:
                 add(code, lowered)
     plain = unicodedata.normalize("NFKC", text).lower()
-    if any(rx.search(plain) for rx in CONTACT):
+    kinds = contact_kinds(text)
+    if kinds - {"BANK_ACCOUNT"}:
         add("CONTACT_INFO", SUGGEST_EDIT)
+    if "BANK_ACCOUNT" in kinds:
+        add("BANK_ACCOUNT", SUGGEST_EDIT)
     if REPEAT.search(plain):
         add("REPETITION", SUGGEST_EDIT)
     for label, limit in (thresholds or {}).items():

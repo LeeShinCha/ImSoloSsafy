@@ -183,3 +183,37 @@ def test_housekeeping_clears_old_report_evidence_and_notifications() -> None:
     opened.refresh_from_db()
     assert (closed.detail, closed.evidence) == (None, None) and opened.evidence == "사본"
     assert not Notification.objects.exists()
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/friends/me/visibility",
+        "/api/v1/friends/requests/1/decline",
+        "/api/v1/friends/requests/1/cancel",
+        "/api/v1/connections/1/decline",
+        "/api/v1/intros/1/revisions/1/reject",
+        "/api/v1/gatherings/1/withdraw",
+        "/api/v1/gatherings/1/cancel",
+        "/api/v1/board/appeals",
+        "/api/v1/board/mutes",
+    ],
+)
+def test_lock_allows_friend_and_board_shrinking(settings: Any, path: str) -> None:
+    """D-7 잠금에도 줄이는 동작은 잠금(423)이 아니다 (2026-12-18 점검). 대상이 없으면 404·422."""
+    _at(settings, 3)
+    c = client_for(make_member())
+    assert c.post(path, {}, content_type="application/json").status_code != 423
+
+
+def test_lock_still_blocks_friend_and_board_writes(settings: Any) -> None:
+    _at(settings, 3)
+    c = client_for(make_member())
+    for path in (
+        "/api/v1/friends/requests/1/accept",
+        "/api/v1/connections/1/accept",
+        "/api/v1/posts",
+        "/api/v1/gatherings/1/apply",
+        "/api/v1/intros/1/revisions/1/approve",
+    ):
+        assert c.post(path, {}, content_type="application/json").status_code == 423, path

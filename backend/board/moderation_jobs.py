@@ -49,6 +49,30 @@ def apply(ctype: str, cid: int, version: int, *, scores=None, refused=False, not
     return res
 
 
+def review_handler(ctype: str):
+    """운영자가 결과를 확정하면(검토 허용·차단, 이의 제기 인용) 그 버전의 글·댓글을 공개하거나 막는다.
+    신고로 숨긴 것(HIDDEN)·삭제·그사이 수정된 글은 건드리지 않는다."""
+
+    def on_review(content_id: str, version: int, final: str) -> None:
+        row = load(ctype, int(content_id))
+        if row is None:
+            return
+        _, cur_version, status, author_id, post_id, parent_id = row
+        if cur_version != version or status not in ("PENDING", "REVIEW", "BLOCKED"):
+            return
+        nxt = "PUBLISHED" if final == "ALLOW" else "BLOCKED"
+        if nxt == status:
+            return
+        with connection.cursor() as cur:
+            cur.execute(f"UPDATE {TABLE[ctype]} SET status = %s WHERE id = %s AND version = %s",
+                        [nxt, int(content_id), version])
+        notify(author_id, "MODERATION_RESULT", ctype, content_id)
+        if nxt == "PUBLISHED" and ctype == "COMMENT":
+            _notify_comment(author_id, post_id, parent_id, int(content_id))
+
+    return on_review
+
+
 @handler("MODERATE_CONTENT")
 def moderate(payload: dict) -> None:
     # API 장애(ClassifierUnavailable)는 그대로 던져 job 재시도(지수 백오프)에 맡긴다

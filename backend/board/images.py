@@ -103,6 +103,23 @@ def apply(post_id: int, version: int, *, scores=None, refused=False, notify_auth
     return decision, mid, reasons
 
 
+def on_review(content_id: str, version: int, final: str) -> None:
+    """운영자 확정·이의 인용을 이미지 상태에 반영한다 (검토 대기·등록 제한인 그 버전만)."""
+    post_id = int(content_id)
+    img = PostImage.objects.select_for_update().filter(post_id=post_id).first()
+    if img is None or img.version != version or img.status not in ("PENDING", "REVIEW", "BLOCKED"):
+        return
+    nxt = "PUBLISHED" if final == "ALLOW" else "BLOCKED"
+    if nxt == img.status:
+        return
+    with connection.cursor() as cur:
+        cur.execute("UPDATE post_image SET status = %s, updated_at = now() WHERE post_id = %s AND version = %s",
+                    [nxt, post_id, version])
+    author = Post.objects.filter(id=post_id).values_list("author_id", flat=True).first()
+    if author:
+        notify(author, "MODERATION_RESULT", "POST", post_id)
+
+
 @handler("MODERATE_IMAGE")
 def moderate(payload: dict) -> None:
     apply(int(payload["post_id"]), int(payload["version"]))

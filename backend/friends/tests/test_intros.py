@@ -119,3 +119,25 @@ def test_report_intro_critical_hides(trio, api):
         cur.execute("SELECT severity, temp_hidden FROM report WHERE id = %s", [r.json()["id"]])
         assert cur.fetchone() == ("CRITICAL", True)
     assert api(reader).get(f"/intros/{iid}").status_code == 404
+
+
+def test_friends_sanction_blocks_intro_writes_but_allows_reducing(trio, api):
+    """가드가 FRIENDS 범위를 건너뛰므로 소개글 모듈이 직접 막는다 (2026-12-18 점검)."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from common.models import Sanction
+
+    author, subject, reader = trio
+    iid = _create(api, author, subject).json()["id"]
+    for u in (author, subject):
+        Sanction.objects.create(user_id=u.id, scope="FRIENDS", kind="RESTRICT", reason="T",
+                                starts_at=timezone.now() - timedelta(minutes=1),
+                                ends_at=timezone.now() + timedelta(days=1))
+    r = _create(api, author, subject)
+    assert r.status_code == 403 and r.json()["code"] == "SANCTIONED"
+    assert api(author).patch(f"/intros/{iid}", BODY).status_code == 403
+    assert api(subject).post(f"/intros/{iid}/revisions/1/approve").status_code == 403
+    assert api(subject).post(f"/intros/{iid}/revisions/1/reject").status_code == 200
+    assert api(author).post(f"/intros/{iid}/withdraw").status_code == 200

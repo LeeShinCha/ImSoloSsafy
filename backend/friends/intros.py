@@ -10,7 +10,7 @@ from common.errors import ApiError, db_errors
 from common.moderation import check_text
 from common.notify import notify
 from friends.models import FriendIntro, FriendIntroRevision, IntroConnection
-from friends.selectors import listable_profiles
+from friends.selectors import listable_profiles, user_can_use
 
 PURPOSES = ("FRIEND", "HOBBY", "DATING")
 RELATIONSHIPS = ("FRIEND", "CLASSMATE", "STUDY", "OTHER")
@@ -42,6 +42,13 @@ def _moderate(intro_id, rev_no, content: dict):
     check_text("FRIEND_INTRO", f"{intro_id}", text, version=rev_no, forbid_contact=True)
 
 
+def _require_can_use(user_id):
+    """친구 기능 제재 중에는 소개글 작성·수정·승인·연결 수락을 못 한다.
+    거절·내리기·철회·연결 거절·취소(줄이는 동작)는 허용한다. 가드가 FRIENDS 범위를 건너뛰므로 여기서 막는다."""
+    if not user_can_use(user_id):
+        raise ApiError("SANCTIONED", "친구 기능을 쓸 수 없는 상태예요", status=403, scope="FRIENDS")
+
+
 def _intro(intro_id) -> FriendIntro:
     i = FriendIntro.objects.filter(id=intro_id).first()
     if i is None:
@@ -51,6 +58,7 @@ def _intro(intro_id) -> FriendIntro:
 
 @transaction.atomic
 def create(author_id, subject_id, purpose, relationship, data: dict) -> FriendIntro:
+    _require_can_use(author_id)
     if purpose not in PURPOSES:
         raise ApiError("VALIDATION_ERROR", "목적이 올바르지 않아요", status=422, field="purpose")
     if relationship not in RELATIONSHIPS:
@@ -70,6 +78,7 @@ def revise(author_id, intro_id, data: dict) -> FriendIntroRevision:
     intro = _intro(intro_id)
     if str(intro.author_id) != str(author_id):
         raise ApiError("INTRO_NOT_FOUND", status=404)
+    _require_can_use(author_id)
     content = _clean_content(data)
     rev_no = (intro.revisions.aggregate(m=Max("rev_no"))["m"] or 0) + 1
     with db_errors():
@@ -88,6 +97,8 @@ def decide(subject_id, intro_id, rev_no: int, action: str, note: str | None = No
     if rev is None:
         raise ApiError("INTRO_NOT_FOUND", status=404)
     state = {"approve": "APPROVED", "request-changes": "CHANGES_REQUESTED", "reject": "REJECTED"}[action]
+    if state == "APPROVED":
+        _require_can_use(subject_id)
     note = (note or "").strip() or None
     if state == "CHANGES_REQUESTED":
         if not note or len(note) > 200:
@@ -176,6 +187,7 @@ def mine(user_id, role: str) -> list[dict]:
 @transaction.atomic
 def request_connection(requester_id, intro_id, message: str | None) -> IntroConnection:
     intro = _intro(intro_id)
+    _require_can_use(requester_id)
     message = (message or "").strip() or None
     if message:
         if len(message) > 100:
@@ -197,6 +209,8 @@ def respond_connection(user_id, conn_id, action: str) -> IntroConnection:
         raise ApiError("CONNECTION_NOT_FOUND", status=404)
     if action == "cancel" and uid != str(c.requester_id):
         raise ApiError("CONNECTION_NOT_FOUND", status=404)
+    if action == "accept":
+        _require_can_use(user_id)
     c.status = {"accept": "ACCEPTED", "decline": "DECLINED", "cancel": "CANCELLED"}[action]
     with db_errors():
         c.save(update_fields=["status"])

@@ -38,3 +38,19 @@ def set_hidden(content_type: str, content_id: str, hidden: bool) -> bool:
         return False
     entry[1](content_id, hidden)
     return True
+
+
+# 운영자가 검증 결과를 확정했을 때(검토 허용·차단, 이의 제기 인용) 콘텐츠를 가진 모듈이 상태를 옮긴다.
+# (대상 id, 버전, 확정 결정 ALLOW|BLOCK). 등록이 없는 종류는 기록만 바뀐다.
+ReviewFn = Callable[[str, int, str], None]
+_review_handlers: dict[str, ReviewFn] = {}
+
+
+def register_review_handler(content_type: str, fn: ReviewFn) -> None:
+    _review_handlers[content_type] = fn
+
+
+def apply_review(content_type: str, content_id: str, version: int, final_decision: str) -> None:
+    fn = _review_handlers.get(content_type)
+    if fn is not None:
+        fn(content_id, version, final_decision)

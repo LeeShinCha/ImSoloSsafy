@@ -181,10 +181,19 @@ class ModerationService:
     @staticmethod
     def review(result_id: int, allow: bool, staff_id: UUID | None) -> None:
         with transaction.atomic():
+            final = "ALLOW" if allow else "BLOCK"
             ModerationResult.objects.filter(id=result_id).update(
-                final_decision="ALLOW" if allow else "BLOCK", reviewed_by=staff_id, reviewed_at=timezone.now()
+                final_decision=final, reviewed_by=staff_id, reviewed_at=timezone.now()
             )
+            ModerationService._apply_final(result_id, final)
             audit(staff_id, "REVIEW_MODERATION", "moderation_result", result_id)
+
+    @staticmethod
+    def _apply_final(result_id: int, final: str) -> None:
+        """확정 결정을 콘텐츠 상태에 반영한다 (게시판 검토 대기·등록 제한 글을 공개하거나 막는다)."""
+        row = ModerationResult.objects.filter(id=result_id).first()
+        if row is not None:
+            content.apply_review(row.content_type, row.content_id, row.content_version, final)
 
     @staticmethod
     def on_withdraw(user_id: UUID) -> None:
@@ -437,6 +446,7 @@ class AppealService:
                     ModerationResult.objects.filter(id=appeal.subject_id).update(
                         final_decision="ALLOW", reviewed_by=staff_id, reviewed_at=now
                     )
+                    ModerationService._apply_final(appeal.subject_id, "ALLOW")
             audit(staff_id, f"APPEAL_{appeal.status}", "appeal", appeal.id)
             NotificationService.notify(appeal.user_id, "APPEAL_DECIDED", ref_id=str(appeal.id))
         return appeal

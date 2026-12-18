@@ -20,6 +20,7 @@ import { FriendDetail } from '../screens/friends/FriendDetail';
 import { FriendHome } from '../screens/friends/FriendHome';
 import { FriendProfileEdit } from '../screens/friends/FriendProfileEdit';
 import { GatheringCreate, GatheringDetail } from '../screens/friends/Gathering';
+import { IntroManage } from '../screens/friends/IntroManage';
 import { IntroWrite } from '../screens/friends/IntroWrite';
 import { Stack } from './Stack';
 import { Chip, s } from './ui/kit';
@@ -31,6 +32,7 @@ const SCREENS = {
   FriendDetail: ({ params }: { params: any }) => <FriendDetail params={params} />,
   Chat: ({ params }: { params: any }) => <Chat params={params} />,
   IntroWrite: ({ params }: { params: any }) => <IntroWrite params={params} />,
+  IntroManage: () => <IntroManage />,
   GatheringDetail: ({ params }: { params: any }) => <GatheringDetail params={params} />,
   GatheringCreate: () => <GatheringCreate />,
   // 구현점 4 — 익명 게시판
@@ -51,7 +53,7 @@ const SCREENS = {
 };
 
 const TITLES: Record<string, string> = {
-  FriendProfileEdit: '내 친구 프로필', FriendDetail: '친구 프로필', Chat: '대화', IntroWrite: '친구 소개 쓰기',
+  FriendProfileEdit: '내 친구 프로필', FriendDetail: '친구 프로필', Chat: '대화', IntroWrite: '친구 소개 쓰기', IntroManage: '내 친구 소개',
   GatheringDetail: '지금 친구 구함', GatheringCreate: '모집 글 쓰기', PostDetail: '게시글', PostWrite: '글쓰기', MyBoard: '내 활동',
   CaseWrite: '사연 쓰기', CaseQuestions: '추가 질문', CaseSafety: '안전 안내', CaseResult: '분석 결과',
   CaseCoaching: '코칭', CasePublish: '공개 신청', PublicDetail: '투표',

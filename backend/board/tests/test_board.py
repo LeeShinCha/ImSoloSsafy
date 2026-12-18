@@ -346,3 +346,71 @@ def test_precheck_warns_without_saving(users, api):
     assert r == {"decision": "SUGGEST_EDIT", "reason_codes": ["PERSONAL_INFO"]}
     assert api(a).post("/board/precheck", {"text": "오늘 점심 뭐 먹지"}).json()["decision"] == "ALLOW"
     assert ModerationResult.objects.count() == before
+
+
+# ---------- 운영자 확정·이의 인용·숨김 해제가 글 상태에 반영 (2026-12-18 점검) ----------
+def _moderation_id(ctype, cid):
+    from safety.models import ModerationResult
+
+    return ModerationResult.objects.get(content_type=ctype, content_id=str(cid)).id
+
+
+def test_admin_allow_publishes_review_post(users, api):
+    from safety.services import ModerationService
+
+    a, b, _ = users
+    pid = _post(api, a, body="죽여버린다").json()["id"]
+    assert Post.objects.get(id=pid).status == "REVIEW"
+    ModerationService.review(_moderation_id("POST", pid), True, None)
+    assert Post.objects.get(id=pid).status == "PUBLISHED"
+    assert api(b).get(f"/posts/{pid}").status_code == 200
+
+
+def test_admin_block_blocks_review_comment(users, api):
+    from safety.services import ModerationService
+
+    a, b, _ = users
+    pid = _post(api, a).json()["id"]
+    cid = api(b).post(f"/posts/{pid}/comments", {"body": "죽여버린다"}).json()["id"]
+    assert Comment.objects.get(id=cid).status == "REVIEW"
+    ModerationService.review(_moderation_id("COMMENT", cid), False, None)
+    assert Comment.objects.get(id=cid).status == "BLOCKED"
+
+
+def test_admin_allow_ignores_outdated_version(users, api):
+    from safety.services import ModerationService
+
+    a, *_ = users
+    pid = _post(api, a, body="죽여버린다").json()["id"]
+    mid = _moderation_id("POST", pid)
+    api(a).patch(f"/posts/{pid}", {"title": "제목", "body": "고친 본문입니다"})
+    assert Post.objects.get(id=pid).version == 2
+    ModerationService.review(mid, True, None)  # 옛 버전 확정은 새 버전 상태를 바꾸지 않는다
+    assert Post.objects.get(id=pid).status == "PUBLISHED"  # 새 버전은 자체 검증으로 공개
+
+
+def test_upheld_appeal_publishes_blocked_post(users, api):
+    from safety.models import Appeal
+    from safety.services import AppealService
+
+    a, b, _ = users
+    r = _post(api, a, body="못생긴 사람들")
+    assert r.status_code == 422
+    mid, pid = r.json()["moderation_id"], r.json()["content_id"]
+    assert api(a).post("/board/appeals", {"moderation_id": mid, "body": "오탐이에요"}).status_code == 201
+    AppealService.decide(Appeal.objects.get(subject_id=mid).id, True, None)
+    assert Post.objects.get(id=pid).status == "PUBLISHED"
+    assert api(b).get(f"/posts/{pid}").status_code == 200
+
+
+def test_dismissed_report_restores_hidden_post(users, api):
+    from safety.models import Report
+    from safety.services import ReportService
+
+    a, b, c = users
+    pid = _post(api, a).json()["id"]
+    api(b).post("/reports", {"target_type": "POST", "target_id": str(pid), "reason": "THREAT_HARASSMENT"})
+    assert Post.objects.get(id=pid).status == "HIDDEN"
+    ReportService.dismiss(Report.objects.get(target_type="POST", target_id=str(pid)).id, None)
+    assert Post.objects.get(id=pid).status == "PUBLISHED"
+    assert api(c).get(f"/posts/{pid}").status_code == 200

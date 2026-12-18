@@ -22,4 +22,14 @@ def _comment(reporter, target_id):
                   lambda: Comment.objects.filter(id=c.id, status="PUBLISHED").update(status="HIDDEN"))
 
 
+def _unhide_post(target_id):
+    """신고 기각·경고만·이의 인용: 임시 숨김(HIDDEN)만 되돌린다. 공개 검증은 이미 통과한 버전이다."""
+    Post.objects.filter(id=int(target_id), status="HIDDEN").update(status="PUBLISHED")
+
+
+def _unhide_comment(target_id):
+    Comment.objects.filter(id=int(target_id), status="HIDDEN").update(status="PUBLISHED")
+
+
 RESOLVERS = {"POST": _post, "COMMENT": _comment}
+UNHIDE = {"POST": _unhide_post, "COMMENT": _unhide_comment}

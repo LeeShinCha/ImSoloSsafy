@@ -11,6 +11,7 @@ import { act, useLoad } from '../../community/ui/useLoad';
 import { ago } from './BoardHome';
 import { PostImage } from '../../community/ui/PostImage';
 import { imageNotice, moderationNotice } from './PostWrite';
+import { confirmPrecheck } from './precheck';
 
 function Poll({ post, onChange }: { post: S['PostDetail']; onChange: (p: S['PollOut']) => void }) {
   const poll = post.poll!;
@@ -56,11 +57,15 @@ export function PostDetail({ params }: { params: { id: number } }) {
           { text: '닫기', style: 'cancel' },
         ]);
 
-  const send = () =>
+  const send = async () => {
+    if (!(await confirmPrecheck(text.trim()))) {
+      return;
+    }
     act(
       () => boardApi.comment(p.id, text.trim(), replyTo?.id).then(() => { setText(''); setReplyTo(null); }).finally(reload),
       setErr,
     );
+  };
 
   return (
     <View style={s.screen}>

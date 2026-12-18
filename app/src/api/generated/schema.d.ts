@@ -368,6 +368,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/board/precheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Precheck
+         * @description 올리기 전 미리 보기: 신고·차단될 수 있는 표현이 있는지 사유 코드만 알려 준다. 기록하지 않는다.
+         */
+        post: operations["board_api_precheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/boards": {
         parameters: {
             query?: never;
@@ -3878,6 +3898,18 @@ export interface components {
             /** View Count */
             view_count: number;
         };
+        /** PrecheckIn */
+        PrecheckIn: {
+            /** Text */
+            text: string;
+        };
+        /** PrecheckOut */
+        PrecheckOut: {
+            /** Decision */
+            decision: string;
+            /** Reason Codes */
+            reason_codes: string[];
+        };
         /** PreferenceIO */
         PreferenceIO: {
             /**
@@ -5344,6 +5376,30 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    board_api_precheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrecheckIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrecheckOut"];
+                };
             };
         };
     };

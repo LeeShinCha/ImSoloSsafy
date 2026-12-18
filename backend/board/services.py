@@ -124,6 +124,17 @@ def _no_flood_comment(user_id, body: str) -> None:
         raise ApiError("DUPLICATE_CONTENT", "같은 댓글을 여러 번 달 수 없어요", status=409)
 
 
+# ---------- 올리기 전 미리 보기 ----------
+def precheck(text: str) -> dict:
+    """규칙으로만 본다 (AI 비용 없음, 기록 없음). 어떤 낱말인지는 알려 주지 않고 사유 코드만 준다."""
+    text = (text or "")[:POST_MAX + TITLE_MAX + 1]
+    if not text.strip():
+        return {"decision": "ALLOW", "reason_codes": []}
+    hits, rule_decision = moderation.rule_check(text)
+    decision, reasons = moderation.decide(hits, rule_decision, {})
+    return {"decision": decision, "reason_codes": reasons}
+
+
 # ---------- 글 ----------
 def create_post(user_id, board_code: str, title: str, body: str, poll: dict | None = None) -> Post:
     board = Board.objects.filter(code=board_code, is_active=True).first()

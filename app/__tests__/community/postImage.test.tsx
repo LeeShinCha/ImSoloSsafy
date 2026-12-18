@@ -3,6 +3,7 @@ import ReactTestRenderer, { act } from 'react-test-renderer';
 
 import { tokens } from '../../src/api/tokens';
 import { imageNotice } from '../../src/screens/board/PostWrite';
+import { precheckMessage } from '../../src/screens/board/precheck';
 import { PostImage } from '../../src/community/ui/PostImage';
 
 const mounted: ReactTestRenderer.ReactTestRenderer[] = [];
@@ -38,4 +39,10 @@ test('이미지가 있으면 토큰을 붙여 불러온다', async () => {
 test('이미지 검증 안내 문구', () => {
   expect(imageNotice('BLOCKED', { reason_codes: ['PERSON_PHOTO'] })).toContain('사람 얼굴 사진');
   expect(imageNotice('REVIEW')).toContain('운영자');
+});
+
+test('올리기 전 안내 문구', () => {
+  expect(precheckMessage({ decision: 'ALLOW', reason_codes: [] })).toBeNull();
+  expect(precheckMessage({ decision: 'SUGGEST_EDIT', reason_codes: ['PERSONAL_INFO'] })).toContain('신고될 수 있어요');
+  expect(precheckMessage({ decision: 'BLOCK', reason_codes: ['PROFANITY'] })).toContain('욕설');
 });

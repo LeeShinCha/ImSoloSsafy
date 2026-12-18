@@ -20,6 +20,8 @@ export const ERROR_MESSAGES: Record<string, string> = {
   INVALID_CURSOR: '목록을 처음부터 다시 불러올게요.',
   ALREADY_REACTED: '이미 반응한 사람이에요.',
   LIKE_LIMIT: '오늘 좋아요를 모두 썼어요. 내일 다시 만나요.',
+  WRITE_TOO_FAST: '너무 빠르게 쓰고 있어요. 잠시 뒤에 다시 시도해 주세요.',
+  DUPLICATE_CONTENT: '같은 내용을 방금 올렸어요.',
   SIGNUP_CLOSED: '서비스 종료를 앞두고 새로 가입할 수 없어요.',
   CONSENT_NOT_WITHDRAWABLE: '필수 동의라서 탈퇴할 때만 철회할 수 있어요.',
   ADULT_ONLY: '연애 매칭은 성인만 쓸 수 있어요.',

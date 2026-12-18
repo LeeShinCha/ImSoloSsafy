@@ -1,19 +1,31 @@
+from datetime import timedelta
 from typing import Any
 
 from django.contrib import admin, messages
 from django.db.models import Case, IntegerField, QuerySet, Value, When
 from django.http import HttpRequest, HttpResponse
+from django.utils import timezone
 
 from core.audit import audit
 from safety.models import Appeal, BannedWord, ModerationResult, Report, Sanction
-from safety.services import AppealService, ModerationService, ReportService, SanctionService
+from safety.services import STEP_WINDOW_DAYS, AppealService, ModerationService, ReportService, SanctionService
 
 
 @admin.register(Report)
 class ReportAdmin(admin.ModelAdmin):
     """신고 큐: 미처리 먼저, 그중 위험도 높은 순. 목록엔 사유·상태만, 상세(원문) 열람은 audit_log VIEW_REPORT."""
 
-    list_display = ("id", "severity", "target_type", "reason", "status", "action", "temp_hidden", "created_at")
+    list_display = (
+        "id",
+        "severity",
+        "target_type",
+        "reason",
+        "status",
+        "action",
+        "temp_hidden",
+        "prior_sanctions",
+        "created_at",
+    )
     list_filter = ("status", "severity", "target_type", "reason", "action")
     readonly_fields = (
         "reporter",
@@ -32,7 +44,17 @@ class ReportAdmin(admin.ModelAdmin):
         "handled_at",
         "created_at",
     )
-    actions = ("sanction_warn", "sanction_restrict", "sanction_suspend", "sanction_ban", "dismiss")
+    actions = ("sanction_step", "sanction_warn", "sanction_restrict", "sanction_suspend", "sanction_ban", "dismiss")
+
+    @admin.display(description="최근 제재")
+    def prior_sanctions(self, obj: Report) -> str:
+        """대상자의 최근 180일 제재 횟수와 단계별 제재를 고르면 받을 조치 (원문·신원은 보이지 않는다)."""
+        if obj.target_user_id is None:
+            return "-"
+        since = timezone.now() - timedelta(days=STEP_WINDOW_DAYS)
+        n = Sanction.objects.filter(user_id=obj.target_user_id, created_at__gte=since, revoked_at__isnull=True).count()
+        action, days = ReportService.next_step(obj.target_user_id)
+        return f"{n}회 → {action}{f' {days}일' if days else ''}"
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Report]:
         return (
@@ -63,6 +85,12 @@ class ReportAdmin(admin.ModelAdmin):
         for report in queryset:
             ReportService.sanction(report.id, action, request.user.pk)
         messages.success(request, f"{queryset.count()}건 {action} 처리")
+
+    @admin.action(description="단계별 제재 (경고 → 기능 7일 → 전체 30일)")
+    def sanction_step(self, request: HttpRequest, queryset: QuerySet[Report]) -> None:
+        for report in queryset.order_by("created_at"):
+            ReportService.sanction_step(report.id, request.user.pk)
+        messages.success(request, f"{queryset.count()}건 단계별 제재 처리")
 
     @admin.action(description="경고 (WARN)")
     def sanction_warn(self, request: HttpRequest, queryset: QuerySet[Report]) -> None:

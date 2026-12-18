@@ -37,6 +37,10 @@ from safety.models import (
 
 logger = logging.getLogger(__name__)
 
+# 단계별 제재 (조치, 기간 일수). 최근 STEP_WINDOW_DAYS일의 제재 횟수가 0, 1, 2 이상일 때
+SANCTION_STEPS: list[tuple[str, int]] = [("WARN", 0), ("RESTRICT", 7), ("SUSPEND", 30)]
+STEP_WINDOW_DAYS = 180
+
 
 class SafetyService:
     @staticmethod
@@ -330,6 +334,43 @@ class ReportService:
                     SanctionService.impose(target, scope or default, action, report.reason, staff_id, days, report.id)
         report.refresh_from_db()
         return report
+
+    @staticmethod
+    def next_step(user_id: UUID) -> tuple[str, int]:
+        """단계별 제재: 최근 STEP_WINDOW_DAYS일 안의 (해제되지 않은) 제재 횟수로 다음 단계를 고른다.
+
+        경고 → 신고된 기능 7일 제한 → 전체 30일 정지. 영구 제재(BAN)는 자동으로 고르지 않는다 (운영자가 따로 선택).
+        """
+        since = timezone.now() - timedelta(days=STEP_WINDOW_DAYS)
+        n = Sanction.objects.filter(user_id=user_id, created_at__gte=since, revoked_at__isnull=True).count()
+        return SANCTION_STEPS[min(n, len(SANCTION_STEPS) - 1)]
+
+    @staticmethod
+    def sanction_step(report_id: int, staff_id: UUID | None) -> Report:
+        """다음 단계로 조치한다. 같은 사람의 같은 건을 여러 신고로 한꺼번에 처리해도 한 단계만 올린다:
+        한 시간 안에 이 경로로 준 제재가 있으면 새 제재 없이 같은 조치로 신고만 닫는다."""
+        report = Report.objects.get(id=report_id)
+        target = report.target_user_id
+        if target is None:  # 작성자가 탈퇴함: 기록만
+            return ReportService.sanction(report_id, "WARN", staff_id)
+        recent = (
+            Sanction.objects.filter(
+                user_id=target, created_at__gte=timezone.now() - timedelta(hours=1), revoked_at__isnull=True
+            )
+            .filter(report_id__isnull=False)
+            .order_by("-created_at")
+            .first()
+        )
+        if recent is not None:
+            with transaction.atomic():
+                Report.objects.filter(id=report_id).update(
+                    status="ACTIONED", action=recent.kind, handled_by=staff_id, handled_at=timezone.now()
+                )
+                audit(staff_id, f"SANCTION_{recent.kind}", "report", report_id)
+            report.refresh_from_db()
+            return report
+        action, days = ReportService.next_step(target)
+        return ReportService.sanction(report_id, action, staff_id, days=days or SANCTION_DEFAULT_DAYS)
 
     @staticmethod
     def dismiss(report_id: int, staff_id: UUID | None) -> None:

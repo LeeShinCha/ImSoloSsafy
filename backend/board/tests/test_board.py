@@ -332,3 +332,17 @@ def test_comment_flood(users, api):
     for i in range(8):
         assert api(b).post(f"/posts/{pid}/comments", {"body": f"댓글 {i}"}).status_code in (201, 202)
     assert api(b).post(f"/posts/{pid}/comments", {"body": "열한 번째"}).json()["code"] == "WRITE_TOO_FAST"
+
+
+# ---------- 올리기 전 미리 보기 ----------
+def test_precheck_warns_without_saving(users, api):
+    from safety.models import ModerationResult
+
+    a, *_ = users
+    before = ModerationResult.objects.count()
+    r = api(a).post("/board/precheck", {"text": "tlqkf 진짜"}).json()
+    assert r == {"decision": "BLOCK", "reason_codes": ["PROFANITY"]}
+    r = api(a).post("/board/precheck", {"text": "카톡 abc123 으로 연락"}).json()
+    assert r == {"decision": "SUGGEST_EDIT", "reason_codes": ["PERSONAL_INFO"]}
+    assert api(a).post("/board/precheck", {"text": "오늘 점심 뭐 먹지"}).json()["decision"] == "ALLOW"
+    assert ModerationResult.objects.count() == before

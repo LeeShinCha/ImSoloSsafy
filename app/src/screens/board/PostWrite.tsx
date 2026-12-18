@@ -10,6 +10,7 @@ import { useNav } from '../../community/Stack';
 import { Button, Card, Chip, ErrorText, Field, s } from '../../community/ui/kit';
 import { PostImage } from '../../community/ui/PostImage';
 import { errMsg, useLoad } from '../../community/ui/useLoad';
+import { confirmPrecheck } from './precheck';
 
 type Mod = { moderation_id?: number | null; decision?: string; reason_codes?: string[] | null };
 
@@ -99,6 +100,9 @@ export function PostWrite({ params }: { params: { board?: string; edit?: S['Post
 
   const submit = async () => {
     setErr(null);
+    if (!(await confirmPrecheck(`${title}\n${body}\n${options.join('\n')}`))) {
+      return;
+    }
     try {
       const out = edit
         ? await boardApi.edit(edit.id, title, body)

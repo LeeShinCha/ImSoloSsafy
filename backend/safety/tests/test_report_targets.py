@@ -134,3 +134,26 @@ def test_hide_threshold_from_config(author: AppUser, hidden: dict[Any, bool]) ->
     ReportService.report(make_member().id, "7", "ABUSE", None, "POST")
     ReportService.report(make_member().id, "7", "ABUSE", None, "POST")
     assert hidden == {("POST", "7"): True}
+
+
+def test_step_sanctions_escalate_once_per_batch(author: AppUser, hidden: dict[Any, bool]) -> None:
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    def report() -> int:
+        return ReportService.report(make_member().id, "7", "ABUSE", None, "POST").id
+
+    first, same_case = report(), report()
+    assert ReportService.next_step(author.id) == ("WARN", 0)
+    assert ReportService.sanction_step(first, None).action == "WARN"
+    assert ReportService.sanction_step(same_case, None).action == "WARN"  # 같은 건이면 한 단계만
+    assert Sanction.objects.count() == 1
+    Sanction.objects.update(created_at=timezone.now() - timedelta(hours=2))
+    assert ReportService.sanction_step(report(), None).action == "RESTRICT"
+    Sanction.objects.update(created_at=timezone.now() - timedelta(hours=2))
+    third = ReportService.sanction_step(report(), None)
+    s = Sanction.objects.get(report_id=third.id)
+    assert (third.action, s.scope, (s.ends_at - s.starts_at).days) == ("SUSPEND", "ALL", 30)
+    Sanction.objects.update(created_at=timezone.now() - timedelta(hours=2))
+    assert ReportService.next_step(author.id) == ("SUSPEND", 30)  # 영구 제재는 자동으로 고르지 않는다

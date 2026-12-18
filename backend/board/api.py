@@ -149,6 +149,15 @@ class BoardAppealIn(Schema):
     body: str
 
 
+class PrecheckIn(Schema):
+    text: str
+
+
+class PrecheckOut(Schema):
+    decision: str  # ALLOW / SUGGEST_EDIT / BLOCK (규칙만, AI는 올릴 때 본다)
+    reason_codes: list[str]
+
+
 class BoardAppealOut(Schema):
     id: int
     status: str
@@ -355,6 +364,12 @@ def mute_count(request):
 @router.delete("/board/mutes")
 def clear_mutes(request):
     return {"cleared": svc.clear_mutes(request.auth.id)}
+
+
+@router.post("/board/precheck", response=PrecheckOut)
+def precheck(request, body: PrecheckIn):
+    """올리기 전 미리 보기: 신고·차단될 수 있는 표현이 있는지 사유 코드만 알려 준다. 기록하지 않는다."""
+    return svc.precheck(body.text)
 
 
 @router.post("/board/appeals", response={201: BoardAppealOut})  # /appeals 는 safety(구현점 1)의 일반 이의 제기

@@ -107,3 +107,30 @@ def test_rejected_appeal_keeps_sanction(author: AppUser) -> None:
     a = AppealService.submit(author.id, "SANCTION", s.id, "억울해요")
     AppealService.decide(a.id, False, None)
     assert not selectors.user_can_use(author.id, "DATING")
+
+
+def test_three_distinct_reporters_hide_until_all_handled(author: AppUser, hidden: dict[Any, bool]) -> None:
+    first = make_member()
+    ids = [ReportService.report(first.id, "7", "ABUSE", None, "COMMENT").id]
+    ReportService.report(first.id, "7", "ABUSE", None, "COMMENT")  # 같은 사람이 다시 신고해도 한 명
+    ids.append(ReportService.report(make_member().id, "7", "SPAM", None, "COMMENT").id)
+    assert hidden == {}
+    third = ReportService.report(make_member().id, "7", "OTHER", None, "COMMENT")
+    ids.append(third.id)
+    assert hidden == {("COMMENT", "7"): True} and third.temp_hidden
+    assert Report.objects.filter(temp_hidden=True).count() == 3
+    for rid in ids[:2]:
+        ReportService.dismiss(rid, None)
+    assert hidden == {("COMMENT", "7"): True}  # 하나라도 남아 있으면 숨김 유지
+    ReportService.dismiss(ids[2], None)
+    assert hidden == {("COMMENT", "7"): False}
+    assert not Sanction.objects.exists()  # 신고 횟수만으로 사람을 제재하지 않는다
+
+
+def test_hide_threshold_from_config(author: AppUser, hidden: dict[Any, bool]) -> None:
+    from core.config import set_config
+
+    set_config("REPORT_HIDE_MIN_REPORTERS", 2)
+    ReportService.report(make_member().id, "7", "ABUSE", None, "POST")
+    ReportService.report(make_member().id, "7", "ABUSE", None, "POST")
+    assert hidden == {("POST", "7"): True}

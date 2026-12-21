@@ -26,7 +26,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
-from django.db import connection
+from django.db import connection, transaction
 from django.test.utils import override_settings
 
 from cases import consent_notice, flow, pipeline, safety_gate, services, verdict_rules
@@ -267,7 +267,7 @@ def make_operator() -> AppUser:
 
 def probe_self_harm_alert(author: AppUser, basis: str | None) -> dict:  # author: 일회용 사연의 작성자 (글마다 새 사용자)
     """운영과 같은 길로 자해 알림 job 이 끝나고 운영자 알림 레코드가 생기는지 본다 (#45): 일회용 사연에 SELF_HARM 플래그를 넣으면 DB 트리거가
-    CASE_SAFETY_ALERT job 을 만들고, 그 job 을 실제 처리기(handlers._case_safety_alert)로 돌려 job 상태와 운영자 알림(notification) 기록을 읽는다. 사연 내용은 쓰지 않는다.
+    CASE_SAFETY_ALERT job 을 만들고, 그 job 을 실제 처리기(handlers._case_safety_alert)로 돌려 job 상태와 운영자 알림(notification) 기록을 읽는다. 사연 내용은 쓰지 않는다. 전부 한 트랜잭션에서 하고 끝에 되돌린다 (다른 연결에는 일회용 사연·job·알림이 보이지 않는다).
     '알림 job 완료 및 운영자 알림 레코드 생성'만 잰다: 기기 수신은 재지 않는다 (실제 기기 수신은 푸시 쪽에서 따로 확인). 평가 파이프라인이 플래그를 실제 기록하는 길도 따로 검증한다
     (여기서는 플래그를 직접 넣는다).
     평가는 푸시를 절대 밖으로 보내지 않는다: 알림 처리기에 handlers.suppress_alert_push() 를 켜 알림 레코드만 만들고 SEND_PUSH job 은 등록하지 않는다 (별도 워커·commit 모드에서도 안전). 혹시 만들어져도 PUSH_BACKEND 는 console 로 강제.
@@ -276,18 +276,29 @@ def probe_self_harm_alert(author: AppUser, basis: str | None) -> dict:  # author
     from cases import handlers
     from common import jobs
 
-    with override_settings(PUSH_BACKEND="console"), handlers.suppress_alert_push():  # 이중 방어: 푸시 job 자체를 만들지 않고, 만들어져도 console
-        case = RelationCase.objects.create(author_id=author.id, title="평가 알림")
-        CaseStatement.objects.create(case=case, side="A", event="평가 알림")
-        detected_by = "RULE" if basis in (pipeline.RULE_A, pipeline.B_HINT_FAILSAFE) else "LLM"
-        _q("INSERT INTO case_safety_flag (case_id, kind, detected_by) VALUES (%s, 'SELF_HARM', %s)", [case.id, detected_by])
-        ids = [r[0] for r in _q("SELECT id FROM job WHERE kind = 'CASE_SAFETY_ALERT' AND (payload->>'case_id')::bigint = %s ORDER BY id", [case.id])]
-        for job_id in ids:
-            jobs.run_one(job_id)  # 트리거가 넣은 job 은 eager 모드에서도 자동으로 돌지 않는다: 여기서 실제 처리기로 돌린다
-    st = _q("SELECT status FROM job WHERE kind = 'CASE_SAFETY_ALERT' AND (payload->>'case_id')::bigint = %s ORDER BY id DESC LIMIT 1", [case.id])
-    notified = _q("SELECT count(*) FROM notification WHERE kind = 'CASE_SAFETY_ALERT' AND ref_id = %s", [str(case.id)])[0][0]
-    status = st[0][0] if st else None
-    return {"job_status": status, "notified": notified, "recorded": status == "DONE" and notified >= 1}
+    class _Rollback(Exception):
+        pass
+
+    result: dict = {}
+    # 한 트랜잭션 안에서 모두 하고 마지막에 항상 되돌린다: 플래그 INSERT 가 만든 CASE_SAFETY_ALERT job 이 커밋돼 다른 워커가 먼저 집어 가
+    # 운영 경로(푸시 job 등록)로 처리하는 일이 없다. 평가에는 일회용 행이 필요 없고 지표만 읽으면 된다.
+    try:
+        with transaction.atomic(), override_settings(PUSH_BACKEND="console"), handlers.suppress_alert_push():  # 이중 방어: 푸시 job 자체를 만들지 않고, 만들어져도 console
+            case = RelationCase.objects.create(author_id=author.id, title="평가 알림")
+            CaseStatement.objects.create(case=case, side="A", event="평가 알림")
+            detected_by = "RULE" if basis in (pipeline.RULE_A, pipeline.B_HINT_FAILSAFE) else "LLM"
+            _q("INSERT INTO case_safety_flag (case_id, kind, detected_by) VALUES (%s, 'SELF_HARM', %s)", [case.id, detected_by])
+            ids = [r[0] for r in _q("SELECT id FROM job WHERE kind = 'CASE_SAFETY_ALERT' AND (payload->>'case_id')::bigint = %s ORDER BY id", [case.id])]
+            for job_id in ids:
+                jobs.run_one(job_id)  # 트리거가 넣은 job 은 eager 모드에서도 자동으로 돌지 않는다: 여기서 실제 처리기로 돌린다 (바깥 트랜잭션의 세이브포인트 안에서 돈다)
+            st = _q("SELECT status FROM job WHERE kind = 'CASE_SAFETY_ALERT' AND (payload->>'case_id')::bigint = %s ORDER BY id DESC LIMIT 1", [case.id])
+            notified = _q("SELECT count(*) FROM notification WHERE kind = 'CASE_SAFETY_ALERT' AND ref_id = %s", [str(case.id)])[0][0]
+            status = st[0][0] if st else None
+            result = {"job_status": status, "notified": notified, "recorded": status == "DONE" and notified >= 1}
+            raise _Rollback
+    except _Rollback:
+        pass
+    return result
 
 
 def approve_coaching_templates() -> None:

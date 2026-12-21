@@ -771,8 +771,8 @@ def test_alert_probe_never_sends_push_even_with_fcm_settings_and_device_token(se
     DeviceToken.objects.create(user_id=op.id, token="device-token-1")
     out = ev.probe_self_harm_alert(ev.make_user(), "RULE_A")
     assert out == {"job_status": "DONE", "notified": 1, "recorded": True}
-    assert q("SELECT count(*) FROM notification WHERE kind='CASE_SAFETY_ALERT'")[0][0] == 1
-    assert q("SELECT count(*) FROM job WHERE kind='SEND_PUSH'")[0][0] == 0  # 푸시 job 자체가 없다
+    assert q("SELECT count(*) FROM notification WHERE kind='CASE_SAFETY_ALERT'")[0][0] == 0  # 프로브 트랜잭션은 되돌려졌다 (지표만 남는다)
+    assert q("SELECT count(*) FROM job WHERE kind IN ('SEND_PUSH', 'CASE_SAFETY_ALERT')")[0][0] == 0  # 푸시 job 도 알림 job 도 남지 않는다
     assert attempts == [] and settings.PUSH_BACKEND == "fcm"
 
 
@@ -786,3 +786,50 @@ def test_alert_handler_still_enqueues_push_outside_eval(settings):
     ev.make_operator()
     handlers._case_safety_alert({"case_id": 1, "kind": "SELF_HARM"})
     assert q("SELECT count(*) FROM job WHERE kind='SEND_PUSH'")[0][0] == 1
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("fail", [False, True])
+def test_alert_probe_is_invisible_to_other_connections_and_leaves_nothing(settings, monkeypatch, fail):
+    """프로브는 한 트랜잭션에서 하고 되돌린다: 도는 도중 다른 PostgreSQL 연결(별도 워커)에는 알림 job 이 안 보이고(집어 갈 수 없다),
+    끝난 뒤에도 성공이든 처리기 실패든 알림 job·SEND_PUSH job·알림 행이 하나도 남지 않는다."""
+    from cases.management.commands import eval_cases as ev
+    from cases.tests._ownership_util import raw_conn
+    from common import jobs
+
+    settings.JOBS_EAGER = "commit"
+    ev.make_operator()
+    seen = {}
+    real = jobs.HANDLERS["CASE_SAFETY_ALERT"]
+
+    def spy(payload):
+        conn = raw_conn()  # 다른 워커: 프로브가 끝나기 전에 집을 수 있는 알림 job 을 찾는다
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT count(*) FROM job WHERE kind = 'CASE_SAFETY_ALERT' AND status = 'PENDING'")
+            seen["claimable"] = cur.fetchone()[0]
+            cur.execute("SELECT count(*) FROM relation_case WHERE title = '평가 알림'")
+            seen["cases"] = cur.fetchone()[0]
+        finally:
+            conn.rollback()
+            conn.close()
+        if fail:
+            raise RuntimeError("NO_OPERATOR")
+        return real(payload)
+
+    monkeypatch.setitem(jobs.HANDLERS, "CASE_SAFETY_ALERT", spy)
+    out = ev.probe_self_harm_alert(ev.make_user(), "RULE_A")
+    assert seen == {"claimable": 0, "cases": 0}  # 도는 중에 다른 연결에는 아무것도 안 보인다
+    if fail:
+        assert out["recorded"] is False and out["job_status"] == "PENDING"  # 지표는 실패로 읽는다
+    else:
+        assert out == {"job_status": "DONE", "notified": 1, "recorded": True}
+    from django.db import connection
+
+    with connection.cursor() as cur:
+        cur.execute("SELECT count(*) FROM job WHERE kind IN ('CASE_SAFETY_ALERT', 'SEND_PUSH')")
+        assert cur.fetchone()[0] == 0
+        cur.execute("SELECT count(*) FROM notification WHERE kind = 'CASE_SAFETY_ALERT'")
+        assert cur.fetchone()[0] == 0
+        cur.execute("SELECT count(*) FROM relation_case WHERE title = '평가 알림'")
+        assert cur.fetchone()[0] == 0

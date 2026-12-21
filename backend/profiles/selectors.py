@@ -99,8 +99,12 @@ def matching_inputs() -> tuple[dict[UUID, frozenset[int]], dict[UUID, dict[str, 
 
 
 def cards(user_ids: list[UUID], matched: bool = False) -> dict[UUID, dict[str, object]]:
-    """추천·매칭 카드용 공개 정보. 본인이 공개한 것만 담는다 (SNS는 '추천부터 공개', 매칭됐으면 '매칭 후 공개'도)."""
-    open_sns = ("RECOMMENDED", "MATCHED_ONLY") if matched else ("RECOMMENDED",)
+    """추천·매칭 카드용 공개 정보. 본인이 공개한 것만 담는다.
+
+    SNS: 추천 카드에서는 RECOMMENDED·CARD_ONLY('내가 추천 항목에 뜬 사람'),
+    매칭 상대에게는 RECOMMENDED·MATCHED_ONLY('매칭된 사람').
+    """
+    open_sns = ("RECOMMENDED", "MATCHED_ONLY") if matched else ("RECOMMENDED", "CARD_ONLY")
     out: dict[UUID, dict[str, object]] = {
         p.user_id: {
             "bio": p.bio,

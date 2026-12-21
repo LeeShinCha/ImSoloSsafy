@@ -5157,7 +5157,8 @@
             "enum": [
               "HIDDEN",
               "MATCHED_ONLY",
-              "RECOMMENDED"
+              "RECOMMENDED",
+              "CARD_ONLY"
             ],
             "title": "Sns Visibility",
             "type": "string"

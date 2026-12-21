@@ -134,11 +134,11 @@ CREATE TABLE profile (
   religion      VARCHAR(20) CHECK (religion IN ('NONE','CHRISTIAN','CATHOLIC','BUDDHIST','OTHER')),  -- SENSITIVE_RELIGION 동의 필요
   height_cm     SMALLINT CHECK (height_cm BETWEEN 130 AND 220),
   sns_handle    VARCHAR(60),
-  sns_visibility VARCHAR(12) NOT NULL DEFAULT 'MATCHED_ONLY' CHECK (sns_visibility IN ('HIDDEN','MATCHED_ONLY','RECOMMENDED')),
+  sns_visibility VARCHAR(12) NOT NULL DEFAULT 'MATCHED_ONLY' CHECK (sns_visibility IN ('HIDDEN','MATCHED_ONLY','RECOMMENDED','CARD_ONLY')),  -- 2026-12-21 CARD_ONLY: 추천 카드에만
   date_styles   VARCHAR(20)[] NOT NULL DEFAULT '{}',  -- CAFE, WALK, MOVIE, SHOW, SPORTS, HOME, GAME, TRAVEL, STUDY
   hashtags      VARCHAR(20)[] NOT NULL DEFAULT '{}',
   CHECK (cardinality(hashtags) <= 5),
-  CHECK (sns_handle IS NOT NULL OR sns_visibility <> 'RECOMMENDED')
+  CHECK (sns_handle IS NOT NULL OR sns_visibility NOT IN ('RECOMMENDED','CARD_ONLY'))
 );
 
 -- 종교는 별도 동의가 있을 때만 저장한다

@@ -509,6 +509,35 @@ test('이상형: 만나고 싶은 사람과 원하는 특성을 저장 한 번�
   expect(last('PUT', '/me/preferences')).toBeUndefined();
 });
 
+test('동의 관리: 철회하면 같은 자리에 다시 동의하기 버튼이 생긴다', async () => {
+  let agreed = true;
+  const list = () => [
+    { kind: 'PHOTO_PROCESSING', required: false, agreed, needs_renewal: false },
+    { kind: 'DATING_ADULT', required: false, agreed: false, needs_renewal: false },
+  ];
+  server['GET /me/sanctions'] = () => ({ body: [] });
+  server['GET /me/match-settings'] = () => ({ body: SETTINGS });
+  server['GET /me/consents'] = () => ({ body: list() });
+  server['DELETE /me/consents/PHOTO_PROCESSING'] = () => {
+    agreed = false;
+    return { body: list() };
+  };
+  server['POST /me/consents'] = () => {
+    agreed = true;
+    return { body: list() };
+  };
+  await open();
+  await press('내 정보');
+  expect(screen()).toContain('동의 관리');
+  expect(find('동의하기: 연애 매칭 참여 (성인)', 'onPress')).toHaveLength(1); // 안 한 동의도 여기서 할 수 있다
+  await press('동의 철회: 사진 처리와 검수');
+  expect(screen()).toContain('올린 사진이 모두 지워져요');
+  await press('철회하기');
+  await press('다시 동의하기: 사진 처리와 검수');
+  expect(last('POST', '/me/consents')?.body).toEqual({ kind: 'PHOTO_PROCESSING' });
+  expect(find('동의 철회: 사진 처리와 검수', 'onPress')).toHaveLength(1);
+});
+
 test('사진은 동의한 뒤에만 고를 수 있다', async () => {
   let agreed = false;
   server['GET /me/sanctions'] = () => ({ body: [] });

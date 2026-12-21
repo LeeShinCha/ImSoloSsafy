@@ -47,3 +47,5 @@ fieldset{min-width:0;border:1px solid #55404c;border-radius:5px;padding:12px}
 .value-q{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid #3b2f38}.value-q .chips{margin:0}
 .big-portrait{width:100%;max-height:360px;object-fit:cover;object-position:50% 20%;border-radius:8px;display:block;margin-bottom:10px}
 @media(max-width:650px){.bar{grid-template-columns:6em 1fr 3em}.levels button{font-size:12px}}
+
+.consent-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid #3b2f38}.consent-row:last-child{border-bottom:0}

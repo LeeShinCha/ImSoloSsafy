@@ -1,6 +1,8 @@
+import { useState } from 'react';
+
 import { api, unwrap } from '../api/client';
 import { tokens } from '../api/tokens';
-import { CONSENTS } from '../labels';
+import { CONSENT_WITHDRAW_NOTE, CONSENTS, MATCHING_CONSENTS } from '../labels';
 import { useNav } from '../nav';
 import type { ConsentKind } from '../ui/ConsentCard';
 import { useAction, useLoad } from '../ui/hooks';
@@ -10,6 +12,7 @@ import {
   Card,
   ConfirmButton,
   ErrorText,
+  Group,
   Hint,
   LinkRow,
   Loading,
@@ -30,6 +33,7 @@ export function Me({ onSignedOut }: { onSignedOut: () => void }) {
   const nav = useNav();
   const { data, error, reload, setData } = useLoad(load);
   const action = useAction();
+  const [withdrawn, setWithdrawn] = useState<Set<string>>(new Set()); // 이 화면에서 방금 철회한 동의
   if (!data) {
     return <Loading error={error} onRetry={reload} />;
   }
@@ -41,7 +45,21 @@ export function Me({ onSignedOut }: { onSignedOut: () => void }) {
         }),
       );
       setData({ ...data, consents });
+      setWithdrawn(new Set([...withdrawn, kind]));
     });
+  const agreeConsent = (kind: string) =>
+    action.run(async () => {
+      const consents = await unwrap(api.POST('/api/v1/me/consents', { body: { kind: kind as ConsentKind } }));
+      setData({ ...data, consents });
+    });
+  const agreedKinds = new Set(data.consents.filter(c => c.agreed).map(c => c.kind));
+  // 구현점 1 선택 동의는 늘 보여 주고(철회 ↔ 다시 동의), 그 밖의 선택 동의는 동의한 것만 철회 버튼으로 보여 준다
+  const managed = [
+    ...MATCHING_CONSENTS,
+    ...data.consents
+      .filter(c => c.agreed && !c.required && !(MATCHING_CONSENTS as readonly string[]).includes(c.kind))
+      .map(c => c.kind),
+  ];
   const logout = () =>
     action.run(async () => {
       const pair = await tokens.get();
@@ -82,19 +100,30 @@ export function Me({ onSignedOut }: { onSignedOut: () => void }) {
       <LinkRow label="이상형" onPress={() => nav.push({ name: 'preferences' })} />
       <LinkRow label="이상형 우선순위" onPress={() => nav.push({ name: 'priorities' })} />
       <LinkRow label="양보할 수 없는 가치관" onPress={() => nav.push({ name: 'dealbreakers' })} />
-      {data.consents
-        .filter(c => c.agreed && !c.required)
-        .map(c => (
-          <ConfirmButton
-            key={c.kind}
-            label={`동의 철회: ${CONSENTS[c.kind] ?? c.kind}`}
-            question={`${
-              CONSENTS[c.kind] ?? c.kind
-            } 동의를 거두면 이 동의로 쓰던 기능이 바로 멈추고, 관련 정보가 지워질 수 있어요.`}
-            confirmLabel="철회하기"
-            onConfirm={() => withdrawConsent(c.kind)}
-          />
-        ))}
+      <Group label="동의 관리" hint="실수로 철회했으면 같은 자리의 ‘다시 동의하기’를 누르면 돼요.">
+        {managed.map(kind => {
+          const name = CONSENTS[kind] ?? kind;
+          return agreedKinds.has(kind) ? (
+            <ConfirmButton
+              key={kind}
+              label={`동의 철회: ${name}`}
+              question={`${name} 동의를 거두면 이 동의로 쓰던 기능이 바로 멈춰요. ${
+                CONSENT_WITHDRAW_NOTE[kind] ?? '관련 정보가 지워질 수 있어요.'
+              }`}
+              confirmLabel="철회하기"
+              onConfirm={() => withdrawConsent(kind)}
+            />
+          ) : (
+            <Button
+              key={kind}
+              label={`${withdrawn.has(kind) ? '다시 동의하기' : '동의하기'}: ${name}`}
+              tone="plain"
+              disabled={action.busy}
+              onPress={() => agreeConsent(kind)}
+            />
+          );
+        })}
+      </Group>
       <ErrorText>{action.error}</ErrorText>
       <Button label="로그아웃" tone="plain" disabled={action.busy} onPress={logout} />
       <ConfirmButton

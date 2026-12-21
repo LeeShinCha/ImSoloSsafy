@@ -17,11 +17,25 @@ export const RELIGIONS = [
   ['BUDDHIST', '불교'],
   ['OTHER', '기타'],
 ] as const;
-export const SNS_VISIBILITY = [
-  ['HIDDEN', '숨기기'],
-  ['MATCHED_ONLY', '매칭된 사람에게'],
-  ['RECOMMENDED', '추천 카드부터'],
+/** SNS를 보여 줄 사람 (2026-12-21): 둘 다, 하나만, 아무도 안 고를 수 있다. 아무것도 안 고르면 숨김. */
+export const SNS_AUDIENCES = [
+  ['CARD', '내가 추천 항목에 뜬 사람'],
+  ['MATCHED', '매칭된 사람'],
 ] as const;
+export type SnsAudience = (typeof SNS_AUDIENCES)[number][0];
+export type SnsVisibility = 'HIDDEN' | 'MATCHED_ONLY' | 'CARD_ONLY' | 'RECOMMENDED';
+export function snsAudiences(value: string | null | undefined): SnsAudience[] {
+  const v = value ?? 'MATCHED_ONLY';
+  return [
+    ...(v === 'RECOMMENDED' || v === 'CARD_ONLY' ? (['CARD'] as const) : []),
+    ...(v === 'RECOMMENDED' || v === 'MATCHED_ONLY' ? (['MATCHED'] as const) : []),
+  ];
+}
+export function snsVisibility(audiences: readonly string[]): SnsVisibility {
+  const card = audiences.includes('CARD');
+  const matched = audiences.includes('MATCHED');
+  return card && matched ? 'RECOMMENDED' : card ? 'CARD_ONLY' : matched ? 'MATCHED_ONLY' : 'HIDDEN';
+}
 export const DATE_STYLES = [
   ['CAFE', '카페'],
   ['WALK', '산책'],
@@ -73,6 +87,14 @@ export const CONSENTS: Record<string, string> = {
   CASE_AI_PROCESSING: '사연 AI 처리',
   CASE_PUBLIC: '사연 공개',
   PUSH: '푸시 알림',
+};
+
+/** 내 정보 '동의 관리'에 늘 보이는 구현점 1 선택 동의. 철회해도 같은 자리에서 다시 동의할 수 있다. */
+export const MATCHING_CONSENTS = ['DATING_ADULT', 'PHOTO_PROCESSING', 'SENSITIVE_RELIGION'] as const;
+export const CONSENT_WITHDRAW_NOTE: Record<string, string> = {
+  DATING_ADULT: '거두면 매칭 참여가 꺼져요. 다시 동의한 뒤 ‘매칭 참여하기’를 눌러야 다시 추천돼요.',
+  PHOTO_PROCESSING: '거두면 올린 사진이 모두 지워져요. 다시 동의해도 사진은 새로 올려야 해요.',
+  SENSITIVE_RELIGION: '거두면 종교 정보와 종교 관련 이상형이 지워져요. 다시 동의하면 새로 적을 수 있어요.',
 };
 
 export function labelOf(pairs: readonly (readonly [string, string])[], code: string | null | undefined) {

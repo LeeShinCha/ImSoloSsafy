@@ -3933,7 +3933,7 @@ export interface components {
              * @default MATCHED_ONLY
              * @enum {string}
              */
-            sns_visibility: "HIDDEN" | "MATCHED_ONLY" | "RECOMMENDED";
+            sns_visibility: "HIDDEN" | "MATCHED_ONLY" | "RECOMMENDED" | "CARD_ONLY";
         };
         /** PublicCaseItemOut */
         PublicCaseItemOut: {

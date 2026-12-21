@@ -15,7 +15,7 @@ from profiles.services import PhotoService, ProfileInput, ProfileService, TraitS
 router = Router(tags=["profiles"])
 
 Religion = Literal["NONE", "CHRISTIAN", "CATHOLIC", "BUDDHIST", "OTHER"]
-SnsVisibility = Literal["HIDDEN", "MATCHED_ONLY", "RECOMMENDED"]
+SnsVisibility = Literal["HIDDEN", "MATCHED_ONLY", "RECOMMENDED", "CARD_ONLY"]
 
 
 class ErrorOut(Schema):

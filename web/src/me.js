@@ -2,20 +2,25 @@
 import { api, ApiError, tokens } from './api.js';
 import {
   CAMPUSES,
+  CONSENT_WITHDRAW_NOTE,
   CONSENTS,
+  MATCHING_CONSENTS,
   DATE_STYLES,
   GENDERS,
   LEVELS,
   PRIORITY_FACTORS,
   RELIGIONS,
-  SNS_VISIBILITY,
+  SNS_AUDIENCES,
+  snsAudiences,
+  snsVisibility,
   labelOf,
   priorityOrder,
 } from '../../app/src/labels.ts';
 import { allPicks, allRows, excludedCount, ruleOf } from '../../app/src/idealRules.ts';
 import { busy, chips, chosen, confirmBox, esc, failed, head, loading, toast } from './ui.js';
 
-const MY_CONSENTS = ['DATING_ADULT', 'PHOTO_PROCESSING', 'SENSITIVE_RELIGION']; // 구현점 1에서 쓰는 선택 동의
+const MY_CONSENTS = MATCHING_CONSENTS; // 구현점 1에서 쓰는 선택 동의 (동의 관리에 늘 보인다)
+const withdrawnNow = new Set(); // 이 화면에서 방금 철회한 동의 → '다시 동의하기'
 const REVIEW = {
   PENDING: '운영자 확인 중이에요. 승인되면 다른 사람에게 보여요.',
   APPROVED: '공개 중이에요.',
@@ -41,7 +46,7 @@ export async function mePage(app, onSignedOut) {
     return;
   }
   const status = settings.mode !== 'MATCHING' ? '참여 안 함' : settings.paused ? '쉬는 중' : '참여 중';
-  const optional = consents.filter(c => c.agreed && !c.required && MY_CONSENTS.includes(c.kind));
+  const agreedNow = new Set(consents.filter(c => c.agreed).map(c => c.kind));
   app.innerHTML = `<div class="narrow">${head('My profile', '내 프로필')}
     ${sanctions
       .filter(s => s.active)
@@ -61,19 +66,35 @@ export async function mePage(app, onSignedOut) {
       <a href="#me/top5">이상형 우선순위<small></small>›</a>
       <a href="#me/dealbreakers">양보할 수 없는 가치관<small></small>›</a>
     </div>
-    ${
-      optional.length
-        ? `<div class="box"><h3>동의 관리</h3>${optional
-            .map(c => `<button type="button" data-withdraw="${esc(c.kind)}">동의 철회: ${esc(CONSENTS[c.kind] ?? c.kind)}</button> `)
-            .join('')}</div>`
-        : ''
-    }
+    <div class="box"><h3>동의 관리</h3><p><small>실수로 철회했으면 같은 자리의 ‘다시 동의하기’를 누르면 돼요.</small></p>${MY_CONSENTS.map(kind => {
+      const name = esc(CONSENTS[kind] ?? kind);
+      return agreedNow.has(kind)
+        ? `<div class="consent-row"><span>${name} · 동의함</span><button type="button" data-withdraw="${esc(kind)}">동의 철회</button></div>`
+        : `<div class="consent-row"><span>${name} · 동의 안 함</span><button type="button" class="primary" data-agree="${esc(kind)}">${
+            withdrawnNow.has(kind) ? '다시 동의하기' : '동의하기'
+          }</button></div>`;
+    }).join('')}</div>
     <div class="flex"><button type="button" id="logout">로그아웃</button><button type="button" id="leave">탈퇴</button></div><p class="error"></p></div>`;
   app.querySelectorAll('[data-withdraw]').forEach(btn => {
     const kind = btn.dataset.withdraw;
     btn.onclick = () =>
-      confirmBox(`${CONSENTS[kind] ?? kind} 동의를 거두면 이 동의로 쓰던 기능이 바로 멈추고, 관련 정보가 지워질 수 있어요.`, '철회하기', async () => {
-        await api.del(`/me/consents/${kind}`);
+      confirmBox(
+        `${CONSENTS[kind] ?? kind} 동의를 거두면 이 동의로 쓰던 기능이 바로 멈춰요. ${CONSENT_WITHDRAW_NOTE[kind] ?? '관련 정보가 지워질 수 있어요.'}`,
+        '철회하기',
+        async () => {
+          await api.del(`/me/consents/${kind}`);
+          withdrawnNow.add(kind);
+          toast('동의를 철회했어요. 같은 자리에서 다시 동의할 수 있어요.');
+          mePage(app, onSignedOut);
+        },
+      );
+  });
+  app.querySelectorAll('[data-agree]').forEach(btn => {
+    btn.onclick = () =>
+      busy(btn, async () => {
+        await agree(btn.dataset.agree);
+        withdrawnNow.delete(btn.dataset.agree);
+        toast('동의했어요.');
         mePage(app, onSignedOut);
       });
   });
@@ -239,9 +260,10 @@ export async function profilePage(app) {
         <label>키 (선택, cm)<input name="height" type="number" min="100" max="250" value="${esc(p.height_cm)}"></label>
         <label>SNS 아이디 (선택)<input name="sns" maxlength="60" value="${esc(p.sns_handle)}"></label>
       </div>
-      <label>SNS를 보여 줄 사람</label>${chips('snsv', SNS_VISIBILITY, [p.sns_visibility ?? 'MATCHED_ONLY'], true).replace(
-        'data-single="1"',
-        'data-single="1" data-required="1"',
+      <label>SNS를 보여 줄 사람 <small>둘 다 고를 수 있어요. 아무것도 안 고르면 아무에게도 보이지 않아요.</small></label>${chips(
+        'snsv',
+        SNS_AUDIENCES,
+        snsAudiences(p.sns_visibility),
       )}
       <label>종교 (선택)</label>${
         religionOk
@@ -270,7 +292,7 @@ export async function profilePage(app) {
         religion: religionOk ? chosen('religion', f)[0] ?? null : null,
         height_cm: f.height.value ? Number(f.height.value) : null,
         sns_handle: f.sns.value.trim() || null,
-        sns_visibility: chosen('snsv', f)[0] ?? 'MATCHED_ONLY',
+        sns_visibility: snsVisibility(chosen('snsv', f)),
         date_styles: chosen('dates', f),
         hashtags: f.tags.value
           .split(/[\s,]+/)

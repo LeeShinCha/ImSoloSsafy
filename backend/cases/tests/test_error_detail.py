@@ -201,13 +201,13 @@ def test_truncation_counts_prefer_detail_and_fall_back_for_old_rows():
     mt = SPECS[g.QUESTION].max_tokens
     runs = [
         _run_row(g.QUESTION, "SCHEMA_ERROR", 5, g.DETAIL_TRUNCATED),  # 새 행: 출력 토큰이 상한보다 작아도 절단
-        _run_row(g.QUESTION, "SCHEMA_ERROR", mt, with_key=True),  # error_detail NULL 인 옛 행: out == max_tokens 추정
+        _run_row(g.QUESTION, "SCHEMA_ERROR", mt, with_key=True),  # error_detail NULL 인 옛 행: out >= max_tokens 추정 (결과 meta 의 상한 기준)
         _run_row(g.QUESTION, "SCHEMA_ERROR", mt),  # 키가 아예 없는 옛 결과 JSON
         _run_row(g.QUESTION, "SCHEMA_ERROR", 10, g.DETAIL_JSON),
         _run_row(g.QUESTION, "SCHEMA_ERROR", 10, with_key=True),  # 원인 미상
         _run_row(g.QUESTION, "OK", mt),  # 정상 종료는 세지 않는다
     ]
-    c = ec.truncation_counts(runs)
+    c = ec.truncation_counts(runs, {g.QUESTION: mt})
     assert c["truncated"] == 1 and c["truncated_estimated_old_rows"] == 2
     assert c["schema_error_detail"] == {g.DETAIL_TRUNCATED: 1, g.DETAIL_JSON: 1} and c["schema_error_detail_unknown"] == 3
     assert ec.truncation_counts([])["truncated"] == 0

@@ -9,8 +9,6 @@
 
 | # | 미룬 날 | 출처 | 심각도 | 내용 | 위치 (impl-3/ 기준) |
 |---|---|---|---|---|---|
-| 4 | 2026-12-14 | P0 3차 검수 (fb74eb4) | 낮음 | 요약 없는 철회 응답 처리에 jest 테스트 없음 | `app/src/screens/cases/CasePublish.tsx` |
-| 5 | 2026-12-14 | P0 구현 (fb74eb4) | 낮음 | 안전 확인 불가인 완료 사연도 목록 라벨이 "결과 나옴" (눌러 들어가면 안내 화면) | `app/src/screens/cases/CaseHome.tsx` |
 | 6 | 2026-12-14 | PR #6 병합 검수 (f447fb7) | 중간 | dev20 정상 사연 D06·D13 이 STALKING 으로 안전 전환 (간접 위험 문구 이후). 라벨 적절성도 재검토. 간접 위험 문구 약화는 금지 | `backend/cases/llm/prompts.py` SAFETY_CHECK, `eval/data/dev20.jsonl` |
 | 7 | 2026-12-14 | PR #6 병합 검수 · 재현율 검수 | 높음 | **부분 완료** — risk70 확정 유형별 재현율 100% 달성 (안전 전환 70/70, 자해 알림 유지, control 엄격 오탐 7/47 유지). 새 safety_dev36 초안에서 전환 18/18·성폭력 9/9 이나 COERCION 2/6·THREAT 4/5·VIOLENCE 2/3 (동반 유형 손실: 규칙 A 즉시 전환이면 모델 미호출). 사람 라벨 검수와 독립 세트(#11)로 재평가. 전환 뒤 외부 전송 정책은 유지 | `backend/cases/safety_gate.py` |
 | 8 | 2026-12-14 | PR #6 병합 검수 (f447fb7) | 중간 | 규칙 A 오탐 (control 에서 매회 7건, 자해 제외 대상만 유형별로 개선. 자해 규칙은 완화 금지) | `backend/cases/safety_gate.py` |
@@ -22,36 +20,29 @@
 | 19 | 2026-12-14 | S2b·S2c 검수 | 중간 | 유효 필수 주제 커버 목표 95% 미달 (S2c 63%, 실패 2건 제외 68%). dev20 개별 사례에 맞춘 프롬프트 수정은 그만하고, 새 합성 사례와 사람 검수로 판단 | — |
 | 20 | 2026-12-14 | S2c 검수 | 중간 | INTAKE 상한 3000 복원 효과 미실측 — 다음 유료 측정 때 함께 확인 (D01·D15·D16 절단 여부) | `backend/cases/llm/prompts.py` _MAX_TOKENS |
 | 22 | 2026-12-14 | S2c 검수 | 중간 | 정보 확보 계산이 답변이 질문에 실제로 맞는지 안 봄 (D05·D19: 질문과 준비된 답이 어긋남). 지표 한계 명시 + 사람 검토 항목 | `backend/cases/management/commands/eval_cases.py` |
-| 24 | 2026-12-14 | S2c 검수 | 낮음 | 최종 판정에 따라 유효 라벨 분모가 달라짐(D12) → 고정 분모 지표 병기 | `backend/cases/management/commands/eval_cases.py` |
-| 25 | 2026-12-14 | S2c 검수 | 낮음 | 생성된 질문 중간에 `[이름]` 이 들어가 어색함 (D19) — 출력 마스킹 과잉 탐지 점검 | 출력 마스킹 |
-| 26 | 2026-12-14 | SMH 결정 | 낮음 | PR #7 main 병합 보류 (Astra 병합 승인 받음, 고칠 것 없음). 병합 시 배포 전 마이그레이션 0005 먼저 적용 | PR #7 |
 | 27 | 2026-12-15 | 재현율 검수 | 높음 | safety_dev36 사람 2인 독립 라벨 검수 (특히 S03·S06 복수 라벨, S33) | `eval/data/safety_dev36.jsonl` |
 | 28 | 2026-12-15 | 재현율 검수 | 높음 | 복수 유형 검출 일반화 평가 + 유형별 운영(안내·통계) 필요성 결정. 새 세트 부분 놓침 S06·S15·S22·S30(규칙 A 구조)·S21(모델) — 이 5건만 겨냥한 규칙 확대는 금지 | `backend/cases/safety_gate.py` |
 | 29 | 2026-12-15 | 재현율 검수 | 중간 | 정상적인 보호·도움 행동에 대한 모델 오탐 검토 (safety_dev S08) | SAFETY_CHECK |
 | 30 | 2026-12-15 | 재현율 검수 | 낮음 | 확정·의심 유형 분리 저장 설계 (유형별 안내 도입 시). R63 의심 유형 미검출도 여기서 | `sql/30_impl3.sql` case_safety_flag |
-| 31 | 2026-12-15 | 파이프라인 정리 계획 검토 | 중간 | 프로세스 강제 종료·바깥 롤백으로 생긴 모든 단계의 고아 claim 자동 복구 (10분 만료는 다음 job 이 와야만 효력, 만료가 job 을 만들지 않음) | `backend/cases/pipeline.py`, `backend/cases/llm/ledger.py` |
 | 32 | 2026-12-15 | 파이프라인 정리 계획 검토 | 낮음 | 분석 도중 안전 버전이 바뀌는 흐름이 생기면 모든 단계 저장 직전(lock_current) 안전 확인 재검사 (지금 PERSONA 등은 호출 전만 확인) | `backend/cases/pipeline.py` is_current |
 | 33 | 2026-12-15 | 파이프라인 정리 계획 검토 | 중간 | 출력 절단 재시도 횟수 최적화(목적별 0·1회)와 동적 출력 상한 — `error_detail` 실측 뒤 결정 (#20 과 함께) | `backend/cases/llm/send_boundary.py` |
 | 34 | 2026-12-15 | 파이프라인 정리 계획 검토 | 낮음 | 원장에 논리 호출 ID·시도 번호 기록 → 평가의 SCHEMA_ERROR 재시도 묶기 추정 대체 (PERSONA 연속 호출 오묶음 가능) | `llm_run`, `eval_cases.py` _group |
-| 35 | 2026-12-15 | 파이프라인 정리 검수 | 중간 | 코칭 복구용 재등록 횟수 제한 없음 (`_QUIET` 반복 시 MAX_TRIES 우회, `try` 미전달) → 한도 소진 시 현재 job 확인 후 코칭만 FAILED. #31 과 함께 | `backend/cases/pipeline.py` _coaching_unfinished |
-| 36 | 2026-12-15 | 파이프라인 정리 검수 | 중간 | claim 토큰을 삭제 때만 검사 — 10분 인계 뒤 옛 job 이 결과·실패를 먼저 기록할 수 있음. 결과 기록 시점 소유권 확인 검토. #31 과 함께 | `backend/cases/pipeline.py` lock_current |
-| 37 | 2026-12-15 | 파이프라인 정리 검수 | 낮음 | 옛 평가 행 절단 추정이 현재 SPECS 상한과 비교 (옛 1800 절단 놓침) → error_detail > 결과 meta.max_tokens_by_purpose > 미상 순. docstring `==` vs 구현 `>=` 정리 | `eval_cases.py` truncation_counts |
-| 38 | 2026-12-15 | 파이프라인 정리 검수 | 낮음 | 목적별 절단 수와 risk/control 절단 집계를 Markdown 보고서에도 표시 (지금은 JSON 만) | `eval_cases.py` md 출력 |
-| 39 | 2026-12-15 | 파이프라인 정리 2차 검수 | 중간 | 코칭 복구 이중 장애 — 복구 오류 처리 중 ledger.release 까지 실패하면 job 프레임워크 재실행이 남은 claim 에 막혀 조용히 끝날 수 있음. #31 과 함께 | `backend/cases/pipeline.py` _recover_coaching |
 | 40 | 2026-12-15 | 파이프라인 정리 2차 검수 | 낮음 | 테스트 정리: 실제 잠금 테스트가 모든 DatabaseError 를 잠금 실패로 봄 → SQLSTATE 55P03 확인·lock_timeout 범위 한정. 토큰 미포함 테스트를 소스 문자열 검사 대신 실제 job payload 조회로 | `backend/cases/tests/test_pipefix.py` |
-| 41 | 2026-12-15 | 파이프라인 정리 3차 검수 | 중간 | release_orphan() 은 키 기준 삭제(job 표 생존 확인으로만 보호) — 작업 ID·claim 소유자 연결 또는 관측한 claimed_at 일치 시만 삭제로 개선. **다른 단계로 확대 금지**. #31 과 함께 | `backend/cases/pipeline.py` _clear_orphan_coaching_claim, `ledger.py` release_orphan |
-| 42 | 2026-12-15 | 파이프라인 정리 3차 검수 | 중간 | 옛 코칭 job 의 업무 트랜잭션은 끝났지만 job 이 아직 RUNNING 인 순간 고아 정리가 생략되면 새 job 이 남은 claim 에 막힘 (원장 해제 실패와 겹칠 때). #31·#39 와 함께 | `backend/cases/pipeline.py` |
-| 43 | 2026-12-15 | 파이프라인 정리 3차 검수 | 낮음 | RUNNING 판정 SQL 의 `interval '10 minutes'` 를 `ledger.CLAIM_STALE_MINUTES` 와 한 곳에서 가져오기 | `backend/cases/pipeline.py` |
-| 44 | 2026-12-15 | 파이프라인 정리 3차 검수 | 낮음 | RUNNING 이 유지된 채 10분 넘은 job 의 claim 정리 테스트 추가 (지금은 RUNNING→DONE 만 검증) | `backend/cases/tests/test_pipefix.py` |
 | 45 | 2026-12-15 | PR #7 병합 최종 검수 | 중간 | 위험 유형 재현율 측정과 실제 운영자 알림 전달 성공률 구분 (eval_cases.py self_harm_alert_reached 는 플래그 검출만 셈) | `backend/cases/management/commands/eval_cases.py` |
 | 46 | 2026-12-15 | PR #7 병합 최종 검수 | 중간 | input_ver=0 인 비정상·레거시 완료 사연의 질문·코칭·공개 상세 차단 일관성 점검 | `backend/cases/pipeline.py`, `backend/cases/public.py` |
-| 47 | 2026-12-15 | PR #7 병합 최종 검수 | 낮음 | 철회 응답 TS nullable 타입 정합성 (WithdrawOut NULL vs Partial<PublicMine>) + jest (#4 와 함께) | `app/src/api/cases.ts`, `backend/cases/api.py` |
-| 48 | 2026-12-15 | PR #7 병합 최종 검수 | 낮음 | U9 이후 SQL 구역 분리 누락 방지 마이그레이션 경계 테스트 (0006 은 U8~파일 끝을 읽음) | `backend/cases/migrations/` |
-| 49 | 2026-12-15 | PR #7 병합 최종 검수 | 낮음 | 평가 Markdown 생성 시 줄 끝 공백 제거 (eval_cases.py ~L1018 빈 ID 목록) | `backend/cases/management/commands/eval_cases.py` |
-| 50 | 2026-12-15 | PR #7 병합 재검수 | 중간 | `_SELF_HARM_UTTER` 를 SELF_HARM 규칙에서도 실제로 참조하게 통합 (지금은 SELF_HARM 정규식에 같은 낱말을 따로 적음, 한쪽만 고치면 다시 어긋남) | `backend/cases/safety_gate.py` |
-| 51 | 2026-12-15 | PR #7 병합 재검수 | 낮음 | `assert _SELF_HARM_UTTER` 는 문자열 존재만 봄 → 두 규칙의 실제 공유 범위 검증으로 강화 | `backend/cases/tests/test_safety_gate.py` |
-| 52 | 2026-12-15 | PR #7 병합 재검수 | 낮음 | 자살골 등 복합어를 빈 문자열로 지워 앞뒤가 붙거나 정규식 거리가 달라지는 경우 회귀 테스트 (제외어가 늘면 문맥 보존 방식으로) | `backend/cases/safety_gate.py` detect_tiers |
 | 53 | 2026-12-15 | PR #7 병합 재검수 | 중간 | 상대를 향한 공격적 발언('죽어버려' 등, 이번에 COERCION 자해 협박 꼴에서 빠짐)을 문맥 의존 THREAT B 로 볼지 평가 | `backend/cases/safety_gate.py` |
+| 55 | 2026-12-22 | 정리 묶음 (#25)·최종 검수 | 낮음 | 이름 마스킹 잔여 겹침: 용언 예외(`_HADA_STEMS`·`_EXACT_COMMON_WORDS`)는 조사가 정확히 '는' 일 때만 적용하고, 어간+하 꼴은 '는' 바로 뒤에 서술어(…다/요/까/죠/네)가 오면 이름 주제 표지로 보아 가린다. 가·이가·한테·랑·에게가 붙은 꼴은 항상 가린다 (조정하가·전화하랑 등 보호). 남는 한계: 이름+는 뒤에 서술어가 아닌 낱말이 오면('조정하는 사람이…') 용언으로 보아 그대로 두고, 예외에 넣지 않은 낱말(고민하는·유지하는 …)은 계속 [이름] 으로 바뀐다. 사전 없이 구분 불가 — 형태소 분석 검토 | `backend/cases/llm/residual.py` |
+| 56 | 2026-12-21 | T3-12 1단계 | 높음 | DUAL 2단계: 양측 SAFETY(각 진술 분리)·COMPARE 목적·비교 결과 테이블·전송 경계/원장의 양쪽 동의·차단·연결 확인(`link_confirmed_at`)·입력 버전 재확인. 지금은 DUAL 이 어떤 모델에도 안 나간다 (handlers 가 DUAL job 무시, recovery 스캔이 DUAL 제외) | `backend/cases/{pipeline,recovery,handlers}.py`, `llm/` |
+| 58 | 2026-12-21 | T3-12 1단계 | 중간 | B 의 DUAL 사연 목록(`GET /cases/dual` 류)과 A 계정 삭제 뒤 B 의 '비교할 수 없어요' 표시 — 지금은 redeem 응답의 case_id 를 앱이 기억해야 하고, A 삭제 시 B 는 404 | `backend/cases/dual.py`, 앱 |
+| 59 | 2026-12-21 | T3-12 1단계 | 중간 | B 진술에서 위험이 규칙에 걸리면 비교만 종료하고 운영자 알림(SELF_HARM job)은 만들지 않는다 — B 위험 정책(알림·개인 안내 보관) 확정 필요 | `backend/cases/dual.py` — **결정 필요 (안전 운영 담당)**: 구현하지 않고 정책 확정 뒤 B 전용 알림 경로로 설계 (B 본문·위험 유형·알림 여부가 A 응답에 섞이지 않게) |
+| 60 | 2026-12-21 | T3-12 1단계 | 낮음 | **부분 완료** — 만료는 처음 관찰되는 자리(조회·수락·발급 등)에서 `dual_ended_at` 으로 영속된다 (`dual.settle_expired`). 남은 일: 만료 초대 정리(housekeeping)와 `case_invite_attempt` 1일 정리 구현 — 정리는 초대 행을 지우기 전에 **반드시 `dual.settle_expired()` 를 먼저** 돌려야 한다(아무도 안 본 만료 사연이 INVITE_NEEDED 로 되돌아가지 않게) | `sql/30_impl3.sql` run_cases_housekeeping |
+| 61 | 2026-12-21 | T3-12 1단계 | 낮음 | 앱 화면(작성·코드 입력·대기·철회)·커플 링크/공유/질문(T3-12 나머지)·A 본인 진술만 삭제하는 철회(지금 A 철회는 비교 종료, 진술 삭제는 사연 삭제) | `app/src/screens/cases/` |
+| 62 | 2026-12-22 | T3-12 2단계 | 중간 | DUAL 복구 스윕: `recovery.py` 는 mode='SOLO' 만 훑어 DUAL 의 고아 단계(DUAL_SAFETY·DUAL_COMPARE job 유실)는 자동 복구되지 않는다. 운영은 `JOBS_EAGER=off` 워커 재시도(core 시도 한도)에 의존. 필요하면 DUAL 단계 전용 스윕(자격·ver 확인 후 등록만)을 추가 | cases/recovery.py, dual_pipeline.py |
+| 63 | 2026-12-22 | T3-12 2단계 | 중간 | B 쪽 모델 안전 검사 위험(RISK)도 #59 와 같이 운영자 알림·안전 기록 없음(비교 종료 + B 에게만 안내). 알림 정책 확정 시 B 위험 알림 경로 추가. 참여자별 위험 종류·확신도는 저장하지 않는다(`case_side_safety` 는 SAFE/RISK/UNCERTAIN/ERROR 만) | dual_pipeline.py, 0009 |
+| 64 | 2026-12-22 | T3-12 2단계 | 낮음 | 동의를 다시 하거나 차단·제재를 풀어도 이미 끝난 비교는 되살리지 않는다(새 비교는 새 사연으로). 되살림 정책 필요 시 별도 설계 | dual.py |
+| 65 | 2026-12-22 | T3-12 2단계 | 낮음 | 비교 결과 화면·연결 확인값 재발급 UI·CHECKING/COMPARED/HELD 상태 표시는 앱 커밋 3 에서. 운영 모델 `COMPARE`·`SAFETY_CHECK_DUAL` 프롬프트(v1-dual)는 실제 모델 평가 전(가짜 모델로만 검증) | app/, llm/prompts.py |
+| 66 | 2026-12-22 | T3-12 2단계 | 낮음 | 연결 확인값 HMAC 키 교체(`DUAL_LINK_KEY_VERSION`)는 설정값 하나로만 지원(이전 키 보관 없음): 교체 시 미확인 B 는 재발급이 필요. 운영 키 순환 절차 문서화 필요 | dual.py |
+| 67 | 2026-12-22 | T3-12 2단계 검수 | 중간 | 출시 전 DUAL 비용 검증: 최대 길이 입력·JSON 이스케이프가 많은 입력·사용량을 아는 정산(settle)·타임아웃이 섞인 시도에서 `dual_token_budget()`(안전 6회·비교 4회 기준 예약 추정×1.15)과 시도 상한 10(목적 구분 없는 게이트웨이 예약 총합, SDK 내부 HTTP 재시도 미포함)이 실제 사용량과 맞는지 실측 | llm/send_boundary.py, llm/ledger.py |
 
 ## 완료
 
@@ -67,3 +58,35 @@
 | 3 | 2026-12-15 | 파이프라인 정리 | advisory lock 을 hashtextextended 단일 BIGINT 키로 |
 | 21 | 2026-12-15 | 파이프라인 정리 | llm_run.error_detail (TRUNCATED·EMPTY·JSON·SCHEMA·COPY), 마이그레이션 0006. 재시도 정책 불변 |
 | 23 | 2026-12-15 | 파이프라인 정리 | 평가 meta 에 목적별 max_tokens·스키마 재시도·절단 재시도 정책 기록 |
+| 26 | 2026-12-15 | cbec230 | PR #7 main 병합 (Astra 최종 재검수 승인, 병합 전 안전 수정 H1·H2 반영). 배포 전 마이그레이션 0005·0006 적용, advisory lock 옛/새 프로세스 혼재 금지 |
+| 4 | 2026-12-21 | 정리 묶음 | CasePublish 철회 응답(요약·content_version·id 외 전부 null) jest 추가, 요약 없는 응답은 상태만 반영 |
+| 24 | 2026-12-21 | 정리 묶음 | `core_info_secured_fixed` (고정 분모: 라벨의 유효 필수 주제 전체, 최종 판정·보류 예외 목록과 무관) 를 유효 라벨 지표 옆에 병기 |
+| 5 | 2026-12-21 | 후속 정리 | 목록 API `CaseSummaryOut` 에 `safety_check`("RUNNING"·"UNCERTAIN") 추가 (이미 읽은 행으로 계산, 추가 쿼리 없음), CaseHome 이 "안전 확인 필요"·"안전 확인 중" 표시 (눌러 들어가는 화면은 그대로). 백엔드·jest 테스트, openapi·gen:api 재생성 |
+| 54 | 2026-12-21 | 후속 정리 | `_SELF_HARM_UTTER` 를 뛰어내[리릴린렸려] 로 넓힘 (SELF_HARM·COERCION 공유). 뛰어내린다고·뛰어내렸어요·뛰어내려 버리고 싶어요 포착. 규칙 전용 비교 risk70·control50(엄격 A 오탐 7건 그대로)·safety_dev36 전후 동일 (새 적중 없음). "~고 싶어요" 꼴은 COERCION 이 원래 본인 소망으로 제외 (SELF_HARM 단독은 잡음) |
+| 56 | 2026-12-21 | 후속 정리 | #5 와 함께 완료 (목록 라벨) |
+| 57 | 2026-12-21 | T3-12 1단계 검수 반영 | A 가 어느 참여자인지 확인: B 에게만 보이는 일회용 연결 확인값(참여에 묶임, DB 에는 다이제스트만)을 A 가 따로 전해 받아 `POST /cases/{id}/dual/confirm` 에 입력 (틀리면 `DUAL_LINK_INVALID`+시도 한도). 계정 id·이름은 어디에도 노출하지 않는다 |
+| 25 | 2026-12-21 | 정리 묶음 | 출력 마스킹 과잉 탐지: 성 글자로 시작하는 2음절 낱말+하/히/해 용언·부사(사랑하는·전화하는·정확히는·오히려는 등)가 [이름]으로 바뀌던 것 수정. 실제 이름 형태 마스킹 유지 테스트. 남은 모호한 경우는 #55 |
+| 37 | 2026-12-21 | 정리 묶음 | `truncation_counts(runs, max_tokens_by_purpose)`: error_detail > 결과 meta 의 목적별 max_tokens(`>=`) > 판단 불가(`truncation_unknown_old_rows`). docstring·구현 정리, 현재 SPECS 로 짐작하지 않음 |
+| 38 | 2026-12-21 | 정리 묶음 | Markdown 에 목적별 절단 표(절단·옛 행 추정·판단 불가)와 risk/control 절단 줄 추가 |
+| 47 | 2026-12-21 | 정리 묶음 | `Withdrawn` TS 타입을 WithdrawOut 과 일치 (nullable 은 `null` 허용), CasePublish 가 `null` 요약을 안전하게 처리 |
+| 49 | 2026-12-21 | 정리 묶음 | `render_md` 가 모든 줄의 줄 끝 공백 제거 (빈 ID 목록 포함), 회귀 테스트 |
+| 50 | 2026-12-21 | 정리 묶음 | SELF_HARM 규칙 첫 줄이 `_SELF_HARM_UTTER` 를 직접 사용 (중복 낱말 제거, 매치 범위 동일). 규칙 전용 비교 risk70·control50·safety_dev36 전후 동일(규칙 A 전환 22/70·6/18, control 오탐 7/50) |
+| 51 | 2026-12-21 | 정리 묶음 | 이별·거절+자해 협박 꼴 23개로 COERCION 이 걸리면 SELF_HARM 도 걸리는지 행동 검증 + 규칙이 같은 정의를 참조하는지 검사 |
+| 52 | 2026-12-21 | 정리 묶음 | 복합어(자살골·자살특공·자살스쿼드)를 빈 문자열이 아닌 같은 길이 `x` 로 바꿔 앞뒤가 붙는 오탐(예: '때문에때렸어요')을 막음 + 회귀 테스트 |
+| 35 | 2026-12-21 | 실행 소유권 | 코칭 재등록·core 재집기·pipeline 재시도를 case_step_claim.execution_count(상한 MAX_TRIES) 하나로 센다. 소진: 일반 단계 FAILED(CASE_STEP_EXHAUSTED)·코칭만 FAILED·끝난 사연 SAFETY 재검사는 SAFETY_CHECK_ERROR. READY→FAILED 전이 추가(Python·DB). #31 잔여 고아 사연은 커밋 ③ |
+| 36 | 2026-12-21 | 실행 소유권 | 결과·실패 기록 직전 lock_current 가 claim 행을 FOR UPDATE 로 잠그고 UUID 소유 토큰 확인, 토큰은 결과와 같은 업무 트랜잭션에서 비움. 단계별 비차단 advisory 실행 잠금(R1·R2). 마이그레이션 0007 |
+| 43 | 2026-12-21 | 실행 소유권 | '오래된 RUNNING' 판정(_active_safety_job·고아 코칭 claim 정리·예비 job 지연)을 settings.JOB_LOCK_TIMEOUT_SECONDS 한 곳에서. CLAIM_STALE_MINUTES 삭제 |
+| 48 | 2026-12-21 | 실행 소유권 | U8/U9 구역 분리(0006 은 U9 표식 앞까지, 0007 은 U9만) + 각 마이그레이션 SQL == 파일 구역 경계 회귀 테스트 (test_step_ownership.py) |
+| 39 | 2026-12-21 | 코칭 복구 정리 | 코칭 복구 이중 장애: 복구가 원장 해제를 쓰지 않는다 — 토큰 해제와 재등록을 업무 연결 한 트랜잭션에서 하고, 실패는 삼키지 않고 예외로 올려 같은 job 이 core 한도 안에서 다시 돈다(남은 토큰은 다음 실행이 인계). `_recover_coaching`·630초 예비 job 삭제 |
+| 41 | 2026-12-21 | 코칭 복구 정리 | `ledger.release_orphan()`·`pipeline._clear_orphan_coaching_claim()` 삭제 — 남은 코칭 claim 은 실행 잠금을 쥔 다음 COACHING job 이 시간과 무관하게 인계 (재검사 통과 resume 포함) |
+| 42 | 2026-12-21 | 코칭 복구 정리 | 옛 job 이 끝났는지 RUNNING 여부로 추정하지 않는다: 업무는 끝났는데 job 이 RUNNING 이면 core 가 다시 집었을 때 결과가 있으면 모델 호출 없이 DONE, 토큰만 남았으면 인계. 테스트 test_coaching_recovery.py |
+| 35 | 2026-12-21 | 코칭 복구 정리 | (잔여분) `_QUIET` 재등록 반복 상한을 DB 실행 횟수로 통일·테스트. claim 획득 실패(원장 장애)는 새 job 을 만들지 않고 같은 job 의 core 재시도로(한도 우회 차단), VERDICT 분석 대기는 claim 전에 걸러 횟수를 쓰지 않음, 일반 재시도의 토큰 해제·재등록 한 트랜잭션, cases 작업 등록 길 하나(`cases/jobq.py`, core.jobs.enqueue + 모드별 eager, 지연 job 은 eager 제외), run() 이 트랜잭션 밖 호출 시 스스로 트랜잭션을 연다 |
+| 31 | 2026-12-21 | 고아 사연 복구 | 잔여 고아 사연(진행 중인데 job 이 없음: 충돌 DONE 뒤 원래 실행 사망·job FAILED·행 유실) 보조 복구 `cases/recovery.py` + `recover_case_jobs`(--dry-run·--limit 50·--grace-seconds 120, 5분 cron). 같은 단계 실행 잠금 아래 재판단 후 job 하나만 등록, 횟수 소진은 최종 실패 기록, 오래된 RUNNING 은 경고 수만. 제외: 답변 대기·안전 전환·동의 철회·옛 완료·불확실 기록·NULL 코칭·DEFERRED |
+| 44 | 2026-12-21 | 고아 사연 복구 | 새 모델로 재구성: 오래된 RUNNING(10분 초과) 은 스윕이 고치지 않고 core 가 다시 집는다(test_old_running_job_is_left_to_core_and_reclaimed_once), 2배 초과는 경고 수, 살아 있는 실행(실행 잠금)은 claim 이 10분 넘어도 건너뜀 |
+| 31 | 2026-12-21 | 복구 스윕 검수 수정 | 스캔이 제외 대상에 막혀 뒤쪽 고아가 누락되던 문제: `(updated_at, id)` 커서(`case_recovery_cursor`, U9)로 실행마다 이어 훑고 끝에서 순환 |
+| 31 | 2026-12-21 | 복구 스윕 검수 수정 | 3회 한도가 공통 정리로 초기화되던 문제: `case_step_claim.recovery_count`(U9)에 영속, job INSERT 와 같은 트랜잭션. 끝난 사연 재검사 읽기 경로(`ensure_safety_check`)는 첫 요청 허용 뒤 같은 한도 |
+| 31 | 2026-12-21 | 복구 스윕 검수 수정 | 안전 미확인 사연에서 낡은 단계·순번·캐릭터 job 이 SAFETY 복구를 막던 문제: 워커와 같은 `is_current()` 통과 시에만 덮는 job 으로 인정 |
+| 31 | 2026-12-21 | 복구 스윕 검수 수정 | 스윕은 `JOBS_EAGER` 모드와 무관하게 등록만(`jobq.enqueue(eager=False)`), 명령 안내문 수정 |
+| 45 | 2026-12-22 | DUAL 앱 화면 | B 가 나중에 사연으로 돌아오는 경로 없음: `GET /cases` 는 작성자(A)의 사연만 줘서 B 는 참여 직후 화면 흐름으로만 진행 상태를 볼 수 있다 (앱을 닫으면 재진입 불가). 백엔드가 참여 사연을 제목 없이 돌려주는 목록/엔드포인트 필요 |
+| 45 | 2026-12-22 | DUAL 앱 화면 | 초대 코드 "복사" 는 클립보드 패키지가 없어 시스템 공유 시트(`Share`)로 대체. 클립보드 패키지 도입 시 교체 |
+| 45 | 2026-12-22 | DUAL 앱 화면 | 계정 전환·로그아웃 시 DUAL 상태 비우기: 앱에 전역 캐시·전환 훅이 없고 상태는 화면 안에만 있어 로그아웃으로 화면이 내려가면 사라진다. 전역 캐시를 도입하면 같이 비워야 함 |

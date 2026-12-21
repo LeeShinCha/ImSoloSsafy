@@ -42,11 +42,19 @@ def case_job(kind: str):
 
 @case_job("CASE_LLM")
 def _case_llm(payload: dict) -> None:
-    """사연 처리 파이프라인의 한 단계 (cases/pipeline.py). payload: {"case_id", "step", ...}.
-    사연이 없거나 안전 전환됐거나 동의가 없으면 조용히 끝낸다. 모델 호출 실패는 pipeline 이 정리하고(재시도 job / FAILED) 정상 종료한다.
+    """사연 처리 파이프라인의 한 단계. payload: {"case_id", "step", ...}.
+    모드에 맞는 단계만 돈다: SOLO 사연은 SOLO 단계(cases/pipeline.py)만, 양측 진술(DUAL) 사연은 DUAL 단계(DUAL_SAFETY·DUAL_COMPARE, cases/dual_pipeline.py)만.
+    어긋난 job(SOLO 에 DUAL 단계, DUAL 에 SOLO 단계)은 어떤 경로로 와도 아무것도 안 한다.
+    사연이 없거나 안전 전환됐거나 동의가 없으면 조용히 끝낸다. 모델 호출 실패는 파이프라인이 정리하고(재시도 job / FAILED) 정상 종료한다.
     call_llm() 은 DB 쓰기보다 먼저 부른다 (llm/ledger.py 의 교착 방지 규칙) — 단계마다 지킨다."""
-    from cases import pipeline
+    from cases import dual_pipeline, pipeline
+    from cases.dual import is_dual_case
 
+    dual_case = is_dual_case(payload.get("case_id"))
+    if payload.get("step") in pipeline.DUAL_STEPS:
+        return dual_pipeline.run(payload) if dual_case else None
+    if dual_case:
+        return None
     return pipeline.run(payload)
 
 

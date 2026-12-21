@@ -85,6 +85,16 @@ def submit(api, user, **kw):
     return r.json()["id"]
 
 
+def settle():
+    """now 모드는 지연(재시도) job 을 바로 돌리지 않는다 (cases/jobq.py): 대기 시간이 지났다고 보고 워커 대신 PENDING 을 모두 돌린다."""
+    from common import jobs as cj
+
+    for _ in range(30):
+        q("UPDATE job SET run_after = now() WHERE status='PENDING'")
+        if not cj.run_pending():
+            break
+
+
 def status(cid):
     return q("SELECT status FROM relation_case WHERE id=%s", [cid])[0][0]
 
@@ -353,6 +363,7 @@ def test_timeout_retried_then_ok(user, api, fg):
     fg.push_error(g.INTAKE_EXTRACT, g.LLM_TIMEOUT).push_error(g.INTAKE_EXTRACT, g.LLM_TIMEOUT)
     fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
     cid = submit(api, user)
+    settle()
     assert status(cid) == "COMPLETED" and fg.counts[g.INTAKE_EXTRACT] == 3  # 최초 + 재시도 2회
 
 
@@ -360,6 +371,7 @@ def test_timeout_exhausted_fails_with_code(user, api, fg):
     for _ in range(3):
         fg.push_error(g.INTAKE_EXTRACT, g.LLM_TIMEOUT)
     cid = submit(api, user)
+    settle()
     assert status(cid) == "FAILED" and fg.counts[g.INTAKE_EXTRACT] == 3
     assert api(user).get(f"/cases/{cid}").json()["failure"] == {"code": "LLM_TIMEOUT", "step": "INTAKE"}
 
@@ -389,6 +401,7 @@ def test_unexpected_exception_retried_then_failed(user, api, fg, monkeypatch):
 
     monkeypatch.setattr(pipeline, "call_llm", boom)
     cid = submit(api, user)
+    settle()
     assert status(cid) == "FAILED"
     assert api(user).get(f"/cases/{cid}").json()["failure"] == {"code": "CASE_JOB_FAILED", "step": "INTAKE"}
     assert q("SELECT fail_step, fail_code FROM relation_case WHERE id=%s", [cid]) == [("INTAKE", "CASE_JOB_FAILED")]
@@ -608,9 +621,10 @@ def test_duplicate_question_job_does_not_call_or_fail(user, api, fg):
     assert q("SELECT count(*) FROM case_turn WHERE case_id=%s", [cid])[0][0] == 1
 
 
-def test_claim_blocks_second_job_even_if_state_looks_current(user, api, fg, settings):
-    """두 job 이 동시에 is_current 를 통과한 상황: 먼저 맡은 쪽만 모델을 부른다."""
+def test_exec_lock_blocks_second_job_even_if_state_looks_current(user, api, fg, settings):
+    """두 job 이 동시에 is_current 를 통과한 상황: 먼저 실행 잠금을 쥔 쪽(다른 연결)만 일을 한다. 못 쥔 쪽은 모델을 부르지 않는다 (U9: claim 시각이 아니라 잠금이 기준)."""
     from cases.llm import ledger
+    from cases.tests._ownership_util import hold_lock
 
     settings.JOBS_EAGER = "off"
     fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"]))
@@ -618,13 +632,18 @@ def test_claim_blocks_second_job_even_if_state_looks_current(user, api, fg, sett
     jobs.run_pending()  # SAFETY → INTAKE job 대기
     jobs.run_pending()  # INTAKE → QUESTION job 대기
     assert fg.counts[g.INTAKE_EXTRACT] == 1
-    token = ledger.claim(cid, 0, "QUESTION", "1")  # 다른 job 이 먼저 맡았다 (claimed_at 이 소유 표식)
-    assert token is not None
-    assert ledger.claim(cid, 0, "QUESTION", "1") is None
-    jobs.run_pending()
+    first = ledger.claim(cid, 0, "QUESTION", "1")  # 다른 job 이 먼저 맡았다
+    assert first.acquired
+    alive = hold_lock(cid, 0, "QUESTION", "1")  # 그 job 이 살아 있다
+    try:
+        jobs.run_pending()
+    finally:
+        alive.close()
     assert fg.counts[g.QUESTION] == 0 and status(cid) == "QUESTIONING"
-    ledger.release(cid, 0, "QUESTION", "1", token)
-    assert ledger.claim(cid, 0, "QUESTION", "1") is not None
+    assert q("SELECT execution_count FROM case_step_claim WHERE case_id=%s AND step='QUESTION'", [cid]) == [(1,)]  # 횟수도 안 올랐다
+    ledger.release(cid, 0, "QUESTION", "1", first.token)
+    nxt = ledger.claim(cid, 0, "QUESTION", "1")  # 해제 뒤에는 다음 실행이 맡는다 (횟수 이어짐)
+    assert nxt.acquired and nxt.count == 2
 
 
 def test_stale_generation_job_is_ignored_after_retry(user, api, fg):

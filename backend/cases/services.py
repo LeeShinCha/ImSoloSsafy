@@ -13,11 +13,9 @@ from __future__ import annotations
 
 from django.db import connection, transaction
 
-from cases import consent_notice, safety_gate
-from cases.handlers import ensure_registered
+from cases import consent_notice, jobq, safety_gate
 from cases.models import CaseStatement, RelationCase
-from cases.safety_info import DISCLAIMER, block_message, safety_payload
-from common import jobs
+from cases.safety_info import BLOCK_CODES, DISCLAIMER, block_message, safety_payload
 from common.errors import ApiError, db_errors
 
 STATEMENT_LIMITS = {"event": 3000, "own_view": 2000, "partner_view": 2000, "background": 2000, "question": 500}
@@ -34,13 +32,19 @@ def _config_int(key: str, default: int) -> int:
         return cur.fetchone()[0]
 
 
+def _dual_budget() -> int:
+    from cases.llm.send_boundary import dual_token_budget
+
+    return dual_token_budget()
+
+
 def _can_use(user_id) -> bool:
     with connection.cursor() as cur:
         cur.execute("SELECT user_can_use(%s, 'CASE')", [user_id])
         return cur.fetchone()[0]
 
 
-def _statement_dict(case_id: int) -> dict | None:
+def _statement_dict(case_id: int) -> dict | None:  # 사연 작성자(A) 본인의 진술. B 진술은 어떤 SOLO 응답에도 나가지 않는다
     st = CaseStatement.objects.filter(case_id=case_id, side="A").first()
     if st is None:
         return None
@@ -59,6 +63,9 @@ def case_detail(c: RelationCase) -> dict:
             "id": c.id, "status": c.status, "title": None, "created_at": c.created_at,
             "safety": safety_payload(), "disclaimer": DISCLAIMER,
         }
+    if c.mode == "DUAL":  # 양측 진술 사연: 작성자 본인의 진술과 접수 상태만. 비교 진행·상대 정보는 /cases/{id}/dual 이 맡는다
+        return {**case_summary(c), "mode": c.mode, "relationship_period": c.relationship_note, "question_count": 0, "updated_at": c.updated_at,
+                "statement": _statement_dict(c.id), "disclaimer": DISCLAIMER, "safety": None}
     from cases import pipeline
 
     safety = pipeline.safety_state(c.id)  # 본문을 읽기 전에 최신 상태를 한 번 읽고 이 값으로만 가른다
@@ -89,8 +96,13 @@ def case_detail(c: RelationCase) -> dict:
 
 def submit_case(user_id, data: dict) -> dict:
     """사연 접수. data: title, event, own_view, partner_view, background, question, relationship_period."""
-    if data.get("mode", "SOLO") != "SOLO":
-        raise ApiError("CASE_MODE_UNSUPPORTED", "지금은 혼자 쓰는 사연만 받아요", status=422)
+    mode = data.get("mode", "SOLO")
+    if mode not in ("SOLO", "DUAL"):
+        raise ApiError("CASE_MODE_UNSUPPORTED", "지원하지 않는 사연 종류예요", status=422)
+    if mode == "DUAL":
+        from cases import dual
+
+        dual.require_enabled()  # 공개 스위치(CASES_DUAL_ENABLED)가 꺼져 있으면 새 DUAL 사연을 받지 않는다
     if not _can_use(user_id):
         raise ApiError("SANCTIONED", "사연 기능을 쓸 수 없는 상태예요", status=403, scope="CASE")
 
@@ -118,13 +130,17 @@ def submit_case(user_id, data: dict) -> dict:
     with db_errors(), transaction.atomic():
         case = RelationCase.objects.create(
             author_id=user_id,
-            mode="SOLO",
+            mode=mode,
             title=m["title"],
             relationship_note=m["relationship_period"],
-            token_budget=_config_int("CASE_TOKEN_BUDGET", 12000),
+            token_budget=_dual_budget() if mode == "DUAL" else _config_int("CASE_TOKEN_BUDGET", 12000),  # DUAL: 안전 검사 둘 + 비교(재시도 포함)를 한 예산에 (send_boundary.dual_token_budget)
             input_ver=1,  # U6: 접수한 글 = 첫 입력. 모델 안전 검사(SAFETY)가 확인하기 전에는 다음 단계로 못 간다
         )
         CaseStatement.objects.create(case=case, side="A", **{k: m[k] for k in STATEMENT_LIMITS})
+        if mode == "DUAL":
+            from cases import dual
+
+            dual.register_author(case.id, user_id)  # A 를 참여자로. DUAL 은 초대·상대 제출·연결 확인 전에는 아무 job 도 만들지 않는다
         if gate.risky:
             with connection.cursor() as cur:
                 for kind in gate.risk_kinds:
@@ -132,18 +148,27 @@ def submit_case(user_id, data: dict) -> dict:
                         "INSERT INTO case_safety_flag (case_id, kind, detected_by) VALUES (%s, %s, 'RULE')",
                         [case.id, kind],
                     )
-        else:
-            ensure_registered()
-            jobs.enqueue("CASE_LLM", {"case_id": case.id, "step": "SAFETY", "gen": 0, "ver": 1})  # 통과하면 INTAKE 가 이어진다
+        elif mode == "SOLO":
+            jobq.enqueue("CASE_LLM", {"case_id": case.id, "step": "SAFETY", "gen": 0, "ver": 1})  # 통과하면 INTAKE 가 이어진다
         case = RelationCase.objects.get(id=case.id)  # 트리거가 바꾼 상태를 읽는다
     out = case_detail(case)
     out["pii_masked"] = gate.pii_types
     return out
 
 
+def _list_safety_check(c: RelationCase) -> str | None:
+    """목록용 안전 표시. pipeline.safety_state 와 같은 규칙을 이미 읽은 행에서 계산한다.
+    UNCERTAIN: 안전 확인을 못 마쳐 멈춘 기록이 있고 아직 확인 전 / RUNNING: 끝난 사연의 재검사 진행 중 / 그 밖에는 None."""
+    if c.input_ver <= 0 or c.safety_ver >= c.input_ver or c.status not in ("FAILED", "COMPLETED", "DEFERRED"):
+        return None
+    if c.fail_code in BLOCK_CODES:
+        return "UNCERTAIN"
+    return "RUNNING" if c.status != "FAILED" else None
+
+
 def list_cases(user_id) -> list[dict]:
     qs = RelationCase.objects.filter(author_id=user_id).order_by("-created_at", "-id")
-    return [case_summary(c) for c in qs]
+    return [{**case_summary(c), "mode": c.mode, "safety_check": _list_safety_check(c)} for c in qs]  # 이미 읽은 행으로 가른다 (사연마다 따로 묻지 않는다)
 
 
 def get_case(user_id, case_id: int) -> dict:
@@ -203,6 +228,10 @@ def grant_consent(user_id, kind: str, version: str) -> dict:
 def withdraw_consent(user_id, kind: str) -> None:
     """동의 철회(withdrawn_at 기록). 살아 있는 동의가 없어도 오류 없이 끝난다(멱등)."""
     _check_kind(kind)
-    with connection.cursor() as cur:
+    with transaction.atomic(), connection.cursor() as cur:
         cur.execute("UPDATE consent SET withdrawn_at = now() WHERE user_id = %s AND kind = %s AND withdrawn_at IS NULL",
                     [str(user_id), kind])
+        if kind == "CASE_AI_PROCESSING":  # 진행 중인 양측 진술 비교에서 빠진다 (철회자의 진술·산출물은 종료 트리거가 지운다)
+            from cases import dual
+
+            dual.on_consent_withdrawn(user_id)

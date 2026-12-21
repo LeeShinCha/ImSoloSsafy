@@ -50,6 +50,8 @@ class RelationCase(models.Model):
     input_ver = models.IntegerField(default=0)  # U6: 사용자 글이 새로 들어올 때마다 +1 (접수 1, 답변 +1)
     public_summary_requests = models.IntegerField(default=0)  # U6: 공개 요약 생성 요청 수 (호출 전에 자리를 잡는다)
     safety_ver = models.IntegerField(default=0)  # U6: 모델 안전 검사가 확인한 마지막 input_ver (<= input_ver)
+    dual_ended_at = models.DateTimeField(null=True)  # U10: DUAL 비교 종료 시각 (사유·주체는 남기지 않는다)
+    dual_calls = models.IntegerField(default=0)  # U11: DUAL 모델 호출 시도 수 (재시도 포함, 상한은 llm/ledger.DUAL_ATTEMPT_CAP)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -78,6 +80,7 @@ class CaseStatement(models.Model):
     partner_view = models.CharField(max_length=2000, null=True)
     background = models.CharField(max_length=2000, null=True)
     question = models.CharField(max_length=500, null=True)
+    author = models.ForeignKey(AppUser, null=True, on_delete=models.DO_NOTHING, related_name="+")  # U10: B 진술의 작성자 (계정 삭제 시 CASCADE)
 
     class Meta:
         managed = False
@@ -91,6 +94,12 @@ class CaseParticipant(models.Model):
     side = models.CharField(max_length=1)
     status = models.CharField(max_length=10, default="INVITED")
     created_at = models.DateTimeField(auto_now_add=True)
+    link_confirmed_at = models.DateTimeField(null=True)  # U10: A 가 이 참여자를 최종 확인한 시각
+    confirm_digest = models.CharField(max_length=64, null=True)  # U10: B 의 일회용 연결 확인값의 검증값 (U11 부터 용도 키 HMAC. 확인되면 지운다)
+    confirm_issue = models.SmallIntegerField(default=1)  # U11: 확인값 발급 순번 (갱신하면 +1, 이전 값은 즉시 무효)
+    confirm_issued_at = models.DateTimeField(null=True)  # U11: 발급 시각 (유효기간 계산)
+    confirm_key_ver = models.SmallIntegerField(default=0)  # U11: 발급에 쓴 키 버전 (0 = 옛 방식, 갱신 필요)
+    confirm_wrong = models.SmallIntegerField(default=0)  # U11: 이 발급의 누적 오답 수 (상한이면 B 가 갱신해야 한다)
 
     class Meta:
         managed = False
@@ -307,7 +316,64 @@ class CaseStepClaim(models.Model):  # U5: 모델 호출 단위를 한 번만 맡
     step = models.CharField(max_length=12)
     unit = models.CharField(max_length=20)
     claimed_at = models.DateTimeField(auto_now_add=True)
+    claim_token = models.UUIDField(null=True, blank=True)  # U9: 현재 실행의 소유 표식 (NULL = 소유자 없음)
+    execution_count = models.SmallIntegerField(default=0)  # U9: 논리적 실행 횟수 (claim 을 끝내도 유지)
+    last_reason = models.CharField(max_length=40, null=True, blank=True)  # U9: 마지막 획득 이유 (진단용)
+    recovery_count = models.SmallIntegerField(default=0)  # U9: 자동 복구가 job 을 등록한 횟수 (job 이력이 지워져도 한도가 유지된다)
 
     class Meta:
         managed = False
         db_table = "case_step_claim"
+
+
+class CaseInvite(models.Model):  # U10: 초대 코드의 다이제스트만 둔다 (코드 원문 없음)
+    id = models.BigAutoField(primary_key=True)
+    case = models.ForeignKey(RelationCase, on_delete=models.DO_NOTHING, related_name="+")
+    token_digest = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True)
+    revoked_at = models.DateTimeField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "case_invite"
+
+
+class CaseInviteAttempt(models.Model):  # U10: 초대 발급·입력 시도 기록 (시도 제한용)
+    id = models.BigAutoField(primary_key=True)
+    user = models.ForeignKey(AppUser, on_delete=models.DO_NOTHING, related_name="+")
+    kind = models.CharField(max_length=10)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "case_invite_attempt"
+
+
+class CaseSideSafety(models.Model):  # U11: 참여자별 모델 안전 검사 결과 (내부 기록. 종류·원문 없음)
+    pk = models.CompositePrimaryKey("case", "side")
+    case = models.ForeignKey(RelationCase, on_delete=models.DO_NOTHING, related_name="+")
+    side = models.CharField(max_length=1)
+    gen = models.IntegerField()
+    input_ver = models.IntegerField()
+    result = models.CharField(max_length=10)  # SAFE | RISK | UNCERTAIN | ERROR
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "case_side_safety"
+
+
+class CaseComparison(models.Model):  # U11: 비교 결과 최소 산출물 (비교가 끝나면 트리거가 지운다)
+    case = models.OneToOneField(RelationCase, primary_key=True, on_delete=models.DO_NOTHING, related_name="+")
+    gen = models.IntegerField()
+    input_ver = models.IntegerField()
+    result = models.CharField(max_length=5)  # DONE | HELD
+    body = models.JSONField()
+    prompt_version = models.CharField(max_length=20, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "case_comparison"

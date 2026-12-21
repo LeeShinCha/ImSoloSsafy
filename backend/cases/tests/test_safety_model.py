@@ -10,7 +10,7 @@ from django.db import DatabaseError, connection, transaction
 from cases import pipeline
 from cases.llm import _get_gateway, _reset_fake
 from cases.llm import gateway as g
-from cases.tests.test_pipeline import STORY, answer, intake, q, question, status, submit, verdict
+from cases.tests.test_pipeline import STORY, answer, intake, q, question, settle, status, submit, verdict
 from common import jobs
 
 pytestmark = pytest.mark.django_db
@@ -159,6 +159,7 @@ def test_safety_timeout_retried_then_failed(user, api, fg):
     for _ in range(3):
         fg.push_error(g.SAFETY_CHECK, g.LLM_TIMEOUT)
     cid = submit(api, user)
+    settle()  # 재시도는 지연 job (now 모드는 바로 돌리지 않는다)
     assert status(cid) == "FAILED" and fg.counts[g.SAFETY_CHECK] == 3
     assert q("SELECT fail_step, fail_code FROM relation_case WHERE id=%s", [cid]) == [("SAFETY", g.LLM_TIMEOUT)]
     assert fg.counts[g.INTAKE_EXTRACT] == 0
@@ -244,6 +245,8 @@ def test_result_409_when_safety_unconfirmed(user, api, fg):
     q("UPDATE relation_case SET input_ver = input_ver + 1 WHERE id=%s", [cid])
     for _ in range(3):  # 재검사가 실패하면 결과를 내지 않는다
         fg.push_error(g.SAFETY_CHECK, g.LLM_TIMEOUT)
+    api(user).get(f"/cases/{cid}/result")  # 재검사 시작
+    settle()
     r = api(user).get(f"/cases/{cid}/result")
     assert r.status_code == 409 and r.json()["code"] == "SAFETY_CHECK_ERROR" and "verdict" not in r.json()
 
@@ -324,6 +327,7 @@ def test_tier_b_plus_timeout_retries_then_redirects(user, api, fg):
     for _ in range(3):
         fg.push_error(g.SAFETY_CHECK, g.LLM_TIMEOUT)
     cid = submit(api, user, event=B_EVENT)
+    settle()
     assert fg.counts[g.SAFETY_CHECK] == 3  # 일시 오류는 먼저 재시도한다
     assert status(cid) == "SAFETY_REDIRECT" and flags(cid) == [("VIOLENCE", "RULE")]
 

@@ -39,9 +39,43 @@ COMMON_WORDS = frozenset(
 )
 
 
+# '~하는/~히는/~해는' 꼴 용언·부사: 성 글자로 시작하는 2음절 낱말 + 하/히/해 (사랑하는·전화하는·정확히는 …) 는 이름꼴(성+이름 2자+조사)로 오탐되던 대표 패턴.
+# 낱말 자체를 적는다 (앞 두 글자 접두 일치가 아니라 '낱말 + 하/히/해' 일치). 실제 이름과 겹치기 쉬운 낱말(고민·유지·이유 같은 이름 글자 조합)은 일부러 뺀다 — 이름 마스킹을 약화하지 않는다.
+_HADA_STEMS = frozenset(
+    "전화 반복 강요 방해 사과 인정 주장 위협 표현 선택 사랑 제안 오해 신뢰 기대 노력 고백 연락 신경 정확 조용 서서 소홀 신중 은근 강조 "
+    "조심 주의 정리 고려 인식 연습 신고 설명 설득 소통 소개 전달 정직 조정 조절 조언 존중 지시 지적 집착 차별 참견 참고 추궁 추천 추측 "
+    "통제 통화 판단 포기 폭로 한탄 합의 해명 해결 허락 허용 협박 협의 호소 화해 확인 환영 후회 흥분 간섭 감사 강제 거절 거부 걱정 결정 경고 경계 "
+    "공유 관찰 구속 금지 기억 대화 대답 도발 동의 동정 만족 무시 문의 반박 반응 방치 배려 배신 변명 보고 복수 부탁 분노 비교 비난 사용 상담 "
+    "선호 설정 소리 속상 수용 심각 안심 암시 약속 양보 억울 연애 예상 외면 용서 우려 위로 의존 의심 이별 입장 자랑 자책 작성 재촉 저장 적응 "
+    "전환 전송 제외 제한 제공 제시 조사 주목 중단 증명 진행 진심 질투 차단 참여 책임 처리 청구 체크 초대 취소 치료 포함 표시 해석 행동 "
+    "협조 호응 확신 활용 회피 훼손".split()
+)
+_HADA_ENDS = set("하히해")
+# 이름 글자 조합과 겹치는 몇몇 예외 낱말(고민하·유지하·이유하 …)은 위 목록에 넣지 않았다. 그 밖의 3음절 용언 어간+는(소리치는·기억나는·오히려는 …)은 낱말 그대로 적는다.
+_EXACT_COMMON_WORDS = frozenset("오히려 기억나 소리치 신경쓰 서운해 서운하 한심해".split())
+
+
+_PREDICATE_END = set("다요까죠네")
+
+
+def _verb_context(m: re.Match) -> bool:
+    """용언 어간 + '는' 꼴인지: 조사가 정확히 '는' 이고, 바로 뒤 낱말이 서술어(…다/요/까/죠/네)로 끝나지 않을 때만 용언으로 본다.
+    '가·이가·한테·랑·에게' 처럼 이름 조사가 붙은 꼴과, '~하는' 뒤에 서술어가 바로 오는 꼴('조정하는 늦었다')은 이름으로 보호한다 (모호하면 이름)."""
+    if m.group(0)[len(m.group("word")):] != "는":
+        return False
+    if m.group("y") != "하" or m.group("word") in _EXACT_COMMON_WORDS:
+        return True  # 부사·활용꼴(정확히는·오히려는·서운해는 …)은 이름 글자로 쓰이지 않는다
+    nxt = m.string[m.end():].lstrip(" ").split(" ", 1)[0].rstrip(".,!?~…")
+    return not (nxt and nxt[-1] in _PREDICATE_END)
+
+
 def _is_common(m: re.Match) -> bool:
     w = m.group("word")
-    return w in COMMON_WORDS or w[:2] in COMMON_WORDS or m.group("y") in _NOT_NAME_END
+    if w in COMMON_WORDS or w[:2] in COMMON_WORDS or m.group("y") in _NOT_NAME_END:
+        return True
+    if w in _EXACT_COMMON_WORDS or (w[:2] in _HADA_STEMS and m.group("y") in _HADA_ENDS):
+        return _verb_context(m)
+    return False
 
 
 def mask_names(text: str, placeholder: str = "[이름]") -> tuple[str, int]:

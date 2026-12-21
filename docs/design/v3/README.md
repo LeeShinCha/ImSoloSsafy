@@ -7,7 +7,7 @@
 - `기능명세서-v3.md` : Notion 대조표, 공통 규칙, 기능 F1~F4, API, 오류 코드, 설정값, 인수 테스트 대응, 남은 확인 사항
 - `작업명세서-v3.md` : 작업 C·T1~T4·R (완료 기준 포함), 기존 구현(M6)에서 바뀌는 지점
 - `sql/` : PostgreSQL 16 (89개 테이블)
-  - `00_common.sql` 공통 20 · `10_impl1.sql` 27 · `20_impl2.sql` 13 · `30_impl3.sql` 18 · `40_impl4.sql` 11
+  - `00_common.sql` 공통 20 · `10_impl1.sql` 27 · `20_impl2.sql` 13 · `30_impl3.sql` 18 (+U9~U11 구현 반영 5) · `40_impl4.sql` 11
   - `seed.sql` 가상 샘플, `smoke_test.sql` 27개 항목 검증 (끝에 ROLLBACK)
 - `diagrams/*.mmd`, `diagrams/png/` (mermaid-cli 11.4.2, 원본 크기 PNG — 확대해서 보기)
   - 모듈: modules

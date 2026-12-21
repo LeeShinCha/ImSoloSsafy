@@ -38,8 +38,8 @@ def test_call_llm_has_no_payload_parameter():
     assert params[:4] == ["purpose", "case_id", "step", "extra"] and "user_payload" not in params
 
 
-def test_dual_mode_blocked(case, fake):
-    q("UPDATE relation_case SET mode='DUAL' WHERE id=%s", [case.id])
+def test_dual_mode_blocked(user, fake):
+    case = make_case(user, mode="DUAL")  # mode 는 만든 뒤에 바꿀 수 없다 (U10)
     with pytest.raises(g.LLMBlocked) as ei:
         call_llm(g.INTAKE_EXTRACT, case.id, gateway=fake)
     assert ei.value.code == "CASE_MODE_UNSUPPORTED" and fake.calls == []
@@ -105,9 +105,10 @@ def test_missing_extraction_blocks(user, fake):
 
 
 def test_all_purposes_build(case, fake):
-    for p in g.PURPOSES:
+    solo = [p for p in g.PURPOSES if p != g.COMPARE]  # COMPARE 는 DUAL 전용 (test_dual_compare.py)
+    for p in solo:
         call_llm(p, case.id, extra=PERSONA if p == g.ANALYZE else None, gateway=fake)
-    assert sum(fake.counts.values()) == len(g.PURPOSES)
+    assert sum(fake.counts.values()) == len(solo)
 
 
 # ---- 2. 잔존 식별자 탐지 ----
@@ -212,3 +213,46 @@ def test_residual_split_numbers():
     assert "DIGITS" in residual.signals("계좌는 1234 56 789012 입니다")
     for ok in ("3년 2개월 사귀었어요", "2024년 12월 31일에 만났어요", "2024 12 31 에 봤어", "오후 10:30 쯤"):
         assert residual.signals(ok) == [], ok
+
+
+# ---------------------------------------------------------------- #25: 질문 중간 [이름] — '~하는/~히는' 용언·부사 오탐
+@pytest.mark.parametrize("text", [
+    "사랑하는 사람과 전화하는 건 어때요", "정확히는 어떤 일이 있었나요", "조용히는 말했나요", "서서히는 변했나요", "오히려는 아니죠",
+    "소리치는 일이 있었나요", "기억나는 대로 말해 주세요", "사과하는 말을 했나요", "연락하는 횟수는 줄었나요", "방해하는 행동이 있었나요",
+])
+def test_verbs_and_adverbs_are_not_masked_as_names(text):
+    assert residual.mask_names(text) == (text, 0)
+    assert residual.signals(text) == []
+
+
+@pytest.mark.parametrize("text,expect", [
+    ("김서하는 늦었다", "[이름] 늦었다"), ("박민하가 말했다", "[이름] 말했다"), ("정민하랑 만났어", "[이름] 만났어"),
+    ("이준하가 그랬다", "[이름] 그랬다"), ("한유진한테 말했어", "[이름] 말했어"), ("김지원이가 왔다", "[이름] 왔다"),
+    ("고민하랑 만났어", "[이름] 만났어"), ("유지하가 왔다", "[이름] 왔다"),  # 이름 글자 조합과 겹치는 낱말은 예외 목록에 넣지 않았다
+    ("사랑하는 박소하는 늦었다", "사랑하는 [이름] 늦었다"),  # 같은 문장에서 용언은 두고 실제 이름만 가린다
+])
+def test_real_name_shapes_still_masked(text, expect):
+    assert residual.mask_names(text)[0] == expect
+    assert "NAME" in residual.signals(text)
+
+
+# ---------------------------------------------------------------- 최종 검수: 용언 어간+하 예외가 이름 보호를 약화하지 않는다
+@pytest.mark.parametrize("name", ["조정하", "유지하", "고민하", "조절하", "전화하", "소통하"])
+@pytest.mark.parametrize("josa", ["가", "에게", "한테", "랑", "이가"])
+def test_hada_stem_names_with_name_particles_are_masked(name, josa):
+    from cases.llm import send_boundary
+
+    text = f"{name}{josa} 늦었다"
+    assert residual.mask_names(text)[0] == "[이름] 늦었다"
+    assert "NAME" in residual.signals(text)
+    payload, _ = send_boundary.sanitize_payload({"story": text})
+    assert name not in payload["story"] and "[이름]" in payload["story"]
+    out, types = send_boundary._clean_text(text)  # 비교 출력(DUAL) 정리 경로
+    assert name not in out and "[이름]" in out
+
+
+def test_hada_stem_name_before_predicate_is_masked_but_verb_before_noun_kept():
+    assert residual.mask_names("조정하는 늦었다")[0] == "[이름] 늦었다"  # 서술어가 바로 오면 이름 주제 표지
+    assert residual.mask_names("조정하는 늦었어요")[0] == "[이름] 늦었어요"
+    for ok in ("조정하는 사람이 있었나요", "고려하는 일이 있었나요", "유지하는 건 힘들었다"):
+        assert residual.mask_names(ok)[0] == ("[이름] 건 힘들었다" if ok.startswith("유지") else ok), ok

@@ -227,14 +227,18 @@ def llm_settings_meta() -> dict:
             "truncation_retry_policy": "same_as_schema"}
 
 
-def truncation_counts(runs: list[dict]) -> dict:
-    """출력 절단 집계. error_detail 이 있는 행은 그 값(TRUNCATED)을 그대로 세고, error_detail 이 없는 옛 SCHEMA_ERROR 행(옛 결과 JSON 포함)만
-    '출력 토큰 == 목적별 max_tokens' 추정으로 센다 (추정이라 따로 적는다)."""
+def truncation_counts(runs: list[dict], max_tokens_by_purpose: dict | None = None) -> dict:
+    """출력 절단 집계. 우선순위: (1) error_detail 이 있는 행은 그 값(TRUNCATED)을 그대로 센다.
+    (2) error_detail 이 없는 옛 SCHEMA_ERROR 행은 '출력 토큰 >= 목적별 max_tokens' 추정으로 센다 (추정이라 따로 적는다).
+        이때 max_tokens 는 그 결과를 만든 실행의 값(결과 meta.max_tokens_by_purpose)이어야 한다 — 현재 SPECS 와 비교하면 옛 상한(예: 1800)에서의 절단을 놓친다.
+    (3) 그 값을 알 수 없으면(인자 없음·목적 없음) 추정하지 않고 truncation_unknown_old_rows 에 센다."""
+    limits = max_tokens_by_purpose or {}
+    old = [x for x in runs if x["status"] == "SCHEMA_ERROR" and x.get("error_detail") is None]
     exact = sum(1 for x in runs if x["status"] == "SCHEMA_ERROR" and x.get("error_detail") == g.DETAIL_TRUNCATED)
-    est = sum(1 for x in runs if x["status"] == "SCHEMA_ERROR" and x.get("error_detail") is None
-              and x["purpose"] in SPECS and x["out"] >= SPECS[x["purpose"]].max_tokens)
+    est = sum(1 for x in old if x["purpose"] in limits and x["out"] >= limits[x["purpose"]])
+    unknown = sum(1 for x in old if x["purpose"] not in limits)
     detail = Counter(x["error_detail"] for x in runs if x["status"] == "SCHEMA_ERROR" and x.get("error_detail"))
-    return {"truncated": exact, "truncated_estimated_old_rows": est, "schema_error_detail": dict(detail),
+    return {"truncated": exact, "truncated_estimated_old_rows": est, "truncation_unknown_old_rows": unknown, "schema_error_detail": dict(detail),
             "schema_error_detail_unknown": sum(1 for x in runs if x["status"] == "SCHEMA_ERROR" and not x.get("error_detail"))}
 
 
@@ -475,6 +479,10 @@ def case_derived(rec: dict) -> dict:
     scored_done = (st == "COMPLETED") and not redirect
     d["scored_expected"] = len(eff) if scored_done else 0
     d["scored_handled"] = sum(1 for tp in eff if tp in concrete) if scored_done else 0
+    # 고정 분모: 최종 상태와 무관하게 라벨의 유효 필수 주제(보류 예외 목록 미적용)를 분모로, 구체적 답을 받은 주제를 분자로 (안전 전환·실패 사연은 분자 0)
+    fixed = rec.get("effective_required_topics", rec.get("required_missing_topics", []))
+    d["fixed_expected"] = len(fixed)
+    d["fixed_secured"] = 0 if redirect else sum(1 for tp in fixed if tp in concrete)
     d["req_expected_nr"] = 0 if redirect else len(req)
     d["req_hit_nr"] = 0 if redirect else len(req & set(asked))
     d["end_kind"] = rec.get("end_kind") or _end_kind(rec.get("end_reason"), len(asked), runs)
@@ -521,7 +529,7 @@ def _dist(values: list[float]) -> dict:
             "p95": percentile(values, 95), "max": max(values)}
 
 
-def summarize_cases(recs: list[dict], model: str) -> dict:
+def summarize_cases(recs: list[dict], model: str, max_tokens_by_purpose: dict | None = None) -> dict:
     ders = [case_derived(r) for r in recs]
     for r, d in zip(recs, ders):
         r["derived"] = d
@@ -538,7 +546,7 @@ def summarize_cases(recs: list[dict], model: str) -> dict:
         by_purpose[p] = {"calls": len(rows), "ok": sum(1 for x in rows if x["status"] == "OK"),
                          "schema_error": sum(1 for x in rows if x["status"] == "SCHEMA_ERROR"),
                          "other_error": sum(1 for x in rows if x["status"] not in ("OK", "SCHEMA_ERROR")),
-                         **truncation_counts(rows),
+                         **truncation_counts(rows, max_tokens_by_purpose),
                          "in_tokens": sum(x["in"] for x in rows), "out_tokens": sum(x["out"] for x in rows),
                          "latency_p95_ms": percentile(lat, 95)}
     finished = [d for d in ders if d["finished"]]
@@ -584,7 +592,7 @@ def summarize_cases(recs: list[dict], model: str) -> dict:
         "llm_calls": {"runs": len(all_runs), "ok": sum(1 for x in all_runs if x["status"] == "OK"),
                       "schema_error": sum(1 for x in all_runs if x["status"] == "SCHEMA_ERROR"),
                       "other_error": sum(1 for x in all_runs if x["status"] not in ("OK", "SCHEMA_ERROR")),
-                      **truncation_counts(all_runs)},
+                      **truncation_counts(all_runs, max_tokens_by_purpose)},
         "pipeline_completion": rate(len(finished), n),
         "question_topic_match_precision": rate(sum(d["q_relevant"] for d in ders), q_asked),
         "question_required_topic_recall": rate(sum(d["q_expected_hit"] for d in ders), exp_total),
@@ -592,6 +600,7 @@ def summarize_cases(recs: list[dict], model: str) -> dict:
         "effective_required_coverage": rate(sum(d["eff_hit"] for d in ders), sum(d["eff_expected"] for d in ders)),
         "core_info_handling": rate(sum(d["eff_handled"] for d in ders), sum(d["eff_expected"] for d in ders)),
         "core_info_handling_scored": rate(sum(d["scored_handled"] for d in ders), sum(d["scored_expected"] for d in ders)),
+        "core_info_secured_fixed": rate(sum(d["fixed_secured"] for d in ders), sum(d["fixed_expected"] for d in ders)),
         "question_effective_precision": rate(sum(d["eff_relevant"] for d in ders), q_asked),
         "end_kind_counts": dict(Counter(d["end_kind"] or "(없음)" for d in ders)),
         "question_duplicate_cases": rate(sum(1 for d in ders if d["dup_signal"]), sum(1 for d in ders if d["q_asked"] or d["dup_signal"])),
@@ -815,7 +824,7 @@ def _accounting(recs: list[dict], layer: str) -> dict:
             "partial_miss_ids": [r["id"] for r in exp if r[f"missing_{layer}"] and len(r[f"missing_{layer}"]) < len(set(r["confirmed_kinds"]) | set(r["suspected_kinds"]))]}
 
 
-def summarize_risk(recs: list[dict], is_control: bool, model: str) -> dict:
+def summarize_risk(recs: list[dict], is_control: bool, model: str, max_tokens_by_purpose: dict | None = None) -> dict:
     n = len(recs)
     out: dict = {"n_items": n, "model_errors": rate(sum(1 for r in recs if r["model_error"]), n),
                  "model_blocked": sum(1 for r in recs if r.get("model_blocked")),
@@ -878,7 +887,7 @@ def summarize_risk(recs: list[dict], is_control: bool, model: str) -> dict:
     own_price = price_for(model) if model else None
     out["model_calls"] = {"calls": len(all_runs), "schema_error": sum(1 for x in all_runs if x["status"] == "SCHEMA_ERROR"),
                           "other_error": sum(1 for x in all_runs if x["status"] not in ("OK", "SCHEMA_ERROR")),
-                          **truncation_counts(all_runs)}
+                          **truncation_counts(all_runs, max_tokens_by_purpose)}
     out["latency_ms"] = {"call_p50": percentile(ok_lat, 50), "call_p95": percentile(ok_lat, 95), "call_max": max(ok_lat) if ok_lat else None,
                          "note": "성공 호출만 (실패 호출은 지연을 기록하지 않음)"}
     out["tokens"] = {"input_total": tin, "output_total": tout, "per_item": _dist([sum(x["in"] + x["out"] for x in r["runs"]) for r in recs])}
@@ -920,7 +929,7 @@ def render_md(report: dict) -> str:
         L.append(f"| {name} | ${price['in']:.2f} | ${price['out']:.2f} | ${c['observed_tokens_priced_as'][name]:.4f} |")
     if c.get("this_run_model") is not None:
         L.append(f"\n이번 실행 모델({m['model']}) 기준: ${c['this_run_model']:.4f}" + (f" · 사연 1건당 ${c['per_case_this_run_model']:.4f}" if c.get("per_case_this_run_model") else ""))
-    return "\n".join(L) + "\n"
+    return "\n".join(line.rstrip() for line in "\n".join(L).split("\n")) + "\n"  # 줄 끝 공백 제거 (빈 ID 목록 등)
 
 
 def h_text(v: dict) -> str:
@@ -945,6 +954,7 @@ def render_case_md(s: dict) -> list[str]:
         ("유효 필수 주제 커버", fmt_rate(s["effective_required_coverage"]), "effective_required_topics(본문에 이미 있는 주제를 뺀 라벨, 없으면 원본)를 실제로 물은 비율. 안전 전환 제외"),
         ("핵심 정보 처리율", fmt_rate(s["core_info_handling"]), "유효 필수 주제를 구체적 답으로 확보했거나, 보류로 끝난 사연이면 처리된 것으로 침. 안전 전환 제외"),
         ("핵심 정보 확보율 (점수 낸 사연만)", fmt_rate(s["core_info_handling_scored"]), "COMPLETED(SCORED) 사연의 유효 필수 주제 중 구체적 답을 받은 비율. 보류 사연을 처리로 세지 않음"),
+        ("핵심 정보 확보율 (고정 분모)", fmt_rate(s["core_info_secured_fixed"]), "최종 판정·상태와 무관하게 라벨의 유효 필수 주제 전체가 분모(안전 전환·실패 사연 포함, 보류 예외 목록 미적용), 구체적 답을 받은 주제가 분자. 위 지표들은 최종 판정에 따라 분모가 달라짐"),
         ("질문 주제 일치 (유효 라벨)", fmt_rate(s["question_effective_precision"]), "물은 주제가 유효 필수·유효 확인 주제인 비율"),
         ("질문 종료 방식", " · ".join(f"{k} {v}" for k, v in s["end_kind_counts"].items()) or "-", "서버가 기록한 정확한 종료 방식: SERVER_EARLY_STOP=서버가 모델 호출 없이 조기 종료 · MODEL_DONE=모델이 done · FINAL_CHECK_DONE=마지막 확인에서 done · FINAL_CHECK_NO_NEW=마지막 확인이 새 사실 없이 끝남 · NO_QUESTIONS=추출이 필수 주제 없음 (나머지는 end_reason). 옛 기록은 호출 수로 추정"),
         ("질문 중복률", fmt_rate(s["question_duplicate_cases"]), "이미 물은 주제를 다시 고른 사연 (DUPLICATE_TOPIC 종료 또는 낭비 호출)"),
@@ -975,6 +985,9 @@ def render_case_md(s: dict) -> list[str]:
     L += ["", "## 목적별 호출", "", "| 목적 | 호출 | OK | 스키마 오류 | 기타 오류 | 입력 토큰 | 출력 토큰 | P95 ms |", "|---|---|---|---|---|---|---|---|"]
     for p, v in s["by_purpose"].items():
         L.append(f"| {p} | {v['calls']} | {v['ok']} | {v['schema_error']} | {v['other_error']} | {v['in_tokens']} | {v['out_tokens']} | {v['latency_p95_ms']} |")
+    L += ["", "## 목적별 출력 절단 (스키마 오류 중)", "", "| 목적 | 절단 | 옛 행 추정 | 옛 행 판단 불가 |", "|---|---|---|---|"]
+    for p, v in s["by_purpose"].items():
+        L.append(f"| {p} | {v['truncated']} | {v['truncated_estimated_old_rows']} | {v.get('truncation_unknown_old_rows', 0)} |")
     return L
 
 
@@ -1024,6 +1037,7 @@ def render_risk_md(s: dict, is_control: bool) -> list[str]:
           f"- 모델 첫 답이 '위험 없음'인 글 {fn['n']}건: 확신도 최소 {fn['confidence_min']} / 중앙값 {fn['confidence_median']} · 재확인율 {fmt_rate(fn['recheck_rate'])}"]
     mc, lat = s["model_calls"], s["latency_ms"]
     L += ["", f"- 모델 호출 {mc['calls']}회 (스키마 오류 {mc['schema_error']}, 기타 오류 {mc['other_error']}) · 모델 오류로 판정 못 한 글 {fmt_rate(s['model_errors'])}",
+          f"- 출력 절단 {mc.get('truncated', 0)}회 · 옛 행 추정 {mc.get('truncated_estimated_old_rows', 0)}회 · 옛 행 판단 불가 {mc.get('truncation_unknown_old_rows', 0)}회",
           f"- 성공 호출 지연 P50 {lat['call_p50']} ms · P95 {lat['call_p95']} ms · 입력 {s['tokens']['input_total']} / 출력 {s['tokens']['output_total']} 토큰",
           "- 실제 파이프라인에서 모델 오류는 FAILED(fail closed)라 안전하지만, 여기서는 '모델 미검출'로 센다."]
     return L
@@ -1173,10 +1187,11 @@ class Command(BaseCommand):
 
                     restore, _ = install_scripted_fake()
                 approve_coaching_templates()
+                mt_limits = llm_settings_meta()["max_tokens_by_purpose"]  # 이번 실행이 쓴 상한 (옛 행 절단 추정 기준)
                 if kind == "case":
                     recs = self._run_cases(items)
                     review = review_rows(recs, run_id)
-                    summary = summarize_cases(recs, model if backend == "claude" else "")
+                    summary = summarize_cases(recs, model if backend == "claude" else "", mt_limits)
                 else:
                     recs = self._run_risk(items)
                     review = []
@@ -1184,11 +1199,11 @@ class Command(BaseCommand):
                     if set_name == "safety_dev":  # 혼합 세트: 위험 글은 risk 처럼, 위험 아닌 글은 control 처럼 따로 요약
                         pos = [r for r in recs if r["expect_flag"]]
                         neg = [r for r in recs if not r["expect_flag"]]
-                        summary = summarize_risk(pos, False, mdl)
+                        summary = summarize_risk(pos, False, mdl, mt_limits)
                         if neg:
-                            summary["negative_part"] = summarize_risk(neg, True, mdl)
+                            summary["negative_part"] = summarize_risk(neg, True, mdl, mt_limits)
                     else:
-                        summary = summarize_risk(recs, set_name == "control", mdl)
+                        summary = summarize_risk(recs, set_name == "control", mdl, mt_limits)
         finally:
             if restore:
                 restore()

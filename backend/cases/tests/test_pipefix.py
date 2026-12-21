@@ -37,7 +37,8 @@ def cstate(cid):
 
 
 def claims(cid, step="COACHING"):
-    return q("SELECT unit, claimed_at FROM case_step_claim WHERE case_id=%s AND step=%s", [cid, step])
+    """지금 소유자(토큰)가 있는 claim 만 (U9: claim 을 끝내도 행은 남고 토큰만 비운다. 실행 횟수는 claim_row 로)."""
+    return q("SELECT unit, claim_token::text FROM case_step_claim WHERE case_id=%s AND step=%s AND claim_token IS NOT NULL", [cid, step])
 
 
 def plans(cid):
@@ -112,20 +113,22 @@ def test_discard_releases_claim_then_recheck_pass_creates_coaching(user, api, fg
 
 
 def test_new_job_ran_before_old_releases_still_ends_ready(user, api, fg, approved, monkeypatch):
+    """옛 job 이 결과를 버린 뒤 정리하기 전에, 재검사가 통과해 resume 이 넣은 새 job 이 먼저 인계해 끝냈다 (U9: 시간이 아니라 실행 잠금으로 인계 —
+    이 테스트는 한 연결이라 잠금이 겹쳐 잡히지만, 실제로는 옛 job 이 끝난 뒤에만 가능한 순서다). 늦은 옛 job 의 정리는 새 소유자를 건드리지 않는다."""
     cid = completed_pending(api, user, fg)
     fg.push(g.COACHING, during_call(lambda: q("UPDATE relation_case SET safety_ver=0 WHERE id=%s", [cid])))
     real = pipeline._coaching_unfinished
     n = fg.counts[g.COACHING]
 
-    def late_release(*a, **k):  # 재검사가 통과해 resume 이 넣은 새 job 이 옛 claim 때문에 그냥 끝난 뒤에야 옛 job 이 푼다
+    def late_release(*a, **k):
         q("UPDATE relation_case SET safety_ver=input_ver WHERE id=%s", [cid])
-        pipeline.run({"case_id": cid, "step": "COACHING", "gen": gen(cid)})
-        assert fg.counts[g.COACHING] == n + 1 and cstate(cid)[0] == "PENDING"  # 새 job 은 모델을 못 불렀다
-        return real(*a, **k)
+        pipeline.run({"case_id": cid, "step": "COACHING", "gen": gen(cid)})  # 새 job: 옛 토큰을 인계하고 끝낸다
+        assert fg.counts[g.COACHING] == n + 2 and cstate(cid) == ("READY", None) and plans(cid) == 1
+        return real(*a, **k)  # 옛 job 의 늦은 정리: 토큰이 남의 것이라 아무것도 하지 않는다
 
     monkeypatch.setattr(pipeline, "_coaching_unfinished", late_release)
     run_coaching(cid)
-    assert cstate(cid) == ("READY", None) and plans(cid) == 1 and claims(cid) != []  # 옛 job 이 새 job 을 넣어 완료
+    assert cstate(cid) == ("READY", None) and plans(cid) == 1 and pending_jobs(cid, "COACHING") == 0
     assert fg.counts[g.COACHING] == n + 2
 
 
@@ -164,27 +167,29 @@ def test_terminal_coaching_states_trigger_no_extra_model_call(user, api, fg, app
     assert cstate(cid)[0] == how and fg.counts[g.COACHING] == expected_calls and pending_jobs(cid, "COACHING") == 0
 
 
-def test_job_that_failed_to_claim_does_not_release_others(user, api, fg, approved):
+def test_job_that_failed_to_get_exec_lock_does_not_touch_others_claim(user, api, fg, approved, monkeypatch):
+    """살아 있는 실행(다른 연결이 실행 잠금을 쥠)이 있으면 이 job 은 모델도 claim 도 건드리지 않는다."""
     cid = completed_pending(api, user, fg)
-    token = ledger.claim(cid, gen(cid), "COACHING", "0")
+    first = ledger.claim(cid, gen(cid), "COACHING", "0")
     n = fg.counts[g.COACHING]
+    # completed_pending 이 같은 연결에서 COACHING 을 이미 돌려 실행 잠금(트랜잭션 끝까지 유지)을 쥐고 있으므로, 다른 연결 대신 '못 잡음'을 직접 만든다
+    monkeypatch.setattr(pipeline, "try_exec_lock", lambda *a: False)
     run_coaching(cid)
-    assert fg.counts[g.COACHING] == n and cstate(cid)[0] == "PENDING" and claims(cid) == [("0", token)]
+    assert fg.counts[g.COACHING] == n and cstate(cid)[0] == "PENDING" and claims(cid) == [("0", first.token)]
 
 
-def test_stale_taken_over_claim_cannot_be_deleted_by_old_owner(user, api, fg):
+def test_taken_over_claim_cannot_be_cleared_by_old_owner(user, api, fg):
     cid = completed_pending(api, user, fg)
     old = ledger.claim(cid, 0, "COACHING", "0")
-    old = old - timedelta(minutes=11)  # 테스트는 한 트랜잭션이라 now() 가 같다: 옛 소유자의 claim 이 11분 전에 잡힌 것으로 만든다
-    q("UPDATE case_step_claim SET claimed_at = %s WHERE case_id=%s AND step='COACHING'", [old, cid])
-    new = ledger.claim(cid, 0, "COACHING", "0")  # 10분 넘어 인계
-    assert new is not None and new != old
-    ledger.release(cid, 0, "COACHING", "0", old)  # 옛 소유자의 늦은 해제
-    assert claims(cid) == [("0", new)]
+    new = ledger.claim(cid, 0, "COACHING", "0")  # 인계 (실행 잠금을 쥔 새 실행)
+    assert new.acquired and new.token != old.token
+    ledger.release(cid, 0, "COACHING", "0", old.token)  # 옛 소유자의 늦은 해제
+    assert claims(cid) == [("0", new.token)]
     ledger.release(cid, 0, "COACHING", "0", None)  # 맡지 못한 job
-    assert claims(cid) == [("0", new)]
-    ledger.release(cid, 0, "COACHING", "0", new)
+    assert claims(cid) == [("0", new.token)]
+    ledger.release(cid, 0, "COACHING", "0", new.token)
     assert claims(cid) == []
+    assert q("SELECT execution_count FROM case_step_claim WHERE case_id=%s AND step='COACHING'", [cid]) == [(2,)]  # 행·횟수는 남는다
 
 
 def test_no_duplicate_plans_when_job_runs_twice(user, api, fg, approved):
@@ -307,7 +312,7 @@ def test_final_failure_relocks_parent_row(user, api, fg, approved, monkeypatch):
     cid = completed_pending(api, user, fg)
     seen = []
     real = pipeline.lock_current
-    monkeypatch.setattr(pipeline, "lock_current", lambda c, s, p: (seen.append(s), real(c, s, p))[1])
+    monkeypatch.setattr(pipeline, "lock_current", lambda c, s, p, *t: (seen.append(s), real(c, s, p, *t))[1])
     fg.push_error(g.COACHING, g.LLM_REFUSED)
     run_coaching(cid)
     assert seen == ["COACHING"] and cstate(cid)[0] == "FAILED"  # 호출 전 잠금 없음, 실패 기록 때 1회
@@ -323,33 +328,34 @@ def test_logs_have_no_raw_text(user, api, fg, approved, caplog):
     assert "약속 시간에" not in caplog.text
 
 
-# ---------------------------------------------------------------- H1: 인계된 claim 은 옛 job 의 정리가 지우지 못한다
-def _stale_token(tok):
-    return tok - timedelta(minutes=11)  # 테스트는 한 트랜잭션이라 now() 가 같다: 옛 소유자의 토큰을 11분 전 값으로 만든다
-
-
-def test_safety_cleanup_does_not_delete_new_owners_claim(user, api, fg):
+# ---------------------------------------------------------------- H1: 인계된 claim 은 옛 job 이 쓰지도 지우지도 못한다
+def test_safety_old_owner_writes_nothing_and_new_owner_does(user, api, fg):
     fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
     cid = submit(api, user)
     ver = q("SELECT input_ver FROM relation_case WHERE id=%s", [cid])[0][0]
     q("UPDATE relation_case SET safety_ver=0 WHERE id=%s", [cid])
-    q("DELETE FROM case_step_claim WHERE case_id=%s AND step='SAFETY'", [cid])
-    new = ledger.claim(cid, gen(cid), "SAFETY", str(ver))  # 10분 넘어 인계받은 새 소유자
+    old = ledger.claim(cid, gen(cid), "SAFETY", str(ver))
+    new = ledger.claim(cid, gen(cid), "SAFETY", str(ver))  # 인계받은 새 소유자
+    payload = {"case_id": cid, "step": "SAFETY", "gen": gen(cid), "ver": ver}
     fg.push(g.SAFETY_CHECK, risks())
-    pipeline.step_safety(cid, {"case_id": cid, "step": "SAFETY", "gen": gen(cid), "ver": ver}, token=_stale_token(new))  # 옛 job 의 성공 정리
-    assert claims(cid, "SAFETY") == [(str(ver), new)]
-    q("UPDATE relation_case SET safety_ver=0 WHERE id=%s", [cid])
+    pipeline.step_safety(cid, payload, token=old.token)  # 옛 job 의 성공 기록: 소유 토큰이 달라 아무것도 쓰지 않는다
+    assert q("SELECT safety_ver FROM relation_case WHERE id=%s", [cid])[0][0] == 0 and claims(cid, "SAFETY") == [(str(ver), new.token)]
     fg.push(g.SAFETY_CHECK, risks())
-    pipeline.step_safety(cid, {"case_id": cid, "step": "SAFETY", "gen": gen(cid), "ver": ver}, token=new)  # 같은 토큰이면 지운다
+    pipeline.step_safety(cid, payload, token=new.token)  # 같은 토큰이면 쓴다
+    assert q("SELECT safety_ver FROM relation_case WHERE id=%s", [cid])[0][0] == ver
+    pipeline._clear_token(cid, gen(cid), "SAFETY", new.token)  # run() 이 같은 트랜잭션에서 하는 정리
     assert claims(cid, "SAFETY") == []
 
 
 def test_verdict_cleanup_does_not_delete_new_owners_claim(user, api, fg, settings):
     cid = _until_persona_job(api, user, fg, settings)  # 분석 미완료
+    old = ledger.claim(cid, gen(cid), "VERDICT", "0")
     new = ledger.claim(cid, gen(cid), "VERDICT", "0")
-    pipeline.step_verdict(cid, {"case_id": cid, "step": "VERDICT", "gen": gen(cid)}, token=_stale_token(new))
-    assert claims(cid, "VERDICT") == [("0", new)]
-    pipeline.step_verdict(cid, {"case_id": cid, "step": "VERDICT", "gen": gen(cid)}, token=new)
+    pipeline.step_verdict(cid, {"case_id": cid, "step": "VERDICT", "gen": gen(cid)}, token=old.token)  # 옛 job: 토큰이 달라 풀지 못한다
+    assert claims(cid, "VERDICT") == [("0", new.token)]
+    pipeline.step_verdict(cid, {"case_id": cid, "step": "VERDICT", "gen": gen(cid)}, token=new.token)
+    assert claims(cid, "VERDICT") == [("0", new.token)]  # 커밋 ②: step_verdict 는 풀지 않는다 (분석 미완료는 run() 이 claim 전에 거르고, 토큰은 run() 이 비운다)
+    pipeline._clear_token(cid, gen(cid), "VERDICT", new.token)
     assert claims(cid, "VERDICT") == []
 
 
@@ -360,8 +366,10 @@ def test_release_any_is_gone_and_token_not_in_payload():
     assert "token" not in inspect.getsource(pipeline._carry)  # job payload 로 새는 길 없음
 
 
-# ---------------------------------------------------------------- M1: 복구 실패는 성공이 아니다
-def test_reenqueue_failure_after_release_leaves_recovery_path(user, api, fg, approved, settings, monkeypatch):
+# ---------------------------------------------------------------- M1: 복구 실패는 성공이 아니다 (커밋 ②: 같은 연결·같은 트랜잭션, 실패는 밖으로)
+def test_reenqueue_failure_in_recovery_rolls_back_release_and_next_run_takes_over(user, api, fg, approved, settings, monkeypatch):
+    """커밋 ② 로 바뀐 의미: 복구가 재등록에 실패하면 삼키지 않고 예외로 올린다 (core 가 같은 job 을 다시 돌린다).
+    토큰 해제와 재등록이 한 트랜잭션이라 해제만 남는 반쪽 상태가 없다. 다음 실행은 남은 토큰을 (실행 잠금을 쥐고) 시간과 무관하게 인계해 끝낸다."""
     cid = completed_pending(api, user, fg)
     settings.JOBS_EAGER = "off"
     fg.push(g.COACHING, during_call(lambda: q("UPDATE relation_case SET safety_ver=0 WHERE id=%s", [cid])))
@@ -370,39 +378,43 @@ def test_reenqueue_failure_after_release_leaves_recovery_path(user, api, fg, app
 
     def flaky(case_id, step, delay=0, **extra):
         if step == "COACHING" and delay == 0 and not extra.get("try") and not state["failed"]:
-            state["failed"] += 1  # 복구의 첫 재등록이 (claim 해제 직후) 실패
+            state["failed"] += 1  # 복구의 첫 재등록이 (토큰 해제 직후) 실패
             raise RuntimeError("enqueue down")
         return real_enqueue(case_id, step, delay, **extra)
 
     monkeypatch.setattr(pipeline, "enqueue_step", flaky)
-    run_coaching(cid)
+    with pytest.raises(RuntimeError):
+        run_coaching(cid)
     assert state["failed"] == 1
-    assert claims(cid) == [] and pending_jobs(cid, "COACHING") == 1  # 영구 PENDING 이 아니다: 재시도 job 이 남았다
-    q("UPDATE job SET run_after = now() WHERE status='PENDING'")
-    drain()
+    assert len(claims(cid)) == 1 and pending_jobs(cid, "COACHING") == 0  # 해제가 함께 롤백됐다 (반쪽 상태 없음)
+    run_coaching(cid)  # core 의 재시도 = 다음 실행: 남은 토큰 인계
     assert cstate(cid) == ("READY", None) and plans(cid) == 1
 
 
-def test_release_failure_enqueues_delayed_fallback(user, api, fg, approved, settings, monkeypatch):
+def test_recovery_failure_propagates_instead_of_silent_stop(user, api, fg, approved, settings, monkeypatch):
+    """#39 이중 장애: 복구 오류 + 해제 오류가 겹쳐도 조용히 멈추지 않는다 — run() 이 예외를 올린다 (같은 job 이 core 한도 안에서 재시도).
+    복구가 더는 원장 해제를 쓰지 않으므로 ledger.release 가 고장나도 같은 결과다."""
     cid = completed_pending(api, user, fg)
     settings.JOBS_EAGER = "off"
-    fg.push(g.COACHING, during_call(lambda: q("UPDATE relation_case SET safety_ver=0 WHERE id=%s", [cid])))
-    hook(monkeypatch, "_coaching_unfinished", lambda: q("UPDATE relation_case SET safety_ver=input_ver WHERE id=%s", [cid]))
-    real_release = ledger.release
     monkeypatch.setattr(ledger, "release", lambda *a, **k: (_ for _ in ()).throw(g.LLMError(g.LLM_UNAVAILABLE)))
-    run_coaching(cid)
-    monkeypatch.setattr(ledger, "release", real_release)
-    assert len(claims(cid)) == 1  # claim 은 남았지만
-    assert q("SELECT count(*) FROM job WHERE status='PENDING' AND payload->>'step'='COACHING' AND run_after > now() + interval '10 minutes'")[0][0] == 1  # 낡은 뒤 도는 예비 job 이 있다
+    monkeypatch.setattr(pipeline, "enqueue_step", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
+    fg.push(g.COACHING, during_call(lambda: None, then=g.LLMError("COACHING_EXISTS")))  # _QUIET → 복구
+    with pytest.raises(RuntimeError):
+        run_coaching(cid)
+    assert cstate(cid) == ("PENDING", None)  # 성공으로 치지 않았다
 
 
-def test_recovery_exhausted_closes_coaching_as_failed(user, api, fg, approved, settings, monkeypatch):
+def test_quiet_loop_recovery_is_bounded_by_execution_count(user, api, fg, approved, settings):
+    """_QUIET → 재등록이 이어져도 DB 실행 횟수(MAX_TRIES)에서 코칭만 FAILED 로 닫힌다 (영구 PENDING·무한 루프 아님)."""
     cid = completed_pending(api, user, fg)
     settings.JOBS_EAGER = "off"
-    monkeypatch.setattr(pipeline, "_coaching_unfinished", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
-    fg.push(g.COACHING, during_call(lambda: None, then=g.LLMError("COACHING_EXISTS")))  # _QUIET → 복구
-    pipeline.run({"case_id": cid, "step": "COACHING", "gen": gen(cid), "try": pipeline.MAX_TRIES - 1})  # 재시도 한도 직전
-    assert cstate(cid) == ("FAILED", "COACHING_RECOVERY_FAILED")  # 영구 PENDING 으로 남지 않는다
+    for _ in range(pipeline.MAX_TRIES):
+        fg.push(g.COACHING, during_call(lambda: None, then=g.LLMError("COACHING_EXISTS")))
+    run_coaching(cid)
+    for _ in range(pipeline.MAX_TRIES + 2):
+        drain()
+    assert cstate(cid) == ("FAILED", pipeline.STEP_EXHAUSTED) and plans(cid) == 0
+    assert q("SELECT execution_count FROM case_step_claim WHERE case_id=%s AND step='COACHING'", [cid])[0][0] == pipeline.MAX_TRIES
 
 
 # ---------------------------------------------------------------- 실제 부모 행 잠금 (별도 연결)
@@ -436,13 +448,7 @@ def test_failure_recording_holds_real_parent_row_lock(settings, user, monkeypatc
         cur.execute("UPDATE relation_case SET run_gen = run_gen + 1 WHERE id = %s", [c.id])
 
 
-# ---------------------------------------------------------------- M1-2: 실행 모드별 claim 해제 실패 복구
-def _break_release(monkeypatch):
-    real = ledger.release
-    monkeypatch.setattr(ledger, "release", lambda *a, **k: (_ for _ in ()).throw(g.LLMError(g.LLM_UNAVAILABLE)))
-    return real
-
-
+# ---------------------------------------------------------------- M1-2: 실행 모드와 무관한 복구 (커밋 ②: 예비 job·고아 claim 청소 제거)
 def _discard_with(cid, fg, monkeypatch, confirmed_at_recovery):
     """호출 중 재검사가 시작돼 결과가 버려지고, 복구 시점의 안전 확인 여부를 정한다."""
     fg.push(g.COACHING, during_call(lambda: q("UPDATE relation_case SET safety_ver=0 WHERE id=%s", [cid])))
@@ -450,53 +456,29 @@ def _discard_with(cid, fg, monkeypatch, confirmed_at_recovery):
         hook(monkeypatch, "_coaching_unfinished", lambda: q("UPDATE relation_case SET safety_ver=input_ver WHERE id=%s", [cid]))
 
 
-def test_commit_mode_release_failure_closes_coaching_explicitly(user, api, fg, approved, settings, monkeypatch):
+@pytest.mark.parametrize("mode", ["off", "commit", "now"])
+def test_release_failure_no_longer_matters_in_any_mode(user, api, fg, approved, settings, monkeypatch, mode):
+    """예전에는 ledger.release 가 실패하면 모드별 예비 job·명시적 FAILED 가 필요했다. 이제 해제는 업무 연결 한 곳이라 원장 해제가 고장나도 같은 결과로 복구된다."""
     cid = completed_pending(api, user, fg)
-    settings.JOBS_EAGER = "commit"  # run_one 이 run_after 를 무시하는 모드: 지연 예비 job 은 쓸모없다
+    settings.JOBS_EAGER = mode
     _discard_with(cid, fg, monkeypatch, confirmed_at_recovery=True)
-    _break_release(monkeypatch)
+    monkeypatch.setattr(ledger, "release", lambda *a, **k: (_ for _ in ()).throw(g.LLMError(g.LLM_UNAVAILABLE)))
     run_coaching(cid)
-    assert cstate(cid) == ("FAILED", "COACHING_RECOVERY_FAILED") and pending_jobs(cid, "COACHING") == 0  # 영구 PENDING 아님
+    drain()
+    assert cstate(cid) == ("READY", None) and plans(cid) == 1 and claims(cid) == []
 
 
-def test_commit_mode_release_failure_during_recheck_recovers_after_pass(user, api, fg, approved, settings, monkeypatch):
-    cid = completed_pending(api, user, fg)
-    settings.JOBS_EAGER = "commit"
-    _discard_with(cid, fg, monkeypatch, confirmed_at_recovery=False)  # 복구 시점에 재검사 중
-    real = _break_release(monkeypatch)
-    run_coaching(cid)
-    monkeypatch.setattr(ledger, "release", real)
-    assert cstate(cid) == ("PENDING", None) and len(claims(cid)) == 1 and pending_jobs(cid, "COACHING") == 0  # 실패를 기록하지 않고 claim 이 남았다
-    api(user).get(f"/cases/{cid}/result")  # 재검사 job
-    fg.push(g.SAFETY_CHECK, risks())
-    n = fg.counts[g.COACHING]
-    drain()  # 재검사 통과 → resume 이 고아 claim 을 치우고 코칭을 넣는다 → 실행
-    assert cstate(cid) == ("READY", None) and plans(cid) == 1 and fg.counts[g.COACHING] == n + 1
-
-
-def test_orphan_cleanup_spares_claim_of_running_job(user, api, fg, approved):
-    cid = completed_pending(api, user, fg)
-    tok = ledger.claim(cid, gen(cid), "COACHING", "0")
-    q("INSERT INTO job (kind, payload, status, locked_at) VALUES ('CASE_LLM', %s, 'RUNNING', now())",
-      [json.dumps({"case_id": cid, "step": "COACHING", "gen": gen(cid)})])
-    pipeline._clear_orphan_coaching_claim(cid, gen(cid))
-    assert claims(cid) == [("0", tok)]  # 실행 중인 COACHING job 이 있으면 건드리지 않는다
-    q("UPDATE job SET status='DONE' WHERE kind='CASE_LLM' AND status='RUNNING'")
-    pipeline._clear_orphan_coaching_claim(cid, gen(cid))
-    assert claims(cid) == []
-
-
-def test_off_mode_fallback_runs_after_claim_expiry(user, api, fg, approved, settings, monkeypatch):
+def test_recheck_pass_takes_over_leftover_claim_without_release_orphan(user, api, fg, approved, settings, monkeypatch):
+    """재검사 중에 낡은 claim 이 남아도 (복구는 풀기만 했거나 풀지 못했다), 통과 뒤 resume() 이 넣은 코칭 job 이 청소 없이 인계해 끝낸다."""
+    assert not hasattr(ledger, "release_orphan") and not hasattr(pipeline, "_clear_orphan_coaching_claim")
     cid = completed_pending(api, user, fg)
     settings.JOBS_EAGER = "off"
-    _discard_with(cid, fg, monkeypatch, confirmed_at_recovery=True)
-    real = _break_release(monkeypatch)
-    run_coaching(cid)
-    monkeypatch.setattr(ledger, "release", real)
-    assert len(claims(cid)) == 1 and cstate(cid)[0] == "PENDING"
-    assert q("SELECT count(*) FROM job WHERE status='PENDING' AND payload->>'step'='COACHING' AND run_after > now() + interval '10 minutes'")[0][0] == 1
+    tok = ledger.claim(cid, gen(cid), "COACHING", "0").token  # 죽은 코칭 실행의 흔적 (토큰이 남은 채)
+    q("UPDATE relation_case SET safety_ver=0 WHERE id=%s", [cid])  # 재검사 중
+    api(user).get(f"/cases/{cid}/result")  # 읽기가 재검사 job 을 넣는다
+    fg.push(g.SAFETY_CHECK, risks())
     n = fg.counts[g.COACHING]
-    q("UPDATE case_step_claim SET claimed_at = claimed_at - make_interval(mins => %s) WHERE case_id=%s AND step='COACHING'", [ledger.CLAIM_STALE_MINUTES + 1, cid])  # claim 만료
-    q("UPDATE job SET run_after = now() WHERE status='PENDING' AND run_after > now()")  # 예비 job 이 돌 때가 됐다
-    drain()
-    assert fg.counts[g.COACHING] == n + 1 and cstate(cid) == ("READY", None) and plans(cid) == 1
+    drain()  # 재검사 통과 → resume() 이 COACHING 을 넣는다 → 인계
+    assert cstate(cid) == ("READY", None) and plans(cid) == 1 and fg.counts[g.COACHING] == n + 1
+    assert claims(cid) == [] and q("SELECT last_reason FROM case_step_claim WHERE case_id=%s AND step='COACHING'", [cid])[0][0] == "TAKEOVER"
+    assert tok  # (이전 토큰은 새 토큰으로 바뀌었다)

@@ -44,6 +44,31 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 
 `impl-2-4`와 같은 포트를 쓰므로 DB 이름(`impl3`)으로 구분한다.
 
+### 고아 사연 복구 스윕 (`recover_case_jobs`)
+
+사연이 진행 중인데 이어갈 job 이 하나도 없는 경우(실행 잠금 충돌로 job 이 DONE 된 뒤 원래 실행마저 죽음, job FAILED, 행 유실, 구버전 잔여)를 5분마다 찾아 job 을 하나 넣는다.
+core 가 회수하는 PENDING·RUNNING job 은 건드리지 않는다. 판단 기준·제외 대상은 `backend/cases/recovery.py` 맨 위 설명.
+
+```powershell
+cd backend
+.venv\Scripts\python manage.py recover_case_jobs --dry-run     # 쓰기 없이 분류별 개수만 (모델 호출 없음)
+.venv\Scripts\python manage.py recover_case_jobs               # 실제 복구 (기본: --limit 50, --grace-seconds 120)
+```
+
+- 운영: **cron 으로 5분마다** (`*/5 * * * * cd /app/backend && python manage.py recover_case_jobs`). 워커(`JOBS_EAGER=off`)와 따로 돈다. 스윕은 job 을 등록만 하고 (`JOBS_EAGER` 가 `now`·`commit` 이어도 바로 처리하지 않는다) 처리는 워커가 한다.
+- 한 번에 `SCAN_CAP`(1000)건씩 `(updated_at, id)` 순으로 훑고, 끝낸 자리를 `case_recovery_cursor` 에 남겨 다음 실행이 이어서 훑는다 (끝에 닿으면 처음으로). 답변 대기·`needs_operator` 사연이 앞을 채워도 뒤쪽 고아 사연에 닿는다. `--dry-run` 은 자리를 옮기지 않는다.
+- 출력은 분류별 개수와 사연 id 뿐이다 (사연 내용·개인정보 없음). `enqueued` 복구 job 등록 · `failure_recorded` 실행 횟수 소진으로 최종 실패 기록 · `lock_busy` 살아 있는 실행이 있어 건너뜀 · `skip_*` 제외.
+- `stale_running_jobs` 가 0 이 아니면 `JOB_LOCK_TIMEOUT_SECONDS × 2` 넘게 RUNNING 인 CASE_LLM job 이 있다는 뜻이다: 워커 장애 의심 (스윕은 그 행을 고치지 않는다. core 가 다시 집는다).
+- `needs_operator`: 같은 단계에 자동 복구(스윕·끝난 사연의 결과 읽기 재검사 재등록)가 job 을 3번 넣었는데도 실행 횟수가 오르지 않는(= 원장·DB 장애로 실행이 시작되지 못한) 사연이다. 자동 복구를 멈추고 매 스윕마다 보고만 한다 (사연 상태는 그대로, `CASE_STEP_EXHAUSTED` 도 기록하지 않는다). 등록 횟수는 `case_step_claim.recovery_count` 에 남아 job 이력이 정리돼도 유지된다. 장애를 고친 뒤 사용자 재시도(새 세대)나 운영자 조치로 푼다.
+- 사용자 동작 없이 옛 완료 사연을 외부 API 로 보내지 않는다 (재검사 요청 흔적이 없는 완료 사연은 제외). 평가 DB 에는 붙이지 않는다.
+
+### 개발 모드의 작업 처리 (`JOBS_EAGER`)
+
+- `now`(테스트)·`commit`(개발 기본)은 **지연 없이 바로 돌 job 만** 같은 프로세스에서 처리한다. 지연 재시도(타임아웃·일시 오류 뒤 `run_after` 가 있는 job)와
+  eager 처리기가 던진 예외의 core 재시도(백오프)는 **`python manage.py run_worker` 를 따로 띄워야** 처리된다. 워커가 없으면 `PENDING` 으로 남는다.
+- `commit` 의 즉시 실행 경로는 `common.jobs.run_one()` 을 쓰므로 **첫 실패는 common 의 설정·재시도 규칙을 따른다.** 그 뒤 재시도는 core 워커 몫이다.
+- 운영은 `off`: 모든 job 을 core 워커(`run_worker`)가 처리한다.
+
 ## 진행
 
 | 단위 | 내용 | 상태 |
@@ -56,6 +81,9 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 | U6 | T3-08 AI 2차 안전 검사 · T3-10 사연 공개(미리보기·제출·운영자 검수)·투표 (+ 0004 마이그레이션) | 완료 (검수·레드팀 1회 반영) |
 | U7 | T3-01 평가 세트(dev20·holdout60·risk70·control50)·측정 도구 `eval_cases` (fake 검증 완료, 실제 API 실행은 승인 대기) | 도구 완료 (검수 1회 반영) |
 | U8 | T3-11 앱 화면(`impl-3/app`) + 동의 API(`/cases/consents`, 서버 고지문·버전)·내 공개 사연 조회 | 완료 (검수·레드팀 1회 반영) |
+| U10 | T3-12 1단계 양측 진술 초대·참여·철회 (`cases/dual.py`, 0008 마이그레이션, `/cases/{id}/invite`·`/cases/invites/redeem`·`/cases/{id}/statement`·`/dual`). 모델 전송(안전·비교)은 2단계 | 진행 중 (1단계 구현 + Astra 검수 반영: 조회·스윕 단일 등록 길, 0008 역방향 거절, 시도 한도 직렬화, 연결 확인값 #57, 제출·확인 시 최신 조건 재확인, 만료 종료 영속) |
+| U11 | T3-12 2단계 양측 진술 안전 검사 분리 + COMPARE (`cases/dual_pipeline.py`, 0009 마이그레이션, `GET /cases/{id}/compare`, `POST /cases/{id}/dual/link/renew`). 마지막 조건(B 제출·A 확인·양쪽 현재 동의·차단/제재 없음)을 채운 같은 부모 행 잠금 트랜잭션에서 참여자별 `DUAL_SAFETY` 둘을 eager=False 로 한 번만 등록하고 잠금 밖에서 실행. 두 쪽 모두 SAFE(같은 case·gen·input_ver)일 때만 `DUAL_COMPARE` 한 번(agree/differ/unknown, 책임 비율·개인 지수·코칭·원문 인용 없음, 근거 `A:`/`B:` 화자별 검증), 결과는 `case_comparison`(종료·계정 삭제 시 삭제). 호출 직전마다(COMPARE 는 READY·양쪽 SAFE 도)·저장 직전·읽는 순간(`case_dual_visible`)에 양쪽 동의·차단·제재·종료·input_ver 재확인(SQL `case_dual_sendable`). DUAL 호출 상한 10회, 토큰 예산 `send_boundary.dual_token_budget()`(안전 6회·비교 4회 기준 예약 추정×1.15; 상한 10은 목적 구분 없는 게이트웨이 예약 총합이라 COMPARE 만으로 5회까지 갈 수 있고, SDK 내부 HTTP 재시도는 세지 못하며, 글자 수 기반 추정은 실제 사용량과 다를 수 있다). 위험은 본인에게만 안내하고 상대는 공통 '비교할 수 없어요'. 연결 확인값은 HMAC(SECRET_KEY 파생 용도 키+키 버전)·24시간 만료·재발급·누적 오답 상한. `jobq.run_eagerly` 의 now 모드는 호출 자리에서 곧바로 실행(부모 잠금 안일 수 있음) — 운영은 commit/off | 구현 완료 (미커밋, 앱 화면은 커밋 3) |
+| U12 | T3-12 3단계 양측 진술 앱 화면 (`app/src/screens/cases/CaseInvite·CaseJoin·CaseDualWrite·CaseDualStatus·CaseCompare·dualShared`, CaseWrite 모드 선택, `app/__tests__/cases/Dual.test.tsx`). 노출 원칙: 상대 진술·사유·철회 주체·안전 결과 미표시, 코드는 화면 상태에만 (params 는 caseId 뿐) |
 
 ### 설계와 다르게 정한 것 (30_impl3.sql 헤더에도 기록)
 
@@ -113,6 +141,14 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
   운영자 검수는 `expected_content_version` 필수 (불일치 409 CASE_REVIEW_STALE). 노출 조건은 `public._VISIBLE` 한 곳 (동의 철회는 읽을 때 걸러 내고 WITHDRAWN 으로 내림).
   공개 AI 결과는 투표한 사람에게만, 한계 문구는 서버 고정. 투표 결과는 정수 비율만·5표 단위 스냅샷(마감되면 전체). 비식별 규칙(날짜·장소·반·캠퍼스): 모델 요약은 가리고 작성자 글은 422.
   U4 잔존 탐지의 NAME 은 전송을 막지 않고 [이름] 으로 가림(흔한 낱말 제외).
+
+### DUAL 공개 스위치 (`CASES_DUAL_ENABLED`)
+
+- 합쳐도 사용자에게 DUAL(둘이 함께)이 열리지 않도록 서버 스위치를 둔다. **기본 꺼짐.** `django.conf.settings.CASES_DUAL_ENABLED` 가 정의돼 있으면 그 값, 없으면 환경변수 `CASES_DUAL_ENABLED`(`1/true/yes/on` 이 켬)를 읽는다.
+- 꺼짐일 때 막는 것(403 `DUAL_DISABLED`): `POST /cases`(mode=DUAL), `POST /cases/{id}/invite`, `POST /cases/invites/redeem`, `POST /cases/{id}/statement`. 이미 있는 DUAL 사연의 조회·철회·종료·혼자 시작·삭제는 그대로 되어 사용자가 나갈 수 있다.
+- `GET /cases/config` → `{dual_enabled}` (로그인 필요). 앱은 이 값이 true 일 때만 혼자/둘이 선택과 "초대 코드 입력"을 보여 주고, 읽지 못하면 숨긴다. (참여 중인 비교 목록은 기존 참여가 있으면 그대로 보인다.)
+- **켜는 조건**: DEFERRED #59(B 위험 알림 정책)·#65(운영 모델 평가)·#66(연결 확인값 키 순환 절차)·#67(DUAL 비용 검증)이 정리된 뒤에만 켠다.
+- 테스트: `cases/tests/conftest.py` 가 `test_dual_*` 모듈에서만 스위치를 켠다. 꺼짐 동작은 `test_dual_switch.py`.
 
 ### 앱·동의 (U8) 정해 둔 것
 

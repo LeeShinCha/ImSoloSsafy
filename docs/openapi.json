@@ -669,6 +669,19 @@
         "title": "CardOut",
         "type": "object"
       },
+      "CaseConfigOut": {
+        "properties": {
+          "dual_enabled": {
+            "title": "Dual Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dual_enabled"
+        ],
+        "title": "CaseConfigOut",
+        "type": "object"
+      },
       "CaseConsentIn": {
         "properties": {
           "kind": {
@@ -982,6 +995,28 @@
             "title": "Id",
             "type": "integer"
           },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "safety_check": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safety Check"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -1257,6 +1292,115 @@
           "created_at"
         ],
         "title": "CommentOut",
+        "type": "object"
+      },
+      "CompareOut": {
+        "description": "두 참여자에게 같은 비교 결과 또는 공통 진행·보류·종료 상태. 상대 진술 원문·근거·책임 비율·개인 지수·코칭은 없다.",
+        "properties": {
+          "case_id": {
+            "title": "Case Id",
+            "type": "integer"
+          },
+          "checking": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checking"
+          },
+          "comparison": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompareResultOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notice"
+          },
+          "safety": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SafetyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id",
+          "state"
+        ],
+        "title": "CompareOut",
+        "type": "object"
+      },
+      "CompareResultOut": {
+        "properties": {
+          "agree": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Agree",
+            "type": "array"
+          },
+          "differ": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Differ",
+            "type": "array"
+          },
+          "limits": {
+            "title": "Limits",
+            "type": "string"
+          },
+          "unknown": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unknown",
+            "type": "array"
+          }
+        },
+        "required": [
+          "agree",
+          "differ",
+          "unknown",
+          "limits"
+        ],
+        "title": "CompareResultOut",
         "type": "object"
       },
       "ConnectionIn": {
@@ -1630,6 +1774,266 @@
           "token"
         ],
         "title": "DeviceIn",
+        "type": "object"
+      },
+      "DualConfirmIn": {
+        "properties": {
+          "code": {
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "DualConfirmIn",
+        "type": "object"
+      },
+      "DualMeOut": {
+        "properties": {
+          "can_confirm": {
+            "title": "Can Confirm",
+            "type": "boolean"
+          },
+          "can_invite": {
+            "title": "Can Invite",
+            "type": "boolean"
+          },
+          "can_renew_link": {
+            "title": "Can Renew Link",
+            "type": "boolean"
+          },
+          "can_start_solo": {
+            "title": "Can Start Solo",
+            "type": "boolean"
+          },
+          "can_submit": {
+            "title": "Can Submit",
+            "type": "boolean"
+          },
+          "can_view_compare": {
+            "title": "Can View Compare",
+            "type": "boolean"
+          },
+          "can_withdraw": {
+            "title": "Can Withdraw",
+            "type": "boolean"
+          },
+          "side": {
+            "title": "Side",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "side",
+          "status",
+          "can_invite",
+          "can_confirm",
+          "can_submit",
+          "can_withdraw",
+          "can_start_solo",
+          "can_renew_link",
+          "can_view_compare"
+        ],
+        "title": "DualMeOut",
+        "type": "object"
+      },
+      "DualPartnerOut": {
+        "properties": {
+          "joined": {
+            "title": "Joined",
+            "type": "boolean"
+          },
+          "submitted": {
+            "title": "Submitted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "joined",
+          "submitted"
+        ],
+        "title": "DualPartnerOut",
+        "type": "object"
+      },
+      "DualStatementIn": {
+        "properties": {
+          "background": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Background"
+          },
+          "event": {
+            "maxLength": 3000,
+            "minLength": 1,
+            "title": "Event",
+            "type": "string"
+          },
+          "own_view": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Own View"
+          },
+          "partner_view": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partner View"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          }
+        },
+        "required": [
+          "event"
+        ],
+        "title": "DualStatementIn",
+        "type": "object"
+      },
+      "DualStatusOut": {
+        "properties": {
+          "case_id": {
+            "title": "Case Id",
+            "type": "integer"
+          },
+          "checking": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checking"
+          },
+          "invite_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invite Expires At"
+          },
+          "link_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Code"
+          },
+          "linked": {
+            "title": "Linked",
+            "type": "boolean"
+          },
+          "me": {
+            "$ref": "#/components/schemas/DualMeOut"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notice"
+          },
+          "partner": {
+            "$ref": "#/components/schemas/DualPartnerOut"
+          },
+          "pii_masked": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pii Masked"
+          },
+          "safety": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SafetyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id",
+          "state",
+          "linked",
+          "me",
+          "partner"
+        ],
+        "title": "DualStatusOut",
         "type": "object"
       },
       "ErrorOut": {
@@ -2635,6 +3039,25 @@
           "revisions"
         ],
         "title": "IntroOut",
+        "type": "object"
+      },
+      "InviteOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "expires_at"
+        ],
+        "title": "InviteOut",
         "type": "object"
       },
       "LoveAnswerIn": {
@@ -4155,6 +4578,30 @@
         "title": "OverviewOut",
         "type": "object"
       },
+      "ParticipatingOut": {
+        "properties": {
+          "case_id": {
+            "title": "Case Id",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id",
+          "created_at",
+          "state"
+        ],
+        "title": "ParticipatingOut",
+        "type": "object"
+      },
       "ParticipationIn": {
         "properties": {
           "ack_reveal_notice": {
@@ -5553,6 +6000,44 @@
           }
         },
         "title": "ReadIn",
+        "type": "object"
+      },
+      "RedeemIn": {
+        "properties": {
+          "code": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "RedeemIn",
+        "type": "object"
+      },
+      "RedeemOut": {
+        "properties": {
+          "case_id": {
+            "title": "Case Id",
+            "type": "integer"
+          },
+          "link_code": {
+            "title": "Link Code",
+            "type": "string"
+          },
+          "side": {
+            "title": "Side",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id",
+          "side",
+          "link_code"
+        ],
+        "title": "RedeemOut",
         "type": "object"
       },
       "RefreshIn": {
@@ -8332,6 +8817,33 @@
         ]
       }
     },
+    "/api/v1/cases/config": {
+      "get": {
+        "operationId": "cases_api_case_config",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseConfigOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Case Config",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
     "/api/v1/cases/consents": {
       "get": {
         "operationId": "cases_api_my_consents",
@@ -8423,6 +8935,75 @@
           }
         ],
         "summary": "Withdraw Consent",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/cases/invites/redeem": {
+      "post": {
+        "operationId": "cases_api_redeem_invite",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedeemIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RedeemOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Redeem Invite",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/cases/participating": {
+      "get": {
+        "description": "내가 참여자(B)인 둘이 쓰는 사연: 제목 없이 id·생성 시각·공통 상태만. /cases/{case_id} 보다 먼저 등록해야 한다.",
+        "operationId": "cases_api_participating_cases",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ParticipatingOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Participating Cases",
         "tags": [
           "cases"
         ]
@@ -8525,6 +9106,308 @@
           }
         ],
         "summary": "Case Coaching",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{case_id}/compare": {
+      "get": {
+        "description": "양측 진술 비교 결과 (A·B 모두, 참여가 확인된 참여자만). 진행 중·보류·종료는 공통 상태만 준다.",
+        "operationId": "cases_api_dual_compare",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompareOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Dual Compare",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{case_id}/dual": {
+      "get": {
+        "operationId": "cases_api_dual_status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DualStatusOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Dual Status",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{case_id}/dual/confirm": {
+      "post": {
+        "description": "초대한 사람(A)이 참여자를 확인한다: 참여한 사람이 받은 연결 확인값을 따로 전해 받아 입력한다 (틀리면 시도 횟수가 쌓인다).",
+        "operationId": "cases_api_dual_confirm",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DualConfirmIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DualStatusOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Dual Confirm",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{case_id}/dual/link/renew": {
+      "post": {
+        "description": "참여한 사람(B)이 연결 확인값을 새로 받는다 (만료·키 교체·오답 상한일 때만). 이전 값은 즉시 무효.",
+        "operationId": "cases_api_dual_renew_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DualStatusOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Dual Renew Link",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{case_id}/dual/solo": {
+      "post": {
+        "description": "비교가 끝난 뒤 새 혼자 사연을 시작한다. 내 진술만 복사되고 상대 진술은 복사되지 않는다. AI 처리 동의가 철회됐다면 다시 동의해야 시작된다.",
+        "operationId": "cases_api_dual_start_solo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseOut"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Dual Start Solo",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{case_id}/dual/withdraw": {
+      "post": {
+        "description": "비교를 끝낸다. 사연은 지워지지 않는다 (초대한 사람의 사연·진술은 그대로, 참여한 사람의 진술은 지워진다).",
+        "operationId": "cases_api_dual_withdraw",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DualStatusOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Dual Withdraw",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{case_id}/invite": {
+      "delete": {
+        "operationId": "cases_api_revoke_invite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Revoke Invite",
+        "tags": [
+          "cases"
+        ]
+      },
+      "post": {
+        "operationId": "cases_api_issue_invite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteOut"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Issue Invite",
         "tags": [
           "cases"
         ]
@@ -8775,6 +9658,53 @@
           }
         ],
         "summary": "Skip Questions",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{case_id}/statement": {
+      "post": {
+        "operationId": "cases_api_submit_dual_statement",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DualStatementIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DualStatusOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Submit Dual Statement",
         "tags": [
           "cases"
         ]

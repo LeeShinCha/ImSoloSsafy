@@ -1,7 +1,7 @@
 """사연 상태 기계 (CaseStateMachine). 전이 표는 DB 함수 case_transition_allowed() 와 같아야 한다.
 
 두 곳이 어긋나지 않도록 tests/test_state_machine.py 가 8x8 전 조합을 DB 와 비교한다.
-다이어그램과 다른 점(의도적): QUESTIONING→FAILED, FAILED→QUESTIONING 추가 (질문 생성 실패 / 재시도).
+다이어그램과 다른 점(의도적): QUESTIONING→FAILED, FAILED→QUESTIONING 추가 (질문 생성 실패 / 재시도), READY→FAILED 추가 (U9: 분석 전환 단계 실패).
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ _NON_TERMINAL_FOR_SAFETY = frozenset(
 TRANSITIONS: dict[str, frozenset[str]] = {
     RECEIVED: frozenset({QUESTIONING, READY, FAILED}),
     QUESTIONING: frozenset({QUESTIONING, READY, DEFERRED, FAILED}),
-    READY: frozenset({ANALYZING}),
+    READY: frozenset({ANALYZING, FAILED}),  # READY→FAILED: 분석 단계가 실행 횟수를 다 써서 실패할 때 (U9)
     ANALYZING: frozenset({COMPLETED, DEFERRED, FAILED}),
     COMPLETED: frozenset(),
     DEFERRED: frozenset(),

@@ -20,7 +20,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+import uuid
+from dataclasses import dataclass
 
 from django.conf import settings
 from django.db import DatabaseError, connections, transaction
@@ -52,20 +53,36 @@ class _Txn:
         return suppress
 
 
-def reserve(case_id: int, estimate: int) -> None:
-    """estimate=0 이면 예산에 더하지 않는다 (예산 밖 목적: gateway.UNBUDGETED. 사연·동의·안전 전환 확인은 똑같이 한다)."""
+DUAL_ATTEMPT_CAP = 10  # 양측 진술(DUAL) 사연 하나의 모델 호출 시도 상한 (참여자별 안전 검사 2 + 재확인 2 + 비교 1 + 스키마·일시 오류 재시도 5). 예산(token_budget)과 함께 막는다
+
+
+def _dual_cv() -> str:
+    return cn.current_version("CASE_AI_PROCESSING")
+
+
+def reserve(case_id: int, estimate: int, dual_ver: int | None = None, compare: bool = False) -> None:
+    """estimate=0 이면 예산에 더하지 않는다 (예산 밖 목적: gateway.UNBUDGETED. 사연·동의·안전 전환 확인은 똑같이 한다).
+    dual_ver: 양측 진술(DUAL) 사연의 입력 버전. DUAL 사연은 이 값이 있어야 하고(SOLO 는 없어야 한다), 같은 조건부 UPDATE 안에서
+    시도 상한(DUAL_ATTEMPT_CAP)과 case_dual_sendable()(양쪽 현재 동의·제재·차단·미종료·연결 확인·입력 버전)을 함께 확인한다.
+    compare=True(COMPARE 호출)면 사연이 READY 이고 같은 (run_gen, dual_ver) 에서 양쪽 안전 검사가 모두 SAFE 인 것도 같은 문장에서 요구한다 (case_dual_compare_ready).
+    상한은 목적 구분 없는 게이트웨이 예약 총 10번이다 (COMPARE 만으로도 단계 재시도+스키마 재시도로 5번까지 갈 수 있다). SDK 내부 HTTP 재시도는 세지 못한다.
+    재시도·재확인 시도마다 처음부터 다시 본다 (호출 전 마지막 문)."""
     with _Txn() as cur:
         cur.execute(
-            """UPDATE relation_case SET tokens_used = tokens_used + %s
+            """UPDATE relation_case SET tokens_used = tokens_used + %s,
+                      dual_calls = dual_calls + (CASE WHEN mode = 'DUAL' THEN 1 ELSE 0 END)
                 WHERE id = %s AND status <> 'SAFETY_REDIRECT'
                   AND tokens_used + %s <= token_budget
+                  AND (mode = 'DUAL') = (%s::int IS NOT NULL)
+                  AND (mode <> 'DUAL' OR (dual_calls < %s AND case_dual_sendable(id, %s, %s) AND (NOT %s OR case_dual_compare_ready(id, %s))))
                   AND {CONSENT}""".replace("{CONSENT}", cn.live_consent_sql("CASE_AI_PROCESSING", "author_id")),
-            [estimate, case_id, estimate],
+            [estimate, case_id, estimate, dual_ver, DUAL_ATTEMPT_CAP, dual_ver, _dual_cv(), compare, dual_ver or 0],
         )
         if cur.rowcount == 1:
             return
         cur.execute(
-            "SELECT status, " + cn.live_consent_sql("CASE_AI_PROCESSING", "author_id") + " FROM relation_case WHERE id = %s", [case_id]
+            "SELECT status, " + cn.live_consent_sql("CASE_AI_PROCESSING", "author_id") + ", mode, dual_calls, case_dual_sendable(id, %s, %s), case_dual_compare_ready(id, %s) "
+            "FROM relation_case WHERE id = %s", [dual_ver or 0, _dual_cv(), dual_ver or 0, case_id]
         )
         row = cur.fetchone()
     if row is None:
@@ -74,21 +91,29 @@ def reserve(case_id: int, estimate: int) -> None:
         raise g.LLMBlocked("CASE_SAFETY_LOCKED")
     if not row[1]:
         raise g.LLMBlocked("CONSENT_REQUIRED")
+    if (row[2] == "DUAL") != (dual_ver is not None):
+        raise g.LLMBlocked("CASE_MODE_UNSUPPORTED")
+    if row[2] == "DUAL":
+        if not row[4] or (compare and not row[5]):
+            raise g.LLMBlocked("DUAL_NOT_SENDABLE")  # 철회·종료·차단·제재·동의(버전)·입력 버전 변경 중 어느 것이든 같은 코드 (사유는 밖으로 나가지 않는다)
+        if row[3] >= DUAL_ATTEMPT_CAP:
+            raise ApiError("CASE_BUDGET_EXCEEDED", "이 사연에 쓸 수 있는 AI 사용량을 다 썼어요")
     raise ApiError("CASE_BUDGET_EXCEEDED", "이 사연에 쓸 수 있는 AI 사용량을 다 썼어요")
 
 
 def settle(
     case_id: int, purpose: str, model: str, prompt_version: str, estimate: int,
     tokens_in: int, tokens_out: int, usage_known: bool, status: str, latency_ms: int | None, budgeted: bool = True,
-    error_detail: str | None = None,
+    error_detail: str | None = None, dual_ver: int | None = None,
 ) -> str | None:
-    """정산 + llm_run. error_detail 은 status=SCHEMA_ERROR 일 때만 허용 목록 값을 남긴다(DB CHECK). 돌려주는 값: 결과를 써도 되면 None, 아니면 막는 이유 코드. budgeted=False 면 tokens_used 를 건드리지 않는다."""
+    """정산 + llm_run. error_detail 은 status=SCHEMA_ERROR 일 때만 허용 목록 값을 남긴다(DB CHECK). 돌려주는 값: 결과를 써도 되면 None, 아니면 막는 이유 코드. budgeted=False 면 tokens_used 를 건드리지 않는다.
+    dual_ver 가 있으면(DUAL) 정산 때 양쪽 조건(case_dual_sendable)도 다시 본다: 호출 중 철회·종료·차단·동의 변경이 있었으면 DUAL_NOT_SENDABLE (결과를 버린다)."""
     delta = (tokens_in + tokens_out - estimate) if (usage_known and budgeted) else 0
     with _Txn() as cur:
         cur.execute(
             """UPDATE relation_case SET tokens_used = GREATEST(0, tokens_used + %s) WHERE id = %s
-               RETURNING status, {CONSENT}""".replace("{CONSENT}", cn.live_consent_sql("CASE_AI_PROCESSING", "author_id")),
-            [delta, case_id],
+               RETURNING status, {CONSENT}, mode, case_dual_sendable(id, %s, %s)""".replace("{CONSENT}", cn.live_consent_sql("CASE_AI_PROCESSING", "author_id")),
+            [delta, case_id, dual_ver or 0, _dual_cv()],
         )
         row = cur.fetchone()
         if row is None:  # 호출 중에 사연이 지워졌다
@@ -104,45 +129,67 @@ def settle(
         return "CASE_SAFETY_LOCKED"
     if not row[1]:
         return "CONSENT_REQUIRED"
+    if row[2] == "DUAL" and not row[3]:
+        return "DUAL_NOT_SENDABLE"
     return None
 
 
-# ---------------------------------------------------------------- 단계 claim (U5)
-CLAIM_STALE_MINUTES = 10
+# ---------------------------------------------------------------- 단계 claim (U5 → U9 실행 소유권)
+# case_step_claim 한 줄 = (사연·gen·단계·단위) 하나의 '논리적 일'. 행은 지우지 않고 오래 둔다 (실행 횟수가 이어져야 한다).
+#   claim_token      현재 실행의 소유 표식. NULL = 소유자 없음. 결과·실패는 이 토큰이 같을 때만 쓴다 (pipeline.lock_current)
+#   execution_count  지금까지 맡은 횟수. 한도(limit)를 넘으면 더는 맡지 못한다 (EXHAUSTED)
+# '지금 이 일을 실제로 하고 있는 실행이 있는가'는 이 표가 아니라 pipeline.run() 이 먼저 잡는 단계별 advisory 실행 잠금이 가른다.
+# 그 잠금을 쥔 호출자가 claim() 을 부르므로, 토큰이 남아 있어도 그것은 죽은 이전 실행의 흔적이다 → 시간(claimed_at)과 무관하게 인계한다.
+# (옛 방식은 claim 이 10분 안이면 건드리지 못해서, core 가 RUNNING 600초 뒤 job 을 다시 집어도 claim 이 599초면 그냥 끝나 버렸다 = R1)
+ACQUIRED, EXHAUSTED = "ACQUIRED", "EXHAUSTED"
+# 마지막 획득 이유 (last_reason, 진단용)
+REASON_FIRST, REASON_RETRY, REASON_TAKEOVER = "FIRST", "RETRY", "TAKEOVER"
 
 
-def claim(case_id: int, gen: int, step: str, unit: str) -> datetime | None:
-    """모델을 부르기 전에 '이 일'을 한 번만 맡는다. 원장 연결에서 바로 커밋하므로 업무 트랜잭션이 롤백돼도 남는다
-    (실패해서 다시 시도할 때는 release() 로 풀어 준다). 이미 맡은 사람이 있으면 None.
-    10분 넘게 남은 claim 은 죽은 job 으로 보고 다시 맡는다. 돌려주는 값은 이 claim 의 claimed_at (소유 표식: release() 가 같은 값일 때만 지운다)."""
+@dataclass(frozen=True)
+class ClaimResult:
+    status: str  # ACQUIRED | EXHAUSTED (ALREADY_RUNNING 은 여기서 정하지 않는다: pipeline 의 실행 잠금이 정한다)
+    token: str | None = None  # ACQUIRED 일 때만: 이 실행의 소유 토큰(UUID 문자열)
+    count: int = 0  # ACQUIRED 일 때 이번 실행이 몇 번째인가 (1 부터)
+
+    @property
+    def acquired(self) -> bool:
+        return self.status == ACQUIRED
+
+
+def claim(case_id: int, gen: int, step: str, unit: str, limit: int = 3) -> ClaimResult:
+    """모델을 부르기 전에 '이 일'을 맡는다. 원장 연결에서 바로 커밋하므로 업무 트랜잭션이 롤백돼도 횟수가 남는다.
+    호출자는 같은 일의 실행 잠금을 이미 쥐고 있고(pipeline.run), 결과가 이미 있는지도 확인했어야 한다.
+      행 없음 → 횟수 1 로 만든다.   행 있음 → 횟수 < limit 이면 +1 (토큰이 남아 있어도 죽은 실행으로 보고 인계).   횟수 ≥ limit → EXHAUSTED.
+    조건부 UPSERT 한 번이라 동시에 불러도 횟수는 정확하다."""
+    token = str(uuid.uuid4())
     with _Txn() as cur:
         cur.execute(
-            """INSERT INTO case_step_claim (case_id, gen, step, unit) VALUES (%s, %s, %s, %s)
-               ON CONFLICT (case_id, gen, step, unit) DO UPDATE SET claimed_at = now()
-                 WHERE case_step_claim.claimed_at < now() - make_interval(mins => %s)
-               RETURNING claimed_at""",
-            [case_id, gen, step, unit, CLAIM_STALE_MINUTES],
+            """INSERT INTO case_step_claim (case_id, gen, step, unit, claim_token, execution_count, claimed_at, last_reason)
+               VALUES (%s, %s, %s, %s, %s, 1, now(), %s)
+               ON CONFLICT (case_id, gen, step, unit) DO UPDATE
+                  SET claim_token = EXCLUDED.claim_token, execution_count = case_step_claim.execution_count + 1, claimed_at = now(),
+                      last_reason = CASE WHEN case_step_claim.claim_token IS NOT NULL THEN %s
+                                         WHEN case_step_claim.execution_count = 0 THEN %s ELSE %s END
+                WHERE case_step_claim.execution_count < %s
+               RETURNING execution_count""",
+            [case_id, gen, step, unit, token, REASON_FIRST, REASON_TAKEOVER, REASON_FIRST, REASON_RETRY, limit],
         )
         row = cur.fetchone()
-        return row[0] if row else None
+    if row is None:
+        return ClaimResult(EXHAUSTED)
+    return ClaimResult(ACQUIRED, token, int(row[0]))
 
 
-def release(case_id: int, gen: int, step: str, unit: str, token: datetime | None) -> None:
-    """claim() 이 돌려준 claimed_at 과 같은 claim 만 지운다: 10분 넘게 늦은 낡은 job 이, 그사이 인계받은 새 job 의 claim 을 지우지 못한다.
-    token 이 None(맡지 못한 job)이면 아무것도 지우지 않는다."""
+def release(case_id: int, gen: int, step: str, unit: str, token: str | None) -> None:
+    """claim() 이 돌려준 토큰과 같은 소유 표식만 비운다 (행·횟수는 그대로). 인계받은 새 실행의 토큰은 건드리지 못한다.
+    token 이 None(맡지 못한 실행)이면 아무것도 하지 않는다.
+    주의: 업무 연결이 이 행을 FOR UPDATE 로 잡고 있는 동안에는 부르지 않는다 (원장 연결이 기다려 교착). 그때는 pipeline 이 업무 연결에서 비운다."""
     if token is None:
         return
     with _Txn() as cur:
-        cur.execute("DELETE FROM case_step_claim WHERE case_id = %s AND gen = %s AND step = %s AND unit = %s AND claimed_at = %s",
+        cur.execute("UPDATE case_step_claim SET claim_token = NULL WHERE case_id = %s AND gen = %s AND step = %s AND unit = %s AND claim_token = %s",
                     [case_id, gen, step, unit, token])
-
-
-def release_orphan(case_id: int, gen: int, step: str, unit: str) -> None:
-    """소유자가 이미 끝난 것이 확실한 '고아' claim 을 키로 지운다. 일반 해제가 아니다: 호출자가 '이 일을 하는 job 이 없다'를 직접 확인한 경우에만
-    쓴다 (pipeline.resume 의 코칭 고아 claim 정리: 실행 중인 COACHING job 이 없을 때). 소유 확인이 필요한 곳은 release(token) 을 쓴다."""
-    with _Txn() as cur:
-        cur.execute("DELETE FROM case_step_claim WHERE case_id = %s AND gen = %s AND step = %s AND unit = %s",
-                    [case_id, gen, step, unit])
 
 
 def take_summary_slot(case_id: int, limit: int) -> bool:

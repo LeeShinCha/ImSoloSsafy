@@ -115,8 +115,8 @@ export function CasePublish({ params }: { params: { caseId: number } }) {
   });
   const withdrawOne = () => guarded(async () => {
     const x = await publicApi.withdraw(pc!.id);
-    if (typeof x.summary === 'string') {
-      take(x as PublicMine);
+    if (typeof x.summary === 'string' && typeof x.content_version === 'number') {
+      take({ ...x, summary: x.summary, content_version: x.content_version, case_id: x.case_id ?? pc!.case_id });
     } else {
       // 안전 확인이 안 된 사연: 서버가 요약을 주지 않는다. 철회됐다는 상태만 반영하고 요약은 비운다
       setPc({ ...pc!, status: 'WITHDRAWN', summary: '' });

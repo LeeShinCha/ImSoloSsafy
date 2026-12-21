@@ -7,7 +7,12 @@ import { MyBoard } from '../screens/board/MyBoard';
 import { PostDetail } from '../screens/board/PostDetail';
 import { PostWrite } from '../screens/board/PostWrite';
 import { CaseCoaching } from '../screens/cases/CaseCoaching';
+import { CaseCompare } from '../screens/cases/CaseCompare';
+import { CaseDualStatus } from '../screens/cases/CaseDualStatus';
+import { CaseDualWrite } from '../screens/cases/CaseDualWrite';
 import { CaseHome } from '../screens/cases/CaseHome';
+import { CaseInvite } from '../screens/cases/CaseInvite';
+import { CaseJoin } from '../screens/cases/CaseJoin';
 import { CasePublish } from '../screens/cases/CasePublish';
 import { CaseQuestions } from '../screens/cases/CaseQuestions';
 import { CaseResult } from '../screens/cases/CaseResult';
@@ -48,6 +53,11 @@ const SCREENS = {
   CaseResult: ({ params }: { params: any }) => <CaseResult params={params} />,
   CaseCoaching: ({ params }: { params: any }) => <CaseCoaching params={params} />,
   CasePublish: ({ params }: { params: any }) => <CasePublish params={params} />,
+  CaseInvite: ({ params }: { params: any }) => <CaseInvite params={params} />,
+  CaseJoin: () => <CaseJoin />,
+  CaseDualWrite: ({ params }: { params: any }) => <CaseDualWrite params={params} />,
+  CaseDualStatus: ({ params }: { params: any }) => <CaseDualStatus params={params} />,
+  CaseCompare: ({ params }: { params: any }) => <CaseCompare params={params} />,
   PublicFeed: () => <PublicFeed />,
   PublicDetail: ({ params }: { params: any }) => <PublicDetail params={params} />,
 };
@@ -56,7 +66,7 @@ const TITLES: Record<string, string> = {
   FriendProfileEdit: '내 친구 프로필', FriendDetail: '친구 프로필', Chat: '대화', IntroWrite: '친구 소개 쓰기', IntroManage: '내 친구 소개',
   GatheringDetail: '지금 친구 구함', GatheringCreate: '모집 글 쓰기', PostDetail: '게시글', PostWrite: '글쓰기', MyBoard: '내 활동',
   CaseWrite: '사연 쓰기', CaseQuestions: '추가 질문', CaseSafety: '안전 안내', CaseResult: '분석 결과',
-  CaseCoaching: '코칭', CasePublish: '공개 신청', PublicDetail: '투표',
+  CaseCoaching: '코칭', CaseInvite: '상대 초대', CaseJoin: '초대 코드 입력', CaseDualWrite: '내 입장 쓰기', CaseDualStatus: '둘이 쓰는 사연', CaseCompare: '비교 결과', CasePublish: '공개 신청', PublicDetail: '투표',
 };
 
 export function FriendsSection() {

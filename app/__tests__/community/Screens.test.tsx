@@ -394,6 +394,26 @@ test('공개 신청: 사연만 내리기와 공개 동의 철회는 서로 다�
   expect(log).not.toContain('POST /public-cases/9/withdraw');
 });
 
+test('공개 신청: 요약 없는 철회 응답(null 필드)도 철회 상태만 반영하고 요약을 비운다', async () => {
+  const log: string[] = [];
+  serve((m, p) => {
+    log.push(`${m} ${p}`);
+    if (p === '/cases/consents') return [200, [cstate('CASE_PUBLIC', true)]];
+    if (p === '/cases/1/public') return [200, { id: 9, case_id: 1, status: 'PUBLISHED', summary: '공개된 요약이에요 공개된 요약이에요', content_version: 3 }];
+    if (p === '/public-cases/9/withdraw') {
+      return [200, { id: 9, status: 'WITHDRAWN', case_id: null, summary: null, content_version: null, vote_closes_at: null, published_at: null, updated_at: null }];
+    }
+    return [200, {}];
+  });
+  const tree = await render(stack('CasePublish', { caseId: 1 }, { CasePublish: ({ params }: any) => <CasePublish params={params} /> }));
+  await press(tree, 'publish-withdraw');
+  expect(log).toContain('POST /public-cases/9/withdraw');
+  expect(texts(tree)).toContain('공개를 철회했어요.');
+  expect(tree.root.findByProps({ testID: 'summary-text' }).props.children).toBe('');
+  expect(has(tree, 'publish-withdraw')).toBe(false);
+  expect(has(tree, 'publish-again')).toBe(true);
+});
+
 test('공개 신청: 안전 전환된 사연이면 요약을 비우고 안전 화면으로 간다', async () => {
   serve((m, p) => {
     if (p === '/cases/consents') return [200, [cstate('CASE_PUBLIC', true)]];
@@ -424,6 +444,21 @@ test('동의 관리: 두 동의의 상태·고지문이 보이고 철회할 수 
   expect(has(tree, 'notice-CASE_AI_PROCESSING')).toBe(true);
   await press(tree, 'cm-withdraw-CASE_AI_PROCESSING');
   expect(log).toContain('DELETE /cases/consents/CASE_AI_PROCESSING');
+});
+
+test('내 사연 목록: 끝난 사연도 안전 확인이 안 끝났으면 "결과 나옴" 대신 확인 상태를 보이고 결과 화면으로 간다', async () => {
+  const row = (id: number, safety_check?: string) => ({ id, status: 'COMPLETED', title: `t${id}`, created_at: '2026-12-01T00:00:00Z', safety_check });
+  serve((m, p) => (p === '/cases' ? [200, [row(1), row(2, 'UNCERTAIN'), row(3, 'RUNNING')]] : [200, {}]));
+  const { CaseHome } = require('../../src/screens/cases/CaseHome');
+  const Result = () => <Text testID="result-screen">결과</Text>;
+  const tree = await render(stack('CaseHome', {}, { CaseHome: () => <CaseHome />, CaseResult: Result }));
+  const all = texts(tree);
+  expect(all).toContain('결과 나옴');
+  expect(all).toContain('안전 확인 필요');
+  expect(all).toContain('안전 확인 중');
+  expect(all.split('결과 나옴')).toHaveLength(2); // 정상 사연 한 줄에만
+  await press(tree, 'case-2'); // 기존 흐름 그대로: 결과 화면이 막힌 이유(안전 안내)를 보여 준다
+  expect(has(tree, 'result-screen')).toBe(true);
 });
 
 test('투표 상세: 글이 없어지면(404) 요약을 지우고 목록으로 돌아간다', async () => {

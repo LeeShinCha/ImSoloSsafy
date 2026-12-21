@@ -423,6 +423,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cases/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Case Config */
+        get: operations["cases_api_case_config"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cases/consents": {
         parameters: {
             query?: never;
@@ -458,6 +475,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cases/invites/redeem": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Redeem Invite */
+        post: operations["cases_api_redeem_invite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/participating": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Participating Cases
+         * @description 내가 참여자(B)인 둘이 쓰는 사연: 제목 없이 id·생성 시각·공통 상태만. /cases/{case_id} 보다 먼저 등록해야 한다.
+         */
+        get: operations["cases_api_participating_cases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cases/{case_id}": {
         parameters: {
             query?: never;
@@ -488,6 +542,141 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dual Compare
+         * @description 양측 진술 비교 결과 (A·B 모두, 참여가 확인된 참여자만). 진행 중·보류·종료는 공통 상태만 준다.
+         */
+        get: operations["cases_api_dual_compare"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/dual": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dual Status */
+        get: operations["cases_api_dual_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/dual/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dual Confirm
+         * @description 초대한 사람(A)이 참여자를 확인한다: 참여한 사람이 받은 연결 확인값을 따로 전해 받아 입력한다 (틀리면 시도 횟수가 쌓인다).
+         */
+        post: operations["cases_api_dual_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/dual/link/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dual Renew Link
+         * @description 참여한 사람(B)이 연결 확인값을 새로 받는다 (만료·키 교체·오답 상한일 때만). 이전 값은 즉시 무효.
+         */
+        post: operations["cases_api_dual_renew_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/dual/solo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dual Start Solo
+         * @description 비교가 끝난 뒤 새 혼자 사연을 시작한다. 내 진술만 복사되고 상대 진술은 복사되지 않는다. AI 처리 동의가 철회됐다면 다시 동의해야 시작된다.
+         */
+        post: operations["cases_api_dual_start_solo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/dual/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dual Withdraw
+         * @description 비교를 끝낸다. 사연은 지워지지 않는다 (초대한 사람의 사연·진술은 그대로, 참여한 사람의 진술은 지워진다).
+         */
+        post: operations["cases_api_dual_withdraw"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issue Invite */
+        post: operations["cases_api_issue_invite"];
+        /** Revoke Invite */
+        delete: operations["cases_api_revoke_invite"];
         options?: never;
         head?: never;
         patch?: never;
@@ -606,6 +795,23 @@ export interface paths {
         put?: never;
         /** Skip Questions */
         post: operations["cases_api_skip_questions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/statement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit Dual Statement */
+        post: operations["cases_api_submit_dual_statement"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2413,6 +2619,11 @@ export interface components {
              */
             value_match_rate: number | null;
         };
+        /** CaseConfigOut */
+        CaseConfigOut: {
+            /** Dual Enabled */
+            dual_enabled: boolean;
+        };
         /** CaseConsentIn */
         CaseConsentIn: {
             /** Kind */
@@ -2502,6 +2713,10 @@ export interface components {
             created_at: string;
             /** Id */
             id: number;
+            /** Mode */
+            mode?: string | null;
+            /** Safety Check */
+            safety_check?: string | null;
             /** Status */
             status: string;
             /** Title */
@@ -2589,6 +2804,35 @@ export interface components {
             liked: boolean;
             /** Parent Id */
             parent_id: number | null;
+        };
+        /**
+         * CompareOut
+         * @description 두 참여자에게 같은 비교 결과 또는 공통 진행·보류·종료 상태. 상대 진술 원문·근거·책임 비율·개인 지수·코칭은 없다.
+         */
+        CompareOut: {
+            /** Case Id */
+            case_id: number;
+            /** Checking */
+            checking?: string | null;
+            comparison?: components["schemas"]["CompareResultOut"] | null;
+            /** Message */
+            message?: string | null;
+            /** Notice */
+            notice?: string | null;
+            safety?: components["schemas"]["SafetyOut"] | null;
+            /** State */
+            state: string;
+        };
+        /** CompareResultOut */
+        CompareResultOut: {
+            /** Agree */
+            agree: string[];
+            /** Differ */
+            differ: string[];
+            /** Limits */
+            limits: string;
+            /** Unknown */
+            unknown: string[];
         };
         /** ConnectionIn */
         ConnectionIn: {
@@ -2726,6 +2970,76 @@ export interface components {
              * @description FCM 등록 토큰
              */
             token: string;
+        };
+        /** DualConfirmIn */
+        DualConfirmIn: {
+            /** Code */
+            code: string;
+        };
+        /** DualMeOut */
+        DualMeOut: {
+            /** Can Confirm */
+            can_confirm: boolean;
+            /** Can Invite */
+            can_invite: boolean;
+            /** Can Renew Link */
+            can_renew_link: boolean;
+            /** Can Start Solo */
+            can_start_solo: boolean;
+            /** Can Submit */
+            can_submit: boolean;
+            /** Can View Compare */
+            can_view_compare: boolean;
+            /** Can Withdraw */
+            can_withdraw: boolean;
+            /** Side */
+            side: string;
+            /** Status */
+            status: string;
+        };
+        /** DualPartnerOut */
+        DualPartnerOut: {
+            /** Joined */
+            joined: boolean;
+            /** Submitted */
+            submitted: boolean;
+        };
+        /** DualStatementIn */
+        DualStatementIn: {
+            /** Background */
+            background?: string | null;
+            /** Event */
+            event: string;
+            /** Own View */
+            own_view?: string | null;
+            /** Partner View */
+            partner_view?: string | null;
+            /** Question */
+            question?: string | null;
+        };
+        /** DualStatusOut */
+        DualStatusOut: {
+            /** Case Id */
+            case_id: number;
+            /** Checking */
+            checking?: string | null;
+            /** Invite Expires At */
+            invite_expires_at?: string | null;
+            /** Link Code */
+            link_code?: string | null;
+            /** Linked */
+            linked: boolean;
+            me: components["schemas"]["DualMeOut"];
+            /** Message */
+            message?: string | null;
+            /** Notice */
+            notice?: string | null;
+            partner: components["schemas"]["DualPartnerOut"];
+            /** Pii Masked */
+            pii_masked?: string[] | null;
+            safety?: components["schemas"]["SafetyOut"] | null;
+            /** State */
+            state: string;
         };
         /** ErrorOut */
         ErrorOut: {
@@ -3028,6 +3342,16 @@ export interface components {
             status: string;
             /** Subject Id */
             subject_id: string;
+        };
+        /** InviteOut */
+        InviteOut: {
+            /** Code */
+            code: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
         };
         /** LoveAnswerIn */
         LoveAnswerIn: {
@@ -3590,6 +3914,18 @@ export interface components {
              */
             same_type_ratio: number | null;
         };
+        /** ParticipatingOut */
+        ParticipatingOut: {
+            /** Case Id */
+            case_id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** State */
+            state: string;
+        };
         /** ParticipationIn */
         ParticipationIn: {
             /**
@@ -4063,6 +4399,20 @@ export interface components {
              * @description 비우면 전부 읽음
              */
             ids?: number[] | null;
+        };
+        /** RedeemIn */
+        RedeemIn: {
+            /** Code */
+            code: string;
+        };
+        /** RedeemOut */
+        RedeemOut: {
+            /** Case Id */
+            case_id: number;
+            /** Link Code */
+            link_code: string;
+            /** Side */
+            side: string;
         };
         /** RefreshIn */
         RefreshIn: {
@@ -5421,6 +5771,26 @@ export interface operations {
             };
         };
     };
+    cases_api_case_config: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseConfigOut"];
+                };
+            };
+        };
+    };
     cases_api_my_consents: {
         parameters: {
             query?: never;
@@ -5485,6 +5855,50 @@ export interface operations {
             };
         };
     };
+    cases_api_redeem_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RedeemIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedeemOut"];
+                };
+            };
+        };
+    };
+    cases_api_participating_cases: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipatingOut"][];
+                };
+            };
+        };
+    };
     cases_api_case_detail: {
         parameters: {
             query?: never;
@@ -5546,6 +5960,184 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CoachingOut"];
                 };
+            };
+        };
+    };
+    cases_api_dual_compare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompareOut"];
+                };
+            };
+        };
+    };
+    cases_api_dual_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DualStatusOut"];
+                };
+            };
+        };
+    };
+    cases_api_dual_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DualConfirmIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DualStatusOut"];
+                };
+            };
+        };
+    };
+    cases_api_dual_renew_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DualStatusOut"];
+                };
+            };
+        };
+    };
+    cases_api_dual_start_solo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseOut"];
+                };
+            };
+        };
+    };
+    cases_api_dual_withdraw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DualStatusOut"];
+                };
+            };
+        };
+    };
+    cases_api_issue_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteOut"];
+                };
+            };
+        };
+    };
+    cases_api_revoke_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -5697,6 +6289,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    cases_api_submit_dual_statement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DualStatementIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DualStatusOut"];
+                };
             };
         };
     };

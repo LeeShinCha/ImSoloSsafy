@@ -111,7 +111,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   CASE_QUESTION_ANSWERED: '이미 답한 질문이에요.',
   CASE_QUESTION_PENDING: '아직 답하지 않은 질문이 있어요.',
   CASE_QUESTION_LIMIT: '질문은 여기까지예요.',
-  CASE_MODE_UNSUPPORTED: '지금은 혼자 쓰는 사연만 받아요.',
+  CASE_MODE_UNSUPPORTED: '지원하지 않는 사연 방식이에요.',
   CASE_VERSION_MISMATCH:
     '요약이 바뀌었어요. 최신 내용을 확인하고 다시 제출해 주세요.',
   CASE_ALREADY_PUBLISHED: '이미 공개 신청한 사연이에요.',
@@ -125,6 +125,19 @@ export const ERROR_MESSAGES: Record<string, string> = {
     '공개용 요약을 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.',
   PUBLIC_SUMMARY_LIMIT: '공개용 요약은 사연마다 몇 번까지만 만들 수 있어요.',
   COACHING_TEMPLATE_NOT_READY: '코칭 과제가 아직 준비되지 않았어요.',
+  // 양측 진술(DUAL) — INVITE_INVALID 는 없음·만료·재사용·본인·차단·종료를 구별하지 않는 한 가지 문구
+  INVITE_INVALID: '초대 코드를 확인해 주세요.',
+  INVITE_RATE_LIMITED: '시도가 너무 많아요. 잠시 뒤에 다시 해 주세요.',
+  DUAL_LINK_INVALID: '연결 확인값이 맞지 않아요. 상대에게 다시 받아서 입력해 주세요.',
+  DUAL_LINK_EXPIRED: '연결 확인값을 더 쓸 수 없어요. 상대가 새 값을 받아야 해요.',
+  DUAL_LINK_NOT_EXPIRED: '지금 확인값이 아직 유효해요.',
+  DUAL_LINK_RENEW_LIMIT: '확인값을 더 받을 수 없어요. 이 비교는 끝내고 처음부터 다시 시작해 주세요.',
+  DUAL_DISABLED: '지금은 둘이 함께 쓰는 기능을 쓸 수 없어요.',
+  DUAL_ENDED: '비교할 수 없어요.',
+  DUAL_PARTNER_JOINED: '이미 상대가 참여해서 초대 코드를 만들 수 없어요.',
+  DUAL_PARTNER_NOT_JOINED: '아직 확인할 상대가 없어요.',
+  DUAL_ALREADY_SUBMITTED: '이미 제출했어요. 고치려면 비교를 끝내고 다시 시작해야 해요.',
+  DUAL_NOT_ENDED: '비교가 끝난 뒤에 혼자 분석을 시작할 수 있어요.',
 };
 
 export function messageFor(code: string, fallback?: string): string {

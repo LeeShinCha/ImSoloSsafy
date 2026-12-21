@@ -1157,3 +1157,55 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
+
+-- ========== U12 추가 (하드닝 A: 초대·시도 기록 정리) ==========
+-- 이 구역은 마이그레이션 0010 이 따로 적용한다 (0009 는 U11 표식부터 이 표식 앞까지만 읽는다). 맨 끝에 둔다.
+--  * run_cases_housekeeping(): 기존 두 정리(llm_run 30일 · case_daily_count)에 아래 둘을 더한다 (밤 정리 job 이 이 함수를 그대로 부른다).
+--    - 만료 확정 → 초대 정리: 초대를 지우기 전에, 아무도 안 본 채 만료된 DUAL 사연의 종료(dual_ended_at)를 먼저 영속화한다
+--      (dual.settle_expired 와 같은 규칙: 사연 행을 잠근 뒤 별도 문장으로 B 참여·초대 상태를 다시 보고 찍는다).
+--      한 번에 500건까지, 잠긴 사연은 SKIP LOCKED 로 건너뛰고 다음 실행에 맡긴다 (그 사연의 살아 있는 초대는 지워지지 않는다: 사연이 끝나지 않았다).
+--      종료가 계산값으로만 남아 있으면 초대 행이 지워질 때 INVITE_NEEDED 로 되돌아가기 때문이다. 초대는 만료(expires_at)로부터 7일이 지나고
+--      소비·폐기됐거나 사연이 이미 끝난 것만 지운다 (살아 있는 사연의 살아 있는 초대는 지우지 않는다).
+--    - case_invite_attempt: 1일이 지난 시도 기록 (한도 창은 최대 60분)
+--  * 반환 항목: llm_run, case_daily_count, case_invite_settled(이번에 종료를 찍은 사연 수), case_invite, case_invite_attempt
+CREATE OR REPLACE FUNCTION run_cases_housekeeping(p_now TIMESTAMPTZ DEFAULT now())
+  RETURNS TABLE (item TEXT, affected INT)
+  LANGUAGE plpgsql AS $$
+DECLARE n INT; cid BIGINT;
+BEGIN
+  DELETE FROM llm_run WHERE created_at < p_now - INTERVAL '30 days';
+  GET DIAGNOSTICS n = ROW_COUNT; item := 'llm_run'; affected := n; RETURN NEXT;
+
+  DELETE FROM case_daily_count WHERE day < (p_now AT TIME ZONE 'Asia/Seoul')::DATE - 2;   -- 한도 카운터는 당일만 의미가 있다
+  GET DIAGNOSTICS n = ROW_COUNT; item := 'case_daily_count'; affected := n; RETURN NEXT;
+
+  -- 1) 만료 확정 (초대 행을 지우기 전에 반드시 먼저)
+  n := 0;
+  FOR cid IN
+    SELECT rc.id FROM relation_case rc
+     WHERE rc.mode = 'DUAL' AND rc.dual_ended_at IS NULL AND rc.status <> 'SAFETY_REDIRECT'
+       AND EXISTS (SELECT 1 FROM case_invite i WHERE i.case_id = rc.id AND i.consumed_at IS NULL AND i.revoked_at IS NULL AND i.expires_at <= p_now)
+     ORDER BY rc.id LIMIT 500   -- 한 번에 최대 500건: 나머지는 다음 실행이 이어서 한다
+  LOOP
+    -- SKIP LOCKED: 다른 요청이 잠근 사연은 기다리지 않고 건너뛴다 (앞서 잠근 사연들의 잠금을 쥔 채 대기하지 않게). 종료도 초대 삭제도 하지 않고 다음 실행에 맡긴다
+    PERFORM 1 FROM relation_case WHERE id = cid AND mode = 'DUAL' AND dual_ended_at IS NULL AND status <> 'SAFETY_REDIRECT' FOR UPDATE SKIP LOCKED;
+    IF NOT FOUND THEN CONTINUE; END IF;
+    IF EXISTS (SELECT 1 FROM case_participant WHERE case_id = cid AND side = 'B') THEN CONTINUE; END IF;   -- 잠금 뒤: 그사이 수락됐다
+    IF NOT EXISTS (SELECT 1 FROM case_invite WHERE case_id = cid AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at <= p_now) THEN CONTINUE; END IF;
+    UPDATE relation_case SET dual_ended_at = now() WHERE id = cid AND dual_ended_at IS NULL;
+    n := n + 1;
+  END LOOP;
+  item := 'case_invite_settled'; affected := n; RETURN NEXT;
+
+  -- 2) 초대 정리: 만료 7일 뒤, 소비·폐기됐거나 사연이 끝난 것만 (살아 있는 사연의 살아 있는 초대는 건드리지 않는다)
+  DELETE FROM case_invite i
+   WHERE i.expires_at < p_now - INTERVAL '7 days'
+     AND (i.consumed_at IS NOT NULL OR i.revoked_at IS NOT NULL
+          OR EXISTS (SELECT 1 FROM relation_case rc WHERE rc.id = i.case_id AND (rc.dual_ended_at IS NOT NULL OR rc.status = 'SAFETY_REDIRECT')));
+  GET DIAGNOSTICS n = ROW_COUNT; item := 'case_invite'; affected := n; RETURN NEXT;
+
+  DELETE FROM case_invite_attempt WHERE created_at < p_now - INTERVAL '1 day';
+  GET DIAGNOSTICS n = ROW_COUNT; item := 'case_invite_attempt'; affected := n; RETURN NEXT;
+END $$;
+
+CREATE INDEX case_invite_attempt_created_idx ON case_invite_attempt (created_at);

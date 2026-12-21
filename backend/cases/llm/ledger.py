@@ -53,6 +53,7 @@ class _Txn:
         return suppress
 
 
+VERSION_CHANGED = "INPUT_VERSION_CHANGED"  # SOLO 전송 직전 입력 버전·안전 확인이 호출자가 본 것과 달라졌다 (모델 오류 아님)
 DUAL_ATTEMPT_CAP = 10  # 양측 진술(DUAL) 사연 하나의 모델 호출 시도 상한 (참여자별 안전 검사 2 + 재확인 2 + 비교 1 + 스키마·일시 오류 재시도 5). 예산(token_budget)과 함께 막는다
 
 
@@ -60,44 +61,74 @@ def _dual_cv() -> str:
     return cn.current_version("CASE_AI_PROCESSING")
 
 
-def reserve(case_id: int, estimate: int, dual_ver: int | None = None, compare: bool = False) -> None:
+def reserve(case_id: int, estimate: int, dual_ver: int | None = None, compare: bool = False, solo_ver: int | None = None) -> None:
     """estimate=0 이면 예산에 더하지 않는다 (예산 밖 목적: gateway.UNBUDGETED. 사연·동의·안전 전환 확인은 똑같이 한다).
-    dual_ver: 양측 진술(DUAL) 사연의 입력 버전. DUAL 사연은 이 값이 있어야 하고(SOLO 는 없어야 한다), 같은 조건부 UPDATE 안에서
-    시도 상한(DUAL_ATTEMPT_CAP)과 case_dual_sendable()(양쪽 현재 동의·제재·차단·미종료·연결 확인·입력 버전)을 함께 확인한다.
-    compare=True(COMPARE 호출)면 사연이 READY 이고 같은 (run_gen, dual_ver) 에서 양쪽 안전 검사가 모두 SAFE 인 것도 같은 문장에서 요구한다 (case_dual_compare_ready).
+    dual_ver: 양측 진술(DUAL) 사연의 입력 버전. DUAL 사연은 이 값이 있어야 하고(SOLO 는 없어야 한다), 시도 상한(DUAL_ATTEMPT_CAP)과
+    case_dual_sendable()(양쪽 현재 동의·제재·차단·미종료·연결 확인·입력 버전)을 확인한다.
+    compare=True(COMPARE 호출)면 사연이 READY 이고 같은 (run_gen, dual_ver) 에서 양쪽 안전 검사가 모두 SAFE 인 것도 요구한다 (case_dual_compare_ready).
+    solo_ver: SOLO 호출(안전 검사 자신 제외)이 보내려는 페이로드의 입력 버전. 주어지면 input_ver = safety_ver = solo_ver > 0 (확인된 같은 버전)이어야 한다.
+      어긋나면 모델 오류가 아니라 LLMBlocked(INPUT_VERSION_CHANGED): 호출자가 최신 상태에 맞춰 이어간다.
+    순서 (PR #13 고추론 검수 #1·#2): 부모 relation_case 행을 먼저 잠그고(FOR NO KEY UPDATE: 철회·종료·새 글 쓰기가 끝날 때까지 기다린다),
+    **별도 문장들**로 현재 상태를 다시 읽어 판단한 뒤(잠금 뒤 시작한 문장이라 커밋된 최신 값을 본다), 종료·버전 조건을 WHERE 에 직접 넣은 UPDATE 로 예약한다.
+    STABLE 함수(case_dual_sendable)는 문장 시작 시점의 스냅샷을 쓰므로, 행 잠금을 기다리는 UPDATE 한 문장에 맡기면 기다리는 동안 커밋된 철회·종료를 못 볼 수 있다.
     상한은 목적 구분 없는 게이트웨이 예약 총 10번이다 (COMPARE 만으로도 단계 재시도+스키마 재시도로 5번까지 갈 수 있다). SDK 내부 HTTP 재시도는 세지 못한다.
     재시도·재확인 시도마다 처음부터 다시 본다 (호출 전 마지막 문)."""
-    with _Txn() as cur:
+    consent = cn.live_consent_sql("CASE_AI_PROCESSING", "author_id")
+    blocked: str | None = None
+
+    def classify(cur) -> str | None:
+        """지금 상태(새 문장)를 보고 못 보내는 이유를 가른다. 보낼 수 있으면 None, 예산·시도 상한에 걸렸으면 'BUDGET'."""
         cur.execute(
-            """UPDATE relation_case SET tokens_used = tokens_used + %s,
-                      dual_calls = dual_calls + (CASE WHEN mode = 'DUAL' THEN 1 ELSE 0 END)
-                WHERE id = %s AND status <> 'SAFETY_REDIRECT'
-                  AND tokens_used + %s <= token_budget
-                  AND (mode = 'DUAL') = (%s::int IS NOT NULL)
-                  AND (mode <> 'DUAL' OR (dual_calls < %s AND case_dual_sendable(id, %s, %s) AND (NOT %s OR case_dual_compare_ready(id, %s))))
-                  AND {CONSENT}""".replace("{CONSENT}", cn.live_consent_sql("CASE_AI_PROCESSING", "author_id")),
-            [estimate, case_id, estimate, dual_ver, DUAL_ATTEMPT_CAP, dual_ver, _dual_cv(), compare, dual_ver or 0],
-        )
-        if cur.rowcount == 1:
-            return
-        cur.execute(
-            "SELECT status, " + cn.live_consent_sql("CASE_AI_PROCESSING", "author_id") + ", mode, dual_calls, case_dual_sendable(id, %s, %s), case_dual_compare_ready(id, %s) "
-            "FROM relation_case WHERE id = %s", [dual_ver or 0, _dual_cv(), dual_ver or 0, case_id]
+            "SELECT status, " + consent + ", mode, dual_calls, case_dual_sendable(id, %s, %s), case_dual_compare_ready(id, %s), input_ver, safety_ver, "
+            "tokens_used + %s <= token_budget FROM relation_case WHERE id = %s",
+            [dual_ver or 0, _dual_cv(), dual_ver or 0, estimate, case_id],
         )
         row = cur.fetchone()
-    if row is None:
-        raise g.LLMBlocked("CONTENT_NOT_FOUND")
-    if row[0] == "SAFETY_REDIRECT":
-        raise g.LLMBlocked("CASE_SAFETY_LOCKED")
-    if not row[1]:
-        raise g.LLMBlocked("CONSENT_REQUIRED")
-    if (row[2] == "DUAL") != (dual_ver is not None):
-        raise g.LLMBlocked("CASE_MODE_UNSUPPORTED")
-    if row[2] == "DUAL":
-        if not row[4] or (compare and not row[5]):
-            raise g.LLMBlocked("DUAL_NOT_SENDABLE")  # 철회·종료·차단·제재·동의(버전)·입력 버전 변경 중 어느 것이든 같은 코드 (사유는 밖으로 나가지 않는다)
-        if row[3] >= DUAL_ATTEMPT_CAP:
-            raise ApiError("CASE_BUDGET_EXCEEDED", "이 사연에 쓸 수 있는 AI 사용량을 다 썼어요")
+        if row is None:
+            return "CONTENT_NOT_FOUND"
+        if row[0] == "SAFETY_REDIRECT":
+            return "CASE_SAFETY_LOCKED"
+        if not row[1]:
+            return "CONSENT_REQUIRED"
+        if (row[2] == "DUAL") != (dual_ver is not None):
+            return "CASE_MODE_UNSUPPORTED"
+        if row[2] == "DUAL" and (not row[4] or (compare and not row[5])):
+            return "DUAL_NOT_SENDABLE"  # 철회·종료·차단·제재·동의(버전)·입력 버전 변경 중 어느 것이든 같은 코드 (사유는 밖으로 나가지 않는다)
+        if row[2] != "DUAL" and solo_ver is not None and not (solo_ver > 0 and row[6] == solo_ver and row[7] == solo_ver):
+            return VERSION_CHANGED
+        if (row[2] == "DUAL" and row[3] >= DUAL_ATTEMPT_CAP) or not row[8]:
+            return "BUDGET"
+        return None
+
+    with _Txn() as cur:
+        cur.execute("SELECT 1 FROM relation_case WHERE id = %s FOR NO KEY UPDATE", [case_id])  # 1) 부모 행 잠금 (원장 lock_timeout 안에서만 기다린다)
+        if cur.fetchone() is None:
+            blocked = "CONTENT_NOT_FOUND"
+        else:
+            blocked = classify(cur)  # 2) 잠금 뒤 별도 문장으로 지금 상태를 다시 읽는다
+            if blocked is None:  # 3) 예약: 종료·버전 조건을 UPDATE 의 WHERE 에도 직접 둔다
+                cur.execute(
+                    """UPDATE relation_case SET tokens_used = tokens_used + %s,
+                              dual_calls = dual_calls + (CASE WHEN mode = 'DUAL' THEN 1 ELSE 0 END)
+                        WHERE id = %s AND status <> 'SAFETY_REDIRECT'
+                          AND tokens_used + %s <= token_budget
+                          AND (mode = 'DUAL') = (%s::int IS NOT NULL)
+                          AND (mode <> 'DUAL' OR (dual_ended_at IS NULL AND input_ver = %s AND %s > 0 AND dual_calls < %s
+                                                  AND case_dual_sendable(id, %s, %s) AND (NOT %s OR case_dual_compare_ready(id, %s))))
+                          AND (mode = 'DUAL' OR %s::int IS NULL OR (%s > 0 AND input_ver = %s AND safety_ver = %s))
+                          AND {CONSENT}""".replace("{CONSENT}", consent),
+                    [estimate, case_id, estimate, dual_ver, dual_ver, dual_ver or 0, DUAL_ATTEMPT_CAP, dual_ver or 0, _dual_cv(), compare, dual_ver or 0,
+                     solo_ver, solo_ver, solo_ver, solo_ver],
+                )
+                if cur.rowcount == 1:
+                    return
+                # 0행: 사전 확인 뒤 부모 행을 잠그지 않는 쪽(상대 차단·제재·동의 철회 등)이 커밋됐을 수 있다. 잠금을 쥔 채 새 문장으로 다시 가른다.
+                # 예산 오류는 정말 상한에 닿았을 때만 (사유가 안 잡히면 안전하게 못 보냄으로 본다: 예약은 이미 일어나지 않았다)
+                blocked = classify(cur) or "NOT_SENDABLE_NOW"
+    if blocked in ("CONTENT_NOT_FOUND", "CASE_SAFETY_LOCKED", "CONSENT_REQUIRED", "CASE_MODE_UNSUPPORTED", "DUAL_NOT_SENDABLE", VERSION_CHANGED):
+        raise g.LLMBlocked(blocked)
+    if blocked == "NOT_SENDABLE_NOW":
+        raise g.LLMBlocked("DUAL_NOT_SENDABLE" if dual_ver is not None else VERSION_CHANGED)
     raise ApiError("CASE_BUDGET_EXCEEDED", "이 사연에 쓸 수 있는 AI 사용량을 다 썼어요")
 
 

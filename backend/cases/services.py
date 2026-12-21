@@ -159,6 +159,8 @@ def submit_case(user_id, data: dict) -> dict:
 def _list_safety_check(c: RelationCase) -> str | None:
     """목록용 안전 표시. pipeline.safety_state 와 같은 규칙을 이미 읽은 행에서 계산한다.
     UNCERTAIN: 안전 확인을 못 마쳐 멈춘 기록이 있고 아직 확인 전 / RUNNING: 끝난 사연의 재검사 진행 중 / 그 밖에는 None."""
+    if c.input_ver <= 0 and c.status in ("COMPLETED", "DEFERRED") and c.mode != "DUAL":
+        return "UNCERTAIN"  # input_ver=0 인 옛·비정상 완료 사연 (#46): safety_state 와 같다
     if c.input_ver <= 0 or c.safety_ver >= c.input_ver or c.status not in ("FAILED", "COMPLETED", "DEFERRED"):
         return None
     if c.fail_code in BLOCK_CODES:

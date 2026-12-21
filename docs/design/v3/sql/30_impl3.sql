@@ -409,9 +409,9 @@ INSERT INTO persona (code, display_name, reference_note, role_summary, rubric, p
   ('COACH',          '행동 코치',   '기획 레퍼런스: 강형욱 (권리 미확인)', '반복 행동·습관·실천 가능한 개선',
    '["REPETITION","HABIT","ACTIONABLE_STEPS"]', 'p-v1', 4);
 
--- ========== 구현 반영 U9~U11 (2026-12-22, 기준: sql/30_impl3.sql) ==========
+-- ========== 구현 반영 U9~U12 (2026-12-22, 기준: sql/30_impl3.sql) ==========
 -- 범위: 이 설계본에는 구현의 U1~U8(run_gen·input_ver·safety_ver·case_step_claim·case_row_lock·case_key_immutable 등)이 들어 있지 않다.
---       런타임 SQL `sql/30_impl3.sql` 과 마이그레이션 0001~0009 가 기준이며, 이 구역은 U9~U11(마이그레이션 0007~0009)이 바꾼 것만 기록한다.
+--       런타임 SQL `sql/30_impl3.sql` 과 마이그레이션 0001~0010 이 기준이며, 이 구역은 U9~U12(마이그레이션 0007~0010)이 바꾼 것만 기록한다.
 --       설계본에 없는 표·컬럼을 대상으로 하는 ALTER 는 붙이지 않고 '주석(COMMENT-ONLY)'으로만 남긴다.
 -- 이 구역이 실제로 만드는 것: case_recovery_cursor · case_invite · case_invite_attempt · case_side_safety · case_comparison,
 --   relation_case/case_participant/case_statement 의 새 컬럼과 제약, case_transition_allowed(READY→FAILED),
@@ -704,3 +704,13 @@ CREATE TRIGGER case_comparison_guard_trg BEFORE INSERT ON case_comparison
 --         THEN RAISE EXCEPTION 'CASE_NOT_READY' USING ERRCODE = 'check_violation'; END IF;
 --     ELSE  -- SOLO: ANALYZING→COMPLETED 는 case_verdict 행, ANALYZING→DEFERRED 는 result='DEFERRED' 행을 요구
 --     END IF;
+
+-- ---------- U12 (하드닝 A: 초대·시도 기록 정리, 마이그레이션 0010) ----------
+-- [COMMENT-ONLY] run_cases_housekeeping() 은 설계본에 없는 함수(구현 U-구역)라 여기서 만들지 않는다. 런타임 U12 의 변경:
+--   기존 두 정리(llm_run 30일 · case_daily_count)에 더해, 밤 정리 job(lifecycle.jobs.housekeeping)이 부를 때
+--   1) 만료 확정: 아무도 안 본 채 만료된 DUAL 사연을 회차당 500건까지 FOR UPDATE SKIP LOCKED 로 잠그고,
+--      잠금 뒤 별도 문장으로 B 참여·살아 있는 만료 초대·미종료를 다시 확인한 다음 dual_ended_at 을 찍는다 (잠긴 사연은 다음 회차로)
+--   2) case_invite: expires_at 7일 경과 + (소비·폐기 또는 사연 종료·SAFETY_REDIRECT) 인 것만 삭제 (살아 있는 사연의 살아 있는 초대는 유지)
+--   3) case_invite_attempt: 1일 경과 행 삭제
+--   반환 항목: llm_run, case_daily_count, case_invite_settled, case_invite, case_invite_attempt
+CREATE INDEX case_invite_attempt_created_idx ON case_invite_attempt (created_at);

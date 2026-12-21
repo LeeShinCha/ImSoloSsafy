@@ -2,6 +2,7 @@
 
     python manage.py recover_case_jobs [--dry-run] [--limit 50] [--grace-seconds 120]
 
+- 양측 진술(DUAL) 사연도 같은 규칙으로 본다 (DUAL_SAFETY 쪽마다·DUAL_COMPARE, 전송 가능한 사연만).
 - 복구 = 사연이 기다리는 단계의 job 을 정확히 하나 등록 (JOBS_EAGER 와 무관하게 등록만: 모델은 부르지 않는다. 처리는 워커가 한다).
   실행 횟수를 다 쓴 일은 등록하지 않고 최종 실패로 닫는다. 판단 기준·제외 대상은 cases/recovery.py 맨 위 설명.
 - --dry-run: DB 에 아무것도 쓰지 않고 분류별 개수만 보여 준다.

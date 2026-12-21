@@ -23,6 +23,7 @@ import secrets
 from datetime import timedelta
 
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 
@@ -212,9 +213,52 @@ def _visible(case_id: int) -> bool:
     return bool(_q("SELECT case_dual_visible(%s, %s)", [case_id, consent_notice.current_version("CASE_AI_PROCESSING")])[0][0])
 
 
+def _config(name: str):
+    """설정값: settings 에 정의돼 있으면 그 값, 없으면 같은 이름의 환경변수 (enabled() 와 같은 규칙)."""
+    v = getattr(settings, name, None)
+    return os.environ.get(name) if v is None else v
+
+
+KEY_VER_MAX = 32767  # case_participant.confirm_key_ver 는 SMALLINT
+
+
+def _key_version(value, name: str) -> int:
+    """설정된 키 버전 하나를 정수 1..32767 로 읽는다. 아니면 설정 오류 (조용히 기본값으로 돌리지 않는다: 0 은 옛 행 표식이라 절대 받지 않는다)."""
+    if isinstance(value, bool):
+        raise ImproperlyConfigured(f"{name}: 1~{KEY_VER_MAX} 정수여야 해요")
+    try:
+        n = int(str(value).strip()) if not isinstance(value, int) else value
+    except ValueError:
+        raise ImproperlyConfigured(f"{name}: 1~{KEY_VER_MAX} 정수여야 해요") from None
+    if not 1 <= n <= KEY_VER_MAX:
+        raise ImproperlyConfigured(f"{name}: 1~{KEY_VER_MAX} 범위를 벗어났어요")
+    return n
+
+
 def link_key_version() -> int:
-    """연결 확인값에 쓰는 키 버전 (settings.DUAL_LINK_KEY_VERSION, 기본 1). 올리면 미확인 B 는 새 값을 받아야 한다."""
-    return int(getattr(settings, "DUAL_LINK_KEY_VERSION", 1))
+    """연결 확인값을 새로 발급할 때 쓰는 키 버전 (DUAL_LINK_KEY_VERSION). 설정이 없거나 비어 있을 때만 기본 1.
+    명시한 값은 1~32767 정수여야 하고 아니면 ImproperlyConfigured. 올리면 새 발급은 새 버전으로 나간다.
+    이전 버전으로 발급된 미확인 값은 DUAL_LINK_KEYS 에 그 버전이 남아 있는 동안만 쓸 수 있다 (accepted_link_key_versions)."""
+    v = _config("DUAL_LINK_KEY_VERSION")
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return 1
+    return _key_version(v, "DUAL_LINK_KEY_VERSION")
+
+
+def accepted_link_key_versions() -> frozenset[int]:
+    """검증·재표시에 쓸 수 있는 키 버전 집합 = 현재 발급 버전 + DUAL_LINK_KEYS (이전 버전 유예 목록).
+    DUAL_LINK_KEYS 는 정수 목록 또는 쉼표로 이은 문자열 ("1,2"). 없거나 비어 있으면 현재 버전만. 항목 하나라도 1~32767 정수가 아니면 ImproperlyConfigured (0 포함).
+    여기 없는 버전(폐기됨)으로 발급된 값은 쓸 수 없고 B 가 새 값을 받아야 한다 (기존 갱신 경로)."""
+    raw = _config("DUAL_LINK_KEYS")
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        items = []
+    elif isinstance(raw, str):
+        items = raw.split(",")
+    elif isinstance(raw, (list, tuple, set, frozenset)):
+        items = list(raw)
+    else:
+        items = [raw]
+    return frozenset({link_key_version(), *(_key_version(it, "DUAL_LINK_KEYS") for it in items)})
 
 
 def _link_key(ver: int) -> bytes:
@@ -238,8 +282,8 @@ def format_link(value: str) -> str:
 
 
 def _link_usable(p: dict) -> bool:
-    """이 참여자의 확인값이 지금 쓸 수 있는 상태인가: 현재 키 버전이고, 유효 시간 안이고, 오답 상한 전."""
-    return p["key_ver"] == link_key_version() and not p["link_expired"] and p["wrong"] < LINK_WRONG_CAP
+    """이 참여자의 확인값이 지금 쓸 수 있는 상태인가: 발급 때의 키 버전이 현재 버전이거나 유예 중인 이전 버전이고, 유효 시간 안이고, 오답 상한 전."""
+    return p["key_ver"] in accepted_link_key_versions() and not p["link_expired"] and p["wrong"] < LINK_WRONG_CAP
 
 
 def _link_code_for(me: dict, c: dict) -> str | None:
@@ -346,6 +390,7 @@ def revoke_invite(user_id, case_id: int) -> None:
 
 def redeem(user_id, raw_code: str) -> dict:
     require_enabled()
+    accepted_link_key_versions()  # 설정 오류(발급 버전·받아 줄 목록)는 B 를 만들고 초대를 소비하기 전에 드러낸다
     _attempt(user_id, "REDEEM", REDEEM_LIMIT)
     code = normalize_code(raw_code)
     if code is None:
@@ -493,6 +538,7 @@ def normalize_link(raw: str | None) -> str | None:
 def renew_link(user_id, case_id: int) -> dict:
     """B 가 연결 확인값을 새로 받는다 (아직 A 가 확인하기 전, 값이 만료됐거나 키가 바뀌었거나 오답 상한에 닿았을 때만).
     새 발급은 순번이 올라 이전 값은 즉시 무효이고, 유효 시간·오답 수가 새로 시작한다. 한 참여에서 최대 LINK_MAX_ISSUES 번까지."""
+    accepted_link_key_versions()  # 설정 오류는 발급 전에 드러낸다
     _attempt(user_id, "RENEW", RENEW_LIMIT)
     with db_errors(), transaction.atomic():
         c, me, parts = _context(user_id, case_id, lock=True)

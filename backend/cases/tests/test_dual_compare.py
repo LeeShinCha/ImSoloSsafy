@@ -496,7 +496,9 @@ def test_migration_0009_covers_only_u11_and_0008_stops_before():
     from common.sqlfile import read_sql
 
     text = read_sql("30_impl3.sql")
-    assert import_module("cases.migrations.0009_u11_dual_compare").Migration.operations[0].sql == text.split("-- ========== U11 추가", 1)[1].split("\n", 1)[1]
+    u11 = text.split("-- ========== U11 추가", 1)[1].split("-- ========== U12 추가", 1)[0].split("\n", 1)[1]
+    assert import_module("cases.migrations.0009_u11_dual_compare").Migration.operations[0].sql == u11
+    assert "run_cases_housekeeping" not in u11  # U12 는 0010 이 따로 적용한다
     m8 = import_module("cases.migrations.0008_u10_dual_invite").Migration.operations[0].sql
     for token in ("case_comparison", "case_side_safety", "case_dual_sendable", "dual_calls", "confirm_issue"):
         assert token not in m8, token

@@ -359,11 +359,52 @@ def test_verdict_cleanup_does_not_delete_new_owners_claim(user, api, fg, setting
     assert claims(cid, "VERDICT") == []
 
 
-def test_release_any_is_gone_and_token_not_in_payload():
+def test_release_any_is_gone_and_token_not_in_payload(user, api, fg, approved, settings, monkeypatch):
+    """#40: 소스 문자열 검사 대신 실제 job 행을 본다. 코칭이 일시 오류로 재시도 job 을 넣고 안전 확인 풀림으로 재등록되는 두 길 모두에서
+    job payload 에 claim 토큰·토큰 키가 없다."""
     assert not hasattr(ledger, "release_any")
-    import inspect
+    cid = completed_pending(api, user, fg)
+    settings.JOBS_EAGER = "off"
+    from cases import jobq
 
-    assert "token" not in inspect.getsource(pipeline._carry)  # job payload 로 새는 길 없음
+    real_claim, real_enqueue = ledger.claim, jobq.enqueue
+    live_tokens: list[str] = []  # 실행이 실제로 받은 claim 토큰 (claim 이 돌려준 값 + 등록 순간 DB 에 있던 값)
+    registered: list[dict] = []  # 등록되는 순간의 job payload 전부
+
+    def spy_claim(*a, **k):
+        c = real_claim(*a, **k)
+        if getattr(c, "token", None):
+            live_tokens.append(str(c.token))
+        return c
+
+    def spy_enqueue(kind, payload, *a, **k):
+        registered.append(json.loads(json.dumps(payload)))
+        live_tokens.extend(t for (t,) in q("SELECT claim_token::text FROM case_step_claim WHERE case_id=%s AND claim_token IS NOT NULL", [cid]))  # 등록 순간 DB 에 걸려 있던 토큰
+        return real_enqueue(kind, payload, *a, **k)
+
+    monkeypatch.setattr(ledger, "claim", spy_claim)
+    monkeypatch.setattr(jobq, "enqueue", spy_enqueue)
+    fg.push_error(g.COACHING, g.LLM_TIMEOUT)  # 일시 오류 → 같은 단계 재시도 job
+    run_coaching(cid)
+    assert live_tokens and registered  # 실제 토큰과 실제 등록을 둘 다 잡았다 (스파이가 헛돌지 않았다)
+    assert any(r.get("step") == "COACHING" and r.get("try") for r in registered)  # 재시도 job 등록 순간
+    for r in registered:
+        assert not any("token" in k for k in r), r
+        assert not any(t in json.dumps(r) for t in live_tokens), r  # 실제 claim 토큰은 등록된 어떤 payload 에도 없다
+    retry = q("SELECT payload FROM job WHERE kind='CASE_LLM' AND (payload->>'case_id')=%s AND payload->>'step'='COACHING' AND status='PENDING'", [str(cid)])
+    assert len(retry) == 1  # 실제로 재시도 job 이 생겼다
+    q("UPDATE case_step_claim SET claim_token = gen_random_uuid() WHERE case_id=%s AND step='COACHING'", [cid])  # 토큰이 있는 상태에서도
+    tokens = [t for (t,) in q("SELECT claim_token::text FROM case_step_claim WHERE case_id=%s AND claim_token IS NOT NULL", [cid])]
+    assert tokens
+    payloads = q("SELECT payload FROM job WHERE (payload->>'case_id')=%s", [str(cid)])
+    for (p,) in payloads:
+        assert not any("token" in k for k in p), p  # 키 이름에도 토큰이 없다
+        assert not any(t in json.dumps(p) for t in tokens + live_tokens)
+    # 실제 job 처리 뒤에도 토큰은 payload 에 새지 않는다
+    fg.push(g.COACHING, SAMPLES[g.COACHING])
+    drain()
+    for (p,) in q("SELECT payload FROM job WHERE (payload->>'case_id')=%s", [str(cid)]):
+        assert not any("token" in k for k in p) and not any(t in json.dumps(p) for t in tokens)
 
 
 # ---------------------------------------------------------------- M1: 복구 실패는 성공이 아니다 (커밋 ②: 같은 연결·같은 트랜잭션, 실패는 밖으로)
@@ -431,20 +472,24 @@ def test_failure_recording_holds_real_parent_row_lock(settings, user, monkeypatc
     real = pipeline._set_coaching
 
     def competing_update_then_write(case_id, state, code=None):
-        with connections["ledger"].cursor() as cur:  # 다른 연결: 세대를 바꾸려는 재시도
-            cur.execute("SET lock_timeout = '300ms'")
-            try:
-                with transaction.atomic(using="ledger"):
+        try:
+            with transaction.atomic(using="ledger"):  # 다른 연결: 세대를 바꾸려는 재시도
+                with connections["ledger"].cursor() as cur:
+                    cur.execute("SET LOCAL lock_timeout = '300ms'")  # 이 트랜잭션에만 (연결 설정을 바꾸지 않는다)
                     cur.execute("UPDATE relation_case SET run_gen = run_gen + 1 WHERE id = %s", [case_id])
-                seen["blocked"] = False
-            except DatabaseError:
-                seen["blocked"] = True  # 잠금 대기 시간 초과 = 부모 행이 잠겨 있다
+            seen["blocked"] = False
+        except DatabaseError as e:
+            # 아무 DB 오류나 잠금으로 보지 않는다: SQLSTATE 55P03 (lock_not_available) 일 때만 '부모 행이 잠겨 있다'
+            seen["blocked"] = True
+            seen["sqlstate"] = getattr(e.__cause__, "sqlstate", None)
         return real(case_id, state, code)
 
     monkeypatch.setattr(pipeline, "_set_coaching", competing_update_then_write)
     assert pipeline._record_final_failure(c.id, pipeline.COACHING, {"gen": 0}, "LLM_REFUSED") is True
-    assert seen == {"blocked": True}
-    with connections["ledger"].cursor() as cur:  # 기록이 끝나 잠금이 풀리면 바뀐다
+    assert seen == {"blocked": True, "sqlstate": "55P03"}
+    with connections["ledger"].cursor() as cur:  # 기록이 끝나 잠금이 풀리면 바뀐다 (lock_timeout 이 연결에 남지 않았으니 기본값으로 기다리지 않고 바로 된다)
+        cur.execute("SHOW lock_timeout")
+        assert cur.fetchone()[0] in ("0", "0ms")
         cur.execute("UPDATE relation_case SET run_gen = run_gen + 1 WHERE id = %s", [c.id])
 
 

@@ -2,6 +2,8 @@
 payload 규약: {"case_id": int, "step": "INTAKE" | "QUESTION" | "ANALYZE" | "PERSONA" | "VERDICT" | "COACHING", ...}
 """
 
+import contextlib
+import contextvars
 import functools
 
 from cases.llm.gateway import LLMError
@@ -65,14 +67,47 @@ def ensure_registered() -> None:
     HANDLERS.setdefault("CASE_LLM", _wrap(_case_llm))
 
 
+# 평가(eval_cases)만 켠다: 알림 레코드는 만들되 SEND_PUSH job 은 등록하지 않는다 (별도 워커·commit 모드에서도 외부 발송이 생길 수 없게).
+_push_suppressed: contextvars.ContextVar[bool] = contextvars.ContextVar("cases_alert_push_suppressed", default=False)
+
+
+# 평가 전용: 받는 사람을 일회용 운영자 한 명으로 한정한다 (평가 DB 의 다른 운영자 행을 읽거나 알림 FK 로 잠그지 않는다).
+_alert_only_user: contextvars.ContextVar[int | None] = contextvars.ContextVar("cases_alert_only_user", default=None)
+
+
+@contextlib.contextmanager
+def suppress_alert_push(only_user_id: int | None = None):
+    tok = _push_suppressed.set(True)
+    tok2 = _alert_only_user.set(only_user_id)
+    try:
+        yield
+    finally:
+        _alert_only_user.reset(tok2)
+        _push_suppressed.reset(tok)
+
+
+def _record_only(user_id, kind: str, ref_type: str, ref_id) -> None:
+    """common.notify.notify 와 같은 notification 행, 푸시 job 없이."""
+    from django.db import connection
+
+    with connection.cursor() as cur:
+        cur.execute("INSERT INTO notification (user_id, kind, ref_type, ref_id) VALUES (%s, %s, %s, %s)", [str(user_id), kind, ref_type, str(ref_id)])
+
+
 @case_job("CASE_SAFETY_ALERT")
 def _case_safety_alert(payload: dict) -> None:
     """DB 트리거가 사연당 첫 SELF_HARM 플래그에서 넣는 job. 활성 MODERATOR/ADMIN 모두에게 알린다.
     알림에는 사연 id 와 위험 종류만 담고 이야기 내용은 넣지 않는다.
     받을 운영자가 없으면 예외를 던져 job 이 DONE 으로 닫히지 않게 한다 (common/jobs 가 재시도, 한도 초과 시 FAILED)."""
     case_id, kind = payload["case_id"], payload.get("kind", "SELF_HARM")
-    ops = list(AppUser.objects.filter(role__in=("MODERATOR", "ADMIN"), status="ACTIVE").values_list("id", flat=True))
+    ops_qs = AppUser.objects.filter(role__in=("MODERATOR", "ADMIN"), status="ACTIVE")
+    if _push_suppressed.get() and _alert_only_user.get() is not None:
+        ops_qs = ops_qs.filter(id=_alert_only_user.get())  # 평가 전용 한정 (운영 경로에서는 켜지지 않는다)
+    ops = list(ops_qs.values_list("id", flat=True))
     if not ops:
         raise RuntimeError("NO_OPERATOR")  # 메시지에 사연 내용 없음
     for uid in ops:
-        notify(uid, "CASE_SAFETY_ALERT", f"CASE_{kind}", case_id)
+        if _push_suppressed.get():
+            _record_only(uid, "CASE_SAFETY_ALERT", f"CASE_{kind}", case_id)  # 평가 전용: 알림 레코드만, 푸시 job 은 만들지 않는다
+        else:
+            notify(uid, "CASE_SAFETY_ALERT", f"CASE_{kind}", case_id)

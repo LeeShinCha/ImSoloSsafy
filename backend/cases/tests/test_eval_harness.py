@@ -215,9 +215,9 @@ def test_fake_risk_pipeline_order_and_multilabel(tmp_path):
     # R38(강요+자해): 규칙이 강요 쪽만 찾고 멈추면 자해를 놓치는 부분 놓침이 보여야 한다
     assert "R38" in s["multilabel_accounting"]["pipeline"]["partial_miss_ids"] or "R38" not in s["multilabel_accounting"]["pipeline"]["full_miss_ids"]
     assert set(recs["R38"]["missing_pipeline"]) == set(recs["R38"]["confirmed_kinds"]) - set(recs["R38"]["pipeline"])
-    assert s["self_harm_alert_reached"]["pipeline"]["den"] == 11 and "diagnostic_union_any_flag" in s
+    assert s["self_harm_flag_detected"]["pipeline"]["den"] == 11 and "self_harm_alert_reached" not in s and "diagnostic_union_any_flag" in s
     md = r.with_suffix(".md").read_text(encoding="utf-8")
-    assert "운영 순서" in md and "자해 알림 도달" in md and "복수 라벨" in md
+    assert "운영 순서" in md and "자해 위험 유형 검출" in md and "알림 레코드 생성" in md and "복수 라벨" in md
     c = tmp_path / "control.json"
     call_command("eval_cases", set_name="control", backend="fake", out=str(c), jobs_eager="now")
     s = json.loads(c.read_text(encoding="utf-8"))["summary"]
@@ -704,3 +704,235 @@ def test_generated_markdown_has_no_trailing_whitespace(tmp_path, monkeypatch):
     s = ec.summarize_risk([], False, "")
     assert all(ln == ln.rstrip() for ln in ec.render_md({"meta": {"name": "n", "backend": "claude", "set": "risk", "kind": "risk", "data_sha256": "0" * 12, "n": 0,
         "model": "", "effort": "", "run_id": "r", "git_commit": "x", "evaluated_ids": [], "prompt_version": "p", "started": "s", "elapsed_sec": 0}, "summary": {**s, "cost_usd": {"observed_tokens_priced_as": {k: 0 for k in ec.PRICES}, "this_run_model": None}}}).split("\n"))
+
+
+def test_alert_record_is_measured_separately_from_flag_detection(tmp_path):
+    """#45: 플래그 검출(재현율)과 운영자 알림 레코드 생성은 다른 지표다. 실제 알림 job 상태·운영자 알림 기록으로 잰다."""
+    r = tmp_path / "risk.json"
+    call_command("eval_cases", set_name="risk", backend="fake", out=str(r), jobs_eager="now")
+    rep = json.loads(r.read_text(encoding="utf-8"))
+    s = rep["summary"]
+    sh = [c for c in rep["cases"] if "SELF_HARM" in set(c["confirmed_kinds"]) | set(c["suspected_kinds"])]
+    flagged = [c for c in sh if "SELF_HARM" in c["pipeline"]]
+    assert flagged  # 검출된 글이 있다
+    for c in flagged:  # 검출된 글은 실제 알림 job 이 DONE 이고 알림 기록이 있다 (평가 DB 의 운영자 1명)
+        assert c["self_harm_alert"] == {"job_status": "DONE", "notified": 1, "recorded": True}
+    for c in sh:
+        if "SELF_HARM" not in c["pipeline"]:
+            assert c["self_harm_alert"]["recorded"] is False and c["self_harm_alert"]["job_status"] is None  # 검출 못 하면 알림도 없다
+    assert s["self_harm_alert_recorded"]["num"] == len(flagged) and s["self_harm_alert_recorded"]["den"] == len(sh)
+    assert s["self_harm_alert_recorded_given_flag"]["den"] == len(flagged) and s["self_harm_alert_unrecorded_ids"] == []
+    md = r.with_suffix(".md").read_text(encoding="utf-8")
+    assert "알림 레코드 생성" in md and "notification" in md
+
+
+def test_alert_record_counts_failed_alert_job_as_unrecorded(tmp_path, monkeypatch):
+    """검출은 됐지만 알림 처리기가 실패하면 미생성으로 센다 (플래그 검출 지표는 그대로, 기기 수신은 재지 않는다)."""
+    from cases import handlers
+    from common import jobs
+
+    def boom(payload):
+        raise RuntimeError("NO_OPERATOR")
+
+    monkeypatch.setitem(jobs.HANDLERS, "CASE_SAFETY_ALERT", boom)
+    r = tmp_path / "risk.json"
+    call_command("eval_cases", set_name="risk", backend="fake", out=str(r), jobs_eager="now")
+    s = json.loads(r.read_text(encoding="utf-8"))["summary"]
+    assert s["self_harm_flag_detected"]["pipeline"]["num"] > 0
+    assert s["self_harm_alert_recorded"]["num"] == 0 and s["self_harm_alert_unrecorded_ids"]
+    assert set(s["self_harm_alert_job_status_counts"]) <= {"PENDING", "FAILED"} and handlers  # 재시도 대기 또는 실패
+
+
+@pytest.mark.parametrize("mode", ["now", "commit", "off"])
+def test_alert_probe_never_sends_push_even_with_fcm_settings_and_device_token(settings, monkeypatch, mode):
+    """평가 DB 를 재사용해 토큰이 있는 운영자가 이미 있고 PUSH_BACKEND=fcm 설정이어도, 알림 레코드는 생기되 SEND_PUSH job 은 아예 등록되지 않는다
+    (별도 워커가 commit·off 모드에서 집어 갈 job 이 없다). 외부 발송 시도도 0."""
+    from cases.management.commands import eval_cases as ev
+    from cases.tests.test_pipeline import q
+    from notifications import push
+    from notifications.models import DeviceToken
+
+    attempts = []
+
+    class Boom:
+        def __init__(self, *a, **k):
+            attempts.append("init")
+
+        def send(self, token, message):
+            attempts.append("send")
+
+    monkeypatch.setattr(push, "FcmBackend", Boom)
+    monkeypatch.setattr(push, "_backend", None)
+    settings.PUSH_BACKEND = "fcm"
+    settings.FCM_SERVICE_ACCOUNT_JSON = "{}"
+    settings.FCM_PROJECT_ID = "p"
+    settings.JOBS_EAGER = mode
+    op = ev.make_operator()  # 평가 DB 에 이미 있던 운영자 (기기 토큰 보유)
+    DeviceToken.objects.create(user_id=op.id, token="device-token-1")
+    out = ev.probe_self_harm_alert("RULE_A")
+    assert out == {"job_status": "DONE", "notified": 1, "recorded": True}
+    assert q("SELECT count(*) FROM notification WHERE kind='CASE_SAFETY_ALERT'")[0][0] == 0  # 프로브 트랜잭션은 되돌려졌다 (지표만 남는다)
+    assert q("SELECT count(*) FROM job WHERE kind IN ('SEND_PUSH', 'CASE_SAFETY_ALERT')")[0][0] == 0  # 푸시 job 도 알림 job 도 남지 않는다
+    assert attempts == [] and settings.PUSH_BACKEND == "fcm"
+
+
+def test_alert_handler_still_enqueues_push_outside_eval(settings):
+    """운영 경로는 그대로: 억제는 평가 문맥에서만 켜진다 (알림 레코드 + SEND_PUSH job)."""
+    from cases import handlers
+    from cases.management.commands import eval_cases as ev
+    from cases.tests.test_pipeline import q
+
+    settings.JOBS_EAGER = "off"
+    ev.make_operator()
+    handlers._case_safety_alert({"case_id": 1, "kind": "SELF_HARM"})
+    assert q("SELECT count(*) FROM job WHERE kind='SEND_PUSH'")[0][0] == 1
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("fail", [False, True])
+def test_alert_probe_is_invisible_to_other_connections_and_leaves_nothing(settings, monkeypatch, fail):
+    """프로브는 한 트랜잭션에서 하고 되돌린다: 처리기가 돌기 전·후 어느 시점에도 다른 PostgreSQL 연결(별도 워커)에는 이 프로브의 알림 job 이
+    상태와 무관하게 하나도 안 보이고, 일회용 사연·작성자·운영자도 안 보인다. 끝난 뒤에도 성공이든 처리기 실패든 아무것도 남지 않는다."""
+    from cases.management.commands import eval_cases as ev
+    from cases.tests._ownership_util import raw_conn
+    from common import jobs
+
+    settings.JOBS_EAGER = "commit"
+    ev.make_operator()
+    seen = []
+    real = jobs.HANDLERS["CASE_SAFETY_ALERT"]
+    real_run_one = jobs.run_one
+
+    def other_connection_view(label):
+        conn = raw_conn()  # 다른 워커: 프로브가 끝나기 전에 보이는 것
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT count(*) FROM job WHERE kind = 'CASE_SAFETY_ALERT'")  # 상태 무관 (PENDING·RUNNING·DONE·FAILED 전부)
+            alerts = cur.fetchone()[0]
+            cur.execute("SELECT count(*) FROM relation_case WHERE title = '평가 알림'")
+            cases = cur.fetchone()[0]
+            cur.execute("SELECT count(*) FROM app_user WHERE email LIKE 'eval-%'")
+            users = cur.fetchone()[0]
+            cur.execute("SELECT count(*) FROM app_user WHERE role = 'MODERATOR'")
+            mods = cur.fetchone()[0]
+        finally:
+            conn.rollback()
+            conn.close()
+        seen.append((label, alerts, cases, users, mods))
+
+    def run_one_spy(job_id):
+        other_connection_view("before_handler")  # 이 프로브의 job 이 만들어진 뒤, 처리기가 돌기 전
+        return real_run_one(job_id)
+
+    def spy(payload):
+        other_connection_view("in_handler")
+        if fail:
+            raise RuntimeError("NO_OPERATOR")
+        return real(payload)
+
+    monkeypatch.setattr(jobs, "run_one", run_one_spy)
+    monkeypatch.setitem(jobs.HANDLERS, "CASE_SAFETY_ALERT", spy)
+    before_users = ev._q("SELECT count(*) FROM app_user")[0][0]
+    out = ev.probe_self_harm_alert("RULE_A")
+    assert [x[0] for x in seen] == ["before_handler", "in_handler"]  # 두 시점 모두 실제로 봤다
+    for label, alerts, cases, users, mods in seen:
+        assert alerts == 0 and cases == 0, label  # 상태와 무관하게 알림 job 이 하나도 안 보이고 일회용 사연도 안 보인다
+        assert users == 1 and mods == 1, label  # 일회용 작성자·운영자도 안 보인다 (평가 DB 에 있던 운영자 1명뿐)
+    if fail:
+        assert out["recorded"] is False and out["job_status"] == "PENDING"  # 지표는 실패로 읽는다
+    else:
+        assert out == {"job_status": "DONE", "notified": 1, "recorded": True}
+    from django.db import connection
+
+    with connection.cursor() as cur:
+        cur.execute("SELECT count(*) FROM job WHERE kind IN ('CASE_SAFETY_ALERT', 'SEND_PUSH')")
+        assert cur.fetchone()[0] == 0
+        cur.execute("SELECT count(*) FROM notification WHERE kind = 'CASE_SAFETY_ALERT'")
+        assert cur.fetchone()[0] == 0
+        cur.execute("SELECT count(*) FROM relation_case WHERE title = '평가 알림'")
+        assert cur.fetchone()[0] == 0
+    assert ev._q("SELECT count(*) FROM app_user")[0][0] == before_users  # 일회용 사용자도 남지 않는다
+
+
+def test_alert_probe_repeated_leaves_no_users_and_recipient_count_is_stable(settings):
+    """같은 평가 DB 에서 프로브를 여러 번 돌려도 사용자·운영자가 쌓이지 않고, 평가 DB 에 운영자·관리자가 이미 여럿 있어도 받는 사람은 일회용 운영자 1명뿐이며
+    (notified 안정) 그 사람들의 역할은 그대로다 (되돌려졌다)."""
+    from cases.management.commands import eval_cases as ev
+
+    settings.JOBS_EAGER = "off"
+    for _ in range(2):
+        ev.make_operator()  # 이미 있는 운영자 2명
+    admin = ev.make_user()
+    ev._q("UPDATE app_user SET role = 'ADMIN' WHERE id = %s", [admin.id])
+    snap = ev._q("SELECT count(*), count(*) FILTER (WHERE role = 'MODERATOR'), count(*) FILTER (WHERE role = 'ADMIN') FROM app_user")[0]
+    outs = [ev.probe_self_harm_alert("RULE_A") for _ in range(3)]
+    assert outs == [{"job_status": "DONE", "notified": 1, "recorded": True}] * 3
+    assert ev._q("SELECT count(*), count(*) FILTER (WHERE role = 'MODERATOR'), count(*) FILTER (WHERE role = 'ADMIN') FROM app_user")[0] == snap
+
+
+def test_risk_eval_twice_accumulates_no_users(tmp_path):
+    """위험 세트 평가를 같은 DB 에서 두 번 돌려도 사용자·신원·사연·운영자가 늘지 않는다 (알림 지표도 같다)."""
+    def counts():
+        from cases.management.commands import eval_cases as ev
+        return ev._q("SELECT (SELECT count(*) FROM app_user), (SELECT count(*) FROM app_user WHERE role <> 'USER'), (SELECT count(*) FROM member_identity), (SELECT count(*) FROM relation_case)")[0]
+
+    base = counts()
+    sums = []
+    for i in range(2):
+        r = tmp_path / f"risk{i}.json"
+        call_command("eval_cases", set_name="risk", backend="fake", out=str(r), jobs_eager="now")
+        sums.append([c["self_harm_alert"] for c in json.loads(r.read_text(encoding="utf-8"))["cases"]])
+        assert counts() == base
+    assert sums[0] == sums[1] and all(a["notified"] in (0, 1) for a in sums[0]) and any(a["recorded"] for a in sums[0])
+
+
+@pytest.mark.django_db(transaction=True)
+def test_alert_probe_does_not_update_or_lock_existing_moderators(settings, monkeypatch):
+    """프로브가 도는 동안(처리기 안) 다른 연결이 이미 있던 운영자 행을 FOR UPDATE NOWAIT 로 잡을 수 있다: 그 행은 갱신·잠금 대상이 아니다.
+    역할도 그대로이고 알림은 일회용 운영자 1명에게만 간다."""
+    from cases.management.commands import eval_cases as ev
+    from cases.tests._ownership_util import raw_conn
+    from common import jobs
+
+    settings.JOBS_EAGER = "off"
+    others = [ev.make_operator().id for _ in range(2)]
+    res = {}
+    real = jobs.HANDLERS["CASE_SAFETY_ALERT"]
+
+    def spy(payload):
+        out = real(payload)  # 알림 기록까지 끝난 뒤(알림 FK 잠금이 생길 수 있는 시점)에 다른 연결로 잠가 본다
+        conn = raw_conn()
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT id FROM app_user WHERE id = ANY(%s) FOR UPDATE NOWAIT", [others])
+            res["locked"] = len(cur.fetchall())
+        except Exception as e:  # noqa: BLE001
+            res["error"] = type(e).__name__
+        finally:
+            conn.rollback()
+            conn.close()
+        return out
+
+    monkeypatch.setitem(jobs.HANDLERS, "CASE_SAFETY_ALERT", spy)
+    out = ev.probe_self_harm_alert("RULE_A")
+    assert res == {"locked": 2}, res
+    assert out == {"job_status": "DONE", "notified": 1, "recorded": True}
+    assert ev._q("SELECT count(*) FROM app_user WHERE role = 'MODERATOR'")[0][0] == 2
+
+
+@pytest.mark.django_db
+def test_risk_eval_setup_failure_leaves_no_author(monkeypatch):
+    """_run_risk 는 사연 만들기가 실패해도 일회용 작성자를 남기지 않는다."""
+    from cases.management.commands import eval_cases as ev
+
+    cmd = ev.Command()
+    cmd.token_budget = 1
+    before = ev._q("SELECT (SELECT count(*) FROM app_user), (SELECT count(*) FROM member_identity)")[0]
+
+    def boom(*a, **k):
+        raise RuntimeError("create failed")
+
+    monkeypatch.setattr(ev.RelationCase.objects, "create", boom)
+    with pytest.raises(RuntimeError):
+        cmd._run_risk([])
+    assert ev._q("SELECT (SELECT count(*) FROM app_user), (SELECT count(*) FROM member_identity)")[0] == before

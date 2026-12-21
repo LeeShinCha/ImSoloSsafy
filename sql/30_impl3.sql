@@ -1163,6 +1163,7 @@ END $$;
 --  * run_cases_housekeeping(): 기존 두 정리(llm_run 30일 · case_daily_count)에 아래 둘을 더한다 (밤 정리 job 이 이 함수를 그대로 부른다).
 --    - 만료 확정 → 초대 정리: 초대를 지우기 전에, 아무도 안 본 채 만료된 DUAL 사연의 종료(dual_ended_at)를 먼저 영속화한다
 --      (dual.settle_expired 와 같은 규칙: 사연 행을 잠근 뒤 별도 문장으로 B 참여·초대 상태를 다시 보고 찍는다).
+--      한 번에 500건까지, 잠긴 사연은 SKIP LOCKED 로 건너뛰고 다음 실행에 맡긴다 (그 사연의 살아 있는 초대는 지워지지 않는다: 사연이 끝나지 않았다).
 --      종료가 계산값으로만 남아 있으면 초대 행이 지워질 때 INVITE_NEEDED 로 되돌아가기 때문이다. 초대는 만료(expires_at)로부터 7일이 지나고
 --      소비·폐기됐거나 사연이 이미 끝난 것만 지운다 (살아 있는 사연의 살아 있는 초대는 지우지 않는다).
 --    - case_invite_attempt: 1일이 지난 시도 기록 (한도 창은 최대 60분)
@@ -1184,9 +1185,10 @@ BEGIN
     SELECT rc.id FROM relation_case rc
      WHERE rc.mode = 'DUAL' AND rc.dual_ended_at IS NULL AND rc.status <> 'SAFETY_REDIRECT'
        AND EXISTS (SELECT 1 FROM case_invite i WHERE i.case_id = rc.id AND i.consumed_at IS NULL AND i.revoked_at IS NULL AND i.expires_at <= p_now)
-     ORDER BY rc.id
+     ORDER BY rc.id LIMIT 500   -- 한 번에 최대 500건: 나머지는 다음 실행이 이어서 한다
   LOOP
-    PERFORM 1 FROM relation_case WHERE id = cid AND mode = 'DUAL' AND dual_ended_at IS NULL AND status <> 'SAFETY_REDIRECT' FOR UPDATE;
+    -- SKIP LOCKED: 다른 요청이 잠근 사연은 기다리지 않고 건너뛴다 (앞서 잠근 사연들의 잠금을 쥔 채 대기하지 않게). 종료도 초대 삭제도 하지 않고 다음 실행에 맡긴다
+    PERFORM 1 FROM relation_case WHERE id = cid AND mode = 'DUAL' AND dual_ended_at IS NULL AND status <> 'SAFETY_REDIRECT' FOR UPDATE SKIP LOCKED;
     IF NOT FOUND THEN CONTINUE; END IF;
     IF EXISTS (SELECT 1 FROM case_participant WHERE case_id = cid AND side = 'B') THEN CONTINUE; END IF;   -- 잠금 뒤: 그사이 수락됐다
     IF NOT EXISTS (SELECT 1 FROM case_invite WHERE case_id = cid AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at <= p_now) THEN CONTINUE; END IF;

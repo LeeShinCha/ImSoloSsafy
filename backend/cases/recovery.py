@@ -416,6 +416,7 @@ def sweep(limit: int = DEFAULT_LIMIT, grace_seconds: int = DEFAULT_GRACE_SECONDS
             stopped_early = True
             break
         last = (updated_at, case_id)
+        acted_here = False  # --limit 은 사연 수다: 한 사연의 여러 단계(양쪽 안전 검사)는 하나로 센다
         for plan in classify_all(case_id, grace_seconds):
             if plan.category == NEEDS_OPERATOR:
                 report.add(plan.category, case_id, keep_id=True)
@@ -424,12 +425,13 @@ def sweep(limit: int = DEFAULT_LIMIT, grace_seconds: int = DEFAULT_GRACE_SECONDS
             if plan.category not in (RECOVER, EXHAUSTED):
                 report.add(plan.category)
                 continue
-            acted += 1
+            acted_here = True
             if dry_run:
                 report.add(plan.category, case_id, keep_id=True)  # dry-run: '하게 될 일'만 센다
                 continue
             outcome, _ = (_apply_dual if plan.step in pipeline.DUAL_STEPS else _apply)(plan, grace_seconds)
             report.add(outcome, case_id, keep_id=True)
+        acted += acted_here
     if not dry_run:
         # 상한을 다 채웠거나 한도로 멈췄으면 이어서, 끝까지 훑었으면 처음으로 돌아간다
         _save_cursor(last if (stopped_early or len(rows) >= cap) and last else None)

@@ -23,6 +23,7 @@ import secrets
 from datetime import timedelta
 
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 
@@ -218,31 +219,46 @@ def _config(name: str):
     return os.environ.get(name) if v is None else v
 
 
+KEY_VER_MAX = 32767  # case_participant.confirm_key_ver 는 SMALLINT
+
+
+def _key_version(value, name: str) -> int:
+    """설정된 키 버전 하나를 정수 1..32767 로 읽는다. 아니면 설정 오류 (조용히 기본값으로 돌리지 않는다: 0 은 옛 행 표식이라 절대 받지 않는다)."""
+    if isinstance(value, bool):
+        raise ImproperlyConfigured(f"{name}: 1~{KEY_VER_MAX} 정수여야 해요")
+    try:
+        n = int(str(value).strip()) if not isinstance(value, int) else value
+    except ValueError:
+        raise ImproperlyConfigured(f"{name}: 1~{KEY_VER_MAX} 정수여야 해요") from None
+    if not 1 <= n <= KEY_VER_MAX:
+        raise ImproperlyConfigured(f"{name}: 1~{KEY_VER_MAX} 범위를 벗어났어요")
+    return n
+
+
 def link_key_version() -> int:
-    """연결 확인값을 새로 발급할 때 쓰는 키 버전 (DUAL_LINK_KEY_VERSION, 기본 1). 올리면 새 발급은 새 버전으로 나간다.
+    """연결 확인값을 새로 발급할 때 쓰는 키 버전 (DUAL_LINK_KEY_VERSION). 설정이 없거나 비어 있을 때만 기본 1.
+    명시한 값은 1~32767 정수여야 하고 아니면 ImproperlyConfigured. 올리면 새 발급은 새 버전으로 나간다.
     이전 버전으로 발급된 미확인 값은 DUAL_LINK_KEYS 에 그 버전이 남아 있는 동안만 쓸 수 있다 (accepted_link_key_versions)."""
     v = _config("DUAL_LINK_KEY_VERSION")
-    try:
-        return int(v) if v not in (None, "") else 1
-    except (TypeError, ValueError):
+    if v is None or (isinstance(v, str) and not v.strip()):
         return 1
+    return _key_version(v, "DUAL_LINK_KEY_VERSION")
 
 
 def accepted_link_key_versions() -> frozenset[int]:
     """검증·재표시에 쓸 수 있는 키 버전 집합 = 현재 발급 버전 + DUAL_LINK_KEYS (이전 버전 유예 목록).
-    DUAL_LINK_KEYS 는 정수 목록 또는 쉼표로 이은 문자열 ("1,2"). 읽을 수 없는 항목·1 미만은 무시한다 (0 은 옛 행 표식이라 쓸 수 없다).
+    DUAL_LINK_KEYS 는 정수 목록 또는 쉼표로 이은 문자열 ("1,2"). 없거나 비어 있으면 현재 버전만. 항목 하나라도 1~32767 정수가 아니면 ImproperlyConfigured (0 포함).
     여기 없는 버전(폐기됨)으로 발급된 값은 쓸 수 없고 B 가 새 값을 받아야 한다 (기존 갱신 경로)."""
     raw = _config("DUAL_LINK_KEYS")
-    items = raw.split(",") if isinstance(raw, str) else (raw if isinstance(raw, (list, tuple, set, frozenset)) else [raw] if raw is not None else [])
-    out = {link_key_version()}
-    for it in items:
-        try:
-            n = int(str(it).strip())
-        except ValueError:
-            continue
-        if n >= 1:
-            out.add(n)
-    return frozenset(out)
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        items = []
+    elif isinstance(raw, str):
+        items = raw.split(",")
+    elif isinstance(raw, (list, tuple, set, frozenset)):
+        items = list(raw)
+    else:
+        items = [raw]
+    return frozenset({link_key_version(), *(_key_version(it, "DUAL_LINK_KEYS") for it in items)})
 
 
 def _link_key(ver: int) -> bytes:

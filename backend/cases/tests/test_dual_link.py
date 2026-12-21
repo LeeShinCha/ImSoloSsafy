@@ -194,8 +194,8 @@ def test_rotation_grace_wrong_value_and_unknown_version_are_not_accepted(a, b, a
 
 def test_rotation_config_parsing_and_env_fallback(settings, monkeypatch):
     settings.DUAL_LINK_KEY_VERSION = 4
-    settings.DUAL_LINK_KEYS = "2, x, 0, -1, 3, ,3"
-    assert dual.accepted_link_key_versions() == {2, 3, 4}  # 현재 버전은 항상 포함, 읽을 수 없는 항목·1 미만은 무시
+    settings.DUAL_LINK_KEYS = "2, 3,3"
+    assert dual.accepted_link_key_versions() == {2, 3, 4}  # 현재 버전은 항상 포함 (공백 허용, 중복은 하나로)
     del settings.DUAL_LINK_KEY_VERSION
     del settings.DUAL_LINK_KEYS
     assert dual.link_key_version() == 1 and dual.accepted_link_key_versions() == {1}
@@ -203,8 +203,49 @@ def test_rotation_config_parsing_and_env_fallback(settings, monkeypatch):
     monkeypatch.setenv("DUAL_LINK_KEYS", "4,5")
     assert dual.link_key_version() == 5 and dual.accepted_link_key_versions() == {4, 5}
     monkeypatch.setenv("DUAL_LINK_KEY_VERSION", "junk")
-    assert dual.link_key_version() == 1  # 읽을 수 없으면 기본값
+    from django.core.exceptions import ImproperlyConfigured
+
+    with pytest.raises(ImproperlyConfigured):
+        dual.link_key_version()  # 명시했는데 읽을 수 없으면 기본값으로 돌리지 않는다
 
 
 def test_rotation_previous_value_stays_distinct_per_version():
     assert dual._link_value(1, "u", 1, 1) != dual._link_value(1, "u", 1, 2)  # 같은 발급이라도 버전이 다르면 다른 값 (유예는 저장된 버전으로 계산한다)
+
+
+@pytest.mark.parametrize("bad", [0, -1, 32768, "abc", "1.5", True, "0"])
+def test_explicit_bad_key_version_is_a_configuration_error_never_defaulted(settings, bad):
+    from django.core.exceptions import ImproperlyConfigured
+
+    settings.DUAL_LINK_KEY_VERSION = bad
+    with pytest.raises(ImproperlyConfigured):
+        dual.link_key_version()  # 발급 경로
+    with pytest.raises(ImproperlyConfigured):
+        dual.accepted_link_key_versions()  # 받아 줄 목록 경로
+
+
+@pytest.mark.parametrize("bad", ["0", "1,0", [1, -2], "1,x", ["32768"], "1,,2", [True]])
+def test_bad_accepted_list_entry_is_a_configuration_error(settings, bad):
+    from django.core.exceptions import ImproperlyConfigured
+
+    settings.DUAL_LINK_KEY_VERSION = 2
+    settings.DUAL_LINK_KEYS = bad
+    with pytest.raises(ImproperlyConfigured):
+        dual.accepted_link_key_versions()
+
+
+def test_bad_key_version_fails_issue_instead_of_silently_using_v1(a, b, api, settings):
+    cid = make_case(api, a)
+    code = invite(api, a, cid)
+    settings.DUAL_LINK_KEY_VERSION = 0
+    assert api(b).post("/cases/invites/redeem", {"code": code}).status_code == 500  # 설정 오류: 조용히 v1 로 발급하지 않는다
+    assert not q("SELECT 1 FROM case_participant WHERE case_id=%s AND side='B'", [cid])  # 참여는 만들어지지 않았다
+
+
+def test_empty_settings_default_to_v1_and_boundary_values_work(settings):
+    settings.DUAL_LINK_KEY_VERSION = ""
+    settings.DUAL_LINK_KEYS = ""
+    assert dual.link_key_version() == 1 and dual.accepted_link_key_versions() == {1}
+    settings.DUAL_LINK_KEY_VERSION = 32767
+    settings.DUAL_LINK_KEYS = [1, "32767"]
+    assert dual.accepted_link_key_versions() == {1, 32767}

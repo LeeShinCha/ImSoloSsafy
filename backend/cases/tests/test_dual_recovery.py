@@ -270,3 +270,14 @@ def test_cursor_rotation_reaches_dual_cases_across_runs(a, b, api, fg, monkeypat
     for _ in range(3):  # 한 번에 한 사연만 훑어도 자리를 이어 받아 결국 닿는다
         total += sweep(limit=1).counts.get(R.ENQUEUED, 0)
     assert total == 2 and len(dual_jobs(cid, pipeline.DUAL_SAFETY)) == 2
+
+
+def test_limit_counts_cases_not_steps(a, b, pair2, api, fg):
+    cid = started(api, a, b)
+    x, y = pair2
+    cid2 = started(api, x, y)
+    lose(cid)
+    lose(cid2)
+    rep = sweep(limit=1)  # 한 사연의 양쪽 안전 검사 둘은 하나로 센다: 첫 사연만 둘 다 복구하고 멈춘다
+    assert rep.counts[R.ENQUEUED] == 2 and len(dual_jobs(cid, pipeline.DUAL_SAFETY)) + len(dual_jobs(cid2, pipeline.DUAL_SAFETY)) == 2
+    assert sweep(limit=1).counts[R.ENQUEUED] == 2  # 다음 실행이 이어서

@@ -100,29 +100,30 @@ cd backend
 ### 만료 초대·시도 기록 정리 (하드닝 A, #60)
 
 - 밤 정리가 부르는 SQL 함수 `run_cases_housekeeping()` (`sql/30_impl3.sql` U12 구역, 마이그레이션 0010)가 기존 두 정리(llm_run 30일·case_daily_count)에 더해 다음을 **이 순서로** 한다. 반환 항목: `case_invite_settled`·`case_invite`·`case_invite_attempt`.
-  1. **만료 확정**: 아무도 안 본 채 초대가 만료된 DUAL 사연의 종료(`dual_ended_at`)를 먼저 찍는다 (`dual.settle_expired` 와 같은 규칙: 사연 행 잠금 → 잠근 뒤 B 참여·초대 상태 재확인). 종료가 계산값으로만 남아 있다가 초대 행이 지워지면 `INVITE_NEEDED` 로 되돌아가기 때문이다.
+  1. **만료 확정** (한 번에 500건까지, 다른 요청이 잠근 사연은 `SKIP LOCKED` 로 건너뛰고 다음 실행에 맡긴다: 그 사연의 살아 있는 초대는 지워지지 않는다): 아무도 안 본 채 초대가 만료된 DUAL 사연의 종료(`dual_ended_at`)를 먼저 찍는다 (`dual.settle_expired` 와 같은 규칙: 사연 행 잠금 → 잠근 뒤 B 참여·초대 상태 재확인). 종료가 계산값으로만 남아 있다가 초대 행이 지워지면 `INVITE_NEEDED` 로 되돌아가기 때문이다.
   2. **초대 정리**: 만료(`expires_at`) 7일 뒤, 소비·폐기됐거나 사연이 이미 끝난(종료·안전 전환) 초대만 지운다. 살아 있는 사연의 살아 있는 초대는 지우지 않는다.
   3. **`case_invite_attempt`**: 1일이 지난 시도 기록 (한도 창은 최대 60분).
-- 스케줄은 새로 만들 필요 없다: 기존 밤 정리(`lifecycle` HOUSEKEEPING job → `common/management/commands/run_housekeeping.py`)가 이 함수를 이미 부른다. 수동 점검·즉시 실행용으로 `python manage.py cases_housekeeping` 도 있다 (같은 함수 + 앞서 `settle_expired` 한 번; 출력은 항목 이름과 개수뿐).
+- 스케줄은 새로 만들 필요 없다: 운영 호출 경로는 `lifecycle.jobs.housekeeping()` → `run_cases_housekeeping()` 하나다. 수동 점검·즉시 실행용 `python manage.py cases_housekeeping` 도 같은 SQL 함수만 부른다 (파이썬 전체 확정 스윕은 따로 돌리지 않는다; 출력은 항목 이름과 개수뿐).
 - 되돌리기(0010 역방향)는 함수·인덱스만 이전 모양으로 바꾼다. 이미 지워진 초대·시도 기록은 복구되지 않고, 찍은 종료는 남는다.
 
 ### 연결 확인값 키 순환 (하드닝 A, #66)
 
 - 확인값 HMAC 키는 `SECRET_KEY` 에서 용도 라벨(`cases:dual-link-confirm:v{버전}`)과 **키 버전**으로 파생한다. 참여자 행에 발급 때의 버전(`confirm_key_ver`)이 저장되어 있고, 검증·B 화면 재표시는 항상 그 저장된 버전의 키로 한다.
 - 설정 (`django.conf.settings` 에 정의돼 있으면 그 값, 없으면 같은 이름의 환경변수; `CASES_DUAL_ENABLED` 와 같은 규칙)
-  - `DUAL_LINK_KEY_VERSION`: **새로 발급**(참여·갱신)할 때 쓰는 버전. 기본 1.
-  - `DUAL_LINK_KEYS`: 받아 줄 **이전 버전 목록** (`"1,2"` 처럼 쉼표 문자열 또는 정수 목록). 현재 버전은 항상 포함된다. 읽을 수 없는 항목·1 미만은 무시한다.
+  - `DUAL_LINK_KEY_VERSION`: **새로 발급**(참여·갱신)할 때 쓰는 버전. 설정이 없거나 비어 있을 때만 기본 1. 명시한 값은 1~32767 정수여야 하고, 아니면 `ImproperlyConfigured` (0 포함, 조용히 기본값으로 돌리지 않는다).
+  - `DUAL_LINK_KEYS`: 받아 줄 **이전 버전 목록** (`"1,2"` 처럼 쉼표 문자열 또는 정수 목록). 현재 버전은 항상 포함된다. 항목은 모두 1~32767 정수여야 하고 하나라도 아니면 `ImproperlyConfigured` (0 은 옛 행 표식이라 절대 받지 않는다).
   - 목록에 없는(폐기된) 버전으로 발급된 값은 쓸 수 없다: B 에게는 값이 숨겨지고 `can_renew_link`, A 의 확인은 `DUAL_LINK_EXPIRED` → B 가 갱신(새 버전으로 새 값)한다 (기존 갱신 경로).
 - **순환 절차**
-  1. 새 버전을 추가한다: `DUAL_LINK_KEY_VERSION=2`, `DUAL_LINK_KEYS=1,2` 로 배포. 이후 발급은 v2, 이미 v1 로 받은 미확인 B 의 값은 그대로 쓸 수 있다.
-  2. 이전 버전을 N 시간 유지한다: 확인값 유효 시간(`LINK_TTL_HOURS` = 24시간)이 지나면 v1 값은 어차피 만료되므로 **24시간 + 여유(예: 26시간)** 면 충분하다.
-  3. 폐기한다: `DUAL_LINK_KEYS` 에서 1 을 뺀다 (`DUAL_LINK_KEYS=2` 또는 비움). 남아 있던 v1 미확인 값만 갱신이 필요해진다.
+  1. **먼저 검증만** 넓힌다: 모든 인스턴스에 `DUAL_LINK_KEYS=1,2` (현재 발급 버전은 아직 1)를 배포해 새 버전 2 도 검증·재표시할 수 있게 한다. **모든 인스턴스에 나간 것을 확인한 뒤에만** 다음으로 간다 (아니면 v2 로 발급된 값을 아직 모르는 인스턴스가 만료로 처리한다).
+  2. 발급을 바꾼다: `DUAL_LINK_KEY_VERSION=2`, `DUAL_LINK_KEYS=1,2` 로 배포. 이후 발급은 v2, 이미 v1 로 받은 미확인 B 의 값은 그대로 쓸 수 있다.
+  3. 이전 버전을 N 시간 유지한다: **유예는 마지막 v1 발급 시점부터 센다** (모든 인스턴스가 v2 발급으로 바뀐 시각). 확인값 유효 시간(`LINK_TTL_HOURS` = 24시간)이 지나면 v1 값은 어차피 만료되므로 **24시간 + 여유(예: 26시간)** 면 충분하다.
+  4. 폐기한다: `DUAL_LINK_KEYS` 에서 1 을 뺀다 (`DUAL_LINK_KEYS=2` 또는 비움). 남아 있던 v1 미확인 값만 갱신이 필요해진다.
 - `SECRET_KEY` 자체를 바꾸면 모든 파생 키가 바뀌므로 이 절차의 대상이 아니다 (미확인 B 전원이 갱신해야 한다). 모든 버전이 같은 `SECRET_KEY` 에서 파생되므로 이 순환은 '버전 라벨 변경'(키 노출 의심 시 파생 키 교체)용이다.
 
 ### 합칠 때 같이 옮길 것
 
 - `common/errors.py`에 구현점 3 오류 코드·제약 이름 매핑을 추가했다 (`# 구현점 3` 주석).
-- `common/management/commands/run_housekeeping.py`에 `run_cases_housekeeping` 호출을 추가했다.
+- 밤 정리는 `lifecycle.jobs.housekeeping()` 이 `run_cases_housekeeping()` 을 부른다 (별도 호출 추가 없음).
 
 ### SafetyGate 1차 (U3) 정해 둔 것
 
@@ -169,7 +170,7 @@ cd backend
 ### DUAL 공개 스위치 (`CASES_DUAL_ENABLED`)
 
 - 합쳐도 사용자에게 DUAL(둘이 함께)이 열리지 않도록 서버 스위치를 둔다. **기본 꺼짐.** `django.conf.settings.CASES_DUAL_ENABLED` 가 정의돼 있으면 그 값, 없으면 환경변수 `CASES_DUAL_ENABLED`(`1/true/yes/on` 이 켬)를 읽는다.
-- 꺼짐일 때 막는 것(403 `DUAL_DISABLED`): `POST /cases`(mode=DUAL), `POST /cases/{id}/invite`, `POST /cases/invites/redeem`, `POST /cases/{id}/statement`. 이미 있는 DUAL 사연의 조회·철회·종료·혼자 시작·삭제는 그대로 되어 사용자가 나갈 수 있다.
+- 꺼짐일 때 막는 것(403 `DUAL_DISABLED`): `POST /cases`(mode=DUAL), `POST /cases/{id}/invite`, `POST /cases/invites/redeem`, `POST /cases/{id}/statement`. 이미 있는 DUAL 사연의 조회·철회·종료·혼자 시작·삭제는 그대로 되어 사용자가 나갈 수 있다. **스위치를 꺼도 이미 시작된 사연의 처리·복구(안전 검사·비교 job, 복구 스윕)는 멈추지 않는다** (사용자는 이미 동의하고 제출했다).
 - `GET /cases/config` → `{dual_enabled}` (로그인 필요). 앱은 이 값이 true 일 때만 혼자/둘이 선택과 "초대 코드 입력"을 보여 주고, 읽지 못하면 숨긴다. (참여 중인 비교 목록은 기존 참여가 있으면 그대로 보인다.)
 - **켜는 조건**: DEFERRED #59(B 위험 알림 정책)·#65(운영 모델 평가)·#67(DUAL 비용 검증)이 정리된 뒤에만 켠다. (#66 연결 확인값 키 순환 절차는 아래 문서화·구현 완료.)
 - 테스트: `cases/tests/conftest.py` 가 `test_dual_*` 모듈에서만 스위치를 켠다. 꺼짐 동작은 `test_dual_switch.py`.

@@ -118,7 +118,7 @@ def test_command_settles_and_reports_counts_only(a, api, capsys):
     age_invite(cid, 8)
     call_command("cases_housekeeping")
     text = capsys.readouterr().out
-    assert "settle_expired=1" in text and "case_invite: 1" in text and n_invites(cid) == 0 and ended(cid)  # 파이썬 쪽이 먼저 확정하고, SQL 정리는 지우기만 한다
+    assert "case_invite_settled: 1" in text and "case_invite: 1" in text and n_invites(cid) == 0 and ended(cid)  # SQL 함수 하나가 확정 후 정리
     assert str(a.id) not in text and "약속" not in text
 
 
@@ -162,3 +162,26 @@ def test_migration_0010_reverse_restores_two_item_function_and_keeps_data(a, api
         MigrationExecutor(connection).migrate([("cases", "0010_u12_housekeeping")])
     assert [r[0] for r in q("SELECT item FROM run_cases_housekeeping()")][-3:] == ["case_invite_settled", "case_invite", "case_invite_attempt"]
     assert q("SELECT 1 FROM pg_indexes WHERE indexname = 'case_invite_attempt_created_idx'")
+
+
+@pytest.mark.django_db(transaction=True)
+def test_locked_case_is_skipped_keeps_its_invite_and_is_ended_by_the_next_run(a, c, api):
+    from cases.tests._ownership_util import raw_conn
+
+    locked, free = make_case(api, a), make_case(api, c)
+    invite(api, a, locked)
+    invite(api, c, free)
+    age_invite(locked, 30)
+    age_invite(free, 30)
+    conn = raw_conn()  # 다른 요청이 이 사연의 부모 행을 잠그고 있다 (예: 수락 처리 중)
+    try:
+        conn.cursor().execute("SELECT 1 FROM relation_case WHERE id=%s FOR UPDATE", [locked])
+        out = hk()  # 기다리지 않고 끝나야 한다
+        assert out["case_invite_settled"] == 1 and ended(free) and not ended(locked)
+        assert n_invites(free) == 0 and n_invites(locked) == 1  # 종료를 못 찍은 사연의 살아 있는 초대는 지우지 않는다
+    finally:
+        conn.rollback()
+        conn.close()
+    out = hk()  # 다음 실행: 이제 종료를 찍고 (만료 30일) 초대도 정리한다
+    assert out["case_invite_settled"] == 1 and out["case_invite"] == 1 and ended(locked) and n_invites(locked) == 0
+    assert dstat(api, a, locked)["state"] == "ENDED"

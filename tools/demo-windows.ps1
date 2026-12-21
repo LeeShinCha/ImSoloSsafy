@@ -83,6 +83,23 @@ if (-not $PgBin) {
 }
 $PgCtl = Join-Path $PgBin 'pg_ctl.exe'
 
+# 2b. 예전에 켠 체험이 남아 있으면 끈다 ----------------------------------------
+# 예전 창의 서버가 8027 포트를 쥐고 있으면 새 서버가 뜨지 못하고, 브라우저에는 옛 화면(또는 404)이 열린다.
+$WebPort = 8027
+$listeners = @(Get-NetTCPConnection -LocalPort $WebPort -State Listen -ErrorAction SilentlyContinue)
+foreach ($c in $listeners) {
+    $p = Get-CimInstance Win32_Process -Filter "ProcessId=$($c.OwningProcess)" -ErrorAction SilentlyContinue
+    if ($p -and $p.CommandLine -match 'demo\.py') {
+        Say '예전에 켠 체험이 남아 있어서 끄고 새로 켜요.'
+        Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.ProcessId)" -ErrorAction SilentlyContinue |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 5  # 예전 창이 DB를 끄는 동안 기다린다
+    } elseif ($p) {
+        throw "$WebPort 번 포트를 다른 프로그램($($p.Name))이 쓰고 있어요. 그 프로그램을 끄고 다시 실행해 주세요."
+    }
+}
+
 # 3. 체험 전용 DB ---------------------------------------------------------
 if (-not (Test-Path (Join-Path $Data 'PG_VERSION'))) {
     Say '체험 전용 DB를 만들어요.'
@@ -107,6 +124,7 @@ $env:DATABASE_URL = "postgres://postgres@127.0.0.1:$Port/postgres"
 $envFile = Join-Path $Backend '.env'
 if (-not (Test-Path $envFile)) { Copy-Item (Join-Path $Backend '.env.example') $envFile }
 
+$code = 0
 Push-Location $Backend
 try {
     Say '파이썬과 패키지를 준비해요. 처음에는 몇 분 걸려요.'
@@ -115,8 +133,16 @@ try {
     $demoArgs = @('run', '--frozen', 'python', 'scripts\demo.py')
     if ($Reset) { $demoArgs += '--reset' }
     & $uv @demoArgs
+    $code = $LASTEXITCODE
 } finally {
     Pop-Location
     Say '체험 DB를 끄는 중이에요.'
     & $PgCtl stop -D $Data -m fast | Out-Null
+}
+
+# -1073741510 = Ctrl+C로 끈 경우 (오류 아님)
+if ($code -ne 0 -and $code -ne -1073741510) {
+    Write-Host ''
+    Write-Host '체험이 위 메시지 때문에 멈췄어요. 이 창의 내용을 캡처해서 알려 주세요.' -ForegroundColor Red
+    exit $code
 }

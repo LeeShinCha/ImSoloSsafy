@@ -36,7 +36,6 @@
 | 64 | 2026-12-22 | T3-12 2단계 | 낮음 | 동의를 다시 하거나 차단·제재를 풀어도 이미 끝난 비교는 되살리지 않는다(새 비교는 새 사연으로). 되살림 정책 필요 시 별도 설계 | dual.py |
 | 65 | 2026-12-22 | T3-12 2단계 | 낮음 | 비교 결과 화면·연결 확인값 재발급 UI·CHECKING/COMPARED/HELD 상태 표시는 앱 커밋 3 에서. 운영 모델 `COMPARE`·`SAFETY_CHECK_DUAL` 프롬프트(v1-dual)는 실제 모델 평가 전(가짜 모델로만 검증) | app/, llm/prompts.py |
 | 67 | 2026-12-22 | T3-12 2단계 검수 | 중간 | 출시 전 DUAL 비용 검증: 최대 길이 입력·JSON 이스케이프가 많은 입력·사용량을 아는 정산(settle)·타임아웃이 섞인 시도에서 `dual_token_budget()`(안전 6회·비교 4회 기준 예약 추정×1.15)과 시도 상한 10(목적 구분 없는 게이트웨이 예약 총합, SDK 내부 HTTP 재시도 미포함)이 실제 사용량과 맞는지 실측 | llm/send_boundary.py, llm/ledger.py |
-| 68 | 2026-12-22 | 하드닝 B (#46 잔여) | 낮음 | input_ver=0 인 '진행 중' 사연(RECEIVED·QUESTIONING·READY·ANALYZING·FAILED, 옛·비정상 행)은 SAFETY job 이 돌 수 없어(`safety_ver < input_ver` 거짓) 모델은 안 부르지만 영영 멈춘다. 끝난 사연처럼 재시도 시 input_ver=1 로 올리거나 일괄 보정(SQL) 필요 — 실제로 생기는 행인지 먼저 확인 | `backend/cases/pipeline.py`, `flow.py` retry_case, 마이그레이션 |
 
 ## 완료
 
@@ -95,3 +94,4 @@
 | 66 | 2026-12-22 | 하드닝 A | 연결 확인값 키 순환: `DUAL_LINK_KEYS` 로 이전 버전 유예(저장된 `confirm_key_ver` 로 검증·재표시), 폐기된 버전은 갱신 경로. 순환 절차는 README-impl3.md |
 | 69 | 2026-12-22 | PR #13 후속 | `public.submit()`·`withdraw()` 가 부모 행 잠금(FOR UPDATE) 결과와 `_public_row()` None·작성자 불일치를 확인: 제출은 `_own` 과 같은 404, 철회는 요약 없는 성공(`{"id","status":"WITHDRAWN"}`)으로 일찍 반환 (삭제된 사연에 `safety_state`·`_author_row_safe` 를 부르지 않는다). 회귀 테스트 `test_followups.py` |
 | 70 | 2026-12-22 | PR #13 후속 | `_stale` 폐기 뒤 재등록도 `_requeue_latest` 로 통일 (확인·차례·전송 가능·중복 PENDING 검사, commit 모드는 커밋 뒤 실행, now·off 는 등록만). 테스트: commit 모드 커밋 뒤 1회 실행·now 모드 등록만·중복 방지·워커가 실행 잠금에 막혀 DONE → 복구 스윕이 새 job 1개 (`test_followups.py`) |
+| 68 | 2026-12-22 | 확인 결과 생기지 않음 (코드 변경 없음) | 새 사연은 접수 때 `input_ver=1` (`services.py`), 답변·DUAL 종료는 +1, U6 마이그레이션이 진술이 있는 기존 사연을 1 로 보정했다. 진행 중 상태로 갈 수 있는 사연은 모두 진술이 있으므로 input_ver=0 인 진행 중 행은 ORM 으로 직접 만든 테스트 행뿐이다. 끝난 사연의 재검사 경로(retry_case)는 `GREATEST(input_ver, 1)` 로 이미 보호 (#46) |

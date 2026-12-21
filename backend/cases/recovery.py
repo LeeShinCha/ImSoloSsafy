@@ -29,6 +29,15 @@ core 가 해결하는 것은 건드리지 않는다: PENDING·RUNNING job 은 (�
 dry_run 은 DB 에 아무것도 쓰지 않고 모델도 부르지 않는다 (실행 잠금도 잡지 않는다). 로그·출력에는 사연 id 와 단계 이름만 쓴다 (사연 내용·개인정보 없음).
 이 스윕은 job 을 '등록'만 한다: JOBS_EAGER 가 now·commit 이어도 바로 처리하지 않는다 (eager=False). 처리는 워커(core.jobs.run_worker)·run_once 가 한다.
 
+양측 진술(DUAL) 사연 (하드닝 A, DEFERRED #62): 같은 규칙으로 DUAL_SAFETY(참여자별)·DUAL_COMPARE job 유실을 복구한다 (classify_dual · _apply_dual).
+  - 대상: DUAL · 미종료 · 안전 전환 아님 · 지금도 전송 가능(case_dual_sendable: 양쪽 현재 동의·제재·차단·연결 확인·입력 버전)인 사연만.
+    RECEIVED 면 아직 기록이 없는 쪽의 DUAL_SAFETY, READY 면 case_dual_compare_ready(양쪽 SAFE) 이고 비교가 없을 때 DUAL_COMPARE. 단위는 dual_pipeline._unit 과 같다 (side:ver · ver).
+    전송할 수 없게 된 사연(동의 철회·차단 등)은 건드리지 않는다: 종료는 그 job 이 돌 때(또는 읽는 쪽이) 한다. 이미 끝난·철회·거절·안전 전환된 비교는 제외한다.
+  - 같은 일의 PENDING·RUNNING job 이 있으면 core 에 맡기고, 유예·실행 횟수·스윕 재등록 한도(recovery_count → needs_operator)는 SOLO 와 같다.
+    실행 횟수가 소진되면 dual_pipeline 과 같은 최종 실패 기록(_fail: 비교 종료 + 사연 FAILED + 단계·코드, 상대에게는 공통 종료 상태. 사유·주체 정보 없음).
+  - 한 사연에서 양쪽 DUAL_SAFETY 가 모두 유실됐으면 쪽마다 job 하나씩 (같은 일마다 하나) 등록한다. 실행 잠금(try)은 쪽·단위마다 따로 잡는다.
+  - 공개 스위치(CASES_DUAL_ENABLED)가 꺼져 있어도 이미 시작된 사연의 복구는 계속한다: 스위치는 새 사연·초대·참여·진술만 막고, 사용자는 이미 동의하고 제출했다.
+
 훑는 범위: 사전 거름(_scan_ids)이 (updated_at, id) 순으로 SCAN_CAP 건씩 훑고, 끝낸 자리를 case_recovery_cursor 에 남겨 다음 실행이 이어서 훑는다.
 끝에 닿으면 처음으로 돌아간다. 그래서 답변 대기·needs_operator 같은 제외 대상이 앞을 채워도 뒤쪽 고아 사연에 닿는다 (dry-run 은 자리를 옮기지 않는다).
 """
@@ -43,7 +52,7 @@ from datetime import datetime
 from django.conf import settings
 from django.db import transaction
 
-from cases import pipeline
+from cases import dual_pipeline, pipeline
 from cases.llm.send_boundary import can_send
 
 log = logging.getLogger(__name__)
@@ -61,6 +70,7 @@ SKIP_ANSWER_WAITING, SKIP_SAFETY_REDIRECT, SKIP_FAILED = "skip_answer_waiting", 
 SKIP_NOT_SENDABLE, SKIP_SAFETY_BLOCKED = "skip_not_sendable", "skip_safety_blocked"
 SKIP_OLD_COMPLETED, SKIP_LEGACY = "skip_old_completed", "skip_legacy"
 SKIP_NORMAL_END, SKIP_NOT_CURRENT, SKIP_GONE = "skip_normal_end", "skip_not_current", "skip_gone"
+SKIP_DUAL_ENDED = "skip_dual_ended"  # DUAL: 비교가 이미 끝났다 (종료·철회·거절·만료·안전 전환)
 # 적용 결과
 ENQUEUED, FAILURE_RECORDED, LOCK_BUSY, CHANGED = "enqueued", "failure_recorded", "lock_busy", "changed"
 
@@ -232,6 +242,73 @@ def classify(case_id: int, grace_seconds: int = DEFAULT_GRACE_SECONDS) -> Plan:
     return Plan(cat, case_id, plan.step, plan.unit, plan.gen, plan.extra)
 
 
+# ---------------------------------------------------------------- 판단: 양측 진술(DUAL)
+def _dual_covered(case_id: int, step: str, gen: int, ver: int, side: str | None) -> bool:
+    """같은 일(사연·gen·단계·입력 버전·쪽)의 PENDING·RUNNING job 이 있나. RUNNING 은 오래됐어도 있는 것으로 본다 (회수는 core 몫)."""
+    rows = pipeline._q("SELECT payload FROM job WHERE kind = 'CASE_LLM' AND status IN ('PENDING', 'RUNNING') AND payload->>'case_id' = %s", [str(case_id)])
+    for (raw,) in rows:
+        p = pipeline._j(raw) or {}
+        if p.get("step") == step and p.get("gen", gen) == gen and p.get("ver") == ver and (side is None or p.get("side") == side):
+            return True
+    return False
+
+
+def _dual_wanted(case_id: int, c: dict) -> list[Plan] | Plan:
+    """지금 이 DUAL 사연이 기다리는 일들 (후보 Plan 목록). 없으면 skip 분류가 든 Plan 하나."""
+    if c["status"] == "SAFETY_REDIRECT":
+        return _skip(SKIP_SAFETY_REDIRECT, case_id)
+    if c["ended"]:
+        return _skip(SKIP_DUAL_ENDED, case_id)
+    ver, gen = c["input_ver"], c["run_gen"]
+    if ver <= 0 or not dual_pipeline._sendable(case_id, ver):
+        return _skip(SKIP_NOT_SENDABLE, case_id)  # 자격이 사라졌거나 아직 조건 미충족: 복구로 새로 보내지 않는다
+    if c["status"] == "RECEIVED":
+        recorded = dict(pipeline._q("SELECT side, result FROM case_side_safety WHERE case_id = %s", [case_id]))  # 쪽당 한 행 (dual_pipeline._status 와 같은 기준)
+        if any(r != "SAFE" for r in recorded.values()):
+            return _skip(SKIP_SAFETY_BLOCKED, case_id)  # 위험·불확실·오류가 기록됐는데 종료되지 않은 이상한 상태: 건드리지 않는다
+        wanted = [Plan("candidate", case_id, pipeline.DUAL_SAFETY, f"{side}:{ver}", gen, {"ver": ver, "side": side}) for side in ("A", "B") if side not in recorded]
+        return wanted or _skip(SKIP_NOT_CURRENT, case_id)
+    if c["status"] == "READY":
+        ready = pipeline._q("SELECT case_dual_compare_ready(%s, %s)", [case_id, ver])[0][0]
+        if c["safety_ver"] != ver or not ready or pipeline._q("SELECT 1 FROM case_comparison WHERE case_id = %s", [case_id]):
+            return _skip(SKIP_NOT_CURRENT, case_id)
+        return [Plan("candidate", case_id, pipeline.DUAL_COMPARE, str(ver), gen, {"ver": ver})]
+    return _skip(SKIP_NORMAL_END, case_id)  # ANALYZING(저장 중)·COMPLETED·DEFERRED·FAILED
+
+
+def classify_dual(case_id: int, grace_seconds: int = DEFAULT_GRACE_SECONDS) -> list[Plan]:
+    """DUAL 사연의 읽기 전용 판단 (쓰기·모델 호출·잠금 없음). 일마다 Plan 하나, 할 일이 없으면 skip Plan 하나."""
+    c = dual_pipeline._row(case_id)
+    if c is None or c["mode"] != "DUAL":
+        return [_skip(SKIP_GONE, case_id)]
+    wanted = _dual_wanted(case_id, c)
+    if isinstance(wanted, Plan):
+        return [wanted]
+    out = []
+    for plan in wanted:
+        side = plan.extra.get("side")
+        if _dual_covered(case_id, plan.step, plan.gen, plan.extra["ver"], side):
+            cat = SKIP_ACTIVE_JOB
+        elif _progress_age_sec(case_id) < grace_seconds:
+            cat = SKIP_GRACE
+        elif _executions(plan) >= pipeline.MAX_TRIES:
+            cat = EXHAUSTED
+        elif _sweep_enqueues(plan) >= MAX_SWEEP_ENQUEUES:
+            cat = NEEDS_OPERATOR
+        else:
+            cat = RECOVER
+        out.append(Plan(cat, case_id, plan.step, plan.unit, plan.gen, plan.extra))
+    return out
+
+
+def classify_all(case_id: int, grace_seconds: int = DEFAULT_GRACE_SECONDS) -> list[Plan]:
+    """사연 하나의 판단 목록: DUAL 이면 classify_dual, 아니면 classify 하나."""
+    row = pipeline._q("SELECT mode FROM relation_case WHERE id = %s", [case_id])
+    if row and row[0][0] == "DUAL":
+        return classify_dual(case_id, grace_seconds)
+    return [classify(case_id, grace_seconds)]
+
+
 # ---------------------------------------------------------------- 스윕
 def _load_cursor() -> tuple[datetime, int] | None:
     rows = pipeline._q("SELECT after_updated_at, after_id FROM case_recovery_cursor WHERE id = 1")
@@ -248,16 +325,17 @@ def _save_cursor(pos: tuple[datetime, int] | None) -> None:
 
 
 def _scan_ids(cap: int, after: tuple[datetime, int] | None = None) -> list[tuple[int, datetime]]:
-    """사전 거름(싼 조건): 진행 중 · 코칭 PENDING 인 확인된 완료 · 재검사 요청 흔적이 있는 끝난 사연. 옛 완료 사연은 여기서 빠진다.
+    """사전 거름(싼 조건): 진행 중 · 코칭 PENDING 인 확인된 완료 · 재검사 요청 흔적이 있는 끝난 사연 (옛 완료 사연은 여기서 빠진다) + 미종료 DUAL 의 RECEIVED·READY.
     (updated_at, id) 순으로 after 다음부터 cap 건. (id, updated_at) 목록."""
     rows = pipeline._q(
         """SELECT rc.id, rc.updated_at FROM relation_case rc
-            WHERE rc.mode = 'SOLO'
-              AND (rc.status IN ('RECEIVED', 'QUESTIONING', 'READY', 'ANALYZING')
-               OR (rc.status = 'COMPLETED' AND rc.coaching_state = 'PENDING' AND rc.input_ver > 0 AND rc.safety_ver = rc.input_ver)
-               OR (rc.status IN ('COMPLETED', 'DEFERRED') AND rc.input_ver > 0 AND rc.safety_ver < rc.input_ver
-                   AND (EXISTS (SELECT 1 FROM case_step_claim s WHERE s.case_id = rc.id AND s.step = 'SAFETY')
-                        OR EXISTS (SELECT 1 FROM job j WHERE j.kind = 'CASE_LLM' AND j.payload->>'case_id' = rc.id::text AND j.payload->>'step' = 'SAFETY'))))
+            WHERE ((rc.mode = 'SOLO'
+                    AND (rc.status IN ('RECEIVED', 'QUESTIONING', 'READY', 'ANALYZING')
+                     OR (rc.status = 'COMPLETED' AND rc.coaching_state = 'PENDING' AND rc.input_ver > 0 AND rc.safety_ver = rc.input_ver)
+                     OR (rc.status IN ('COMPLETED', 'DEFERRED') AND rc.input_ver > 0 AND rc.safety_ver < rc.input_ver
+                         AND (EXISTS (SELECT 1 FROM case_step_claim s WHERE s.case_id = rc.id AND s.step = 'SAFETY')
+                              OR EXISTS (SELECT 1 FROM job j WHERE j.kind = 'CASE_LLM' AND j.payload->>'case_id' = rc.id::text AND j.payload->>'step' = 'SAFETY')))))
+                OR (rc.mode = 'DUAL' AND rc.dual_ended_at IS NULL AND rc.status IN ('RECEIVED', 'READY')))   -- DUAL: 안전 검사(RECEIVED)·비교(READY) 단계
               AND (%s::timestamptz IS NULL OR (rc.updated_at, rc.id) > (%s::timestamptz, %s::bigint))
             ORDER BY rc.updated_at, rc.id LIMIT %s""",
         [after[0] if after else None, after[0] if after else None, after[1] if after else None, cap])
@@ -301,6 +379,30 @@ def _apply(plan: Plan, grace_seconds: int) -> tuple[str, Plan | None]:
         return (FAILURE_RECORDED if recorded else CHANGED), again
 
 
+def _apply_dual(plan: Plan, grace_seconds: int) -> tuple[str, Plan | None]:
+    """DUAL 한 일을 복구한다: 그 일의 실행 잠금(기다리지 않음) → 사연 행 잠금 → 같은 기준으로 재판단 → 등록 또는 최종 실패 기록. 모두 한 트랜잭션."""
+    with transaction.atomic():
+        if not pipeline.try_exec_lock(plan.case_id, plan.gen, plan.step, plan.unit):
+            return LOCK_BUSY, None
+        if not pipeline._q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [plan.case_id]):
+            return CHANGED, None
+        again = next((p for p in classify_dual(plan.case_id, grace_seconds) if p.key == plan.key), None)
+        if again is None or again.category != plan.category:
+            return CHANGED, again  # 그사이 다른 스윕·워커가 이어갔거나 종료·자격 변화 등으로 상태가 바뀌었다
+        if plan.category == RECOVER:
+            n = _sweep_enqueues(plan)
+            if not pipeline.take_recovery_slot(plan.case_id, plan.gen, plan.step, plan.unit):
+                return CHANGED, again
+            pipeline.enqueue_step(plan.case_id, plan.step, gen=plan.gen, eager=False, sweep=n + 1, **plan.extra)  # 등록만 (JOBS_EAGER 와 무관)
+            log.info("case recovery enqueued case=%s step=%s", plan.case_id, plan.step)
+            return ENQUEUED, again
+        # 실행 횟수 소진: DUAL 의 최종 실패와 같은 기록 (비교 종료 + FAILED + 단계·코드, 안전 검사면 그쪽 내부 기록 ERROR). 토큰 없이: 실행 잠금을 쥔 닫기 경로
+        recorded = dual_pipeline._fail(plan.case_id, plan.step, plan.payload, pipeline.STEP_EXHAUSTED, None)
+        if recorded:
+            log.warning("case recovery closed exhausted dual case=%s step=%s", plan.case_id, plan.step)
+        return (FAILURE_RECORDED if recorded else CHANGED), again
+
+
 def sweep(limit: int = DEFAULT_LIMIT, grace_seconds: int = DEFAULT_GRACE_SECONDS, dry_run: bool = False) -> SweepReport:
     report = SweepReport(dry_run=dry_run)
     report.stale_running = stale_running_count()
@@ -314,20 +416,20 @@ def sweep(limit: int = DEFAULT_LIMIT, grace_seconds: int = DEFAULT_GRACE_SECONDS
             stopped_early = True
             break
         last = (updated_at, case_id)
-        plan = classify(case_id, grace_seconds)
-        if plan.category == NEEDS_OPERATOR:
-            report.add(plan.category, case_id, keep_id=True)
-            log.warning("case recovery needs operator case=%s step=%s", case_id, plan.step)  # 사연 내용 없음
-            continue
-        if plan.category not in (RECOVER, EXHAUSTED):
-            report.add(plan.category)
-            continue
-        acted += 1
-        if dry_run:
-            report.add(plan.category, case_id, keep_id=True)  # dry-run: '하게 될 일'만 센다
-            continue
-        outcome, _ = _apply(plan, grace_seconds)
-        report.add(outcome, case_id, keep_id=True)
+        for plan in classify_all(case_id, grace_seconds):
+            if plan.category == NEEDS_OPERATOR:
+                report.add(plan.category, case_id, keep_id=True)
+                log.warning("case recovery needs operator case=%s step=%s", case_id, plan.step)  # 사연 내용 없음
+                continue
+            if plan.category not in (RECOVER, EXHAUSTED):
+                report.add(plan.category)
+                continue
+            acted += 1
+            if dry_run:
+                report.add(plan.category, case_id, keep_id=True)  # dry-run: '하게 될 일'만 센다
+                continue
+            outcome, _ = (_apply_dual if plan.step in pipeline.DUAL_STEPS else _apply)(plan, grace_seconds)
+            report.add(outcome, case_id, keep_id=True)
     if not dry_run:
         # 상한을 다 채웠거나 한도로 멈췄으면 이어서, 끝까지 훑었으면 처음으로 돌아간다
         _save_cursor(last if (stopped_early or len(rows) >= cap) and last else None)

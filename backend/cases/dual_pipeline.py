@@ -14,7 +14,7 @@
     자격(동의·차단·제재)이 사라졌으면 비교를 종료한다 (한 번 사라진 동의는 되살리지 않는다. 이미 나간 요청은 되돌릴 수 없다).
   - 실행 소유권은 SOLO 와 같다: 단계별 advisory 실행 잠금(기다리지 않음) + case_step_claim(execution_count 상한, claim_token). job payload 에는 id·gen·ver·side 만 넣는다.
   - 호출 상한: 사연당 시도 DUAL_ATTEMPT_CAP 번 + token_budget (cases/llm/send_boundary.dual_token_budget).
-복구 스윕(recovery.py)은 SOLO 만 본다: DUAL job 이 사라지면 사연은 RECEIVED 에 머문다 (DEFERRED 에 기록).
+복구 스윕(recovery.py)이 DUAL 도 본다 (하드닝 A): DUAL_SAFETY(쪽마다)·DUAL_COMPARE job 이 유실돼도 전송 가능한 사연이면 job 하나만 다시 등록하고, 실행 횟수 소진은 _fail 로 닫는다.
 """
 
 from __future__ import annotations

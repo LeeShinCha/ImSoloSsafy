@@ -151,3 +151,60 @@ def test_settle_expired_still_ends_a_truly_expired_case(a, api):
     q("UPDATE case_invite SET expires_at = now() - interval '1 second' WHERE case_id=%s", [cid])
     assert dual.settle_expired() == 1 and dual.settle_expired() == 0
     assert q("SELECT dual_ended_at IS NOT NULL FROM relation_case WHERE id=%s", [cid])[0][0] is True
+
+
+# ---------------------------------------------------------------- 키 교체 유예 (DEFERRED #66)
+def test_rotation_grace_old_version_still_shown_and_verified_then_retired_needs_renewal(a, b, api, settings):
+    cid, _ = joined(api, a, b)
+    old = link_of(api, b, cid)  # v1 로 발급
+    settings.DUAL_LINK_KEY_VERSION = 2
+    settings.DUAL_LINK_KEYS = "1,2"  # 유예: 이전 버전 1 도 받아 준다
+    assert dual.accepted_link_key_versions() == {1, 2}
+    d = dstat(api, b, cid)
+    assert d["link_code"] == old and not d["me"]["can_renew_link"]  # 같은 발급 정보(저장된 키 버전 1)로 다시 보여 준다
+    assert q("SELECT confirm_key_ver FROM case_participant WHERE side='B' AND case_id=%s", [cid])[0][0] == 1
+    assert confirm(api, a, cid, old).status_code == 200  # 이전 버전 값으로 확인됨
+
+
+def test_rotation_retired_version_requires_renewal_and_new_issue_uses_current(a, b, api, settings):
+    cid, _ = joined(api, a, b)
+    old = link_of(api, b, cid)
+    settings.DUAL_LINK_KEY_VERSION = 2
+    settings.DUAL_LINK_KEYS = [2]  # 1 은 폐기
+    assert dual.accepted_link_key_versions() == {2}
+    d = dstat(api, b, cid)
+    assert d["link_code"] is None and d["me"]["can_renew_link"]
+    r = confirm(api, a, cid, old)
+    assert r.status_code == 409 and r.json()["code"] == "DUAL_LINK_EXPIRED"
+    new = api(b).post(f"/cases/{cid}/dual/link/renew").json()["link_code"]
+    assert q("SELECT confirm_key_ver FROM case_participant WHERE side='B' AND case_id=%s", [cid])[0][0] == 2
+    assert confirm(api, a, cid, new).status_code == 200
+
+
+def test_rotation_grace_wrong_value_and_unknown_version_are_not_accepted(a, b, api, settings):
+    cid, _ = joined(api, a, b)
+    settings.DUAL_LINK_KEY_VERSION = 3
+    settings.DUAL_LINK_KEYS = "1, 3"
+    assert confirm(api, a, cid, "AAA-AAA").status_code == 422  # 유예 중이라도 틀린 값은 오답
+    q("UPDATE case_participant SET confirm_key_ver = 2 WHERE side='B' AND case_id=%s", [cid])  # 목록에 없는 버전 2
+    r = confirm(api, a, cid, "AAA-AAA")
+    assert r.status_code == 409 and r.json()["code"] == "DUAL_LINK_EXPIRED"
+    assert dstat(api, b, cid)["link_code"] is None
+
+
+def test_rotation_config_parsing_and_env_fallback(settings, monkeypatch):
+    settings.DUAL_LINK_KEY_VERSION = 4
+    settings.DUAL_LINK_KEYS = "2, x, 0, -1, 3, ,3"
+    assert dual.accepted_link_key_versions() == {2, 3, 4}  # 현재 버전은 항상 포함, 읽을 수 없는 항목·1 미만은 무시
+    del settings.DUAL_LINK_KEY_VERSION
+    del settings.DUAL_LINK_KEYS
+    assert dual.link_key_version() == 1 and dual.accepted_link_key_versions() == {1}
+    monkeypatch.setenv("DUAL_LINK_KEY_VERSION", "5")
+    monkeypatch.setenv("DUAL_LINK_KEYS", "4,5")
+    assert dual.link_key_version() == 5 and dual.accepted_link_key_versions() == {4, 5}
+    monkeypatch.setenv("DUAL_LINK_KEY_VERSION", "junk")
+    assert dual.link_key_version() == 1  # 읽을 수 없으면 기본값
+
+
+def test_rotation_previous_value_stays_distinct_per_version():
+    assert dual._link_value(1, "u", 1, 1) != dual._link_value(1, "u", 1, 2)  # 같은 발급이라도 버전이 다르면 다른 값 (유예는 저장된 버전으로 계산한다)

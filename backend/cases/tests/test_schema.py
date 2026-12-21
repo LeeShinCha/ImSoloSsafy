@@ -500,7 +500,7 @@ def test_housekeeping_purges_only_old_llm_runs(author):
         q("""INSERT INTO llm_run (case_id, purpose, model_name, prompt_version, status, created_at)
              VALUES (%s, 'QUESTION', 'm', 'v0', 'OK', now() - make_interval(days => %s))""", [cid, days])
     q("INSERT INTO case_daily_count (user_id, day, n) VALUES (%s, current_date - 5, 1)", [author.id])
-    assert q("SELECT item, affected FROM run_cases_housekeeping()") == [("llm_run", 1), ("case_daily_count", 1)]
+    assert q("SELECT item, affected FROM run_cases_housekeeping()") == [("llm_run", 1), ("case_daily_count", 1), ("case_invite_settled", 0), ("case_invite", 0), ("case_invite_attempt", 0)]
     assert one("SELECT count(*) FROM llm_run") == 1
     assert one("SELECT count(*) FROM relation_case WHERE id = %s", [cid]) == 1   # 사연은 영구 보관
 

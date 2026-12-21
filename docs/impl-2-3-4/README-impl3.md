@@ -61,6 +61,8 @@ cd backend
 - `stale_running_jobs` 가 0 이 아니면 `JOB_LOCK_TIMEOUT_SECONDS × 2` 넘게 RUNNING 인 CASE_LLM job 이 있다는 뜻이다: 워커 장애 의심 (스윕은 그 행을 고치지 않는다. core 가 다시 집는다).
 - `needs_operator`: 같은 단계에 자동 복구(스윕·끝난 사연의 결과 읽기 재검사 재등록)가 job 을 3번 넣었는데도 실행 횟수가 오르지 않는(= 원장·DB 장애로 실행이 시작되지 못한) 사연이다. 자동 복구를 멈추고 매 스윕마다 보고만 한다 (사연 상태는 그대로, `CASE_STEP_EXHAUSTED` 도 기록하지 않는다). 등록 횟수는 `case_step_claim.recovery_count` 에 남아 job 이력이 정리돼도 유지된다. 장애를 고친 뒤 사용자 재시도(새 세대)나 운영자 조치로 푼다.
 - 사용자 동작 없이 옛 완료 사연을 외부 API 로 보내지 않는다 (재검사 요청 흔적이 없는 완료 사연은 제외). 평가 DB 에는 붙이지 않는다.
+- **DUAL(양측 진술) 사연도 같은 스윕이 본다** (하드닝 A, #62): `DUAL_SAFETY`(참여자 쪽마다)·`DUAL_COMPARE` job 이 유실되고 사연이 **지금도 전송 가능**(`case_dual_sendable`: 양쪽 현재 동의·제재·차단·연결 확인·입력 버전, 비교는 `case_dual_compare_ready` 까지)할 때만 job 하나씩 등록한다. 이미 끝났거나(철회·거절·만료·종료)·안전 전환된 비교, 동의 철회·차단 등으로 보낼 수 없게 된 사연은 건드리지 않는다. 실행 횟수 소진은 DUAL 최종 실패로 닫는다(비교 종료 + 사연 FAILED + 단계·`CASE_STEP_EXHAUSTED`, 두 사람 화면은 공통 종료 상태). 같은 `recovery_count` 한도(3회 → `needs_operator`)·유예·실행 잠금·커서 순환을 쓴다.
+  - **공개 스위치(`CASES_DUAL_ENABLED`)가 꺼져 있어도 이미 시작된 사연의 복구는 계속한다.** 스위치는 새 사연·초대·참여·진술만 막고, 이미 동의하고 제출한 사용자의 비교는 끝까지 간다.
 
 ### 개발 모드의 작업 처리 (`JOBS_EAGER`)
 
@@ -94,6 +96,28 @@ cd backend
 - 투표 기간 기본 7일(`CASE_VOTE_DAYS`) — 설계에 없는 값.
 - 문제 행동: 설계는 "8종"이라 쓰고 9개를 나열 → 9개 모두 시드(결정 대기).
 - 자해 위험 플래그는 job `CASE_SAFETY_ALERT`(사연 내용 없이 id만)로 운영자 알림. 처리기는 T3-08에서.
+
+### 만료 초대·시도 기록 정리 (하드닝 A, #60)
+
+- 밤 정리가 부르는 SQL 함수 `run_cases_housekeeping()` (`sql/30_impl3.sql` U12 구역, 마이그레이션 0010)가 기존 두 정리(llm_run 30일·case_daily_count)에 더해 다음을 **이 순서로** 한다. 반환 항목: `case_invite_settled`·`case_invite`·`case_invite_attempt`.
+  1. **만료 확정**: 아무도 안 본 채 초대가 만료된 DUAL 사연의 종료(`dual_ended_at`)를 먼저 찍는다 (`dual.settle_expired` 와 같은 규칙: 사연 행 잠금 → 잠근 뒤 B 참여·초대 상태 재확인). 종료가 계산값으로만 남아 있다가 초대 행이 지워지면 `INVITE_NEEDED` 로 되돌아가기 때문이다.
+  2. **초대 정리**: 만료(`expires_at`) 7일 뒤, 소비·폐기됐거나 사연이 이미 끝난(종료·안전 전환) 초대만 지운다. 살아 있는 사연의 살아 있는 초대는 지우지 않는다.
+  3. **`case_invite_attempt`**: 1일이 지난 시도 기록 (한도 창은 최대 60분).
+- 스케줄은 새로 만들 필요 없다: 기존 밤 정리(`lifecycle` HOUSEKEEPING job → `common/management/commands/run_housekeeping.py`)가 이 함수를 이미 부른다. 수동 점검·즉시 실행용으로 `python manage.py cases_housekeeping` 도 있다 (같은 함수 + 앞서 `settle_expired` 한 번; 출력은 항목 이름과 개수뿐).
+- 되돌리기(0010 역방향)는 함수·인덱스만 이전 모양으로 바꾼다. 이미 지워진 초대·시도 기록은 복구되지 않고, 찍은 종료는 남는다.
+
+### 연결 확인값 키 순환 (하드닝 A, #66)
+
+- 확인값 HMAC 키는 `SECRET_KEY` 에서 용도 라벨(`cases:dual-link-confirm:v{버전}`)과 **키 버전**으로 파생한다. 참여자 행에 발급 때의 버전(`confirm_key_ver`)이 저장되어 있고, 검증·B 화면 재표시는 항상 그 저장된 버전의 키로 한다.
+- 설정 (`django.conf.settings` 에 정의돼 있으면 그 값, 없으면 같은 이름의 환경변수; `CASES_DUAL_ENABLED` 와 같은 규칙)
+  - `DUAL_LINK_KEY_VERSION`: **새로 발급**(참여·갱신)할 때 쓰는 버전. 기본 1.
+  - `DUAL_LINK_KEYS`: 받아 줄 **이전 버전 목록** (`"1,2"` 처럼 쉼표 문자열 또는 정수 목록). 현재 버전은 항상 포함된다. 읽을 수 없는 항목·1 미만은 무시한다.
+  - 목록에 없는(폐기된) 버전으로 발급된 값은 쓸 수 없다: B 에게는 값이 숨겨지고 `can_renew_link`, A 의 확인은 `DUAL_LINK_EXPIRED` → B 가 갱신(새 버전으로 새 값)한다 (기존 갱신 경로).
+- **순환 절차**
+  1. 새 버전을 추가한다: `DUAL_LINK_KEY_VERSION=2`, `DUAL_LINK_KEYS=1,2` 로 배포. 이후 발급은 v2, 이미 v1 로 받은 미확인 B 의 값은 그대로 쓸 수 있다.
+  2. 이전 버전을 N 시간 유지한다: 확인값 유효 시간(`LINK_TTL_HOURS` = 24시간)이 지나면 v1 값은 어차피 만료되므로 **24시간 + 여유(예: 26시간)** 면 충분하다.
+  3. 폐기한다: `DUAL_LINK_KEYS` 에서 1 을 뺀다 (`DUAL_LINK_KEYS=2` 또는 비움). 남아 있던 v1 미확인 값만 갱신이 필요해진다.
+- `SECRET_KEY` 자체를 바꾸면 모든 파생 키가 바뀌므로 이 절차의 대상이 아니다 (미확인 B 전원이 갱신해야 한다). 모든 버전이 같은 `SECRET_KEY` 에서 파생되므로 이 순환은 '버전 라벨 변경'(키 노출 의심 시 파생 키 교체)용이다.
 
 ### 합칠 때 같이 옮길 것
 
@@ -147,7 +171,7 @@ cd backend
 - 합쳐도 사용자에게 DUAL(둘이 함께)이 열리지 않도록 서버 스위치를 둔다. **기본 꺼짐.** `django.conf.settings.CASES_DUAL_ENABLED` 가 정의돼 있으면 그 값, 없으면 환경변수 `CASES_DUAL_ENABLED`(`1/true/yes/on` 이 켬)를 읽는다.
 - 꺼짐일 때 막는 것(403 `DUAL_DISABLED`): `POST /cases`(mode=DUAL), `POST /cases/{id}/invite`, `POST /cases/invites/redeem`, `POST /cases/{id}/statement`. 이미 있는 DUAL 사연의 조회·철회·종료·혼자 시작·삭제는 그대로 되어 사용자가 나갈 수 있다.
 - `GET /cases/config` → `{dual_enabled}` (로그인 필요). 앱은 이 값이 true 일 때만 혼자/둘이 선택과 "초대 코드 입력"을 보여 주고, 읽지 못하면 숨긴다. (참여 중인 비교 목록은 기존 참여가 있으면 그대로 보인다.)
-- **켜는 조건**: DEFERRED #59(B 위험 알림 정책)·#65(운영 모델 평가)·#66(연결 확인값 키 순환 절차)·#67(DUAL 비용 검증)이 정리된 뒤에만 켠다.
+- **켜는 조건**: DEFERRED #59(B 위험 알림 정책)·#65(운영 모델 평가)·#67(DUAL 비용 검증)이 정리된 뒤에만 켠다. (#66 연결 확인값 키 순환 절차는 아래 문서화·구현 완료.)
 - 테스트: `cases/tests/conftest.py` 가 `test_dual_*` 모듈에서만 스위치를 켠다. 꺼짐 동작은 `test_dual_switch.py`.
 
 ### 앱·동의 (U8) 정해 둔 것

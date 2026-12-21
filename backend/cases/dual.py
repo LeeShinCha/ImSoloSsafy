@@ -212,9 +212,37 @@ def _visible(case_id: int) -> bool:
     return bool(_q("SELECT case_dual_visible(%s, %s)", [case_id, consent_notice.current_version("CASE_AI_PROCESSING")])[0][0])
 
 
+def _config(name: str):
+    """설정값: settings 에 정의돼 있으면 그 값, 없으면 같은 이름의 환경변수 (enabled() 와 같은 규칙)."""
+    v = getattr(settings, name, None)
+    return os.environ.get(name) if v is None else v
+
+
 def link_key_version() -> int:
-    """연결 확인값에 쓰는 키 버전 (settings.DUAL_LINK_KEY_VERSION, 기본 1). 올리면 미확인 B 는 새 값을 받아야 한다."""
-    return int(getattr(settings, "DUAL_LINK_KEY_VERSION", 1))
+    """연결 확인값을 새로 발급할 때 쓰는 키 버전 (DUAL_LINK_KEY_VERSION, 기본 1). 올리면 새 발급은 새 버전으로 나간다.
+    이전 버전으로 발급된 미확인 값은 DUAL_LINK_KEYS 에 그 버전이 남아 있는 동안만 쓸 수 있다 (accepted_link_key_versions)."""
+    v = _config("DUAL_LINK_KEY_VERSION")
+    try:
+        return int(v) if v not in (None, "") else 1
+    except (TypeError, ValueError):
+        return 1
+
+
+def accepted_link_key_versions() -> frozenset[int]:
+    """검증·재표시에 쓸 수 있는 키 버전 집합 = 현재 발급 버전 + DUAL_LINK_KEYS (이전 버전 유예 목록).
+    DUAL_LINK_KEYS 는 정수 목록 또는 쉼표로 이은 문자열 ("1,2"). 읽을 수 없는 항목·1 미만은 무시한다 (0 은 옛 행 표식이라 쓸 수 없다).
+    여기 없는 버전(폐기됨)으로 발급된 값은 쓸 수 없고 B 가 새 값을 받아야 한다 (기존 갱신 경로)."""
+    raw = _config("DUAL_LINK_KEYS")
+    items = raw.split(",") if isinstance(raw, str) else (raw if isinstance(raw, (list, tuple, set, frozenset)) else [raw] if raw is not None else [])
+    out = {link_key_version()}
+    for it in items:
+        try:
+            n = int(str(it).strip())
+        except ValueError:
+            continue
+        if n >= 1:
+            out.add(n)
+    return frozenset(out)
 
 
 def _link_key(ver: int) -> bytes:
@@ -238,8 +266,8 @@ def format_link(value: str) -> str:
 
 
 def _link_usable(p: dict) -> bool:
-    """이 참여자의 확인값이 지금 쓸 수 있는 상태인가: 현재 키 버전이고, 유효 시간 안이고, 오답 상한 전."""
-    return p["key_ver"] == link_key_version() and not p["link_expired"] and p["wrong"] < LINK_WRONG_CAP
+    """이 참여자의 확인값이 지금 쓸 수 있는 상태인가: 발급 때의 키 버전이 현재 버전이거나 유예 중인 이전 버전이고, 유효 시간 안이고, 오답 상한 전."""
+    return p["key_ver"] in accepted_link_key_versions() and not p["link_expired"] and p["wrong"] < LINK_WRONG_CAP
 
 
 def _link_code_for(me: dict, c: dict) -> str | None:

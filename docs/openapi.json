@@ -1654,6 +1654,21 @@
         "title": "DeviceIn",
         "type": "object"
       },
+      "DualConfirmIn": {
+        "properties": {
+          "code": {
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "DualConfirmIn",
+        "type": "object"
+      },
       "DualMeOut": {
         "properties": {
           "can_confirm": {
@@ -1796,6 +1811,17 @@
             ],
             "title": "Invite Expires At"
           },
+          "link_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Code"
+          },
           "linked": {
             "title": "Linked",
             "type": "boolean"
@@ -1813,6 +1839,17 @@
               }
             ],
             "title": "Message"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notice"
           },
           "partner": {
             "$ref": "#/components/schemas/DualPartnerOut"
@@ -5819,6 +5856,10 @@
             "title": "Case Id",
             "type": "integer"
           },
+          "link_code": {
+            "title": "Link Code",
+            "type": "string"
+          },
           "side": {
             "title": "Side",
             "type": "string"
@@ -5826,7 +5867,8 @@
         },
         "required": [
           "case_id",
-          "side"
+          "side",
+          "link_code"
         ],
         "title": "RedeemOut",
         "type": "object"
@@ -8882,6 +8924,7 @@
     },
     "/api/v1/cases/{case_id}/dual/confirm": {
       "post": {
+        "description": "초대한 사람(A)이 참여자를 확인한다: 참여한 사람이 받은 연결 확인값을 따로 전해 받아 입력한다 (틀리면 시도 횟수가 쌓인다).",
         "operationId": "cases_api_dual_confirm",
         "parameters": [
           {
@@ -8894,6 +8937,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DualConfirmIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -8919,6 +8972,7 @@
     },
     "/api/v1/cases/{case_id}/dual/solo": {
       "post": {
+        "description": "비교가 끝난 뒤 새 혼자 사연을 시작한다. 내 진술만 복사되고 상대 진술은 복사되지 않는다. AI 처리 동의가 철회됐다면 다시 동의해야 시작된다.",
         "operationId": "cases_api_dual_start_solo",
         "parameters": [
           {
@@ -8956,6 +9010,7 @@
     },
     "/api/v1/cases/{case_id}/dual/withdraw": {
       "post": {
+        "description": "비교를 끝낸다. 사연은 지워지지 않는다 (초대한 사람의 사연·진술은 그대로, 참여한 사람의 진술은 지워진다).",
         "operationId": "cases_api_dual_withdraw",
         "parameters": [
           {

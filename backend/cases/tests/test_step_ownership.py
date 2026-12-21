@@ -154,19 +154,6 @@ def test_exec_lock_is_non_blocking_and_per_key(user):
     assert other_can_lock(c.id, 0, "INTAKE", "1")
 
 
-def test_exec_lock_namespace_is_separate_from_safety_check_lock(user):
-    c = make_case(user)
-    pipeline._q(pipeline._CHECK_LOCK_SQL, [c.id])  # 기존 case_safety_check 잠금
-    conn = raw_conn()
-    try:
-        cur = conn.cursor()
-        cur.execute(pipeline._EXEC_LOCK_SQL, [c.id, 0, "SAFETY", "1"])
-        assert cur.fetchone()[0]  # 이름 공간이 달라 서로 막지 않는다
-    finally:
-        conn.rollback()
-        conn.close()
-
-
 def test_exec_lock_survives_inner_savepoint_rollback(user):
     c = make_case(user)
     assert pipeline.try_exec_lock(c.id, 0, "SAFETY", "1")  # run() 은 맨 앞에서 (세이브포인트 밖에서) 잡는다
@@ -534,10 +521,11 @@ def test_other_hardcoded_age_checks_use_the_one_setting(api, user, fg, settings)
     ver = q("SELECT input_ver FROM relation_case WHERE id=%s", [cid])[0][0]
     job_id = q("SELECT id FROM job WHERE kind='CASE_LLM' AND payload->>'step'='SAFETY' AND payload->>'ver'=%s AND (payload->>'case_id')=%s", [str(ver), str(cid)])[0][0]
     settings.JOB_LOCK_TIMEOUT_SECONDS = 100
+    settings.JOBS_EAGER = "commit"  # 개발 정책: 회수할 core 워커가 없어 오래된 RUNNING 을 죽은 것으로 본다 (운영 off 는 나이와 무관하게 활성)
     q("UPDATE job SET status='RUNNING', locked_at = now() - interval '50 seconds' WHERE id=%s", [job_id])
     assert pipeline._active_safety_job(cid, 0, ver)  # 100초 안: 살아 있음
     q("UPDATE job SET locked_at = now() - interval '150 seconds' WHERE id=%s", [job_id])
-    assert not pipeline._active_safety_job(cid, 0, ver)  # 100초 넘음: 죽은 것(core 가 다시 집는다). 10분이 아니라 설정값
+    assert not pipeline._active_safety_job(cid, 0, ver)  # 100초 넘음: 죽은 것. 10분이 아니라 설정값
     src = open(pipeline.__file__, encoding="utf-8").read()
     assert "interval '10 minutes'" not in src and not hasattr(ledger, "CLAIM_STALE_MINUTES")
 

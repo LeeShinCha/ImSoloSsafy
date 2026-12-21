@@ -106,6 +106,11 @@ class RedeemIn(Schema):
 class RedeemOut(Schema):
     case_id: int
     side: str
+    link_code: str  # 이 참여에 묶인 일회용 연결 확인값. 초대한 사람이 이미 아는 채널로 알려 주세요 (참여한 본인에게만 보인다. 계정 정보는 없다)
+
+
+class DualConfirmIn(Schema):
+    code: str = Field(..., min_length=1, max_length=20)  # 참여한 사람에게서 따로 전해 받은 연결 확인값
 
 
 class DualStatementIn(Schema):  # 작성자·side 는 서버가 참여자 행으로 정한다
@@ -135,6 +140,8 @@ class DualStatusOut(Schema):
     case_id: int
     state: str  # INVITE_NEEDED | INVITED | JOINED | CONFIRMED | READY | ENDED (ENDED 는 사유·주체 없는 공통 상태)
     message: str | None = None
+    notice: str | None = None  # 종료 안내: 비교만 끝난 것이고 사연은 지워지지 않았다 / 새 혼자 분석에는 내 진술만 복사된다
+    link_code: str | None = None  # 참여자(B) 본인에게만, 초대한 사람이 확인하기 전까지 보인다
     linked: bool
     me: DualMeOut
     partner: DualPartnerOut
@@ -180,17 +187,20 @@ def dual_status(request, case_id: int):
 
 
 @router.post("/cases/{case_id}/dual/confirm", response=DualStatusOut)
-def dual_confirm(request, case_id: int):
-    return dual.confirm(request.auth.id, case_id)
+def dual_confirm(request, case_id: int, body: DualConfirmIn):
+    """초대한 사람(A)이 참여자를 확인한다: 참여한 사람이 받은 연결 확인값을 따로 전해 받아 입력한다 (틀리면 시도 횟수가 쌓인다)."""
+    return dual.confirm(request.auth.id, case_id, body.code)
 
 
 @router.post("/cases/{case_id}/dual/withdraw", response=DualStatusOut)
 def dual_withdraw(request, case_id: int):
+    """비교를 끝낸다. 사연은 지워지지 않는다 (초대한 사람의 사연·진술은 그대로, 참여한 사람의 진술은 지워진다)."""
     return dual.withdraw(request.auth.id, case_id)
 
 
 @router.post("/cases/{case_id}/dual/solo", response={201: CaseOut})
 def dual_start_solo(request, case_id: int):
+    """비교가 끝난 뒤 새 혼자 사연을 시작한다. 내 진술만 복사되고 상대 진술은 복사되지 않는다. AI 처리 동의가 철회됐다면 다시 동의해야 시작된다."""
     return Status(201, dual.start_solo(request.auth.id, case_id))
 
 

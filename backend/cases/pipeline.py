@@ -129,10 +129,7 @@ def is_confirmed(c: dict) -> bool:
     return c["input_ver"] > 0 and c["safety_ver"] == c["input_ver"]
 
 
-# 사연 하나당 한 줄로 세운다 (행 잠금은 쓰지 않는다: 모델 호출·원장이 사연 행을 갱신한다).
-# id 는 BIGINT 라 int 로 줄이지 않고 '네임스페이스:id' 문자열을 64비트로 해시해 단일 BIGINT 키로 쓴다 (충돌해도 불필요하게 직렬화될 뿐 정확성은 그대로).
-# 배포 주의: 예전 두 INT 키(hashtext, id::int)와 잠금 공간이 달라서, 구버전·신버전 워커가 함께 도는 동안에는 서로 막지 못한다 (워커를 한 번에 교체).
-_CHECK_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtextextended('case_safety_check:' || %s::text, 0))"
+# 읽기 재검사 등록은 스윕과 같은 길(register_safety_recheck)에서 부모 사연 행 잠금 아래 직렬화한다 (잠금 안에서는 job 등록만, 모델 호출 없음).
 
 
 def _needs_check(c: dict | None) -> bool:
@@ -149,14 +146,31 @@ def ensure_safety_check(case_id: int) -> None:
     """이미 끝난(COMPLETED·DEFERRED) 사연인데 안전 확인이 없으면 SAFETY job 을 넣는다 (U6 이전 사연의 재검사).
     상태는 바꾸지 않는다. 위험이 나오면 플래그 → SAFETY_REDIRECT.
     읽기는 claim 을 풀지 않는다 (끝난 검사의 claim 은 step_safety 가 성공할 때 정리하고, 죽은 job 의 claim 은 다음 실행이 실행 잠금을 쥐고 인계받는다).
-    동시에 두 읽기가 와도 job 은 하나: 사연별 advisory 잠금을 잡은 뒤 상태·기록·진행 중 job 을 다시 보고 넣는다."""
+    스윕과 같은 등록 길(register_safety_recheck)을 쓴다: 부모 사연 행을 잠근 뒤 현재 세대·버전·진행 중 job 을 다시 보고 넣으므로
+    조회와 스윕이 동시에 와도 같은 (사연·세대·버전)의 job 은 하나다. 잠금 안에서는 모델을 부르지 않는다 (등록만 하고 즉시 실행은 잠금 밖에서)."""
     if not _may_start_check(case_id, case_row(case_id)):
         return
+    job_id = None
     with transaction.atomic():
-        _q(_CHECK_LOCK_SQL, [case_id])
-        c = case_row(case_id)  # 잠근 뒤 다시 본다: 먼저 온 읽기가 이미 넣었거나, 그사이 끝났거나 안전 전환됐을 수 있다
-        if _may_start_check(case_id, c) and take_recovery_slot(case_id, c["run_gen"], SAFETY, str(c["input_ver"]), first_free=not _safety_history(case_id, c["run_gen"], c["input_ver"])):
-            enqueue_step(case_id, SAFETY, ver=c["input_ver"])
+        _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [case_id])
+        if _may_start_check(case_id, case_row(case_id)):  # 잠근 뒤 다시 본다: 먼저 온 읽기·스윕이 이미 넣었거나, 그사이 끝났거나 안전 전환됐을 수 있다
+            job_id = register_safety_recheck(case_id)
+    if job_id is not None:
+        jobq.run_eagerly(job_id)  # 잠금·트랜잭션 밖 (JOBS_EAGER=commit 은 바깥 트랜잭션 커밋 뒤)
+
+
+def register_safety_recheck(case_id: int, first_free_ok: bool = True, **extra) -> int | None:
+    """SAFETY 재검사 job 을 자동 복구 한도 안에서 등록한다. 호출자는 부모 사연 행(FOR UPDATE)을 이미 잠근 상태여야 한다 (조회·스윕 공통 길).
+    잠금 아래에서 현재 세대·버전이 맞는지(is_current), 같은 세대·버전의 진행 중 job 이 없는지를 다시 보고, 있으면 등록하지 않는다 (None).
+    첫 요청(이력 없음)은 한도를 쓰지 않되 실제로 최초 흔적을 만든 한 요청만 첫 요청이다 (first_free_ok=False 인 스윕은 항상 센다). 등록만 하고 즉시 실행하지 않는다. 등록한 job id."""
+    c = case_row(case_id)
+    if not c or not is_current(case_id, SAFETY, {"gen": c["run_gen"], "ver": c["input_ver"]}):
+        return None
+    if _active_safety_job(case_id, c["run_gen"], c["input_ver"]):
+        return None
+    if not take_recovery_slot(case_id, c["run_gen"], SAFETY, str(c["input_ver"]), first_free=first_free_ok and not _safety_history(case_id, c["run_gen"], c["input_ver"])):
+        return None
+    return enqueue_step(case_id, SAFETY, ver=c["input_ver"], gen=c["run_gen"], eager=False, **extra)
 
 
 MAX_AUTO_ENQUEUES = 3  # 같은 일(사연·gen·단계·단위)에 자동 복구(스윕·읽기 재검사)가 job 을 새로 넣을 수 있는 횟수
@@ -170,11 +184,10 @@ def recovery_count(case_id: int, gen: int, step: str, unit: str) -> int:
 
 def take_recovery_slot(case_id: int, gen: int, step: str, unit: str, first_free: bool = False) -> bool:
     """자동 복구 job 을 하나 더 등록해도 되면 횟수를 올리고 True (호출자는 같은 트랜잭션에서 job 을 INSERT 한다). 한도에 닿았으면 False.
-    행이 없으면 만든다 (execution_count 0: 원장의 claim 이 이어서 올린다). first_free: 요청 이력이 없는 첫 등록은 세지 않고 흔적(행)만 남긴다."""
-    if first_free:
-        _q("""INSERT INTO case_step_claim (case_id, gen, step, unit) VALUES (%s, %s, %s, %s) ON CONFLICT (case_id, gen, step, unit) DO NOTHING""",
-           [case_id, gen, step, unit])
-        return True
+    행이 없으면 만든다 (execution_count 0: 원장의 claim 이 이어서 올린다). first_free: 요청 이력이 없는 첫 등록은 세지 않고 흔적(행)만 남긴다 (흔적을 처음 만든 호출만 True, 아니면 일반 한도)."""
+    if first_free and _q("""INSERT INTO case_step_claim (case_id, gen, step, unit) VALUES (%s, %s, %s, %s)
+                            ON CONFLICT (case_id, gen, step, unit) DO NOTHING RETURNING 1""", [case_id, gen, step, unit]):
+        return True  # 흔적을 실제로 처음 만든 한 요청만 공짜다 (이미 행이 있으면 아래 한도 경로)
     return bool(_q("""INSERT INTO case_step_claim (case_id, gen, step, unit, recovery_count) VALUES (%s, %s, %s, %s, 1)
                       ON CONFLICT (case_id, gen, step, unit) DO UPDATE SET recovery_count = case_step_claim.recovery_count + 1
                        WHERE case_step_claim.recovery_count < %s RETURNING 1""", [case_id, gen, step, unit, MAX_AUTO_ENQUEUES]))
@@ -190,11 +203,14 @@ def _safety_history(case_id: int, gen: int, ver: int) -> bool:
 
 
 def _active_safety_job(case_id: int, gen: int, ver: int) -> bool:
-    """이 세대·버전의 SAFETY job 이 기다리거나 도는 중인가 (멈춘 지 JOB_LOCK_TIMEOUT_SECONDS 가 넘은 RUNNING 은 core 워커가 다시 집어 가는 죽은 것으로 본다)."""
+    """이 세대·버전의 SAFETY job 이 기다리거나 도는 중인가.
+    운영(JOBS_EAGER=off): 같은 세대·버전의 RUNNING 은 얼마나 오래됐든 활성이다 (오래되면 core 워커가 회수한다: 새 job 을 만들지 않고 복구 한도도 쓰지 않는다).
+    개발·테스트(now·commit): 회수할 core 워커가 없으므로 멈춘 지 JOB_LOCK_TIMEOUT_SECONDS 가 넘은 RUNNING 만 죽은 것으로 보고 제외한다."""
+    age_limited = getattr(settings, "JOBS_EAGER", "off") != "off"
     return bool(_q("""SELECT 1 FROM job WHERE kind = 'CASE_LLM' AND (payload->>'case_id') = %s AND payload->>'step' = 'SAFETY'
                         AND payload->>'gen' = %s AND payload->>'ver' = %s
-                        AND (status = 'PENDING' OR (status = 'RUNNING' AND locked_at > now() - make_interval(secs => %s))) LIMIT 1""",
-                   [str(case_id), str(gen), str(ver), _job_lock_sec()]))
+                        AND (status = 'PENDING' OR (status = 'RUNNING' AND (NOT %s OR locked_at > now() - make_interval(secs => %s)))) LIMIT 1""",
+                   [str(case_id), str(gen), str(ver), age_limited, _job_lock_sec()]))
 
 
 def safety_state(case_id: int) -> dict:

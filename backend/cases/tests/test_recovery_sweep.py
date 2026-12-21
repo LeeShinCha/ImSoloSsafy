@@ -722,3 +722,114 @@ def test_command_notes_enqueue_only_in_eager_modes(user, settings):
     out, err = io.StringIO(), io.StringIO()
     call_command("recover_case_jobs", "--dry-run", "--grace-seconds", "0", stdout=out, stderr=err)
     assert "등록만" in err.getvalue()
+
+
+# ---------------------------------------------------------------- 조회·스윕 공통 등록 길 (Astra A1·A2)
+@pytest.mark.django_db(transaction=True, databases=DBS)
+def test_read_and_sweep_interleaved_register_exactly_one_safety_job(api, user, fg, settings):
+    """A1: 조회(ensure_safety_check)와 스윕이 같은 순간 와도 같은 (사연·세대·버전)의 SAFETY job 은 하나, 복구 카운터는 정확히 1."""
+    import time
+
+    from django.db import connection, transaction
+
+    settings.LLM_LEDGER_ALIAS = "ledger"
+    settings.JOBS_EAGER = "off"
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    for _ in range(40):  # 실제 core 로 끝까지 (별도 원장 연결)
+        if core_jobs.run_once() is None:
+            break
+    assert status(cid) == "COMPLETED"
+    need_recheck(cid, with_request=True)  # 요청 이력 있음 (DONE 행): 자동 재등록이라 한도를 쓴다
+    errors = []
+    barrier = threading.Barrier(2)
+
+    def read():
+        try:
+            barrier.wait(timeout=10)
+            pipeline.ensure_safety_check(cid)
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+        finally:
+            connections.close_all()
+
+    def sweeper():
+        try:
+            barrier.wait(timeout=10)
+            recovery.sweep(grace_seconds=0)
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+        finally:
+            connections.close_all()
+
+    threads = [threading.Thread(target=read), threading.Thread(target=sweeper)]
+    with transaction.atomic():
+        with connection.cursor() as cur:
+            cur.execute("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [cid])  # 부모 행을 잡고 두 요청이 모두 '활성 job 없음'을 본 채 줄 서게 한다
+        for t in threads:
+            t.start()
+        time.sleep(1.5)
+    for t in threads:
+        t.join(30)
+    assert not errors, errors
+    assert len(active_jobs(cid, "SAFETY")) == 1  # 활성 job 은 하나 (DONE 이력 1건은 따로)
+    assert pipeline.recovery_count(cid, 0, "SAFETY", "2") == 1
+
+
+def test_first_free_only_for_the_true_first_registrant(api, user, fg, settings):
+    cid = completed(api, user, fg, settings)
+    need_recheck(cid, with_request=False)
+    assert pipeline.take_recovery_slot(cid, 0, "SAFETY", "2", first_free=True) is True  # 흔적을 처음 만든 호출
+    assert pipeline.recovery_count(cid, 0, "SAFETY", "2") == 0
+    assert pipeline.take_recovery_slot(cid, 0, "SAFETY", "2", first_free=True) is True  # 이미 흔적이 있으면 일반 한도 경로: 센다
+    assert pipeline.recovery_count(cid, 0, "SAFETY", "2") == 1
+
+
+def test_register_rechecks_current_version_and_active_job_under_lock(api, user, fg, settings):
+    cid = completed(api, user, fg, settings)
+    need_recheck(cid, with_request=False)
+    assert pipeline.register_safety_recheck(cid) is not None
+    assert pipeline.register_safety_recheck(cid) is None  # 같은 세대·버전의 활성 job 이 이미 있다
+    assert len(active_jobs(cid, "SAFETY")) == 1
+    q("UPDATE relation_case SET input_ver = 3 WHERE id=%s", [cid])  # 그사이 글이 더 들어왔다: 이전 버전 job 은 활성이 아니라 새 버전 job 이 맞다
+    assert pipeline.register_safety_recheck(cid) is not None
+    q("UPDATE relation_case SET status='SAFETY_REDIRECT' WHERE id=%s", [cid])
+    assert pipeline.register_safety_recheck(cid) is None  # 안전 전환됐으면 등록하지 않는다
+
+
+def test_ensure_does_not_run_model_while_holding_lock(api, user, fg, settings, monkeypatch):
+    """잠금 안에서는 등록만 하고, 즉시 실행은 트랜잭션 밖에서 한다."""
+    cid = completed(api, user, fg, settings)
+    need_recheck(cid, with_request=False)
+    seen = {}
+    monkeypatch.setattr("cases.jobq.run_eagerly", lambda job_id: seen.setdefault("job", job_id))
+    pipeline.ensure_safety_check(cid)
+    assert seen.get("job") and len(active_jobs(cid, "SAFETY")) == 1
+
+
+def test_old_running_safety_job_stays_active_in_production_mode(api, user, fg, settings):
+    """A2: 운영(JOBS_EAGER=off)에서는 오래된 RUNNING 도 활성이다 (core 가 회수한다): 읽기가 새 job 을 만들지 않고 한도를 쓰지 않는다."""
+    cid = completed(api, user, fg, settings)
+    need_recheck(cid, with_request=False)
+    job = pipeline.register_safety_recheck(cid)
+    settings.JOB_LOCK_TIMEOUT_SECONDS = 100
+    q("UPDATE job SET status='RUNNING', locked_at = now() - interval '1 day' WHERE id=%s", [job])
+    before = pipeline.recovery_count(cid, 0, "SAFETY", "2")
+    assert pipeline._active_safety_job(cid, 0, 2)
+    pipeline.ensure_safety_check(cid)
+    assert len([r for r in job_rows(cid, "SAFETY") if r[1] != "DONE"]) == 1 and pipeline.recovery_count(cid, 0, "SAFETY", "2") == before
+
+
+def test_old_running_safety_job_is_dead_only_in_dev_modes(api, user, fg, settings):
+    """A2 개발 정책(명시): 회수할 core 워커가 없는 now·commit 모드에서만 오래된 RUNNING 을 죽은 것으로 본다."""
+    cid = completed(api, user, fg, settings)
+    need_recheck(cid, with_request=False)
+    job = pipeline.register_safety_recheck(cid)
+    settings.JOB_LOCK_TIMEOUT_SECONDS = 100
+    q("UPDATE job SET status='RUNNING', locked_at = now() - interval '150 seconds' WHERE id=%s", [job])
+    for mode, active in (("off", True), ("commit", False), ("now", False)):
+        settings.JOBS_EAGER = mode
+        assert pipeline._active_safety_job(cid, 0, 2) is active, mode
+    q("UPDATE job SET locked_at = now() - interval '50 seconds' WHERE id=%s", [job])
+    settings.JOBS_EAGER = "commit"
+    assert pipeline._active_safety_job(cid, 0, 2) is True  # 개발에서도 100초 안은 살아 있다

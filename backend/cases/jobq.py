@@ -33,11 +33,12 @@ def enqueue(kind: str, payload: dict, delay: int = 0, eager: bool = True) -> int
         with connection.cursor() as cur:
             cur.execute("UPDATE job SET run_after = now() WHERE id = %s", [job.id])
         if eager:
-            _run_eagerly(job.id)
+            run_eagerly(job.id)
     return job.id
 
 
-def _run_eagerly(job_id: int) -> None:
+def run_eagerly(job_id: int) -> None:
+    """등록해 둔 job 을 JOBS_EAGER 모드에 따라 지금(now) 또는 커밋 직후(commit) 처리한다. off 면 아무것도 안 한다 (잠금을 쥐지 않은 곳에서 부른다)."""
     mode = getattr(settings, "JOBS_EAGER", "off")
     if mode == "now":
         common_jobs.run_one(job_id)

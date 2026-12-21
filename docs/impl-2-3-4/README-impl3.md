@@ -81,7 +81,7 @@ cd backend
 | U6 | T3-08 AI 2차 안전 검사 · T3-10 사연 공개(미리보기·제출·운영자 검수)·투표 (+ 0004 마이그레이션) | 완료 (검수·레드팀 1회 반영) |
 | U7 | T3-01 평가 세트(dev20·holdout60·risk70·control50)·측정 도구 `eval_cases` (fake 검증 완료, 실제 API 실행은 승인 대기) | 도구 완료 (검수 1회 반영) |
 | U8 | T3-11 앱 화면(`impl-3/app`) + 동의 API(`/cases/consents`, 서버 고지문·버전)·내 공개 사연 조회 | 완료 (검수·레드팀 1회 반영) |
-| U10 | T3-12 1단계 양측 진술 초대·참여·철회 (`cases/dual.py`, 0008 마이그레이션, `/cases/{id}/invite`·`/cases/invites/redeem`·`/cases/{id}/statement`·`/dual`). 모델 전송(안전·비교)은 2단계 | 진행 중 (1단계 구현) |
+| U10 | T3-12 1단계 양측 진술 초대·참여·철회 (`cases/dual.py`, 0008 마이그레이션, `/cases/{id}/invite`·`/cases/invites/redeem`·`/cases/{id}/statement`·`/dual`). 모델 전송(안전·비교)은 2단계 | 진행 중 (1단계 구현 + Astra 검수 반영: 조회·스윕 단일 등록 길, 0008 역방향 거절, 시도 한도 직렬화, 연결 확인값 #57, 제출·확인 시 최신 조건 재확인, 만료 종료 영속) |
 
 ### 설계와 다르게 정한 것 (30_impl3.sql 헤더에도 기록)
 

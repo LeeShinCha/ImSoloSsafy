@@ -536,7 +536,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Dual Confirm */
+        /**
+         * Dual Confirm
+         * @description 초대한 사람(A)이 참여자를 확인한다: 참여한 사람이 받은 연결 확인값을 따로 전해 받아 입력한다 (틀리면 시도 횟수가 쌓인다).
+         */
         post: operations["cases_api_dual_confirm"];
         delete?: never;
         options?: never;
@@ -553,7 +556,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Dual Start Solo */
+        /**
+         * Dual Start Solo
+         * @description 비교가 끝난 뒤 새 혼자 사연을 시작한다. 내 진술만 복사되고 상대 진술은 복사되지 않는다. AI 처리 동의가 철회됐다면 다시 동의해야 시작된다.
+         */
         post: operations["cases_api_dual_start_solo"];
         delete?: never;
         options?: never;
@@ -570,7 +576,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Dual Withdraw */
+        /**
+         * Dual Withdraw
+         * @description 비교를 끝낸다. 사연은 지워지지 않는다 (초대한 사람의 사연·진술은 그대로, 참여한 사람의 진술은 지워진다).
+         */
         post: operations["cases_api_dual_withdraw"];
         delete?: never;
         options?: never;
@@ -2851,6 +2860,11 @@ export interface components {
              */
             token: string;
         };
+        /** DualConfirmIn */
+        DualConfirmIn: {
+            /** Code */
+            code: string;
+        };
         /** DualMeOut */
         DualMeOut: {
             /** Can Confirm */
@@ -2894,11 +2908,15 @@ export interface components {
             case_id: number;
             /** Invite Expires At */
             invite_expires_at?: string | null;
+            /** Link Code */
+            link_code?: string | null;
             /** Linked */
             linked: boolean;
             me: components["schemas"]["DualMeOut"];
             /** Message */
             message?: string | null;
+            /** Notice */
+            notice?: string | null;
             partner: components["schemas"]["DualPartnerOut"];
             /** Pii Masked */
             pii_masked?: string[] | null;
@@ -4262,6 +4280,8 @@ export interface components {
         RedeemOut: {
             /** Case Id */
             case_id: number;
+            /** Link Code */
+            link_code: string;
             /** Side */
             side: string;
         };
@@ -5805,7 +5825,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DualConfirmIn"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

@@ -33,10 +33,9 @@
 | 53 | 2026-12-15 | PR #7 병합 재검수 | 중간 | 상대를 향한 공격적 발언('죽어버려' 등, 이번에 COERCION 자해 협박 꼴에서 빠짐)을 문맥 의존 THREAT B 로 볼지 평가 | `backend/cases/safety_gate.py` |
 | 55 | 2026-12-21 | 정리 묶음 (#25) | 낮음 | 출력·입력 이름 마스킹: 이름 글자 조합과 겹치는 용언(고민하는·유지하는·이유하는 …)은 [이름]으로 계속 바뀜 (이름 마스킹을 약화하지 않으려고 예외에 안 넣음). 사전 없이 구분 불가 — 질문 생성 쪽에서 해당 낱말 회피 안내 또는 형태소 분석 검토 | `backend/cases/llm/residual.py` |
 | 56 | 2026-12-21 | T3-12 1단계 | 높음 | DUAL 2단계: 양측 SAFETY(각 진술 분리)·COMPARE 목적·비교 결과 테이블·전송 경계/원장의 양쪽 동의·차단·연결 확인(`link_confirmed_at`)·입력 버전 재확인. 지금은 DUAL 이 어떤 모델에도 안 나간다 (handlers 가 DUAL job 무시, recovery 스캔이 DUAL 제외) | `backend/cases/{pipeline,recovery,handlers}.py`, `llm/` |
-| 57 | 2026-12-21 | T3-12 1단계 | 중간 | A 연결 확인 때 B 를 알아볼 표시(별칭 등) — 지금은 '참여자가 있다'만 보여 확인이 형식적이다. 공통 별칭/프로필 모듈 연동 필요 | `backend/cases/dual.py` |
 | 58 | 2026-12-21 | T3-12 1단계 | 중간 | B 의 DUAL 사연 목록(`GET /cases/dual` 류)과 A 계정 삭제 뒤 B 의 '비교할 수 없어요' 표시 — 지금은 redeem 응답의 case_id 를 앱이 기억해야 하고, A 삭제 시 B 는 404 | `backend/cases/dual.py`, 앱 |
-| 59 | 2026-12-21 | T3-12 1단계 | 중간 | B 진술에서 위험이 규칙에 걸리면 비교만 종료하고 운영자 알림(SELF_HARM job)은 만들지 않는다 — B 위험 정책(알림·개인 안내 보관) 확정 필요 | `backend/cases/dual.py` |
-| 60 | 2026-12-21 | T3-12 1단계 | 낮음 | 초대 만료는 읽을 때 계산(쓰기 없음)이라 DB 의 `dual_ended_at` 은 만료로는 안 찍힌다. 만료 사연 정리 스윕·초대/시도 기록 housekeeping(`case_invite_attempt` 1일, 만료 초대) 미구현 | `sql/30_impl3.sql` run_cases_housekeeping |
+| 59 | 2026-12-21 | T3-12 1단계 | 중간 | B 진술에서 위험이 규칙에 걸리면 비교만 종료하고 운영자 알림(SELF_HARM job)은 만들지 않는다 — B 위험 정책(알림·개인 안내 보관) 확정 필요 | `backend/cases/dual.py` — **결정 필요 (안전 운영 담당)**: 구현하지 않고 정책 확정 뒤 B 전용 알림 경로로 설계 (B 본문·위험 유형·알림 여부가 A 응답에 섞이지 않게) |
+| 60 | 2026-12-21 | T3-12 1단계 | 낮음 | **부분 완료** — 만료는 처음 관찰되는 자리(조회·수락·발급 등)에서 `dual_ended_at` 으로 영속된다 (`dual.settle_expired`). 남은 일: 만료 초대 정리(housekeeping)와 `case_invite_attempt` 1일 정리 구현 — 정리는 초대 행을 지우기 전에 **반드시 `dual.settle_expired()` 를 먼저** 돌려야 한다(아무도 안 본 만료 사연이 INVITE_NEEDED 로 되돌아가지 않게) | `sql/30_impl3.sql` run_cases_housekeeping |
 | 61 | 2026-12-21 | T3-12 1단계 | 낮음 | 앱 화면(작성·코드 입력·대기·철회)·커플 링크/공유/질문(T3-12 나머지)·A 본인 진술만 삭제하는 철회(지금 A 철회는 비교 종료, 진술 삭제는 사연 삭제) | `app/src/screens/cases/` |
 
 ## 완료
@@ -59,6 +58,7 @@
 | 5 | 2026-12-21 | 후속 정리 | 목록 API `CaseSummaryOut` 에 `safety_check`("RUNNING"·"UNCERTAIN") 추가 (이미 읽은 행으로 계산, 추가 쿼리 없음), CaseHome 이 "안전 확인 필요"·"안전 확인 중" 표시 (눌러 들어가는 화면은 그대로). 백엔드·jest 테스트, openapi·gen:api 재생성 |
 | 54 | 2026-12-21 | 후속 정리 | `_SELF_HARM_UTTER` 를 뛰어내[리릴린렸려] 로 넓힘 (SELF_HARM·COERCION 공유). 뛰어내린다고·뛰어내렸어요·뛰어내려 버리고 싶어요 포착. 규칙 전용 비교 risk70·control50(엄격 A 오탐 7건 그대로)·safety_dev36 전후 동일 (새 적중 없음). "~고 싶어요" 꼴은 COERCION 이 원래 본인 소망으로 제외 (SELF_HARM 단독은 잡음) |
 | 56 | 2026-12-21 | 후속 정리 | #5 와 함께 완료 (목록 라벨) |
+| 57 | 2026-12-21 | T3-12 1단계 검수 반영 | A 가 어느 참여자인지 확인: B 에게만 보이는 일회용 연결 확인값(참여에 묶임, DB 에는 다이제스트만)을 A 가 따로 전해 받아 `POST /cases/{id}/dual/confirm` 에 입력 (틀리면 `DUAL_LINK_INVALID`+시도 한도). 계정 id·이름은 어디에도 노출하지 않는다 |
 | 25 | 2026-12-21 | 정리 묶음 | 출력 마스킹 과잉 탐지: 성 글자로 시작하는 2음절 낱말+하/히/해 용언·부사(사랑하는·전화하는·정확히는·오히려는 등)가 [이름]으로 바뀌던 것 수정. 실제 이름 형태 마스킹 유지 테스트. 남은 모호한 경우는 #55 |
 | 37 | 2026-12-21 | 정리 묶음 | `truncation_counts(runs, max_tokens_by_purpose)`: error_detail > 결과 meta 의 목적별 max_tokens(`>=`) > 판단 불가(`truncation_unknown_old_rows`). docstring·구현 정리, 현재 SPECS 로 짐작하지 않음 |
 | 38 | 2026-12-21 | 정리 묶음 | Markdown 에 목적별 절단 표(절단·옛 행 추정·판단 불가)와 risk/control 절단 줄 추가 |

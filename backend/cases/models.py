@@ -94,6 +94,7 @@ class CaseParticipant(models.Model):
     status = models.CharField(max_length=10, default="INVITED")
     created_at = models.DateTimeField(auto_now_add=True)
     link_confirmed_at = models.DateTimeField(null=True)  # U10: A 가 이 참여자를 최종 확인한 시각
+    confirm_digest = models.CharField(max_length=64, null=True)  # U10: B 의 일회용 연결 확인값의 sha256 (확인되면 지운다)
 
     class Meta:
         managed = False

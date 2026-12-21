@@ -856,12 +856,16 @@ $$;
 --  * case_invite: 초대 코드. 코드 원문은 저장하지 않고 sha256 다이제스트만 둔다. 사연당 '살아 있는'(소비·폐기 전) 초대는 하나 (부분 유니크)
 --  * case_invite_attempt: 초대 발급·입력 시도 기록(시도 횟수 제한용). 사용자 삭제 시 함께 지워진다
 --  * case_participant.link_confirmed_at: A 가 '이 참여자가 맞다'고 최종 확인한 시각 (이후에만 전송이 가능하다. 전송은 다음 단계)
+--  * case_participant.confirm_digest: B 가 참여할 때 만든 일회용 연결 확인값의 sha256 (참여자에 묶임). A 가 B 에게서 따로 받은 값을 입력해야 link_confirmed_at 이 찍힌다. 확인되면 지운다
 --  * case_statement.author_id: B 진술의 작성자. B 계정이 삭제되면 FK CASCADE 로 B 진술도 함께 지워진다 (A 진술은 NULL: 사연에 매달린다)
 --  * relation_case.dual_ended_at: 비교 종료 시각. 거절·철회·초대 만료 뒤 철회·B 계정 삭제·동의 철회 어느 쪽이든 같은 표식이다 (사유·주체는 남기지 않는다).
 --    종료되면 트리거가 B 진술을 지우고 살아 있는 초대를 폐기한다. 한 번 종료되면 되돌릴 수 없다
 --  * DUAL 사연은 공개(public_case)로 올릴 수 없고, mode 는 바꿀 수 없다
 ALTER TABLE relation_case ADD COLUMN dual_ended_at TIMESTAMPTZ;
 ALTER TABLE case_participant ADD COLUMN link_confirmed_at TIMESTAMPTZ;
+ALTER TABLE case_participant ADD COLUMN confirm_digest CHAR(64) CHECK (confirm_digest ~ '^[0-9a-f]{64}$');
+ALTER TABLE case_participant ADD CONSTRAINT case_participant_confirm_digest_side_check
+  CHECK (side = 'B' OR confirm_digest IS NULL);           -- 확인값은 B 참여자 행에만
 ALTER TABLE case_statement ADD COLUMN author_id UUID REFERENCES app_user(id) ON DELETE CASCADE;
 CREATE INDEX case_statement_author_idx ON case_statement (author_id) WHERE author_id IS NOT NULL;
 ALTER TABLE case_statement ADD CONSTRAINT case_statement_author_side_check
@@ -884,7 +888,7 @@ CREATE UNIQUE INDEX case_invite_live_uq ON case_invite (case_id) WHERE consumed_
 CREATE TABLE case_invite_attempt (
   id         BIGSERIAL   PRIMARY KEY,
   user_id    UUID        NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
-  kind       VARCHAR(10) NOT NULL CHECK (kind IN ('ISSUE','REDEEM')),
+  kind       VARCHAR(10) NOT NULL CHECK (kind IN ('ISSUE','REDEEM','CONFIRM')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX case_invite_attempt_idx ON case_invite_attempt (user_id, kind, created_at);

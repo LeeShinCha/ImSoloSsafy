@@ -283,6 +283,12 @@ def _apply(plan: Plan, grace_seconds: int) -> tuple[str, Plan | None]:
             return CHANGED, again  # 그사이 다른 스윕·워커가 이어갔거나 상태가 바뀌었다
         if plan.category == RECOVER:
             n = _sweep_enqueues(plan)
+            if plan.step == pipeline.SAFETY:
+                # 읽기(ensure_safety_check)와 같은 등록 길: 부모 행 잠금 아래 현재 세대·버전·진행 중 job 을 다시 보고 한도 안에서 등록 (이중 등록 방지)
+                if pipeline.register_safety_recheck(plan.case_id, first_free_ok=False, sweep=n + 1) is None:
+                    return CHANGED, again
+                log.info("case recovery enqueued case=%s step=%s", plan.case_id, plan.step)
+                return ENQUEUED, again
             if not pipeline.take_recovery_slot(plan.case_id, plan.gen, plan.step, plan.unit):
                 return CHANGED, again  # 다른 자동 복구(읽기의 재검사 등록)가 그사이 한도를 채웠다
             pipeline.enqueue_step(plan.case_id, plan.step, gen=plan.gen, eager=False, sweep=n + 1, **plan.extra)  # 등록만: JOBS_EAGER 와 무관하게 여기서 처리하지 않는다

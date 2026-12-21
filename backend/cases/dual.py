@@ -14,10 +14,12 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import re
 import secrets
 from datetime import timedelta
 
+from django.conf import settings
 from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 
@@ -30,8 +32,13 @@ CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # 0·O·1·I·L 제외 (손�
 CODE_LEN = 10
 ISSUE_LIMIT = (10, 60)  # (횟수, 분): 발급 시도 제한
 REDEEM_LIMIT = (10, 10)  # 입력 시도 제한 (성공·실패 모두 센다)
+CONFIRM_LIMIT = (10, 10)  # A 의 연결 확인값 입력 시도 제한 (성공·실패 모두 센다)
+LINK_LEN = 6  # 연결 확인값 길이 (B 가 A 에게 이미 아는 채널로 알려 준다)
 
 ENDED_MESSAGE = "비교할 수 없어요"
+# 종료 안내: 비교를 끝낸 것이지 사연을 지운 것이 아니다 (사유·주체는 알리지 않는다)
+ENDED_NOTICE_A = "비교만 끝났어요. 내 사연과 진술은 그대로 남아 있어요. 새로 혼자 분석을 시작하면 내 진술만 복사되고 상대 진술은 복사되지 않아요"
+ENDED_NOTICE_B = "비교가 끝났어요. 이 사연에서 내 진술은 남지 않아요"
 STATEMENT_FIELDS = ("event", "own_view", "partner_view", "background", "question")
 
 
@@ -79,6 +86,8 @@ def _attempt(user_id, kind: str, limit: tuple[int, int]) -> None:
     """시도를 기록하고 한도를 넘으면 429. 자기 트랜잭션에서 바로 커밋한다 (뒤에서 오류가 나도 시도는 남는다)."""
     n, minutes = limit
     with transaction.atomic(), connection.cursor() as cur:
+        # 같은 계정·종류의 동시 요청을 줄 세운다: 집계와 삽입 사이에 다른 요청이 끼어 한도를 넘기지 못하게 (트랜잭션이 끝나면 풀린다)
+        cur.execute("SELECT pg_advisory_xact_lock(hashtextextended('case_invite_attempt:' || %s || ':' || %s, 0))", [str(user_id), kind])
         cur.execute("DELETE FROM case_invite_attempt WHERE user_id = %s AND created_at < now() - interval '1 day'", [str(user_id)])
         cur.execute("SELECT count(*) FROM case_invite_attempt WHERE user_id = %s AND kind = %s AND created_at > now() - make_interval(mins => %s)",
                     [str(user_id), kind, minutes])
@@ -89,6 +98,19 @@ def _attempt(user_id, kind: str, limit: tuple[int, int]) -> None:
 
 
 # ---------------------------------------------------------------- 조회 도우미
+def settle_expired(case_id: int | None = None) -> int:
+    """초대가 만료되도록 아무도 안 들어온 DUAL 사연의 '종료'를 DB 에 찍는다 (dual_ended_at). 한 문장이라 조건 확인과 갱신이 원자적이다.
+    읽을 때 처음 만료를 보는 자리마다 부른다. 만료 초대 정리(housekeeping)는 행을 지우기 전에 반드시 먼저 이것을 (case_id 없이) 돌려야 한다:
+    종료가 계산값으로만 남아 있으면 초대 행이 지워질 때 INVITE_NEEDED 로 되돌아간다. 찍은 사연 수를 돌려준다."""
+    return len(_q("""UPDATE relation_case rc SET dual_ended_at = now()
+                      WHERE rc.mode = 'DUAL' AND rc.dual_ended_at IS NULL AND rc.status <> 'SAFETY_REDIRECT'
+                        AND (%s::bigint IS NULL OR rc.id = %s::bigint)
+                        AND NOT EXISTS (SELECT 1 FROM case_participant p WHERE p.case_id = rc.id AND p.side = 'B')
+                        AND EXISTS (SELECT 1 FROM case_invite i WHERE i.case_id = rc.id AND i.consumed_at IS NULL AND i.revoked_at IS NULL
+                                     AND i.expires_at <= now())
+                      RETURNING rc.id""", [case_id, case_id]))
+
+
 def _case(case_id: int, lock: bool = False) -> dict | None:
     rows = _q("SELECT id, author_id, mode, status, dual_ended_at, title, relationship_note FROM relation_case WHERE id = %s"
               + (" FOR UPDATE" if lock else ""), [case_id])
@@ -111,6 +133,7 @@ def _live_invite(case_id: int) -> dict | None:
 
 def _context(user_id, case_id: int, lock: bool = False) -> tuple[dict, dict, dict]:
     """(사연, 내 참여자 행, 전체 참여자). DUAL 이 아니거나 참여자가 아니면 모두 없는 사연처럼 404."""
+    settle_expired(case_id)  # 만료를 처음 본 자리에서 종료를 영속화한다 (이후 초대 행이 지워져도 종료는 남는다)
     c = _case(case_id, lock)
     if c is None or c["mode"] != "DUAL":
         raise _not_found()
@@ -138,6 +161,25 @@ def _state(c: dict, parts: dict, invite: dict | None) -> str:
     return "READY" if b["status"] == "SUBMITTED" else "CONFIRMED"
 
 
+def _link_value(case_id: int, user_id, invite_id: int) -> str:
+    """이 참여(수락한 초대)에 묶인 일회용 확인값. 서버 비밀키로 계산하므로 B 의 조회에서 다시 보여 줄 수 있고, DB 에는 다이제스트만 있다."""
+    mac = hmac.new(settings.SECRET_KEY.encode(), f"dual-link:{case_id}:{user_id}:{invite_id}".encode(), hashlib.sha256).digest()
+    return "".join(CODE_ALPHABET[b % len(CODE_ALPHABET)] for b in mac[:LINK_LEN])
+
+
+def _link_digest(case_id: int, user_id, value: str) -> str:
+    return hashlib.sha256(f"dual-link:{case_id}:{user_id}:{value}".encode()).hexdigest()
+
+
+def format_link(value: str) -> str:
+    return f"{value[:3]}-{value[3:]}"
+
+
+def _link_code_for(me: dict, c: dict) -> str | None:
+    rows = _q("SELECT id FROM case_invite WHERE case_id = %s AND consumed_at IS NOT NULL ORDER BY id DESC LIMIT 1", [c["id"]])
+    return format_link(_link_value(c["id"], me["user_id"], rows[0][0])) if rows else None
+
+
 def _status_out(user_id, c: dict, parts: dict, extra: dict | None = None) -> dict:
     invite = _live_invite(c["id"])
     state = _state(c, parts, invite)
@@ -149,6 +191,8 @@ def _status_out(user_id, c: dict, parts: dict, extra: dict | None = None) -> dic
         "case_id": c["id"],
         "state": state,
         "message": ENDED_MESSAGE if ended else None,
+        "notice": (ENDED_NOTICE_A if is_a else ENDED_NOTICE_B) if ended else None,
+        "link_code": _link_code_for(me, c) if (not is_a) and not ended and me["confirmed_at"] is None and me["status"] in ("JOINED", "SUBMITTED") else None,
         "linked": (not ended) and b is not None and b["confirmed_at"] is not None,
         "me": {
             "side": me["side"],
@@ -224,6 +268,8 @@ def redeem(user_id, raw_code: str) -> dict:
     if not rows:
         raise _invalid()
     invite_id, case_id = rows[0]
+    settle_expired(case_id)  # 만료된 초대를 처음 보면 종료를 영속화한다 (응답은 그대로 INVITE_INVALID)
+    link = None
     try:
         with transaction.atomic():
             c = _case(case_id, lock=True)  # 부모 사연 먼저 (동시에 들어온 수락은 여기서 줄 선다)
@@ -236,15 +282,46 @@ def redeem(user_id, raw_code: str) -> dict:
                 raise _invalid()
             if "B" in _participants(case_id):
                 raise _invalid()
-            _q("INSERT INTO case_participant (case_id, user_id, side, status) VALUES (%s, %s, 'B', 'JOINED')", [case_id, str(user_id)])
+            link = _link_value(case_id, user_id, invite_id)  # 이 참여자에게만 보이는 일회용 확인값 (DB 에는 다이제스트만)
+            _q("INSERT INTO case_participant (case_id, user_id, side, status, confirm_digest) VALUES (%s, %s, 'B', 'JOINED', %s)",
+               [case_id, str(user_id), _link_digest(case_id, user_id, link)])
             _q("UPDATE case_invite SET consumed_at = now() WHERE id = %s", [invite_id])
     except DatabaseError:
         raise _invalid() from None
-    return {"case_id": case_id, "side": "B"}
+    return {"case_id": case_id, "side": "B", "link_code": format_link(link)}
+
+
+# ---------------------------------------------------------------- 최신 조건 재확인 (부모 사연 행 잠금 아래)
+def _end_now(case_id: int) -> None:
+    """잠금 아래에서 비교를 종료한다 (종료 트리거가 B 진술·초대를 정리한다)."""
+    _q("UPDATE relation_case SET dual_ended_at = now() WHERE id = %s AND dual_ended_at IS NULL", [case_id])
+
+
+def _recheck_eligibility(user_id, c: dict, parts: dict, *, other_must_use: bool) -> bool:
+    """진술 제출·최종 확인 때마다 최신 조건을 다시 본다 (부모 행 잠금 아래).
+    제출하는 쪽의 제재(SANCTIONED)·현재 버전 동의(CONSENT_REQUIRED)는 오류로 던진다. 차단(양방향)·상대의 제재는 비교를 종료하고 False.
+    종료는 사유·주체를 알리지 않는 공통 종료다. 호출자는 False 면 커밋하고 종료 상태를 돌려준다."""
+    from cases.services import _can_use
+
+    if not _can_use(user_id):
+        raise ApiError("SANCTIONED", "사연 기능을 쓸 수 없는 상태예요", status=403, scope="CASE")
+    if not consent_notice.has_current_consent(user_id, "CASE_AI_PROCESSING"):
+        raise ApiError("CONSENT_REQUIRED", "AI 분석 동의가 필요해요", status=403, kind="CASE_AI_PROCESSING")
+    other = next((p for p in parts.values() if p["user_id"] != str(user_id)), None)
+    if other is not None:
+        if _q("SELECT is_blocked_between(%s::uuid, %s::uuid)", [str(user_id), other["user_id"]])[0][0] or (other_must_use and not _can_use(other["user_id"])):
+            _end_now(c["id"])
+            return False
+    return True
 
 
 # ---------------------------------------------------------------- A 의 연결 확인
-def confirm(user_id, case_id: int) -> dict:
+def confirm(user_id, case_id: int, code: str | None) -> dict:
+    """A 가 '이 참여자가 맞다'고 확인한다: B 가 참여할 때 받은 일회용 확인값을 B 에게서 따로 전해 받아 입력해야 한다.
+    값이 틀리면 어떤 참여자인지 알려 주지 않는 같은 오류(DUAL_LINK_INVALID)이고 시도 한도(10분 10회)에 센다.
+    확인값 검증과 그 참여자 확정은 부모 사연 행을 잠근 한 트랜잭션에서 한다."""
+    _attempt(user_id, "CONFIRM", CONFIRM_LIMIT)  # 자기 트랜잭션에서 바로 커밋: 아래에서 실패해도 시도는 남는다
+    value = normalize_link(code)
     with db_errors(), transaction.atomic():
         c, me, parts = _context(user_id, case_id, lock=True)
         if me["side"] != "A":
@@ -254,9 +331,23 @@ def confirm(user_id, case_id: int) -> dict:
         b = parts.get("B")
         if b is None:
             raise ApiError("DUAL_PARTNER_NOT_JOINED", "아직 참여한 사람이 없어요", status=409)
-        _q("UPDATE case_participant SET link_confirmed_at = COALESCE(link_confirmed_at, now()) WHERE case_id = %s AND side = 'B'", [case_id])
+        if b["confirmed_at"] is None:
+            if not _recheck_eligibility(user_id, c, parts, other_must_use=True):
+                return _status_out(user_id, _case(case_id), _participants(case_id))
+            digest_row = _q("SELECT confirm_digest FROM case_participant WHERE case_id = %s AND side = 'B'", [case_id])
+            stored = digest_row[0][0] if digest_row else None
+            ok = value is not None and stored is not None and hmac.compare_digest(stored, _link_digest(case_id, b["user_id"], value))
+            if not ok or not _q("""UPDATE case_participant SET link_confirmed_at = now(), confirm_digest = NULL
+                                    WHERE case_id = %s AND side = 'B' AND user_id = %s AND link_confirmed_at IS NULL RETURNING 1""",
+                                [case_id, b["user_id"]]):
+                raise ApiError("DUAL_LINK_INVALID", "확인 번호를 다시 확인해 주세요", status=422)
         parts = _participants(case_id)
     return _status_out(user_id, c, parts)
+
+
+def normalize_link(raw: str | None) -> str | None:
+    s = re.sub(r"[\s-]", "", (raw or "")).upper()
+    return s if len(s) == LINK_LEN and all(ch in CODE_ALPHABET for ch in s) else None
 
 
 # ---------------------------------------------------------------- B 의 진술
@@ -290,6 +381,8 @@ def submit_statement(user_id, case_id: int, data: dict) -> dict:
             raise ApiError("DUAL_ALREADY_SUBMITTED", "이미 제출했어요", status=409)
         if me["status"] != "JOINED":
             raise _ended()
+        if not _recheck_eligibility(user_id, c, parts, other_must_use=False):  # 잠근 뒤 최신 동의·제재·차단 (앞의 검사는 빠른 거절일 뿐)
+            return _status_out(user_id, _case(case_id), _participants(case_id))
         if gate.risky:
             # B 의 위험은 B 에게만 안내한다: 사연 전체를 안전 전환시키지 않고(A 에게 위험 정보가 새지 않게) 비교만 종료한다.
             # 진술은 저장하지 않는다. A 와 이후 조회에는 공통 종료 상태만 보인다

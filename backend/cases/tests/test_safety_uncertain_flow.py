@@ -293,7 +293,7 @@ def test_withdraw_normal_case_still_returns_summary(user, api, fg):
     assert r.status_code == 200 and r.json()["summary"] == SUMMARY
 
 
-# ---------------------------------------------------------------- 동시 읽기: 사연별 직렬화
+# ---------------------------------------------------------------- 동시 읽기: 부모 사연 행 잠금으로 직렬화
 def test_concurrent_reader_that_wins_the_race_means_no_second_job(user, api, fg, settings, monkeypatch):
     """먼저 온 읽기가 (사전 확인 뒤, 잠금 사이에) 이미 job 을 넣은 경우를 흉내 낸다: 잠금 뒤 다시 보므로 두 번째 job 은 없다."""
     cid = done(api, user, fg)
@@ -304,7 +304,7 @@ def test_concurrent_reader_that_wins_the_race_means_no_second_job(user, api, fg,
 
     def spy(sql, params=None):
         out = orig(sql, params)
-        if sql == pipeline._CHECK_LOCK_SQL and not state["n"]:
+        if sql.startswith("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE") and not state["n"]:
             state["n"] += 1
             pipeline.enqueue_step(cid, pipeline.SAFETY, ver=1)  # 이긴 읽기의 job
         return out
@@ -326,28 +326,6 @@ def _two_conns():
     s = dj.settings_dict
     kw = dict(dbname=s["NAME"], host=s["HOST"], port=s["PORT"], user=s["USER"], password=s["PASSWORD"])
     return psycopg.connect(**kw), psycopg.connect(**kw)
-
-
-@pytest.mark.parametrize("cid", [987654, 2**31 - 1, 2**31, 2**63 - 1])
-def test_check_lock_key_serializes_two_connections(cid):
-    """사연별 advisory 잠금(실제 쿼리)은 두 연결이 동시에 못 잡는다 (스레드 테스트는 트랜잭션 격리 때문에 만든 사연이 다른 연결에 안 보여 쓰지 않았다).
-    id 는 BIGINT: 2^31 이상도 오류 없이 잡힌다. 같은 id 는 막고, 다른 id 는 막지 않고, 롤백하면 풀린다."""
-    import psycopg
-
-    other = cid - 1
-    c1, c2 = _two_conns()
-    with c1, c2:
-        c1.execute(pipeline._CHECK_LOCK_SQL, [cid])
-        c2.execute("SET lock_timeout = '300ms'")
-        with pytest.raises(psycopg.errors.LockNotAvailable):
-            c2.execute(pipeline._CHECK_LOCK_SQL, [cid])
-        c2.rollback()
-        c2.execute(pipeline._CHECK_LOCK_SQL, [other])  # 다른 사연은 막지 않는다
-        c2.rollback()
-        c1.rollback()
-        c2.execute("SET lock_timeout = '300ms'")
-        c2.execute(pipeline._CHECK_LOCK_SQL, [cid])  # 풀린 뒤에는 잡힌다
-        c2.rollback()
 
 
 # ---------------------------------------------------------------- 코칭

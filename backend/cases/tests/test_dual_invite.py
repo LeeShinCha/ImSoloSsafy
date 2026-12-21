@@ -6,6 +6,7 @@ from importlib import import_module
 
 import pytest
 from django.db import connection, transaction
+from django.db.migrations.exceptions import IrreversibleError
 from django.db.migrations.executor import MigrationExecutor
 from django.db.utils import IntegrityError
 
@@ -87,6 +88,17 @@ def dstat(api, u, cid):
     r = api(u).get(f"/cases/{cid}/dual")
     assert r.status_code == 200, r.content
     return r.json()
+
+
+def link_of(api, b, cid):
+    """B 가 참여할 때 받은(B 의 /dual 에서 다시 볼 수 있는) 일회용 연결 확인값."""
+    return dstat(api, b, cid)["link_code"]
+
+
+def confirm_a(api, a, b, cid, expect=200):
+    r = api(a).post(f"/cases/{cid}/dual/confirm", {"code": link_of(api, b, cid) or "AAA-AAA"})  # 이미 확인됐으면 확인값은 더 이상 없다 (멱등 호출)
+    assert r.status_code == expect, r.content
+    return r
 
 
 def b_submit(api, b, cid, expect=200, **kw):
@@ -180,11 +192,12 @@ def test_all_invalid_cases_give_identical_response(a, b, c, make_user, api):
     q("INSERT INTO block (blocker_id, blocked_id) VALUES (%s, %s)", [a.id, c.id])  # 차단 (A 가 C 를)
     bodies.append(same_error(redeem(api, c, code)))
     q("DELETE FROM block")
-    q("UPDATE case_invite SET expires_at = now() - interval '1 second'")  # 만료
-    bodies.append(same_error(redeem(api, b, code)))
-    q("UPDATE case_invite SET expires_at = now() + interval '1 day'")
     assert redeem(api, b, code).status_code == 200  # 정상 한 번
     bodies.append(same_error(redeem(api, c, code)))  # 재사용
+    cid2 = make_case(api, a)  # 만료는 처음 보는 순간 종료로 굳는다: 따로 만든 사연으로
+    code2 = invite(api, a, cid2)
+    q("UPDATE case_invite SET expires_at = now() - interval '1 second' WHERE case_id=%s", [cid2])  # 만료
+    bodies.append(same_error(redeem(api, c, code2)))
     assert all(x == bodies[0] for x in bodies)  # 본문이 모두 같다
     assert q("SELECT count(*) FROM case_participant WHERE side='B'")[0][0] == 1
 
@@ -245,11 +258,11 @@ def test_id_guessing_gives_404_for_everyone(a, b, c, api):
         for path in (f"/cases/{cid}/dual", f"/cases/{cid + 1000}/dual"):
             assert api(u).get(path).status_code == 404
         assert api(u).post(f"/cases/{cid}/statement", B_STORY).status_code == 404
-        assert api(u).post(f"/cases/{cid}/dual/confirm").status_code == 404
+        assert api(u).post(f"/cases/{cid}/dual/confirm", {"code": "AAA-AAA"}).status_code == 404
         assert api(u).post(f"/cases/{cid}/dual/withdraw").status_code == 404
         assert api(u).post(f"/cases/{cid}/dual/solo").status_code == 404
     assert api(a).get(f"/cases/{solo}/dual").status_code == 404  # SOLO 사연은 DUAL API 대상이 아니다
-    assert api(b).post(f"/cases/{cid}/dual/confirm").status_code == 404  # B 는 확인할 수 없다
+    assert api(b).post(f"/cases/{cid}/dual/confirm", {"code": "AAA-AAA"}).status_code == 404  # B 는 확인할 수 없다
     assert api(a).post(f"/cases/{cid}/statement", B_STORY).status_code == 404  # A 는 B 양식을 못 쓴다
 
 
@@ -281,17 +294,17 @@ def test_b_submit_masked_stored_with_author_and_double_submit_409(a, b, api):
 
 def test_confirm_flow_ready_state_without_any_job(a, b, api):
     cid, _ = joined(api, a, b)
-    assert api(a).post(f"/cases/{cid}/dual/confirm").json()["state"] == "CONFIRMED"
+    assert confirm_a(api, a, b, cid).json()["state"] == "CONFIRMED"
     assert dstat(api, b, cid)["state"] == "CONFIRMED"
     b_submit(api, b, cid)
     assert dstat(api, a, cid)["state"] == "READY" and dstat(api, a, cid)["partner"]["submitted"]
-    assert api(a).post(f"/cases/{cid}/dual/confirm").status_code == 200  # 멱등
+    confirm_a(api, a, b, cid)  # 멱등
     assert jobs() == 0 and q("SELECT safety_ver FROM relation_case WHERE id=%s", [cid]) == [(0,)]
 
 
 def test_confirm_before_join_409(a, api):
     cid = make_case(api, a)
-    r = api(a).post(f"/cases/{cid}/dual/confirm")
+    r = api(a).post(f"/cases/{cid}/dual/confirm", {"code": "AAA-AAA"})
     assert r.status_code == 409 and r.json()["code"] == "DUAL_PARTNER_NOT_JOINED"
 
 
@@ -311,9 +324,9 @@ def test_b_risky_statement_ends_commonly_and_only_b_sees_safety(a, b, api):
 def test_statements_never_visible_cross_side(a, b, c, api):
     cid, _ = joined(api, a, b)
     b_submit(api, b, cid, event=f"{SECRET_B} 진술 본문입니다.")
-    api(a).post(f"/cases/{cid}/dual/confirm")
+    confirm_a(api, a, b, cid)
     outputs = [api(a).get(f"/cases/{cid}/dual").content, api(b).get(f"/cases/{cid}/dual").content,
-               api(a).get(f"/cases/{cid}").content, api(a).get("/cases").content, api(a).post(f"/cases/{cid}/dual/confirm").content,
+               api(a).get(f"/cases/{cid}").content, api(a).get("/cases").content, api(a).post(f"/cases/{cid}/dual/confirm", {"code": "AAA-AAA"}).content,
                api(a).get(f"/cases/{cid}/questions").content, api(a).get(f"/cases/{cid}/result").content]
     for out in outputs:
         assert SECRET_B.encode() not in out
@@ -365,7 +378,7 @@ def test_withdraw_before_submit_by_b(a, b, api):
     assert d["state"] == "ENDED" and d["message"] == "비교할 수 없어요"
     assert dstat(api, a, cid)["state"] == "ENDED"
     assert b_submit(api, b, cid, expect=409) ["code"] == "DUAL_ENDED"
-    assert api(a).post(f"/cases/{cid}/dual/confirm").status_code == 409
+    assert api(a).post(f"/cases/{cid}/dual/confirm", {"code": "AAA-AAA"}).status_code == 409
     assert api(b).post(f"/cases/{cid}/dual/withdraw").status_code == 200  # 멱등
     assert api(a).post(f"/cases/{cid}/invite").status_code == 409
 
@@ -451,7 +464,7 @@ def test_recovery_sweep_never_enqueues_for_dual(a, b, api):
 
     cid, _ = joined(api, a, b)
     b_submit(api, b, cid)
-    api(a).post(f"/cases/{cid}/dual/confirm")
+    confirm_a(api, a, b, cid)
     q("UPDATE relation_case SET updated_at = now() - interval '1 day'")
     recovery.sweep(grace_seconds=0)
     assert jobs() == 0
@@ -507,6 +520,194 @@ def test_two_concurrent_redeems_register_exactly_one_b(a, make_user, api):
     assert q("SELECT link_confirmed_at FROM case_participant WHERE side='B'")[0][0] is None
 
 
+# ---------------------------------------------------------------- B2: 시도 한도는 동시 요청에도 지켜진다
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_attempts_with_one_slot_left_only_one_passes(make_user, api):
+    u = make_user()
+    for _ in range(dual.REDEEM_LIMIT[0] - 1):  # 한 자리만 남긴다
+        q("INSERT INTO case_invite_attempt (user_id, kind) VALUES (%s, 'REDEEM')", [u.id])
+    barrier = threading.Barrier(4)
+    codes = []
+
+    def run():
+        try:
+            barrier.wait()
+            codes.append(api(u).post("/cases/invites/redeem", {"code": "ABCDE-FGHJK"}).status_code)
+        finally:
+            connection.close()
+
+    ts = [threading.Thread(target=run) for _ in range(4)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert sorted(codes) == [404, 429, 429, 429], codes  # 한 건만 통과 (코드가 없어 404), 나머지는 한도
+    assert q("SELECT count(*) FROM case_invite_attempt WHERE user_id=%s AND kind='REDEEM'", [u.id])[0][0] == dual.REDEEM_LIMIT[0]
+
+
+# ---------------------------------------------------------------- B3: 어느 참여자인지 A 가 확인한다 (#57)
+def test_redeem_gives_b_a_one_time_link_code_and_stores_only_digest(a, b, api):
+    cid = make_case(api, a)
+    r = redeem(api, b, invite(api, a, cid))
+    link = r.json()["link_code"]
+    assert len(link.replace("-", "")) == dual.LINK_LEN
+    assert dstat(api, b, cid)["link_code"] == link  # B 의 조회에서 확인 전까지 다시 볼 수 있다
+    assert dstat(api, a, cid)["link_code"] is None  # A 응답에는 없다
+    stored = q("SELECT confirm_digest FROM case_participant WHERE case_id=%s AND side='B'", [cid])[0][0]
+    assert len(stored) == 64 and link.replace("-", "") not in stored and stored != dual.digest(link.replace("-", ""))
+    assert q("SELECT count(*) FROM case_participant WHERE case_id=%s AND confirm_digest IS NOT NULL AND side='A'", [cid])[0][0] == 0
+    b_submit(api, b, cid)  # 제출해도 A 가 확인하기 전에는 확인값이 계속 보인다
+    assert dstat(api, b, cid)["link_code"] == link
+
+
+def test_confirm_requires_the_right_value_and_binds_that_participant(a, b, api):
+    cid, _ = joined(api, a, b)
+    link = link_of(api, b, cid)
+    wrong = "AAA-AAA" if link != "AAA-AAA" else "BBB-BBB"
+    r = api(a).post(f"/cases/{cid}/dual/confirm", {"code": wrong})
+    assert r.status_code == 422 and r.json()["code"] == "DUAL_LINK_INVALID"
+    assert str(b.id) not in r.content.decode() and b.email not in r.content.decode() and link not in r.content.decode()
+    assert q("SELECT link_confirmed_at FROM case_participant WHERE side='B'")[0][0] is None
+    assert api(a).post(f"/cases/{cid}/dual/confirm", {"code": "?"}).status_code == 422  # 형식 오류도 같은 오류
+    assert q("SELECT count(*) FROM case_invite_attempt WHERE user_id=%s AND kind='CONFIRM'", [a.id])[0][0] == 2  # 틀린 시도도 센다
+    r = api(a).post(f"/cases/{cid}/dual/confirm", {"code": link.lower().replace("-", " ")})  # 대소문자·공백 무시
+    assert r.status_code == 200 and r.json()["state"] == "CONFIRMED"
+    row = q("SELECT link_confirmed_at, confirm_digest FROM case_participant WHERE side='B'")[0]
+    assert row[0] is not None and row[1] is None  # 확인되면 다이제스트도 지운다
+    assert dstat(api, b, cid)["link_code"] is None
+
+
+def test_other_account_that_joined_first_cannot_be_confirmed_with_real_partners_value(a, b, c, api):
+    """초대 코드가 새어 C 가 먼저 수락했다: A 가 실제 상대(B)에게서 받은 값은 B 가 참여하지 않았으니 없고, C 의 값은 C 에게만 보인다."""
+    cid = make_case(api, a)
+    code = invite(api, a, cid)
+    assert redeem(api, c, code).status_code == 200
+    assert redeem(api, b, code).status_code == 404  # 이미 쓴 코드
+    assert api(a).post(f"/cases/{cid}/dual/confirm", {"code": "ABC-DEF"}).status_code == 422  # B 가 가진 적 없는 값
+    assert dstat(api, a, cid)["link_code"] is None and "link_code" in dstat(api, c, cid)
+    # 다른 사연에서 B 가 받은 값으로도 이 사연의 C 는 확정되지 않는다 (사연·참여자에 묶여 있다)
+    cid2 = make_case(api, a)
+    r2 = redeem(api, b, invite(api, a, cid2))
+    assert api(a).post(f"/cases/{cid}/dual/confirm", {"code": r2.json()["link_code"]}).status_code == 422
+    assert q("SELECT count(*) FROM case_participant WHERE link_confirmed_at IS NOT NULL")[0][0] == 0
+
+
+def test_confirm_attempts_are_limited(a, b, api):
+    cid, _ = joined(api, a, b)
+    real = link_of(api, b, cid)
+    wrong = "AAA-AAA" if real != "AAA-AAA" else "BBB-BBB"
+    codes = [api(a).post(f"/cases/{cid}/dual/confirm", {"code": wrong}).status_code for _ in range(dual.CONFIRM_LIMIT[0] + 1)]
+    assert codes[:-1] == [422] * dual.CONFIRM_LIMIT[0] and codes[-1] == 429
+    assert api(a).post(f"/cases/{cid}/dual/confirm", {"code": real}).status_code == 429  # 한도 뒤에는 맞는 값도 잠시 막힌다
+
+
+# ---------------------------------------------------------------- B4: 제출·확인은 잠근 뒤 최신 조건을 본다
+def test_b_submit_rechecks_consent_under_lock(a, b, api, monkeypatch):
+    cid, _ = joined(api, a, b)
+    from cases import consent_notice
+
+    calls = {"n": 0}
+    real = consent_notice.has_current_consent
+
+    def flaky(user_id, kind):  # 첫 번째(빠른 거절) 뒤 잠금 사이에 동의가 현재 버전이 아니게 됐다
+        calls["n"] += 1
+        return real(user_id, kind) if calls["n"] == 1 else False
+
+    monkeypatch.setattr(consent_notice, "has_current_consent", flaky)
+    r = api(b).post(f"/cases/{cid}/statement", B_STORY)
+    assert r.status_code == 403 and r.json()["code"] == "CONSENT_REQUIRED" and calls["n"] == 2
+    assert q("SELECT count(*) FROM case_statement WHERE side='B'")[0][0] == 0
+
+
+@pytest.mark.parametrize("a_blocks_b", [True, False])
+def test_block_after_join_ends_comparison_on_b_submit(a, b, api, a_blocks_b):
+    cid, _ = joined(api, a, b)
+    x, y = (a, b) if a_blocks_b else (b, a)
+    q("INSERT INTO block (blocker_id, blocked_id) VALUES (%s, %s)", [x.id, y.id])  # 양방향 모두 막힌다
+    d = api(b).post(f"/cases/{cid}/statement", B_STORY).json()
+    assert d["state"] == "ENDED" and d["message"] == "비교할 수 없어요"
+    assert q("SELECT count(*) FROM case_statement WHERE side='B'")[0][0] == 0
+    assert q("SELECT dual_ended_at IS NOT NULL FROM relation_case WHERE id=%s", [cid])[0][0] is True
+    assert dstat(api, a, cid)["state"] == "ENDED"
+
+
+@pytest.mark.parametrize("a_blocks_b", [True, False])
+def test_block_after_join_ends_comparison_on_a_confirm(a, b, api, a_blocks_b):
+    cid, _ = joined(api, a, b)
+    x, y = (a, b) if a_blocks_b else (b, a)
+    q("INSERT INTO block (blocker_id, blocked_id) VALUES (%s, %s)", [x.id, y.id])
+    d = api(a).post(f"/cases/{cid}/dual/confirm", {"code": link_of(api, b, cid)}).json()
+    assert d["state"] == "ENDED" and not d["linked"]
+    assert q("SELECT link_confirmed_at FROM case_participant WHERE side='B'")[0][0] is None
+
+
+def test_a_confirm_rechecks_consent_sanction_and_partner_sanction(a, b, api, monkeypatch):
+    cid, _ = joined(api, a, b)
+    link = link_of(api, b, cid)
+    q("UPDATE consent SET version='old-0' WHERE user_id=%s", [a.id])  # A 의 동의가 현재 버전이 아니다
+    r = api(a).post(f"/cases/{cid}/dual/confirm", {"code": link})
+    assert r.status_code == 403 and r.json()["code"] == "CONSENT_REQUIRED"
+    q("UPDATE consent SET version='draft-1' WHERE user_id=%s", [a.id])
+    q("""INSERT INTO sanction (user_id, scope, kind, reason, starts_at, ends_at)
+         VALUES (%s, 'CASE', 'RESTRICT', 'X', now() - interval '1 hour', now() + interval '1 day')""", [a.id])
+    r = api(a).post(f"/cases/{cid}/dual/confirm", {"code": link})
+    assert r.status_code == 403 and r.json()["code"] == "SANCTIONED"
+    q("DELETE FROM sanction")
+    q("""INSERT INTO sanction (user_id, scope, kind, reason, starts_at, ends_at)
+         VALUES (%s, 'CASE', 'RESTRICT', 'X', now() - interval '1 hour', now() + interval '1 day')""", [b.id])  # 상대가 제재 중
+    assert api(a).post(f"/cases/{cid}/dual/confirm", {"code": link}).json()["state"] == "ENDED"
+    assert q("SELECT link_confirmed_at FROM case_participant WHERE side='B'")[0][0] is None
+
+
+# ---------------------------------------------------------------- B5: 만료 종료는 영속된다
+def test_expiry_is_persisted_when_first_observed_and_survives_invite_cleanup(a, api):
+    cid = make_case(api, a)
+    invite(api, a, cid)
+    q("UPDATE case_invite SET expires_at = now() - interval '1 second'")
+    assert q("SELECT dual_ended_at FROM relation_case WHERE id=%s", [cid])[0][0] is None  # 아직 아무도 보지 않았다
+    assert dstat(api, a, cid)["state"] == "ENDED"
+    assert q("SELECT dual_ended_at IS NOT NULL FROM relation_case WHERE id=%s", [cid])[0][0] is True  # 처음 본 자리에서 찍혔다
+    q("DELETE FROM case_invite")  # 만료 초대 정리가 행을 지웠다
+    d = dstat(api, a, cid)
+    assert d["state"] == "ENDED" and d["me"]["can_start_solo"] and not d["me"]["can_invite"]
+    assert api(a).post(f"/cases/{cid}/invite").status_code == 409
+
+
+def test_settle_expired_for_housekeeping_marks_unobserved_cases_only(a, b, c, api):
+    cid = make_case(api, a)
+    invite(api, a, cid)
+    live = make_case(api, c)
+    invite(api, c, live)
+    joined_cid, _ = joined(api, a, b)
+    q("UPDATE case_invite SET expires_at = now() - interval '1 second' WHERE case_id IN (%s, %s)", [cid, joined_cid])  # joined 의 초대는 이미 소비됨
+    assert dual.settle_expired() == 1  # 정리 전에 먼저 돈다: 아무도 안 본 만료 사연만 (살아 있는 초대·참여가 있는 사연은 그대로)
+    q("DELETE FROM case_invite WHERE expires_at <= now()")
+    assert dstat(api, a, cid)["state"] == "ENDED" and dstat(api, c, live)["state"] == "INVITED" and dstat(api, a, joined_cid)["state"] == "JOINED"
+    assert dual.settle_expired() == 0
+
+
+# ---------------------------------------------------------------- 사용자 문구와 새 SOLO 재동의
+def test_ended_notice_says_not_deleted_and_only_a_statement_is_copied(a, b, api):
+    cid, _ = joined(api, a, b)
+    b_submit(api, b, cid)
+    api(b).post(f"/cases/{cid}/dual/withdraw")
+    na, nb = dstat(api, a, cid)["notice"], dstat(api, b, cid)["notice"]
+    assert "남아 있어요" in na and "내 진술만 복사" in na and "상대 진술은 복사되지 않아요" in na
+    assert "내 진술은 남지 않아요" in nb and "복사" not in nb
+    assert dstat(api, a, cid)["state"] == "ENDED" and api(a).get(f"/cases/{cid}").status_code == 200  # 사연은 지워지지 않았다
+    for token in (str(a.id), str(b.id), "WITHDRAWN", "DECLINED"):
+        assert token not in na + nb
+
+
+def test_start_solo_after_consent_withdrawal_requires_reconsent(a, b, api):
+    cid, _ = joined(api, a, b)
+    assert api(a).delete("/cases/consents/CASE_AI_PROCESSING").status_code == 204  # A 가 동의를 철회: 비교 종료
+    assert dstat(api, a, cid)["state"] == "ENDED"
+    r = api(a).post(f"/cases/{cid}/dual/solo")
+    assert r.status_code == 403 and r.json()["code"] == "CONSENT_REQUIRED"  # 재동의 없이는 새 SOLO 가 시작되지 않는다
+    assert q("SELECT count(*) FROM relation_case WHERE author_id=%s AND mode='SOLO'", [a.id])[0][0] == 0 and jobs() == 0
+    consent(a)
+    assert api(a).post(f"/cases/{cid}/dual/solo").status_code == 201
+
+
 MIG = "cases.migrations.0008_u10_dual_invite"
 
 
@@ -519,20 +720,57 @@ def test_migration_0008_covers_only_u10_and_0007_stops_before():
         assert token in section and token not in u9, token
 
 
+def _reverse_refused():
+    """0008 을 되돌려 보라고 하면 거절돼야 한다: 거절 뒤 DB 는 그대로 (이 함수는 거절 메시지를 돌려준다)."""
+    ex = MigrationExecutor(connection)
+    with pytest.raises(IrreversibleError) as e:
+        ex.migrate([("cases", "0007_u9_step_recovery")])
+    return str(e.value)
+
+
+def _unchanged(cid):
+    cols = {r[0] for r in q("SELECT column_name FROM information_schema.columns WHERE table_name IN ('relation_case','case_participant','case_statement')")}
+    assert {"dual_ended_at", "link_confirmed_at", "author_id", "confirm_digest"} <= cols
+    assert q("SELECT count(*) FROM information_schema.tables WHERE table_name IN ('case_invite','case_invite_attempt')")[0][0] == 2
+    assert q("SELECT count(*) FROM relation_case WHERE id=%s AND mode='DUAL'", [cid])[0][0] == 1
+
+
 @pytest.mark.django_db(transaction=True)
-def test_migration_0008_downgrade_upgrade_with_existing_rows(a, b, api):
+def test_migration_0008_reverse_refused_with_b_statement(a, b, api):
     cid, _ = joined(api, a, b)
+    b_submit(api, b, cid)
+    assert "DUAL" in _reverse_refused()
+    _unchanged(cid)
+    assert q("SELECT count(*) FROM case_statement WHERE side='B'")[0][0] == 1 and q("SELECT count(*) FROM case_invite")[0][0] == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_migration_0008_reverse_refused_with_ended_dual_and_participants(a, b, api):
+    cid, _ = joined(api, a, b)
+    b_submit(api, b, cid)
+    api(b).post(f"/cases/{cid}/dual/withdraw")  # 철회 완료: B 진술은 지워졌지만 '끝남'은 남아 있어야 한다
+    assert q("SELECT count(*) FROM case_statement WHERE side='B'")[0][0] == 0
+    ended = q("SELECT dual_ended_at FROM relation_case WHERE id=%s", [cid])[0][0]
+    assert ended is not None
+    _reverse_refused()
+    _unchanged(cid)
+    assert q("SELECT dual_ended_at FROM relation_case WHERE id=%s", [cid])[0][0] == ended
+    assert q("SELECT count(*) FROM case_participant WHERE case_id=%s AND side='B'", [cid])[0][0] == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_migration_0008_reverse_and_reapply_without_dual_data(a, api):
+    solo = api(a).post("/cases", {"title": "혼자", "event": "혼자 쓴 사연", "mode": "SOLO"}).json()["id"]
     ex = MigrationExecutor(connection)
     try:
         ex.migrate([("cases", "0007_u9_step_recovery")])
-        cols = {r[0] for r in q("SELECT column_name FROM information_schema.columns WHERE table_name='relation_case'")}
-        assert "dual_ended_at" not in cols
+        cols = {r[0] for r in q("SELECT column_name FROM information_schema.columns WHERE table_name IN ('relation_case','case_participant')")}
+        assert not ({"dual_ended_at", "link_confirmed_at", "confirm_digest"} & cols)
         assert not q("SELECT 1 FROM information_schema.tables WHERE table_name IN ('case_invite','case_invite_attempt')")
-        assert q("SELECT count(*) FROM relation_case WHERE id=%s", [cid])[0][0] == 1  # 기존 사연은 남는다
+        assert q("SELECT count(*) FROM relation_case WHERE id=%s", [solo])[0][0] == 1  # 기존 사연은 남는다
         ex = MigrationExecutor(connection)
         ex.migrate([("cases", "0008_u10_dual_invite")])
-        assert q("SELECT count(*) FROM case_invite")[0][0] == 0  # 되돌리면 초대 기록은 사라진다
-        q("UPDATE relation_case SET dual_ended_at = now() WHERE id=%s", [cid])  # 새로 적용한 트리거·컬럼이 동작
-        assert q("SELECT count(*) FROM case_statement WHERE side='B'")[0][0] == 0
+        q("UPDATE relation_case SET status = status WHERE id=%s", [solo])
+        assert q("SELECT count(*) FROM case_invite")[0][0] == 0
     finally:
         MigrationExecutor(connection).migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())

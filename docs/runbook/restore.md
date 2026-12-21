@@ -15,7 +15,7 @@
    TARGET_DATABASE_URL='<restore-test의 공개 DATABASE_URL>' \
    infra/backup/restore.sh staging/solossafy-YYYYMMDDTHHMMSSZ.dump.age
    ```
-3. 확인: `psql "$TARGET_DATABASE_URL" -c "select count(*) from app_user"` 값이 원본과 같고, 트리거 3개(`app_user_before_delete_trg`, `report_scrub_trg`, `crush_slot_limit_trg`)가 있다.
+3. 확인: `psql "$TARGET_DATABASE_URL" -c "select count(*) from app_user"` 값이 원본과 같고, 트리거(`app_user_before_delete_trg`, `report_scrub_trg`)가 있다.
 4. 결과(날짜, 파일 이름, 걸린 시간, 확인한 사람)를 아래 기록표에 적고 `restore-test` 서비스를 삭제한다.
 
 ## 2. 실제 장애 복구 (production)

@@ -29,3 +29,7 @@ ADR-006은 순환 의존을 금지한다.
 
 - 탈퇴 처리를 lifecycle로 옮기기: 차단·재계산 방향 문제는 그대로 남는다.
 - 순환 허용: ADR-006과 충돌, import-linter로 막을 수 없다.
+
+## 2026-12-21 추가
+
+짝사랑(crush) 기능을 뺐다 (기능명세서 v3 Q18). `MUTUAL_CRUSH` 이벤트와 crush의 `USER_BLOCKED`·`USER_WITHDRAWING` 구독은 없어졌다. 위 사례 중 crush 관련 줄은 기록으로만 남긴다.

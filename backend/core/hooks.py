@@ -101,7 +101,6 @@ def check_access(user_id: UUID, method: str, path: str) -> None:
 #   RECOMPUTE_NEEDED(user_id: UUID)                    T-10~T-12 프로필·테스트·이상형 변경 → matching이 재계산 요청
 #   PARTICIPATED(kind: str, first_today: bool)         T-11 테스트·오늘의 질문 제출 → stats가 참여 인원 증가
 #   CONSENT_WITHDRAWN(user_id: UUID, kind: str)         C-02 동의 철회 → 그 동의로 저장한 데이터를 바로 정리
-#   MUTUAL_CRUSH(user_x: UUID, user_y: UUID)           T-17 서로 짝사랑 → matching이 match_pair(CRUSH) 생성·알림
 
 from typing import Any  # noqa: E402
 

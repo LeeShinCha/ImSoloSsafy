@@ -1,12 +1,20 @@
 import { useState } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { Image, StyleSheet } from 'react-native';
 import { launchImageLibrary } from 'react-native-image-picker';
 
 import { api, photoSource, unwrap, uploadPhoto } from '../api/client';
-import { useNav } from '../nav';
 import { ConsentCard, loadConsents } from '../ui/ConsentCard';
 import { useAction, useLoad } from '../ui/hooks';
-import { Body, Button, Card, ErrorText, Group, Hint, Loading, Row, Screen } from '../ui/kit';
+import {
+  Body,
+  Button,
+  Card,
+  ErrorText,
+  Group,
+  Hint,
+  Loading,
+  Row,
+} from '../ui/kit';
 
 const REVIEW: Record<string, string> = {
   PENDING: '운영자 확인 중이에요. 승인되면 다른 사람에게 보여요.',
@@ -15,7 +23,10 @@ const REVIEW: Record<string, string> = {
 };
 
 const load = async () => {
-  const [photos, consents] = await Promise.all([unwrap(api.GET('/api/v1/me/photos')), loadConsents()]);
+  const [photos, consents] = await Promise.all([
+    unwrap(api.GET('/api/v1/me/photos')),
+    loadConsents(),
+  ]);
   return { photos, agreed: consents.has('PHOTO_PROCESSING') };
 };
 
@@ -58,7 +69,10 @@ export function PhotoSection() {
     });
 
   return (
-    <Group label="사진" hint="대표 사진 1장은 꼭 필요하고, 5장까지 더 올릴 수 있어요. 사진 속 위치 정보는 자동으로 지워요.">
+    <Group
+      label="사진"
+      hint="대표 사진 1장은 꼭 필요하고, 5장까지 더 올릴 수 있어요. 사진 속 위치 정보는 자동으로 지워요."
+    >
       {!data.agreed && (
         <ConsentCard
           kind="PHOTO_PROCESSING"
@@ -69,7 +83,11 @@ export function PhotoSection() {
       {data.photos.length === 0 && <Body>아직 올린 사진이 없어요.</Body>}
       {data.photos.map((p, i) => (
         <Card key={p.id}>
-          <Image accessibilityLabel={`내 사진 ${i + 1}`} source={photoSource(p.url)} style={styles.photo} />
+          <Image
+            accessibilityLabel={`내 사진 ${i + 1}`}
+            source={photoSource(p.url)}
+            style={styles.photo}
+          />
           <Body>{p.is_primary ? '대표 사진' : '추가 사진'}</Body>
           <Hint>{REVIEW[p.review_status] ?? p.review_status}</Hint>
           <Row>
@@ -101,7 +119,9 @@ export function PhotoSection() {
                 action.run(async () =>
                   show(
                     await unwrap(
-                      api.DELETE('/api/v1/me/photos/{photo_id}', { params: { path: { photo_id: p.id } } }),
+                      api.DELETE('/api/v1/me/photos/{photo_id}', {
+                        params: { path: { photo_id: p.id } },
+                      }),
                     ),
                   ),
                 )
@@ -124,16 +144,6 @@ export function PhotoSection() {
 }
 
 /** 예전 사진 화면 (공용 App.tsx가 아직 이 경로를 갖고 있어 남겨 둔다). 메뉴에서는 열지 않는다. */
-export function Photos() {
-  const nav = useNav();
-  return (
-    <Screen title="사진" onBack={nav.back}>
-      <PhotoSection />
-      <View />
-    </Screen>
-  );
-}
-
 const styles = StyleSheet.create({
   photo: { width: '100%', aspectRatio: 1, borderRadius: 12 },
 });

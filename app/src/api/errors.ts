@@ -25,11 +25,13 @@ export const ERROR_MESSAGES: Record<string, string> = {
   SIGNUP_CLOSED: '서비스 종료를 앞두고 새로 가입할 수 없어요.',
   CONSENT_NOT_WITHDRAWABLE: '필수 동의라서 탈퇴할 때만 철회할 수 있어요.',
   ADULT_ONLY: '연애 매칭은 성인만 쓸 수 있어요.',
-  SANCTIONED: '지금은 이 기능을 쓸 수 없어요. 내 정보에서 이용 제한을 확인해 주세요.',
+  SANCTIONED:
+    '지금은 이 기능을 쓸 수 없어요. 내 정보에서 이용 제한을 확인해 주세요.',
   CONTENT_NOT_FOUND: '없거나 볼 수 없는 내용이에요.',
   APPEAL_SUBJECT_NOT_FOUND: '이의를 제기할 대상을 찾을 수 없어요.',
   APPEAL_DUPLICATE: '이미 이의를 제기했어요. 결과를 기다려 주세요.',
-  MODERATION_SUGGEST_EDIT: '표현을 조금 고쳐 주세요. 욕설이나 연락처가 들어 있을 수 있어요.',
+  MODERATION_SUGGEST_EDIT:
+    '표현을 조금 고쳐 주세요. 욕설이나 연락처가 들어 있을 수 있어요.',
   MODERATION_BLOCKED: '등록할 수 없는 내용이에요.',
   MODERATION_REQUIRED: '아직 확인 중인 내용이에요.',
   EMAIL_DOMAIN_NOT_ALLOWED: '가입할 수 없는 이메일이에요.',
@@ -42,10 +44,8 @@ export const ERROR_MESSAGES: Record<string, string> = {
   ALREADY_MATCHED: '이미 매칭됐어요. 매칭 화면에서 연결을 해제할 수 있어요.',
   MATCHING_NOT_READY: '매칭 참여에 필요한 항목이 남아 있어요.',
   DEALBREAKER_LIMIT: '양보할 수 없는 문항은 5개까지 고를 수 있어요.',
-  DEALBREAKER_NOT_ANSWERED: '아직 답하지 않은 문항이 있어요. 가치관 테스트를 먼저 해 주세요.',
-  CRUSH_LIMIT: '짝사랑은 3명까지예요. 취소한 자리는 7일 뒤에 다시 쓸 수 있어요.',
-  CRUSH_DUPLICATE: '이미 지정한 사람이에요.',
-  CRUSH_NOT_FOUND: '지정을 찾을 수 없어요.',
+  DEALBREAKER_NOT_ANSWERED:
+    '아직 답하지 않은 문항이 있어요. 가치관 테스트를 먼저 해 주세요.',
   TEXT_REJECTED: '사용할 수 없는 표현이 들어 있어요.',
   MATCH_NOT_FOUND: '매치를 찾을 수 없어요.',
   INVALID_BATCH: '파일 형식이 올바르지 않아요.',
@@ -84,7 +84,8 @@ export const ERROR_MESSAGES: Record<string, string> = {
   FRIEND_REQUEST_CLOSED: '이미 처리된 신청이에요.',
   FRIEND_REQUEST_COOLDOWN: '거절된 신청은 잠시 뒤에 다시 보낼 수 있어요.',
   FRIEND_REQUEST_INVALID: '신청할 수 없는 상대예요.',
-  FRIEND_REVEAL_NOT_READY: '서로 3번 이상 대화한 뒤에 실명 공개를 할 수 있어요.',
+  FRIEND_REVEAL_NOT_READY:
+    '서로 3번 이상 대화한 뒤에 실명 공개를 할 수 있어요.',
   INTRO_CLOSED: '닫힌 소개예요.',
   INTRO_INVALID: '소개 내용을 다시 확인해 주세요.',
   INTRO_NOT_FRIEND: '친구만 소개할 수 있어요.',
@@ -99,8 +100,10 @@ export const ERROR_MESSAGES: Record<string, string> = {
   MUTE_LIMIT: '게시판 차단은 100명까지예요.',
   CASE_LIMIT: '오늘은 사연을 2건까지 쓸 수 있어요. 내일 다시 써 주세요.',
   CASE_BUDGET_EXCEEDED: '이 사연에서 AI가 쓸 수 있는 분량을 다 썼어요.',
-  SAFETY_UNCERTAIN: '안전 확인을 마치지 못해 분석을 멈췄어요. 다시 확인해 볼 수 있어요.',
-  SAFETY_CHECK_ERROR: '안전 확인 중 문제가 생겨 분석을 멈췄어요. 다시 확인해 볼 수 있어요.',
+  SAFETY_UNCERTAIN:
+    '안전 확인을 마치지 못해 분석을 멈췄어요. 다시 확인해 볼 수 있어요.',
+  SAFETY_CHECK_ERROR:
+    '안전 확인 중 문제가 생겨 분석을 멈췄어요. 다시 확인해 볼 수 있어요.',
   CASE_NOT_READY: '아직 결과가 나오지 않았어요. 조금만 기다려 주세요.',
   CASE_SAFETY_LOCKED: '안전 안내로 전환된 사연이에요.',
   CASE_BAD_TRANSITION: '지금은 할 수 없는 동작이에요.',
@@ -108,14 +111,17 @@ export const ERROR_MESSAGES: Record<string, string> = {
   CASE_QUESTION_PENDING: '아직 답하지 않은 질문이 있어요.',
   CASE_QUESTION_LIMIT: '질문은 여기까지예요.',
   CASE_MODE_UNSUPPORTED: '지금은 혼자 쓰는 사연만 받아요.',
-  CASE_VERSION_MISMATCH: '요약이 바뀌었어요. 최신 내용을 확인하고 다시 제출해 주세요.',
+  CASE_VERSION_MISMATCH:
+    '요약이 바뀌었어요. 최신 내용을 확인하고 다시 제출해 주세요.',
   CASE_ALREADY_PUBLISHED: '이미 공개 신청한 사연이에요.',
   CASE_VOTE_CLOSED: '투표가 마감됐어요.',
   CASE_VOTE_SELF: '내 사연에는 투표할 수 없어요.',
   CASE_VOTE_LOCKED: '투표가 시작돼서 요약을 고칠 수 없어요.',
   CASE_REVIEW_REQUIRED: '운영팀 검토가 필요해요.',
-  PUBLIC_SUMMARY_UNSAFE: '요약에서 누군지 알 수 있는 내용을 일반적인 표현으로 바꿔 주세요.',
-  PUBLIC_SUMMARY_FAILED: '공개용 요약을 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.',
+  PUBLIC_SUMMARY_UNSAFE:
+    '요약에서 누군지 알 수 있는 내용을 일반적인 표현으로 바꿔 주세요.',
+  PUBLIC_SUMMARY_FAILED:
+    '공개용 요약을 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.',
   PUBLIC_SUMMARY_LIMIT: '공개용 요약은 사연마다 몇 번까지만 만들 수 있어요.',
   COACHING_TEMPLATE_NOT_READY: '코칭 과제가 아직 준비되지 않았어요.',
 };

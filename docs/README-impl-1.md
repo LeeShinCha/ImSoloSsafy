@@ -1,6 +1,6 @@
 > **2026-12-21 구현점 1 변경 (효원)**
 > - 연애 캐릭터 20종: 받고 싶은 방식 상위 2개 축 × 성별. 결과 화면·도감·추천 카드에 표시 (`docs/scoring.md`, 기능명세서 Q17)
-> - 짝사랑 고르기를 앱·웹 화면에서 뺐다. 관심 보내기만 쓴다(한쪽만 보내면 알리지 않음, 서로 보내면 매칭 알림 + 매칭 목록에서 상대 프로필). 서버 `crush` 모듈은 공용 설정·탈퇴 처리와 묶여 있어 그대로 둠
+> - 짝사랑 고르기를 서버·앱·웹에서 모두 뺐다 (기능명세서 Q18). 관심 보내기만 쓴다(한쪽만 보내면 알리지 않음, 서로 보내면 매칭 알림 + 매칭 목록에서 상대 프로필). 서버 `crush` 앱은 마이그레이션 기록만 남고 `crush/0003`이 테이블·트리거를 지운다. 예전 매칭 호환을 위해 `match_pair.source`의 'CRUSH' 값은 남김
 > - 내 정보 메뉴: **프로필(사진 포함) → 내 특성 → 이상형(만나고 싶은 사람 포함) → 이상형 TOP 5 → 양보할 수 없는 가치관**. 사진 메뉴와 만나고 싶은 사람 메뉴는 없앴다 (이상형 화면의 첫 탭, 저장 한 번에 두 탭 함께 저장)
 > - 웹 화면 `web/` 추가: 웹 시안 디자인으로 구현점 1 기능을 같은 API로 구현 (`web/README.md`). 체험 서버 `http://127.0.0.1:8027/web/`
 > - Windows 원클릭 체험 `Start-Demo-Auto.cmd` (uv·PostgreSQL 압축본 자동 준비, 관리자 권한 불필요)
@@ -101,7 +101,7 @@ Windows에서는 Git Bash나 WSL에서 `make`를 쓴다.
 backend/
   iamsolossafy/   설정, URL, API 진입점, DB 백엔드 확장(ADR-013)
   core/           설정·오류 형식·JWT·감사 로그·작업 큐 (모든 모듈이 사용)
-  accounts/ profiles/ assessments/ preferences/ matching/ crush/
+  accounts/ profiles/ assessments/ preferences/ matching/ crush/(마이그레이션만)
   safety/ stats/ ai_content/ notifications/ lifecycle/     업무 모듈 11개
   scripts/        schema_check.sh, schema_parity.py, seed_fake_users.py(staging 전용), measure_recompute.py
 app/              React Native (Android). src/api/generated = OpenAPI 생성 타입 (npm run gen:api)

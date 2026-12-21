@@ -334,9 +334,3 @@ class MatchService:
     @staticmethod
     def unshare_contact(match_id: int, user_id: UUID) -> None:
         MatchContact.objects.filter(match_id=match_id, user_id=user_id).delete()
-
-
-def on_mutual_crush(x: UUID, y: UUID) -> None:
-    """crush가 서로 지정을 확인하면 부른다 (core.hooks MUTUAL_CRUSH)."""
-    pair_lock(x, y)
-    create_match(x, y, MatchPair.Source.CRUSH)

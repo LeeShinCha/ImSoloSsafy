@@ -10,7 +10,6 @@ from board.api import router as board_router
 from cases.api import router as cases_router
 from core.api import router as core_router
 from core.errors import install_error_handlers
-from crush.api import router as crush_router
 from friends.api import router as friends_router
 from lifecycle.api import router as lifecycle_router
 from matching.api import router as matching_router
@@ -35,7 +34,6 @@ api.add_router("", safety_router)
 api.add_router("", assessments_router)
 api.add_router("", preferences_router)
 api.add_router("", matching_router)
-api.add_router("", crush_router)
 api.add_router("", stats_router)
 api.add_router("", ai_content_router)
 api.add_router("", notifications_router)

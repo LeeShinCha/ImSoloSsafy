@@ -44,12 +44,9 @@
 | WRITE_TOO_FAST | 429 | 도배 제한: 글 10분 5개·하루 30개, 댓글 1분 10개·하루 300개, 친구 채팅 1분 30개 (`limit`, `window_seconds`) | 탐지 보강 |
 | DUPLICATE_CONTENT | 409 | 같은 제목·본문 글을 1시간 안에 다시, 같은 댓글을 10분 안에 3번째 | 탐지 보강 |
 | LIKE_LIMIT | 429 | 하루 좋아요 한도(DAILY_LIKE_LIMIT, 기본 30) 초과 | T-16 |
-| CRUSH_LIMIT | 409 | 짝사랑 3자리(활성 + 7일 쿨다운) 모두 사용 중 | T-17 |
 | MATCHING_NOT_READY | 409 | 매칭 참여 조건 부족. `missing[]`: ADULT·DATING_ADULT_CONSENT·WANT_GENDERS·PROFILE·PRIMARY_PHOTO·PHOTO_REVIEW·TRAIT_<요인>·INTERESTS·LOVE_LANGUAGE | T1-04 |
 | DEALBREAKER_LIMIT | 409 | 절대 양보 불가 가치관 문항 5개 초과 | T1-07 |
 | DEALBREAKER_NOT_ANSWERED | 422 | 절대 양보 불가: 답하지 않았거나 꺼진 가치관 문항 | T1-07 |
-| CRUSH_DUPLICATE | 409 | 이미 지정한 사람 | T-17 |
-| CRUSH_NOT_FOUND | 404 | 취소할 지정이 없음 | T-17 |
 | TEXT_REJECTED | 422 | 금칙어 포함 (어떤 단어인지 알려 주지 않음) | T-18 |
 | MATCH_NOT_FOUND | 404 | 매치가 없거나 당사자가 아니거나 ENDED | T-22 |
 | INVALID_BATCH | 422 | AI 결과 JSON 형식 오류 (관리자용) | T-21 |

@@ -1,8 +1,22 @@
 // 화면 이동. 화면이 적어서 라이브러리 없이 쌓기(stack) + 아래 탭으로 처리한다.
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import { BackHandler } from 'react-native';
 
-export type Tab = 'tests' | 'feed' | 'matches' | 'friends' | 'board' | 'cases' | 'me';
+export type Tab =
+  | 'tests'
+  | 'feed'
+  | 'matches'
+  | 'friends'
+  | 'board'
+  | 'cases'
+  | 'me';
 export type Perspective = 'RECEIVE' | 'GIVE';
 export type Route =
   | { name: 'tabs' }
@@ -11,16 +25,13 @@ export type Route =
   | { name: 'valueTest' }
   | { name: 'valueStats' }
   | { name: 'join' }
-  | { name: 'matchSettings' }
   | { name: 'profile' }
-  | { name: 'photos' }
   | { name: 'traits' }
   | { name: 'preferences'; tab?: 'who' | 'traits' }
   | { name: 'dealbreakers' }
   | { name: 'match'; matchId: number }
   | { name: 'sentLikes' }
   | { name: 'report'; matchId: number }
-  | { name: 'crushes' }
   | { name: 'daily' }
   | { name: 'balance' }
   | { name: 'priorities' }

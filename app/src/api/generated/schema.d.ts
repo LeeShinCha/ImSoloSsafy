@@ -716,41 +716,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/crushes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 내 짝사랑 지정 목록 (본인만) */
-        get: operations["crush_api_list_crushes"];
-        put?: never;
-        /** 짝사랑 지정 (서로 지정했을 때만 알림) */
-        post: operations["crush_api_select_crush"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/crushes/{selection_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** 짝사랑 취소 (7일 쿨다운) */
-        delete: operations["crush_api_cancel_crush"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/daily-question": {
         parameters: {
             query?: never;
@@ -2377,14 +2342,6 @@ export interface components {
             /** Name */
             name: string;
         };
-        /** CancelOut */
-        CancelOut: {
-            /**
-             * Slot Available At
-             * Format: date-time
-             */
-            slot_available_at: string;
-        };
         /** CardActivity */
         CardActivity: {
             /** Code */
@@ -2710,38 +2667,6 @@ export interface components {
             contact_note: string | null;
             /** Real Name */
             real_name: string | null;
-        };
-        /** CrushIn */
-        CrushIn: {
-            /**
-             * Target Id
-             * Format: uuid
-             */
-            target_id: string;
-        };
-        /** CrushItemOut */
-        CrushItemOut: {
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Id */
-            id: number;
-            /** Name */
-            name: string;
-            /**
-             * Target Id
-             * Format: uuid
-             */
-            target_id: string;
-        };
-        /** CrushResultOut */
-        CrushResultOut: {
-            /** Matched */
-            matched: boolean;
-            /** Selection Id */
-            selection_id: number | null;
         };
         /** DailyQuestionOut */
         DailyQuestionOut: {
@@ -3402,17 +3327,6 @@ export interface components {
             status: string;
             /** Version */
             version: number;
-        };
-        /** MyCrushesOut */
-        MyCrushesOut: {
-            /** Cooldown Until */
-            cooldown_until: string[];
-            /** Items */
-            items: components["schemas"]["CrushItemOut"][];
-            /** Slots Total */
-            slots_total: number;
-            /** Slots Used */
-            slots_used: number;
         };
         /** MyFriendProfileOut */
         MyFriendProfileOut: {
@@ -5965,99 +5879,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectionOut"];
-                };
-            };
-        };
-    };
-    crush_api_list_crushes: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MyCrushesOut"];
-                };
-            };
-        };
-    };
-    crush_api_select_crush: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CrushIn"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CrushResultOut"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    crush_api_cancel_crush: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                selection_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CancelOut"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };

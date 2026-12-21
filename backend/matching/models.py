@@ -69,7 +69,7 @@ class Reaction(models.Model):
 class MatchPair(models.Model):
     class Source(models.TextChoices):
         LIKE = "LIKE"
-        CRUSH = "CRUSH"
+        CRUSH = "CRUSH"  # 짝사랑으로 생긴 예전 매칭 (기능은 2026-12-21에 뺐다, 기존 행 호환용)
 
     class Status(models.TextChoices):
         ACTIVE = "ACTIVE"

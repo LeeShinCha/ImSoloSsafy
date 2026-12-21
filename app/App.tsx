@@ -11,9 +11,12 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { setOnAuthLost } from './src/api/client';
 import { secureStore } from './src/api/secureStore';
 import { tokens } from './src/api/tokens';
-import { BoardSection, CasesSection, FriendsSection } from './src/community/Section';
+import {
+  BoardSection,
+  CasesSection,
+  FriendsSection,
+} from './src/community/Section';
 import { NavProvider, useNav, type Tab } from './src/nav';
-import { Crushes } from './src/screens/Crushes';
 import { Dealbreakers } from './src/screens/Dealbreakers';
 import { FeedScreen } from './src/screens/Feed';
 import { Join } from './src/screens/Join';
@@ -22,9 +25,7 @@ import { LoveResult } from './src/screens/LoveResult';
 import { LoveTest } from './src/screens/LoveTest';
 import { Manual } from './src/screens/Manual';
 import { MatchDetail, Matches, SentLikes } from './src/screens/Matches';
-import { MatchSettings } from './src/screens/MatchSettings';
 import { Me } from './src/screens/Me';
-import { Photos } from './src/screens/Photos';
 import { Preferences } from './src/screens/Preferences';
 import { Priorities } from './src/screens/Priorities';
 import { Profile } from './src/screens/Profile';
@@ -75,7 +76,9 @@ function Main({ onSignedOut }: { onSignedOut: () => void }) {
   const { route, tab, setTab } = useNav();
   switch (route.name) {
     case 'loveTest':
-      return <LoveTest key={route.perspective} perspective={route.perspective} />;
+      return (
+        <LoveTest key={route.perspective} perspective={route.perspective} />
+      );
     case 'loveResult':
       return <LoveResult />;
     case 'valueTest':
@@ -84,12 +87,8 @@ function Main({ onSignedOut }: { onSignedOut: () => void }) {
       return <ValueStats />;
     case 'join':
       return <Join />;
-    case 'matchSettings':
-      return <MatchSettings />;
     case 'profile':
       return <Profile />;
-    case 'photos':
-      return <Photos />;
     case 'traits':
       return <Traits />;
     case 'preferences':
@@ -102,8 +101,6 @@ function Main({ onSignedOut }: { onSignedOut: () => void }) {
       return <SentLikes />;
     case 'report':
       return <Report matchId={route.matchId} />;
-    case 'crushes':
-      return <Crushes />;
     case 'daily':
       return <Daily />;
     case 'balance':
@@ -134,7 +131,9 @@ function Main({ onSignedOut }: { onSignedOut: () => void }) {
                 onPress={() => setTab(key)}
                 style={styles.tab}
               >
-                <Text style={[styles.tabText, tab === key && styles.tabOn]}>{label}</Text>
+                <Text style={[styles.tabText, tab === key && styles.tabOn]}>
+                  {label}
+                </Text>
               </Pressable>
             ))}
           </View>
@@ -146,8 +145,18 @@ function Main({ onSignedOut }: { onSignedOut: () => void }) {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.bg },
   flex: { flex: 1 },
-  tabs: { flexDirection: 'row', borderTopWidth: 1, borderColor: color.line, backgroundColor: color.card },
-  tab: { flex: 1, minHeight: 56, alignItems: 'center', justifyContent: 'center' },
+  tabs: {
+    flexDirection: 'row',
+    borderTopWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.card,
+  },
+  tab: {
+    flex: 1,
+    minHeight: 56,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   tabText: { fontSize: 13, color: color.sub },
   tabOn: { color: color.primary, fontWeight: '700' },
 });

@@ -2,12 +2,7 @@ from django.apps import AppConfig
 
 
 class CrushConfig(AppConfig):
+    """마이그레이션만 남은 앱 (짝사랑 기능은 2026-12-21에 뺐다)."""
+
     default_auto_field = "django.db.models.BigAutoField"
     name = "crush"
-
-    def ready(self) -> None:
-        from core.hooks import on
-        from crush.services import CrushService
-
-        on("USER_WITHDRAWING", CrushService.purge_targeting)
-        on("USER_BLOCKED", CrushService.on_user_blocked)

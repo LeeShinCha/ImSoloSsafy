@@ -8,7 +8,7 @@
 -- v2.1 변경 (2026-11-30 검증 결과 반영)
 --   1) report.detail : 신고자·대상자 중 한 명이라도 탈퇴하면 트리거가 즉시 NULL로 비움, 처리 완료 30일 후에도 비움
 --   2) otp_code      : 이메일 원문 대신 email_hash 저장, 탈퇴 시 트리거로 즉시 삭제, 1시간마다 24시간 지난 행 삭제
---   3) crush         : 탈퇴자를 지정한 행은 탈퇴 트랜잭션에서 삭제(seq-09), 지정 한도 3명을 트리거로 강제
+--   3) crush         : (2026-12-21 짝사랑 기능 제거로 테이블·트리거 삭제, 기능명세서 Q18)
 --   4) 자기 자신 대상 금지 CHECK (reaction, block, match_candidate, report)
 --   5) question.source_batch_id → content_batch FK, ideal_priority.factor 허용값 고정
 --   6) 매일 밤 정리 함수: 만료 쿨다운·지난 job·처리 완료 신고 원문
@@ -388,26 +388,8 @@ CREATE TABLE recommendation_exposure (       -- 반복 노출 편중 완화 (T1-
   PRIMARY KEY (viewer_id, candidate_id)
 );
 
--- ========== crush (ADR-008) ==========
--- 지정 대상(to_id)은 FK로 저장하지 않는다(운영자도 DB만으로 누가 누구를 골랐는지 모르게).
--- 그래서 대상이 탈퇴하면 CASCADE가 동작하지 않으므로, 탈퇴 트랜잭션에서 CrushService.purge_targeting()이
--- 모든 사용자 u에 대해 HMAC(key, u:탈퇴자)를 계산해 해당 pair_hmac 행을 지운다 (seq-09, 1,000명 기준 1천 회 HMAC).
--- 안전망: 본인 목록 조회 시 target_enc를 복호화해 없는 사용자면 그 행을 지우고, 쿨다운 없이 자리를 돌려준다.
-CREATE TABLE crush_selection (
-  id            BIGSERIAL PRIMARY KEY,
-  from_user     UUID     NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
-  pair_hmac     CHAR(64) NOT NULL UNIQUE,   -- HMAC(key, from_id:to_id), to_id 원문 저장 안 함
-  target_enc    BYTEA    NOT NULL,          -- 본인 목록 표시용, 별도 키로 암호화
-  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX crush_from_idx ON crush_selection (from_user);
-
-CREATE TABLE crush_slot_cooldown (           -- 취소한 자리의 재사용 가능 시각 (7일), 지난 행은 매일 밤 삭제
-  id            BIGSERIAL PRIMARY KEY,
-  user_id       UUID NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
-  available_at  TIMESTAMPTZ NOT NULL
-);
-CREATE INDEX crush_cooldown_user_idx ON crush_slot_cooldown (user_id, available_at);
+-- ========== crush ==========
+-- 짝사랑은 2026-12-21에 뺐다 (기능명세서 Q18). match_pair.source의 'CRUSH'는 예전 행 호환용으로 남긴다.
 
 -- ========== safety ==========
 CREATE TABLE block (
@@ -805,28 +787,6 @@ CREATE TRIGGER report_scrub_trg
   BEFORE UPDATE OF reporter_id, target_user_id ON report
   FOR EACH ROW EXECUTE FUNCTION report_scrub_on_party_removed();
 
--- [3] 짝사랑 최대 3명: 활성 지정 + 아직 안 끝난 쿨다운 자리 합이 3을 넘지 못한다.
---     같은 사용자의 동시 요청은 app_user 행 잠금으로 줄 세운다.
-CREATE FUNCTION crush_slot_limit() RETURNS trigger
-  LANGUAGE plpgsql AS $$
-DECLARE
-  used INT;
-BEGIN
-  PERFORM 1 FROM app_user WHERE id = NEW.from_user FOR UPDATE;
-  SELECT (SELECT count(*) FROM crush_selection WHERE from_user = NEW.from_user)
-       + (SELECT count(*) FROM crush_slot_cooldown
-           WHERE user_id = NEW.from_user AND available_at > now())
-    INTO used;
-  IF used >= 3 THEN
-    RAISE EXCEPTION 'CRUSH_LIMIT: user % already uses % of 3 slots', NEW.from_user, used
-      USING ERRCODE = 'check_violation';
-  END IF;
-  RETURN NEW;
-END $$;
-CREATE TRIGGER crush_slot_limit_trg
-  BEFORE INSERT ON crush_selection
-  FOR EACH ROW EXECUTE FUNCTION crush_slot_limit();
-
 -- [3b] 절대 양보 불가 문항 (T1-07): 최대 5개, value_answer에 답이 있는 문항만. app_user 행 잠금으로 줄 세운다.
 CREATE FUNCTION value_dealbreaker_limit() RETURNS trigger
   LANGUAGE plpgsql AS $$
@@ -877,8 +837,6 @@ CREATE FUNCTION run_dating_housekeeping(p_now TIMESTAMPTZ DEFAULT now())
   LANGUAGE plpgsql AS $$
 DECLARE n INT;
 BEGIN
-  DELETE FROM crush_slot_cooldown WHERE available_at <= p_now;
-  GET DIAGNOSTICS n = ROW_COUNT; item := 'crush_slot_cooldown'; affected := n; RETURN NEXT;
   DELETE FROM active_session WHERE last_seen_at < p_now - INTERVAL '10 minutes';
   GET DIAGNOSTICS n = ROW_COUNT; item := 'active_session'; affected := n; RETURN NEXT;
   DELETE FROM recommendation_exposure WHERE last_shown_at < p_now - INTERVAL '30 days';

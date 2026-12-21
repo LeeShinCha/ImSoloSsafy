@@ -40,4 +40,4 @@ def test_schema_functions_and_triggers_exist() -> None:
         triggers = {r[0] for r in cur.fetchall()}
         cur.execute("SELECT email_digest('  Kim@SSAFY.com ') = email_digest('kim@ssafy.com')")
         assert cur.fetchone()[0] is True
-    assert {"app_user_before_delete_trg", "report_scrub_trg", "crush_slot_limit_trg"} <= triggers
+    assert {"app_user_before_delete_trg", "report_scrub_trg"} <= triggers

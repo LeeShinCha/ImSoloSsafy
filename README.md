@@ -11,7 +11,17 @@
 - 앱 `app/`: 아래 탭 = 테스트 · 추천 · 매칭 · 친구 · 게시판 · 사연 · 내 정보. 로그인은 구현점 1의 이메일 OTP.
   친구·게시판·사연 화면은 `src/screens/{friends,board,cases}`, 그 화면들이 쓰는 작은 스택·UI는 `src/community/`.
 - 구현점 3 평가 세트·결과는 `eval/` (`manage.py eval_cases`).
+- 웹 `web/`: 앱과 같은 서버 API를 쓰는 웹 화면 (디자인은 ChatGPT로 만든 시안 사이트를 따른다). 구현점 1 기능만 들어 있다.
 - 구현점별 옛 안내: `docs/README-impl-1.md`, `docs/impl-2-3-4/`.
+
+## 2026-12-21 구현점 1 변경
+
+- 연애 캐릭터 20종: 사랑의 언어(받는 쪽) 상위 2개 × 성별 → M01~M10 · F01~F10. 결과 화면·추천 카드·매칭 목록·통계에 보인다 (`docs/scoring.md`).
+- 짝사랑으로 고르기 기능을 없앴다 (기능명세서 Q18). 서버 `crush` 앱은 마이그레이션 기록만 남고 테이블·트리거는 `crush/0003`이 지운다.
+  관심 보내기는 그대로: 한쪽만 누르면 상대에게 알리지 않고, 서로 누르면 매칭 알림이 가고 매칭 목록에서 상대 프로필을 본다.
+  예전에 짝사랑으로 생긴 매칭과 구분하려고 `match_pair.source`의 `'CRUSH'` 값은 남겨 두었다.
+- 내 정보 메뉴 순서: 프로필(사진 포함) · 내 특성 · 이상형(만나고 싶은 사람 포함) · 이상형 TOP 5 · 양보할 수 없는 가치관.
+  따로 있던 사진·만나고 싶은 사람 화면은 없앴다.
 
 ## AI 키 (저장소에 올리지 않는다, `backend/.env` 또는 Railway 변수)
 
@@ -43,12 +53,16 @@ SSAFY 교육생 전용 매칭 서비스.
 
 ### 휴대폰 없이 체험하기 (Windows)
 
-PostgreSQL 16을 설치하고 `backend`에서 `uv sync`를 한 번 한 뒤, 저장소 맨 위의 `Start-Demo.cmd`를 두 번 클릭한다.
+가장 쉬운 방법: 저장소 맨 위의 `Start-Demo-Auto.cmd`를 두 번 클릭한다. uv와 PostgreSQL 16이 없으면 알아서 받아
+`%LOCALAPPDATA%\solossafy-demo`에 두고, 서버를 켠 뒤 브라우저에 웹 화면(http://127.0.0.1:8027/web/)을 연다.
+앱 화면은 http://127.0.0.1:8027 에 그대로 있다. 처음부터 다시: `Start-Demo-Auto.cmd --reset`
+
+직접 설치해서 쓰려면: PostgreSQL 16을 설치하고 `backend`에서 `uv sync`를 한 번 한 뒤, 저장소 맨 위의 `Start-Demo.cmd`를 두 번 클릭한다.
 가상 회원 24명이 들어간 서버가 켜지고 브라우저에 앱 화면이 열린다(http://127.0.0.1:8027). 위쪽 이름을 누르면 다른 회원으로
 바뀌어서, 두 사람이 서로 관심을 보내 매칭되는 것까지 볼 수 있다. 개발 DB와 따로 `solossafy_demo` DB만 쓴다.
 
 - 처음부터 다시: `Start-Demo.cmd --reset`
-- 앱 화면을 바꿨으면 `app/demo/README.md`대로 다시 묶어야 체험 화면에도 나온다.
+- 앱 화면을 바꿨으면 `app/demo/README.md`대로, 웹 화면을 바꿨으면 `web/README.md`대로 다시 묶어야 체험 화면에도 나온다.
 
 ### Docker가 있을 때
 
@@ -93,10 +107,11 @@ Windows에서는 Git Bash나 WSL에서 `make`를 쓴다.
 backend/
   iamsolossafy/   설정, URL, API 진입점, DB 백엔드 확장(ADR-013)
   core/           설정·오류 형식·JWT·감사 로그·작업 큐 (모든 모듈이 사용)
-  accounts/ profiles/ assessments/ preferences/ matching/ crush/
+  accounts/ profiles/ assessments/ preferences/ matching/ crush/(마이그레이션만 남음)
   safety/ stats/ ai_content/ notifications/ lifecycle/     업무 모듈 11개
   scripts/        schema_check.sh, schema_parity.py, seed_fake_users.py(staging 전용), measure_recompute.py
 app/              React Native (Android). src/api/generated = OpenAPI 생성 타입 (npm run gen:api)
+web/              웹 화면 (esbuild, app/src의 문구·캐릭터 데이터를 함께 씀)
 ml/               Colab 노트북·생성 코드·결과 JSON 형식
 loadtest/         k6 시나리오 (P-03)
 infra/railway/    Railway 서비스 설정 (web, worker, cron)

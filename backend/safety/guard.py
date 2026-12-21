@@ -22,7 +22,7 @@ ALWAYS = [
 ]
 # 앞에서부터 처음 맞는 범위. 새 기능을 만들면 여기에 경로를 추가한다.
 SCOPE_PATHS = [
-    ("DATING", re.compile(r"^/api/v1/(reactions|crushes|matches)(/|$)")),
+    ("DATING", re.compile(r"^/api/v1/(reactions|matches)(/|$)")),
     ("FRIENDS", re.compile(r"^/api/v1/(friends|intros|connections|gatherings|activity-tags)(/|$)")),
     ("CASE", re.compile(r"^/api/v1/(cases|public-cases|couples|coaching)(/|$)")),
     ("BOARD", re.compile(r"^/api/v1/(boards|posts|comments|likes)(/|$)")),

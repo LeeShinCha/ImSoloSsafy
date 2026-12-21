@@ -443,20 +443,6 @@
         "title": "BoardOut",
         "type": "object"
       },
-      "CancelOut": {
-        "properties": {
-          "slot_available_at": {
-            "format": "date-time",
-            "title": "Slot Available At",
-            "type": "string"
-          }
-        },
-        "required": [
-          "slot_available_at"
-        ],
-        "title": "CancelOut",
-        "type": "object"
-      },
       "CardActivity": {
         "properties": {
           "code": {
@@ -1500,75 +1486,6 @@
           "contact_note"
         ],
         "title": "ContactOut",
-        "type": "object"
-      },
-      "CrushIn": {
-        "properties": {
-          "target_id": {
-            "format": "uuid",
-            "title": "Target Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "target_id"
-        ],
-        "title": "CrushIn",
-        "type": "object"
-      },
-      "CrushItemOut": {
-        "properties": {
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "target_id": {
-            "format": "uuid",
-            "title": "Target Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "target_id",
-          "name",
-          "created_at"
-        ],
-        "title": "CrushItemOut",
-        "type": "object"
-      },
-      "CrushResultOut": {
-        "properties": {
-          "matched": {
-            "title": "Matched",
-            "type": "boolean"
-          },
-          "selection_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Selection Id"
-          }
-        },
-        "required": [
-          "matched",
-          "selection_id"
-        ],
-        "title": "CrushResultOut",
         "type": "object"
       },
       "DailyQuestionOut": {
@@ -3451,41 +3368,6 @@
           "moderation"
         ],
         "title": "MyCommentOut",
-        "type": "object"
-      },
-      "MyCrushesOut": {
-        "properties": {
-          "cooldown_until": {
-            "items": {
-              "format": "date-time",
-              "type": "string"
-            },
-            "title": "Cooldown Until",
-            "type": "array"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/CrushItemOut"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "slots_total": {
-            "title": "Slots Total",
-            "type": "integer"
-          },
-          "slots_used": {
-            "title": "Slots Used",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "items",
-          "slots_total",
-          "slots_used",
-          "cooldown_until"
-        ],
-        "title": "MyCrushesOut",
         "type": "object"
       },
       "MyFriendProfileOut": {
@@ -9220,135 +9102,6 @@
         "summary": "Act Connection",
         "tags": [
           "friends"
-        ]
-      }
-    },
-    "/api/v1/crushes": {
-      "get": {
-        "operationId": "crush_api_list_crushes",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MyCrushesOut"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "UserAuth": []
-          }
-        ],
-        "summary": "내 짝사랑 지정 목록 (본인만)",
-        "tags": [
-          "crush"
-        ]
-      },
-      "post": {
-        "operationId": "crush_api_select_crush",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CrushIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CrushResultOut"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "Conflict"
-          }
-        },
-        "security": [
-          {
-            "UserAuth": []
-          }
-        ],
-        "summary": "짝사랑 지정 (서로 지정했을 때만 알림)",
-        "tags": [
-          "crush"
-        ]
-      }
-    },
-    "/api/v1/crushes/{selection_id}": {
-      "delete": {
-        "operationId": "crush_api_cancel_crush",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "selection_id",
-            "required": true,
-            "schema": {
-              "title": "Selection Id",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CancelOut"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "Not Found"
-          }
-        },
-        "security": [
-          {
-            "UserAuth": []
-          }
-        ],
-        "summary": "짝사랑 취소 (7일 쿨다운)",
-        "tags": [
-          "crush"
         ]
       }
     },

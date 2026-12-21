@@ -32,8 +32,6 @@ JWT_ACCESS_TTL_SECONDS = env.int("JWT_ACCESS_TTL_SECONDS", default=15 * 60)
 JWT_REFRESH_TTL_DAYS = env.int("JWT_REFRESH_TTL_DAYS", default=30)
 
 # 짝사랑 키 (ADR-008). 운영 값은 Railway 변수에만.
-CRUSH_HMAC_KEY = env.str("CRUSH_HMAC_KEY", default="dev-crush-hmac-key" if DEBUG else "")
-CRUSH_ENC_KEY = env.str("CRUSH_ENC_KEY", default="dev-crush-enc-key" if DEBUG else "")
 
 # 작업 큐 (ADR-002, T-03)
 JOB_MAX_ATTEMPTS = env.int("JOB_MAX_ATTEMPTS", default=3)
@@ -47,8 +45,6 @@ DAILY_LIKE_LIMIT = env.int("DAILY_LIKE_LIMIT", default=30)  # 팀 결정 전 임
 FEED_PAGE_SIZE = 20
 
 # 짝사랑 (T-17)
-CRUSH_MAX_SLOTS = 3
-CRUSH_COOLDOWN_DAYS = 7
 
 # 통계 (T-19): 이 인원 미만 세그먼트는 숨김
 
@@ -88,7 +84,7 @@ INSTALLED_APPS = [
     "assessments",
     "preferences",
     "matching",
-    "crush",
+    "crush",  # 짝사랑은 뺐다. 마이그레이션 기록만 남은 앱 (crush/models.py)
     "safety",
     "stats",
     "ai_content",

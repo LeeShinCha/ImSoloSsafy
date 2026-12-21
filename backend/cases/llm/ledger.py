@@ -165,14 +165,6 @@ def release(case_id: int, gen: int, step: str, unit: str, token: str | None) -> 
                     [case_id, gen, step, unit, token])
 
 
-def release_orphan(case_id: int, gen: int, step: str, unit: str) -> None:
-    """소유자가 이미 끝난 것이 확실한 '고아' claim 의 토큰을 키로 비운다 (행·횟수는 그대로 둔다: 지우면 한도가 초기화된다).
-    TODO(커밋 ②): 실행 잠금으로 죽은 claim 은 알아서 인계되므로 이 함수와 호출처(pipeline._clear_orphan_coaching_claim)는 제거 대상이다."""
-    with _Txn() as cur:
-        cur.execute("UPDATE case_step_claim SET claim_token = NULL WHERE case_id = %s AND gen = %s AND step = %s AND unit = %s",
-                    [case_id, gen, step, unit])
-
-
 def take_summary_slot(case_id: int, limit: int) -> bool:
     """공개 요약 생성 요청 자리를 호출 전에 하나 잡는다 (원장 연결에서 바로 커밋 → 요청이 실패·롤백돼도 되돌아가지 않는다).
     조건부 UPDATE 한 번이라 동시에 눌러도 상한(limit)을 넘지 않는다. 호출이 실패해도 자리는 돌려주지 않는다 (모델을 계속 부르는 것을 막는 장치)."""

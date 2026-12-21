@@ -61,7 +61,7 @@ import logging
 from django.conf import settings
 from django.db import connection, transaction
 
-from cases import verdict_rules
+from cases import jobq, verdict_rules
 from cases.llm import gateway as g
 from cases.llm import inputs, ledger
 from cases.llm.prompts import PROMPT_VERSION
@@ -69,7 +69,6 @@ from cases.llm.schemas import RUBRIC_VERSION
 from cases.llm.send_boundary import call_llm, can_send
 from cases.safety_info import BLOCK_CODES, CHECK_ERROR_CODE, UNCERTAIN_CODE, block_message, safety_payload
 from cases.state_machine import CaseStateMachine as SM
-from common import jobs
 from common.errors import ApiError, db_errors
 
 log = logging.getLogger(__name__)
@@ -231,10 +230,7 @@ def enqueue_step(case_id: int, step: str, delay: int = 0, **extra) -> int:
     if "gen" not in extra:
         extra["gen"] = (case_row(case_id) or {}).get("run_gen", 0)
     payload = {"case_id": case_id, "step": step, **extra}
-    job_id = jobs.enqueue("CASE_LLM", payload)
-    if delay:  # 워커(JOBS_EAGER=off)만 지연을 지킨다. now/commit 모드는 바로 처리한다
-        _q("UPDATE job SET run_after = now() + make_interval(secs => %s) WHERE id = %s AND status = 'PENDING'", [delay, job_id])
-    return job_id
+    return jobq.enqueue("CASE_LLM", payload, delay)  # 지연 job 은 어느 실행 모드에서도 바로 돌리지 않는다 (cases/jobq.py)
 
 
 def failure_info(case_id: int) -> dict | None:
@@ -356,19 +352,6 @@ def _to_ready(case_id: int, reason: str, detail: str | None = None) -> None:
     enqueue_step(case_id, ANALYZE)
 
 
-def _clear_orphan_coaching_claim(case_id: int, gen: int) -> None:
-    """재검사 통과 직후 코칭을 다시 넣기 전에, 실행 중인 COACHING job 이 없으면 남은 claim 을 치운다.
-    코칭 job 이 claim 을 풀지 못하고 끝났는데(원장 오류) 재검사 중이라 실패를 기록할 수 없던 경우, 그 claim 이 새 job 을 영영 막지 않게 한다.
-    살아 있는(JOB_LOCK_TIMEOUT_SECONDS 안에 시작한) RUNNING COACHING job 이 있으면 그 job 의 것일 수 있으니 건드리지 않는다. 실패해도 넘어간다 (예전 동작)."""
-    try:
-        if not _q("""SELECT 1 FROM job WHERE kind = 'CASE_LLM' AND (payload->>'case_id') = %s AND payload->>'step' = 'COACHING'
-                      AND payload->>'gen' = %s AND status = 'RUNNING' AND locked_at > now() - make_interval(secs => %s) LIMIT 1""",
-                  [str(case_id), str(gen), _job_lock_sec()]):
-            ledger.release_orphan(case_id, gen, COACHING, "0")
-    except Exception as e:  # noqa: BLE001  내용 없이 유형만
-        log.warning("coaching orphan claim cleanup failed case=%s type=%s", case_id, type(e).__name__)
-
-
 # ---------------------------------------------------------------- 단계: SAFETY (모델 기반 2차 안전 검사, T3-08)
 def resume(case_id: int) -> None:
     """안전 검사가 통과한 뒤 '그 사연이 지금 기다리는 다음 단계'를 넣는다 (접수 직후·답변 직후·재시도·낡은 job 모두 같은 규칙)."""
@@ -386,7 +369,6 @@ def resume(case_id: int) -> None:
     elif st == "COMPLETED":  # 끝난 사연의 재검사가 통과: 코칭이 만들어지다 만 상태면 이 세대에서 하나만 다시 넣는다 (이미 있는 과제는 그대로)
         c = case_row(case_id)
         if c and c["coaching_state"] in (None, "PENDING") and not _q("SELECT 1 FROM coaching_plan WHERE case_id = %s", [case_id]):
-            _clear_orphan_coaching_claim(case_id, c["run_gen"])
             enqueue_step(case_id, COACHING)
 
 
@@ -575,8 +557,7 @@ def _insert_verdict(case_id: int, row: dict) -> None:
 
 def step_verdict(case_id: int, payload: dict, token=None) -> None:
     done = {r[0] for r in _q("SELECT persona_code FROM case_analysis WHERE case_id = %s", [case_id])}
-    if not set(persona_codes()) <= done:  # 분석이 덜 끝났다 (재시도 뒤 등): 모자란 것부터
-        ledger.release(case_id, payload["gen"], VERDICT, "0", token)  # 나중에 VERDICT job 이 다시 맡을 수 있게 (내 토큰과 같은 claim 만. 다음 단계를 넣기 전에 푼다)
+    if not set(persona_codes()) <= done:  # 분석이 덜 끝났다: run() 이 claim 전에 거르므로 여기까지 오면 그사이 바뀐 것. 모자란 것부터 (토큰은 run() 이 비운다)
         return _next_analysis(case_id)
     turns = get_turns(case_id)
     c = case_row(case_id)
@@ -668,68 +649,60 @@ def _record_final_failure(case_id: int, step: str, payload: dict, code: str, tok
     return True
 
 
-def _fallback_delay_sec() -> int:
-    """claim 을 못 풀었을 때의 예비 job 이 도는 시간: core 가 죽은 RUNNING 을 다시 집는 시간(JOB_LOCK_TIMEOUT_SECONDS) 뒤 (+30초 여유)."""
-    return _job_lock_sec() + 30
+def _release_and_requeue(case_id: int, gen: int, step: str, token, requeue=None) -> None:
+    """내 토큰을 비우고(행·횟수는 유지) 필요하면 후속 job 을 넣는다: 업무(default) 연결 하나의 한 트랜잭션에서.
+    원장 연결로 claim 행을 고치지 않으므로 업무 연결이 잡은 잠금과 엇갈릴 일(교착)이 없고, 해제와 재등록이 함께 커밋되거나 함께 롤백된다.
+    token 이 None(맡지 못한 실행)이면 아무것도 하지 않는다. 이 일의 실행 잠금은 호출자가 쥐고 있어 다른 실행이 토큰을 바꾸지 못한다."""
+    if token is None:
+        return
+    with transaction.atomic():
+        _clear_token(case_id, gen, step, token)
+        if requeue is not None:
+            requeue()
 
 
 def _coaching_unfinished(case_id: int, gen: int, unit: str, token) -> None:
-    """claim 을 잡은 COACHING job 이 결과를 저장하지 못하고 끝났다. 사연 행을 잠근 채 claim 을 풀고, 아직 코칭이 남았으면 다시 넣는다.
+    """claim 을 잡은 COACHING job 이 결과를 저장하지 못하고 끝났다. 소유를 풀고, 아직 코칭이 남았으면 같은 트랜잭션에서 다시 넣는다.
+    사연 행을 잠그고 → 내 토큰만 비우고 → (남았으면) COACHING job 등록. 모두 업무(default) 연결 하나에서 한다 (_release_and_requeue 와 같은 이유).
       - 안전 미확인(재검사 중·불확실): 풀기만 한다 (재검사가 통과하면 resume() 이 넣는다)
-      - 안전 확인 + 같은 세대 + COMPLETED + 상태 NULL/PENDING + 계획 없음: 풀고 새 COACHING job 을 넣는다
-        (resume() 이 먼저 넣은 job 이 우리 claim 때문에 그냥 끝난 경우를 막는다)
+      - 안전 확인 + 같은 세대 + COMPLETED + 상태 NULL/PENDING + 계획 없음 + 전송 가능: 풀고 새 COACHING job 을 넣는다
       - 계획이 있음·세대 변경·종료 상태·전송 불가(동의 철회·삭제·안전 전환): 풀기만 한다
-    release 는 token 이 같은 claim 만 비운다. 소유 토큰이 이미 남의 것이면(인계됨) 아무것도 하지 않는다 (재등록도 하지 않는다).
-    실패를 삼키지 않는다: 잠금·조회·재등록 실패는 예외로 올라가 호출자(run)가 단계 재시도 경로로 처리한다 (그 경로가 남은 claim 도 token 으로 푼다).
-    claim 해제만 실패하면(원장 오류) 코칭이 남은 사연은 실행 모드로 가른다:
-      - JOBS_EAGER=off: claim 이 낡은 뒤(JOB_LOCK_TIMEOUT_SECONDS+) 도는 예비 job 을 넣는다 (확인 여부와 무관: 그때 확인돼 있으면 인계받아 돈다)
-      - commit·now: 지연 실행을 보장할 수 없어(run_one 이 run_after 를 무시) 예비 job 은 쓸모없다. 안전 확인된 현재 세대면 코칭을 FAILED(COACHING_RECOVERY_FAILED)로 닫고,
-        재검사 중이면 resume() 이 통과 뒤 고아 claim 을 치운다 (_clear_orphan_coaching_claim)."""
-    if not _owns(case_id, gen, COACHING, token):
-        return
+    소유 토큰이 이미 남의 것이면(인계됨) 아무것도 하지 않는다 (재등록도 하지 않는다).
+    실패를 삼키지 않는다: 예외는 그대로 올라가 job 이 롤백되고 core 가 같은 job 을 다시 돌린다. 이때 원장 쪽 claim 은 토큰이 남아 있어도
+    다음 실행이 (실행 잠금을 쥐고) 시간과 무관하게 인계하므로 영영 막히지 않는다.
+    다시 넣는 횟수는 DB 실행 횟수(execution_count, MAX_TRIES)가 막는다: _QUIET 이 반복돼도 다 쓰면 run() 이 코칭만 FAILED 로 닫는다.
+    TODO(커밋 ③): 재등록 전에 job 이 모두 사라졌거나 core 의 재시도마저 소진돼 진행 중인데 job 이 없는 사연은 recover_case_jobs 스윕이 회수한다."""
     with transaction.atomic():
         _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [case_id])
-        released = True
-        try:
-            ledger.release(case_id, gen, COACHING, unit, token)
-        except Exception as e:  # noqa: BLE001  내용 없이 유형만
-            released = False
-            log.warning("coaching claim release failed case=%s type=%s", case_id, type(e).__name__)
+        if not _owns(case_id, gen, COACHING, token):  # 부모 행을 잠근 뒤 확인한다: 인계받은 새 실행이 있으면 아무것도 하지 않는다
+            return
+        _clear_token(case_id, gen, COACHING, token)
         c = case_row(case_id)
         owed = bool(c and c["run_gen"] == gen and c["status"] == "COMPLETED" and c["coaching_state"] in (None, "PENDING")
                     and not _q("SELECT 1 FROM coaching_plan WHERE case_id = %s", [case_id]) and can_send(case_id))
-        if owed and released and is_confirmed(c):
+        if owed and is_confirmed(c):
             enqueue_step(case_id, COACHING, gen=gen)
-        elif owed and not released:
-            if getattr(settings, "JOBS_EAGER", "commit") == "off":  # 워커만 run_after 를 지킨다: 낡은 뒤 도는 예비 job
-                enqueue_step(case_id, COACHING, _fallback_delay_sec(), gen=gen)
-            elif is_confirmed(c):  # commit·now 는 특정 job 을 바로 돌려 지연을 보장 못 한다(예비 job 이 유효한 claim 에 막혀 그냥 끝난다): 명시적으로 닫는다
-                log.warning("coaching recovery failed case=%s code=COACHING_RECOVERY_FAILED", case_id)
-                _set_coaching(case_id, "FAILED", "COACHING_RECOVERY_FAILED")
-            # 재검사 중(확인 전)이면 실패를 기록하지 않는다: 재검사가 통과하면 resume() 이 고아 claim 을 치우고 코칭을 다시 넣는다
-
-
-def _recover_coaching(case_id: int, gen: int, unit: str, token, payload: dict) -> None:
-    """_QUIET 종료·최종 실패 뒤의 코칭 복구. 복구가 실패하면 성공으로 치지 않고 코칭 단계 재시도 경로로 넘긴다:
-    claim 을 token 으로 풀고 같은 단계를 다시 넣는다 (MAX_TRIES 안에서만). 다 쓰면 코칭만 FAILED 로 닫는다 (영구 PENDING 방지).
-    이 함수 안의 실패는 밖으로 올라간다 (job 이 재시도된다)."""
-    if not _owns(case_id, gen, COACHING, token):  # 인계받은 새 실행이 있다: 건드리지 않는다
-        return
-    try:
-        _coaching_unfinished(case_id, gen, unit, token)
-    except Exception as e:  # noqa: BLE001
-        log.warning("coaching recovery failed case=%s type=%s", case_id, type(e).__name__)
-        tries = int(payload.get("try", 0)) + 1
-        if tries < MAX_TRIES:
-            ledger.release(case_id, gen, COACHING, unit, token)
-            enqueue_step(case_id, COACHING, RETRY_DELAY_SEC * tries, **_carry(payload), **{"try": tries})
-        else:
-            _record_final_failure(case_id, COACHING, payload, "COACHING_RECOVERY_FAILED")
 
 
 def run(payload: dict) -> None:
-    """CASE_LLM job 처리기 본체. 실패는 여기서 정리하고 정상 종료한다 (밖으로 예외를 던지지 않는다).
+    """CASE_LLM job 처리기 본체. 모델·단계 실패는 여기서 정리하고 정상 종료한다 (밖으로 던지지 않는다).
+    예외로 나가는 것은 '이 실행이 일을 맡지도 못한' 인프라 오류(원장 장애로 claim 실패, 코칭 복구 중 DB 오류)뿐이다: 같은 job 이 core 의 시도 한도 안에서 다시 돈다
+    (새 job 을 만들어 한도를 우회하지 않는다).
+    실행 잠금은 트랜잭션 잠금이라 트랜잭션 밖에서는 문장이 끝나면 풀린다: 호출자가 트랜잭션을 열지 않았으면 여기서 연다 (core·common 처리기는 이미 열어 준다).
     순서: 입력 확인 → gen·단위 정하기 → 단계별 실행 잠금(기다리지 않음) → 최신 상태·안전·동의 재확인 → claim(횟수·토큰) → 단계 실행."""
+    if connection.in_atomic_block:
+        return _run(payload)
+    with transaction.atomic():
+        return _run(payload)
+
+
+def _verdict_waiting(case_id: int) -> bool:
+    """판정 job 인데 페르소나 분석이 덜 끝났다 (재시도 뒤 등): 모델을 부르지 않으니 claim(횟수)도 맡지 않고, 모자란 분석부터 다시 넣는다."""
+    done = {r[0] for r in _q("SELECT persona_code FROM case_analysis WHERE case_id = %s", [case_id])}
+    return not set(persona_codes()) <= done
+
+
+def _run(payload: dict) -> None:
     case_id, step = payload.get("case_id"), payload.get("step")
     if not isinstance(case_id, int) or step not in _STEP_FN:
         return None
@@ -756,53 +729,58 @@ def run(payload: dict) -> None:
         # 확인 안 된 글: 모델을 부르지 않는다 (fail closed). 검사 job 을 먼저 넣고, 통과하면 resume() 이 이 단계를 다시 넣는다
         enqueue_step(case_id, SAFETY, ver=c["input_ver"], gen=gen)
         return None
-    token = None  # 이 실행이 맡은 claim 의 소유 토큰 (None = 맡지 않음: 다른 실행의 claim 은 절대 건드리지 않는다)
-    exhausted = False
+    if step == VERDICT and _verdict_waiting(case_id):
+        _next_analysis(case_id)  # 분석을 기다린 것은 판정의 실행 횟수를 쓰지 않는다 (claim 전에 거른다)
+        return None
+    # claim: 원장 오류는 잡지 않는다. 일을 맡지 못했으니 기록할 것도 새로 넣을 job 도 없다 — 예외가 밖으로 나가 같은 job 이 core 의 시도 한도 안에서 다시 돈다.
+    # (일반 재시도 경로로 보내면 새 job 이 계속 생겨 core 한도와 실행 횟수를 우회한다). 한도 소진(EXHAUSTED)은 DB 가 실제로 돌려준 경우에만 기록한다.
+    got = ledger.claim(case_id, gen, step, unit, MAX_TRIES)
+    if not got.acquired:
+        # 실행 횟수를 다 썼다: 모델을 부르지 않고 닫는다. 일반 단계 → FAILED, COACHING → 코칭만 FAILED, 끝난 사연의 SAFETY 재검사 → SAFETY_CHECK_ERROR 기록,
+        # SAFETY_REDIRECT·낡은 job → 아무것도 하지 않음 (_record_final_failure 가 is_current 로 거른다). 실행 잠금을 쥔 채라 토큰 없이 닫아도 안전하다 (명시적으로 허용되는 유일한 경우)
+        log.warning("case step executions exhausted case=%s step=%s", case_id, step)
+        _record_final_failure(case_id, step, payload, STEP_EXHAUSTED)
+        return None
+    token = got.token  # 이 실행이 맡은 claim 의 소유 토큰 (다른 실행의 claim 은 절대 건드리지 않는다)
+    # 실행 횟수는 DB 가 센다: 재시도 판단·지연 계산이 같은 값을 보게 payload 의 try 를 '이번이 몇 번째 실행인가'로 맞춘다 (이 복사본에만)
+    payload = {**payload, "try": got.count - 1}
+    unfinished = False
     try:
-        got = ledger.claim(case_id, gen, step, unit, MAX_TRIES)
-        if not got.acquired:
-            exhausted = True
-        else:
-            token = got.token
-            # 실행 횟수는 DB 가 센다: 재시도 판단·지연 계산이 같은 값을 보게 payload 의 try 를 '이번이 몇 번째 실행인가'로 맞춘다 (이 복사본에만)
-            payload = {**payload, "try": got.count - 1}
-            with transaction.atomic():  # 세이브포인트: 실패한 단계의 부분 쓰기를 되돌린 뒤 정리한다
-                outcome = _STEP_FN[step](case_id, payload, token=token)  # 토큰은 인자로만 (payload 에 넣지 않는다)
-                if not (step == COACHING and outcome != COACHING_STORED):
-                    _clear_token(case_id, gen, step, token)  # 결과와 같은 트랜잭션에서 내 토큰만 비운다 (코칭은 아래 복구 경로가 푼다)
-            if step == COACHING and outcome != COACHING_STORED:  # 차례가 아니라 결과를 버렸다: claim 이 남아 재등록을 막지 않게
-                _coaching_unfinished(case_id, gen, unit, token)
-            return None
+        with transaction.atomic():  # 세이브포인트: 실패한 단계의 부분 쓰기를 되돌린 뒤 정리한다
+            outcome = _STEP_FN[step](case_id, payload, token=token)  # 토큰은 인자로만 (payload 에 넣지 않는다)
+            if step == COACHING and outcome != COACHING_STORED:  # 차례가 아니라 결과를 버렸다: 아래에서 풀고 남았으면 다시 넣는다
+                unfinished = True
+            else:
+                _clear_token(case_id, gen, step, token)  # 결과와 같은 트랜잭션에서 내 토큰만 비운다
     except Exception as e:  # noqa: BLE001  메시지·원인 체인은 쓰지 않는다 (코드만)
         exc = e
         code = _code_of(e)
         if not isinstance(e, (g.LLMError, ApiError)):
             log.warning("case step crashed case=%s step=%s type=%s", case_id, step, type(e).__name__)
-    if exhausted:
-        # 실행 횟수를 다 썼다: 모델을 부르지 않고 닫는다. 일반 단계 → FAILED, COACHING → 코칭만 FAILED, 끝난 사연의 SAFETY 재검사 → SAFETY_CHECK_ERROR 기록,
-        # SAFETY_REDIRECT·낡은 job → 아무것도 하지 않음 (_record_final_failure 가 is_current 로 거른다)
-        log.warning("case step executions exhausted case=%s step=%s", case_id, step)
-        _record_final_failure(case_id, step, payload, STEP_EXHAUSTED)
+    else:
+        if unfinished:
+            _coaching_unfinished(case_id, gen, unit, token)  # 실패는 밖으로: job 이 롤백되고 같은 job 이 다시 돈다
         return None
-    if token is not None and not _owns(case_id, gen, step, token):
+    if not _owns(case_id, gen, step, token):
         log.info("case step ownership lost case=%s step=%s", case_id, step)  # 인계받은 새 실행이 있다: 실패·재등록을 쓰지 않는다
         return None
     if code in _QUIET:
         log.info("case step stopped case=%s step=%s code=%s", case_id, step, code)
-        if step == COACHING and token is not None:
-            _recover_coaching(case_id, gen, unit, token, payload)
+        if step == COACHING:
+            _coaching_unfinished(case_id, gen, unit, token)  # 풀고, 코칭이 남았으면 같은 트랜잭션에서 다시 넣는다 (실행 횟수가 반복을 막는다)
         else:
-            ledger.release(case_id, gen, step, unit, token)  # 조용히 끝났어도 토큰은 비운다 (횟수는 유지)
+            _release_and_requeue(case_id, gen, step, token)  # 조용히 끝났어도 토큰은 비운다 (횟수는 유지)
         return None
     tries = int(payload.get("try", 0)) + 1
     retryable = code not in _NO_RETRY and not isinstance(exc, g.LLMBlocked) and tries < MAX_TRIES
-    if retryable:
-        ledger.release(case_id, gen, step, unit, token)  # 토큰만 비운다 (횟수는 유지). 맡지 않았으면(None) 아무것도 하지 않는다
-        enqueue_step(case_id, step, RETRY_DELAY_SEC * tries, **_carry(payload), **{"try": tries})
+    if retryable:  # 토큰 해제와 다음 시도 등록을 한 트랜잭션으로 (횟수는 DB 가 센다)
+        _release_and_requeue(case_id, gen, step, token,
+                             lambda: enqueue_step(case_id, step, RETRY_DELAY_SEC * tries, **_carry(payload), **{"try": tries}))
         return None
     recorded = _record_final_failure(case_id, step, payload, code, token)
-    if step == COACHING and token is not None and not recorded:  # 안전 미확인·세대 변경 등으로 기록하지 못했다: claim 이 남아 재등록을 막지 않게
-        _recover_coaching(case_id, gen, unit, token, payload)
-    elif not recorded and step != COACHING:
-        ledger.release(case_id, gen, step, unit, token)  # 낡은 job 이라 기록하지 못했다: 내 토큰만 비운다
+    if not recorded:  # 낡은 job·안전 미확인 등으로 기록하지 못했다: 내 토큰을 풀고, 코칭이면 남았을 때 다시 넣는다
+        if step == COACHING:
+            _coaching_unfinished(case_id, gen, unit, token)
+        else:
+            _release_and_requeue(case_id, gen, step, token)
     return None

@@ -13,11 +13,9 @@ from __future__ import annotations
 
 from django.db import connection, transaction
 
-from cases import consent_notice, safety_gate
-from cases.handlers import ensure_registered
+from cases import consent_notice, jobq, safety_gate
 from cases.models import CaseStatement, RelationCase
 from cases.safety_info import BLOCK_CODES, DISCLAIMER, block_message, safety_payload
-from common import jobs
 from common.errors import ApiError, db_errors
 
 STATEMENT_LIMITS = {"event": 3000, "own_view": 2000, "partner_view": 2000, "background": 2000, "question": 500}
@@ -133,8 +131,7 @@ def submit_case(user_id, data: dict) -> dict:
                         [case.id, kind],
                     )
         else:
-            ensure_registered()
-            jobs.enqueue("CASE_LLM", {"case_id": case.id, "step": "SAFETY", "gen": 0, "ver": 1})  # 통과하면 INTAKE 가 이어진다
+            jobq.enqueue("CASE_LLM", {"case_id": case.id, "step": "SAFETY", "gen": 0, "ver": 1})  # 통과하면 INTAKE 가 이어진다
         case = RelationCase.objects.get(id=case.id)  # 트리거가 바꾼 상태를 읽는다
     out = case_detail(case)
     out["pii_masked"] = gate.pii_types

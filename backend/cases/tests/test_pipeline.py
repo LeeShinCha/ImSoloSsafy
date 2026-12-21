@@ -85,6 +85,16 @@ def submit(api, user, **kw):
     return r.json()["id"]
 
 
+def settle():
+    """now 모드는 지연(재시도) job 을 바로 돌리지 않는다 (cases/jobq.py): 대기 시간이 지났다고 보고 워커 대신 PENDING 을 모두 돌린다."""
+    from common import jobs as cj
+
+    for _ in range(30):
+        q("UPDATE job SET run_after = now() WHERE status='PENDING'")
+        if not cj.run_pending():
+            break
+
+
 def status(cid):
     return q("SELECT status FROM relation_case WHERE id=%s", [cid])[0][0]
 
@@ -353,6 +363,7 @@ def test_timeout_retried_then_ok(user, api, fg):
     fg.push_error(g.INTAKE_EXTRACT, g.LLM_TIMEOUT).push_error(g.INTAKE_EXTRACT, g.LLM_TIMEOUT)
     fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
     cid = submit(api, user)
+    settle()
     assert status(cid) == "COMPLETED" and fg.counts[g.INTAKE_EXTRACT] == 3  # 최초 + 재시도 2회
 
 
@@ -360,6 +371,7 @@ def test_timeout_exhausted_fails_with_code(user, api, fg):
     for _ in range(3):
         fg.push_error(g.INTAKE_EXTRACT, g.LLM_TIMEOUT)
     cid = submit(api, user)
+    settle()
     assert status(cid) == "FAILED" and fg.counts[g.INTAKE_EXTRACT] == 3
     assert api(user).get(f"/cases/{cid}").json()["failure"] == {"code": "LLM_TIMEOUT", "step": "INTAKE"}
 
@@ -389,6 +401,7 @@ def test_unexpected_exception_retried_then_failed(user, api, fg, monkeypatch):
 
     monkeypatch.setattr(pipeline, "call_llm", boom)
     cid = submit(api, user)
+    settle()
     assert status(cid) == "FAILED"
     assert api(user).get(f"/cases/{cid}").json()["failure"] == {"code": "CASE_JOB_FAILED", "step": "INTAKE"}
     assert q("SELECT fail_step, fail_code FROM relation_case WHERE id=%s", [cid]) == [("INTAKE", "CASE_JOB_FAILED")]

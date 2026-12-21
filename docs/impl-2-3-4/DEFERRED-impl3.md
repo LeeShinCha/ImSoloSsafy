@@ -28,10 +28,7 @@
 | 32 | 2026-12-15 | 파이프라인 정리 계획 검토 | 낮음 | 분석 도중 안전 버전이 바뀌는 흐름이 생기면 모든 단계 저장 직전(lock_current) 안전 확인 재검사 (지금 PERSONA 등은 호출 전만 확인) | `backend/cases/pipeline.py` is_current |
 | 33 | 2026-12-15 | 파이프라인 정리 계획 검토 | 중간 | 출력 절단 재시도 횟수 최적화(목적별 0·1회)와 동적 출력 상한 — `error_detail` 실측 뒤 결정 (#20 과 함께) | `backend/cases/llm/send_boundary.py` |
 | 34 | 2026-12-15 | 파이프라인 정리 계획 검토 | 낮음 | 원장에 논리 호출 ID·시도 번호 기록 → 평가의 SCHEMA_ERROR 재시도 묶기 추정 대체 (PERSONA 연속 호출 오묶음 가능) | `llm_run`, `eval_cases.py` _group |
-| 39 | 2026-12-15 | 파이프라인 정리 2차 검수 | 중간 | 코칭 복구 이중 장애 — 복구 오류 처리 중 ledger.release 까지 실패하면 job 프레임워크 재실행이 남은 claim 에 막혀 조용히 끝날 수 있음. #31 과 함께 | `backend/cases/pipeline.py` _recover_coaching |
 | 40 | 2026-12-15 | 파이프라인 정리 2차 검수 | 낮음 | 테스트 정리: 실제 잠금 테스트가 모든 DatabaseError 를 잠금 실패로 봄 → SQLSTATE 55P03 확인·lock_timeout 범위 한정. 토큰 미포함 테스트를 소스 문자열 검사 대신 실제 job payload 조회로 | `backend/cases/tests/test_pipefix.py` |
-| 41 | 2026-12-15 | 파이프라인 정리 3차 검수 | 중간 | release_orphan() 은 키 기준 삭제(job 표 생존 확인으로만 보호) — 작업 ID·claim 소유자 연결 또는 관측한 claimed_at 일치 시만 삭제로 개선. **다른 단계로 확대 금지**. #31 과 함께 | `backend/cases/pipeline.py` _clear_orphan_coaching_claim, `ledger.py` release_orphan |
-| 42 | 2026-12-15 | 파이프라인 정리 3차 검수 | 중간 | 옛 코칭 job 의 업무 트랜잭션은 끝났지만 job 이 아직 RUNNING 인 순간 고아 정리가 생략되면 새 job 이 남은 claim 에 막힘 (원장 해제 실패와 겹칠 때). #31·#39 와 함께 | `backend/cases/pipeline.py` |
 | 44 | 2026-12-15 | 파이프라인 정리 3차 검수 | 낮음 | RUNNING 이 유지된 채 10분 넘은 job 의 claim 정리 테스트 추가 (지금은 RUNNING→DONE 만 검증) | `backend/cases/tests/test_pipefix.py` |
 | 45 | 2026-12-15 | PR #7 병합 최종 검수 | 중간 | 위험 유형 재현율 측정과 실제 운영자 알림 전달 성공률 구분 (eval_cases.py self_harm_alert_reached 는 플래그 검출만 셈) | `backend/cases/management/commands/eval_cases.py` |
 | 46 | 2026-12-15 | PR #7 병합 최종 검수 | 중간 | input_ver=0 인 비정상·레거시 완료 사연의 질문·코칭·공개 상세 차단 일관성 점검 | `backend/cases/pipeline.py`, `backend/cases/public.py` |
@@ -70,3 +67,7 @@
 | 36 | 2026-12-21 | 실행 소유권 | 결과·실패 기록 직전 lock_current 가 claim 행을 FOR UPDATE 로 잠그고 UUID 소유 토큰 확인, 토큰은 결과와 같은 업무 트랜잭션에서 비움. 단계별 비차단 advisory 실행 잠금(R1·R2). 마이그레이션 0007 |
 | 43 | 2026-12-21 | 실행 소유권 | '오래된 RUNNING' 판정(_active_safety_job·고아 코칭 claim 정리·예비 job 지연)을 settings.JOB_LOCK_TIMEOUT_SECONDS 한 곳에서. CLAIM_STALE_MINUTES 삭제 |
 | 48 | 2026-12-21 | 실행 소유권 | U8/U9 구역 분리(0006 은 U9 표식 앞까지, 0007 은 U9만) + 각 마이그레이션 SQL == 파일 구역 경계 회귀 테스트 (test_step_ownership.py) |
+| 39 | 2026-12-21 | 코칭 복구 정리 | 코칭 복구 이중 장애: 복구가 원장 해제를 쓰지 않는다 — 토큰 해제와 재등록을 업무 연결 한 트랜잭션에서 하고, 실패는 삼키지 않고 예외로 올려 같은 job 이 core 한도 안에서 다시 돈다(남은 토큰은 다음 실행이 인계). `_recover_coaching`·630초 예비 job 삭제 |
+| 41 | 2026-12-21 | 코칭 복구 정리 | `ledger.release_orphan()`·`pipeline._clear_orphan_coaching_claim()` 삭제 — 남은 코칭 claim 은 실행 잠금을 쥔 다음 COACHING job 이 시간과 무관하게 인계 (재검사 통과 resume 포함) |
+| 42 | 2026-12-21 | 코칭 복구 정리 | 옛 job 이 끝났는지 RUNNING 여부로 추정하지 않는다: 업무는 끝났는데 job 이 RUNNING 이면 core 가 다시 집었을 때 결과가 있으면 모델 호출 없이 DONE, 토큰만 남았으면 인계. 테스트 test_coaching_recovery.py |
+| 35 | 2026-12-21 | 코칭 복구 정리 | (잔여분) `_QUIET` 재등록 반복 상한을 DB 실행 횟수로 통일·테스트. claim 획득 실패(원장 장애)는 새 job 을 만들지 않고 같은 job 의 core 재시도로(한도 우회 차단), VERDICT 분석 대기는 claim 전에 걸러 횟수를 쓰지 않음, 일반 재시도의 토큰 해제·재등록 한 트랜잭션, cases 작업 등록 길 하나(`cases/jobq.py`, core.jobs.enqueue + 모드별 eager, 지연 job 은 eager 제외), run() 이 트랜잭션 밖 호출 시 스스로 트랜잭션을 연다 |

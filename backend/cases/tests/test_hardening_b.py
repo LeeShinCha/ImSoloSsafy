@@ -221,3 +221,64 @@ def test_verdict_result_discarded_when_safety_changes_midflight(user, api, fg):
     assert fg.counts[g.VERDICT] == 1  # 재시도 없음
     # 결과를 버렸으니 호출 도중의 새 글(input_ver)이 되돌려지지 않았다 (DB 트리거가 점수 저장을 막아 세이브포인트가 롤백되면 이 값도 같이 사라진다 = 단계가 확인을 못 본 것)
     assert q("SELECT input_ver > safety_ver FROM relation_case WHERE id=%s", [cid])[0][0] is True
+
+
+# ================================================================ #32 후속: 호출이 쓴 글 버전(input_ver)과 저장 때 버전 비교
+def _new_version_confirmed(cid):
+    """호출 도중 v2 글이 들어오고 v2 안전 검사까지 통과했다 (확인은 유지되지만 모델은 v1 입력으로 답했다)."""
+    q("UPDATE relation_case SET input_ver = input_ver + 1, safety_ver = input_ver + 1 WHERE id=%s", [cid])
+
+
+def pending(cid, step):
+    rows = q("SELECT payload FROM job WHERE kind='CASE_LLM' AND status='PENDING' AND (payload->>'case_id')=%s AND payload->>'step'=%s", [str(cid), step])
+    return [(pipeline._j(r[0]),) for r in rows]
+
+
+def test_question_from_old_version_not_stored_and_requeued_at_new_version(user, api, fg):
+    def call(_c):
+        _new_version_confirmed(q("SELECT max(id) FROM relation_case")[0][0])
+        return question("CONTEXT", "v1 입력으로 만든 질문")
+
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"])).push(g.QUESTION, call)
+    cid = submit(api, user)
+    assert q("SELECT input_ver, safety_ver FROM relation_case WHERE id=%s", [cid])[0] == (2, 2)  # 새 버전은 이미 확인됨
+    assert q("SELECT count(*) FROM case_turn WHERE case_id=%s", [cid])[0][0] == 0  # v1 결과는 저장되지 않았다
+    jobs_ = pending(cid, "QUESTION")
+    assert len(jobs_) >= 1 and all("_call_ver" not in p[0] and "_stale" not in p[0] and "ver" not in p[0] for p in jobs_)  # payload 에는 ids·gen·seq 만
+    fg.push(g.QUESTION, question("CONTEXT", "v2 입력으로 만든 질문"))
+    from cases.tests.test_pipeline import settle
+    settle()
+    assert q("SELECT question FROM case_turn WHERE case_id=%s", [cid]) == [("v2 입력으로 만든 질문",)]
+
+
+def test_persona_from_old_version_not_stored_and_requeued(user, api, fg):
+    def call(_c):
+        _new_version_confirmed(q("SELECT max(id) FROM relation_case")[0][0])
+        return SAMPLES[g.ANALYZE]
+
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.ANALYZE, call)
+    cid = submit(api, user)
+    assert q("SELECT count(*) FROM case_analysis WHERE case_id=%s", [cid])[0][0] <= 3  # 첫 캐릭터(낡은 버전) 결과는 없다
+    stale = [p[0] for p in pending(cid, "ANALYZE")] + [p[0] for p in pending(cid, "PERSONA")]
+    assert any(p.get("persona") for p in stale)  # 같은 캐릭터로 다시 등록됐다
+
+
+def test_verdict_from_old_version_not_stored_and_requeued(user, api, fg):
+    def call(_c):
+        _new_version_confirmed(q("SELECT max(id) FROM relation_case")[0][0])
+        return verdict()
+
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, call)
+    cid = submit(api, user)
+    assert q("SELECT count(*) FROM case_verdict WHERE case_id=%s", [cid])[0][0] == 0 and status(cid) == "ANALYZING"
+    assert len(pending(cid, "VERDICT")) >= 1
+    fg.push(g.VERDICT, verdict())
+    from cases.tests.test_pipeline import settle
+    settle()
+    assert q("SELECT count(*) FROM case_verdict WHERE case_id=%s", [cid])[0][0] == 1
+
+
+def test_same_version_result_is_stored_normally(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    assert status(cid) == "COMPLETED" and pending(cid, "VERDICT") == []

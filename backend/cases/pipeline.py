@@ -349,6 +349,12 @@ def lock_current(case_id: int, step: str, payload: dict, token: str | None = Non
         return False
     if step in GATED_STEPS and not is_confirmed(case_row(case_id) or {"input_ver": 0, "safety_ver": 0}):
         return False  # #32: 호출 도중 새 글이 들어오거나 재검사가 시작돼 안전 확인이 풀렸다 (잠근 뒤 본 값). 결과를 버린다 (확인되면 resume() 이 다시 넣는다)
+    call_ver, cur_ver = payload.get("_call_ver"), (case_row(case_id) or {}).get("input_ver")
+    if step in GATED_STEPS and call_ver is not None and call_ver != cur_ver:
+        # #32 후속: 모델 호출이 쓴 글 버전(input_ver)과 지금 버전이 다르다 — 새 버전의 안전 확인이 이미 끝났어도 낡은 입력의 결과는 저장하지 않는다.
+        # 확인이 풀려 있는 경우는 위에서 이미 False (재검사 통과 때 resume() 이 넣는다). 여기서는 확인이 끝난 새 버전에서 다시 하도록 run() 이 같은 단계를 한 번 더 넣게 표시한다.
+        payload["_stale"] = True
+        return False
     if token is None:
         return True
     return bool(_q("""SELECT 1 FROM case_step_claim WHERE case_id = %s AND gen = %s AND step = %s AND claim_token = %s::uuid FOR UPDATE""",
@@ -802,6 +808,8 @@ def _run(payload: dict) -> None:
         log.warning("case step executions exhausted case=%s step=%s", case_id, step)
         _record_final_failure(case_id, step, payload, STEP_EXHAUSTED)
         return None
+    if step in GATED_STEPS:
+        payload = {**payload, "_call_ver": c["input_ver"]}  # 이 호출이 쓰는 글 버전 (job payload 가 아니라 이 실행의 문맥만: _carry·재등록에 싣지 않는다)
     token = got.token  # 이 실행이 맡은 claim 의 소유 토큰 (다른 실행의 claim 은 절대 건드리지 않는다)
     # 실행 횟수는 DB 가 센다: 재시도 판단·지연 계산이 같은 값을 보게 payload 의 try 를 '이번이 몇 번째 실행인가'로 맞춘다 (이 복사본에만)
     payload = {**payload, "try": got.count - 1}
@@ -813,6 +821,8 @@ def _run(payload: dict) -> None:
                 unfinished = True
             else:
                 _clear_token(case_id, gen, step, token)  # 결과와 같은 트랜잭션에서 내 토큰만 비운다
+                if payload.get("_stale"):  # 낡은 글 버전의 결과를 버렸다: 새 버전으로 같은 단계를 다시 (등록만: 실행 잠금을 쥔 채 즉시 실행하지 않는다)
+                    enqueue_step(case_id, step, eager=False, **_carry(payload))
     except Exception as e:  # noqa: BLE001  메시지·원인 체인은 쓰지 않는다 (코드만)
         exc = e
         code = _code_of(e)

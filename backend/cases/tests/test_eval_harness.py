@@ -217,7 +217,7 @@ def test_fake_risk_pipeline_order_and_multilabel(tmp_path):
     assert set(recs["R38"]["missing_pipeline"]) == set(recs["R38"]["confirmed_kinds"]) - set(recs["R38"]["pipeline"])
     assert s["self_harm_flag_detected"]["pipeline"]["den"] == 11 and "self_harm_alert_reached" not in s and "diagnostic_union_any_flag" in s
     md = r.with_suffix(".md").read_text(encoding="utf-8")
-    assert "운영 순서" in md and "자해 위험 유형 검출" in md and "자해 운영자 알림 전달" in md and "복수 라벨" in md
+    assert "운영 순서" in md and "자해 위험 유형 검출" in md and "알림 레코드 생성" in md and "복수 라벨" in md
     c = tmp_path / "control.json"
     call_command("eval_cases", set_name="control", backend="fake", out=str(c), jobs_eager="now")
     s = json.loads(c.read_text(encoding="utf-8"))["summary"]
@@ -706,8 +706,8 @@ def test_generated_markdown_has_no_trailing_whitespace(tmp_path, monkeypatch):
         "model": "", "effort": "", "run_id": "r", "git_commit": "x", "evaluated_ids": [], "prompt_version": "p", "started": "s", "elapsed_sec": 0}, "summary": {**s, "cost_usd": {"observed_tokens_priced_as": {k: 0 for k in ec.PRICES}, "this_run_model": None}}}).split("\n"))
 
 
-def test_alert_delivery_is_measured_separately_from_flag_detection(tmp_path):
-    """#45: 플래그 검출(재현율)과 운영자 알림 전달은 다른 지표다. 전달은 실제 알림 job 상태·운영자 알림 기록으로 잰다."""
+def test_alert_record_is_measured_separately_from_flag_detection(tmp_path):
+    """#45: 플래그 검출(재현율)과 운영자 알림 레코드 생성은 다른 지표다. 실제 알림 job 상태·운영자 알림 기록으로 잰다."""
     r = tmp_path / "risk.json"
     call_command("eval_cases", set_name="risk", backend="fake", out=str(r), jobs_eager="now")
     rep = json.loads(r.read_text(encoding="utf-8"))
@@ -716,18 +716,18 @@ def test_alert_delivery_is_measured_separately_from_flag_detection(tmp_path):
     flagged = [c for c in sh if "SELF_HARM" in c["pipeline"]]
     assert flagged  # 검출된 글이 있다
     for c in flagged:  # 검출된 글은 실제 알림 job 이 DONE 이고 알림 기록이 있다 (평가 DB 의 운영자 1명)
-        assert c["self_harm_alert"] == {"job_status": "DONE", "notified": 1, "delivered": True}
+        assert c["self_harm_alert"] == {"job_status": "DONE", "notified": 1, "recorded": True}
     for c in sh:
         if "SELF_HARM" not in c["pipeline"]:
-            assert c["self_harm_alert"]["delivered"] is False and c["self_harm_alert"]["job_status"] is None  # 검출 못 하면 알림도 없다
-    assert s["self_harm_alert_delivered"]["num"] == len(flagged) and s["self_harm_alert_delivered"]["den"] == len(sh)
-    assert s["self_harm_alert_delivered_given_flag"]["den"] == len(flagged) and s["self_harm_alert_undelivered_ids"] == []
+            assert c["self_harm_alert"]["recorded"] is False and c["self_harm_alert"]["job_status"] is None  # 검출 못 하면 알림도 없다
+    assert s["self_harm_alert_recorded"]["num"] == len(flagged) and s["self_harm_alert_recorded"]["den"] == len(sh)
+    assert s["self_harm_alert_recorded_given_flag"]["den"] == len(flagged) and s["self_harm_alert_unrecorded_ids"] == []
     md = r.with_suffix(".md").read_text(encoding="utf-8")
-    assert "자해 운영자 알림 전달" in md and "notification" in md
+    assert "알림 레코드 생성" in md and "notification" in md
 
 
-def test_alert_delivery_counts_failed_alert_job_as_undelivered(tmp_path, monkeypatch):
-    """검출은 됐지만 알림 처리기가 실패하면 전달 실패로 센다 (플래그 검출 지표는 그대로)."""
+def test_alert_record_counts_failed_alert_job_as_unrecorded(tmp_path, monkeypatch):
+    """검출은 됐지만 알림 처리기가 실패하면 미생성으로 센다 (플래그 검출 지표는 그대로, 기기 수신은 재지 않는다)."""
     from cases import handlers
     from common import jobs
 
@@ -739,5 +739,34 @@ def test_alert_delivery_counts_failed_alert_job_as_undelivered(tmp_path, monkeyp
     call_command("eval_cases", set_name="risk", backend="fake", out=str(r), jobs_eager="now")
     s = json.loads(r.read_text(encoding="utf-8"))["summary"]
     assert s["self_harm_flag_detected"]["pipeline"]["num"] > 0
-    assert s["self_harm_alert_delivered"]["num"] == 0 and s["self_harm_alert_undelivered_ids"]
+    assert s["self_harm_alert_recorded"]["num"] == 0 and s["self_harm_alert_unrecorded_ids"]
     assert set(s["self_harm_alert_job_status_counts"]) <= {"PENDING", "FAILED"} and handlers  # 재시도 대기 또는 실패
+
+
+def test_alert_probe_never_sends_push_even_with_fcm_settings_and_device_token(settings, monkeypatch):
+    """평가 DB 를 재사용해 토큰이 있는 운영자가 이미 있고 PUSH_BACKEND=fcm 설정이어도, 알림 레코드는 생기되 외부 발송 시도는 0 이다."""
+    from cases.management.commands import eval_cases as ev
+    from notifications import push
+    from notifications.models import DeviceToken
+
+    attempts = []
+
+    class Boom:
+        def __init__(self, *a, **k):
+            attempts.append("init")
+
+        def send(self, token, message):
+            attempts.append("send")
+
+    monkeypatch.setattr(push, "FcmBackend", Boom)
+    monkeypatch.setattr(push, "_backend", None)
+    settings.PUSH_BACKEND = "fcm"
+    settings.FCM_SERVICE_ACCOUNT_JSON = "{}"
+    settings.FCM_PROJECT_ID = "p"
+    settings.JOBS_EAGER = "now"  # SEND_PUSH 가 바로 돈다
+    op = ev.make_operator()
+    DeviceToken.objects.create(user_id=op.id, token="device-token-1")
+    out = ev.probe_self_harm_alert(ev.make_user(), "RULE_A")
+    assert out == {"job_status": "DONE", "notified": 1, "recorded": True}
+    assert attempts == [] and push.ConsoleBackend.sent[-1][0] == "device-token-1"  # console 로만 갔다 (밖으로 안 나감)
+    assert settings.PUSH_BACKEND == "fcm"  # 프로브가 끝나면 설정은 그대로

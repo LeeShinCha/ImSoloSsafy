@@ -1,8 +1,11 @@
+import { useState } from 'react';
+
 import { api, unwrap, type Schemas } from '../api/client';
 import { DISCLAIMER, LOVE_TYPES } from '../content/loveTypes';
 import { GENDERS } from '../labels';
 import { useNav } from '../nav';
 import { CharacterCard } from '../ui/CharacterCard';
+import { CharacterBook, CharacterDetail } from './CharacterBook';
 import { useLoad } from '../ui/hooks';
 import { Bar, Body, Button, Card, Hint, LinkRow, Loading, Screen, Title } from '../ui/kit';
 
@@ -51,9 +54,21 @@ function Fit({ type }: { type: string }) {
   );
 }
 
+/** 결과 화면 안의 작은 이동: 결과 → 도감 → 캐릭터 상세. 상세에서 뒤로 가면 직전 화면으로. */
+type View = { kind: 'result' } | { kind: 'book' } | { kind: 'detail'; code: string; from: View };
+
 export function LoveResult() {
   const nav = useNav();
+  const startInBook = nav.route.name === 'loveResult' && nav.route.view === 'book';
+  const [view, setView] = useState<View>(startInBook ? { kind: 'book' } : { kind: 'result' });
   const { data, error, reload } = useLoad(load);
+  const open = (code: string) => setView(v => ({ kind: 'detail', code, from: v.kind === 'detail' ? v.from : v }));
+  if (view.kind === 'book') {
+    return <CharacterBook onBack={startInBook ? nav.back : () => setView({ kind: 'result' })} onOpen={open} />;
+  }
+  if (view.kind === 'detail') {
+    return <CharacterDetail code={view.code} onBack={() => setView(view.from)} onOpen={open} />;
+  }
   if (!data) {
     return <Loading error={error} onRetry={reload} />;
   }
@@ -79,13 +94,13 @@ export function LoveResult() {
         <CharacterCard
           code={main.character}
           heading="나의 연애 캐릭터"
-          onOpen={code => nav.push({ name: 'character', code })}
+          onOpen={open}
         />
       )}
       {stats.same_character_ratio != null && (
         <Hint>나와 같은 캐릭터 조합(남·여 합산)은 {stats.same_character_ratio}%예요.</Hint>
       )}
-      <LinkRow label="연애 캐릭터 도감" value="20종" onPress={() => nav.push({ name: 'characters' })} />
+      <LinkRow label="연애 캐릭터 도감" value="20종" onPress={() => setView({ kind: 'book' })} />
       {main.primary_types.map(type => {
         const info = LOVE_TYPES[type];
         return (

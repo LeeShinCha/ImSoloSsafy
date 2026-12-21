@@ -13,7 +13,6 @@ import { secureStore } from './src/api/secureStore';
 import { tokens } from './src/api/tokens';
 import { BoardSection, CasesSection, FriendsSection } from './src/community/Section';
 import { NavProvider, useNav, type Tab } from './src/nav';
-import { CharacterBook, CharacterDetail } from './src/screens/CharacterBook';
 import { Crushes } from './src/screens/Crushes';
 import { Dealbreakers } from './src/screens/Dealbreakers';
 import { FeedScreen } from './src/screens/Feed';
@@ -79,10 +78,6 @@ function Main({ onSignedOut }: { onSignedOut: () => void }) {
       return <LoveTest key={route.perspective} perspective={route.perspective} />;
     case 'loveResult':
       return <LoveResult />;
-    case 'characters':
-      return <CharacterBook />;
-    case 'character':
-      return <CharacterDetail key={route.code} code={route.code} />;
     case 'valueTest':
       return <ValueTest />;
     case 'valueStats':

@@ -78,7 +78,7 @@ export function Tests() {
         )}
         {active.VALUE != null && <Hint>지금 {active.VALUE}명이 하고 있어요</Hint>}
       </Card>
-      <LinkRow label="연애 캐릭터 도감" value="20종" onPress={() => nav.push({ name: 'characters' })} />
+      <LinkRow label="연애 캐릭터 도감" value="20종" onPress={() => nav.push({ name: 'loveResult', view: 'book' })} />
       <LinkRow label="오늘의 질문" onPress={() => nav.push({ name: 'daily' })} />
       <LinkRow label="밸런스 게임" onPress={() => nav.push({ name: 'balance' })} />
       <LinkRow label="나의 연애 사용설명서" onPress={() => nav.push({ name: 'manual' })} />

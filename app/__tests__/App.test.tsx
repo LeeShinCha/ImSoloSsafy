@@ -281,6 +281,16 @@ test('연애 캐릭터: 결과에 내 캐릭터가 보이고 도감에서 20종�
   await press('커플티 우연 호소인');
   expect(screen()).toContain('#스킨십 #선물');
   expect(screen()).toContain('연애 성공률이 아닙니다');
+  await press('뒤로'); // 상세 → 도감
+  expect(screen()).toContain('연애 캐릭터 도감');
+});
+
+test('연애 캐릭터 도감은 테스트 전에도 테스트 탭에서 바로 볼 수 있다', async () => {
+  await open();
+  await press('연애 캐릭터 도감, 20종');
+  expect(screen()).toContain('직진 골든리트리버');
+  await press('뒤로');
+  expect(screen()).toContain('어떤 방식으로 사랑받고 싶은지');
 });
 
 test('표현하는 방식: 같은 문항을 주는 입장으로 묻는다', async () => {

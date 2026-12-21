@@ -4,7 +4,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { CHARACTER_CODES, CHARACTERS, characterTags } from '../content/characters';
 import { DISCLAIMER } from '../content/loveTypes';
-import { useNav } from '../nav';
 import { CharacterArt, CharacterCard } from '../ui/CharacterCard';
 import { Choice, Hint, Screen } from '../ui/kit';
 import { color } from '../ui/theme';
@@ -16,12 +15,12 @@ const FILTERS: [Filter, string][] = [
   ['FEMALE', '여자 캐릭터'],
 ];
 
-export function CharacterBook() {
-  const nav = useNav();
+/** 공용 화면 목록(App.tsx)을 건드리지 않도록 결과 화면 안에서 연다. */
+export function CharacterBook({ onBack, onOpen }: { onBack: () => void; onOpen: (code: string) => void }) {
   const [filter, setFilter] = useState<Filter>('ALL');
   const codes = CHARACTER_CODES.filter(code => filter === 'ALL' || CHARACTERS[code].gender === filter);
   return (
-    <Screen title="연애 캐릭터 도감" onBack={nav.back}>
+    <Screen title="연애 캐릭터 도감" onBack={onBack}>
       <Hint>받고 싶은 사랑의 언어 상위 두 가지와 성별로 캐릭터가 정해져요.</Hint>
       <Choice options={FILTERS} value={filter} onChange={v => setFilter(v ?? 'ALL')} />
       <View style={styles.grid}>
@@ -30,7 +29,7 @@ export function CharacterBook() {
             key={code}
             accessibilityRole="button"
             accessibilityLabel={CHARACTERS[code].name}
-            onPress={() => nav.push({ name: 'character', code })}
+            onPress={() => onOpen(code)}
             style={styles.cell}
           >
             <CharacterArt code={code} size={140} />
@@ -44,12 +43,19 @@ export function CharacterBook() {
   );
 }
 
-export function CharacterDetail({ code }: { code: string }) {
-  const nav = useNav();
+export function CharacterDetail({
+  code,
+  onBack,
+  onOpen,
+}: {
+  code: string;
+  onBack: () => void;
+  onOpen: (code: string) => void;
+}) {
   const c = CHARACTERS[code];
   return (
-    <Screen title={c?.name ?? '연애 캐릭터'} onBack={nav.back}>
-      <CharacterCard code={code} onOpen={next => nav.replace({ name: 'character', code: next })} />
+    <Screen title={c?.name ?? '연애 캐릭터'} onBack={onBack}>
+      <CharacterCard code={code} onOpen={onOpen} />
       <Hint>{DISCLAIMER}</Hint>
     </Screen>
   );

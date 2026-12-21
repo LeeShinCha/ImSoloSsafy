@@ -67,6 +67,7 @@ from cases.llm import gateway as g
 from cases.llm import inputs, ledger
 from cases.llm.prompts import PROMPT_VERSION
 from cases.llm.schemas import RUBRIC_VERSION
+from cases.llm.ledger import VERSION_CHANGED
 from cases.llm.send_boundary import call_llm, can_send
 from cases.safety_info import BLOCK_CODES, CHECK_ERROR_CODE, UNCERTAIN_CODE, block_message, safety_payload
 from cases.state_machine import CaseStateMachine as SM
@@ -350,7 +351,7 @@ def lock_current(case_id: int, step: str, payload: dict, token: str | None = Non
     if step in GATED_STEPS and not is_confirmed(case_row(case_id) or {"input_ver": 0, "safety_ver": 0}):
         return False  # #32: 호출 도중 새 글이 들어오거나 재검사가 시작돼 안전 확인이 풀렸다 (잠근 뒤 본 값). 결과를 버린다 (확인되면 resume() 이 다시 넣는다)
     call_ver, cur_ver = payload.get("_call_ver"), (case_row(case_id) or {}).get("input_ver")
-    if step in GATED_STEPS and call_ver is not None and call_ver != cur_ver:
+    if (step in GATED_STEPS or step == COACHING) and call_ver is not None and call_ver != cur_ver:
         # #32 후속: 모델 호출이 쓴 글 버전(input_ver)과 지금 버전이 다르다 — 새 버전의 안전 확인이 이미 끝났어도 낡은 입력의 결과는 저장하지 않는다.
         # 확인이 풀려 있는 경우는 위에서 이미 False (재검사 통과 때 resume() 이 넣는다). 여기서는 확인이 끝난 새 버전에서 다시 하도록 run() 이 같은 단계를 한 번 더 넣게 표시한다.
         payload["_stale"] = True
@@ -517,7 +518,7 @@ def step_safety(case_id: int, payload: dict, token=None) -> None:
 
 # ---------------------------------------------------------------- 단계: INTAKE
 def step_intake(case_id: int, payload: dict, token=None) -> None:
-    res = call_llm(g.INTAKE_EXTRACT, case_id, INTAKE)
+    res = call_llm(g.INTAKE_EXTRACT, case_id, INTAKE, solo_ver=payload.get("_call_ver"))
     body = res.data.model_dump(mode="json")
     if not lock_current(case_id, INTAKE, payload, token):
         return
@@ -549,7 +550,7 @@ def step_question(case_id: int, payload: dict, token=None) -> None:
         return
     asked = {t["topic"] for t in turns}
     for _ in range(2):  # 모델이 이미 물은 주제(또는 필수 밖의 선택 주제)를 고르면 한 번 더 시도, 그래도 같으면 '충분하다'로 본다
-        out = call_llm(g.QUESTION, case_id, QUESTION).data
+        out = call_llm(g.QUESTION, case_id, QUESTION, solo_ver=payload.get("_call_ver")).data
         if out.done:
             if lock_current(case_id, QUESTION, payload, token):
                 _to_ready(case_id, "DONE_BY_MODEL", "FINAL_CHECK_DONE" if final else "MODEL_DONE")
@@ -591,7 +592,7 @@ def step_analyze(case_id: int, payload: dict, token=None) -> None:
 
 def step_persona(case_id: int, payload: dict, token=None) -> None:
     code = payload["persona"]
-    res = call_llm(g.ANALYZE, case_id, PERSONA, {"persona_code": code})
+    res = call_llm(g.ANALYZE, case_id, PERSONA, {"persona_code": code}, solo_ver=payload.get("_call_ver"))
     if not lock_current(case_id, PERSONA, payload, token):
         return
     with db_errors():
@@ -639,7 +640,7 @@ def step_verdict(case_id: int, payload: dict, token=None) -> None:
         return
     src = verdict_rules.sources(stmt, turns)
     for _ in range(VERDICT_ATTEMPTS):
-        checked = verdict_rules.check(call_llm(g.VERDICT, case_id, VERDICT).data, src)
+        checked = verdict_rules.check(call_llm(g.VERDICT, case_id, VERDICT, solo_ver=payload.get("_call_ver")).data, src)
         if not checked.needs_retry:
             break
     if lock_current(case_id, VERDICT, payload, token):
@@ -666,7 +667,7 @@ def step_coaching(case_id: int, payload: dict, token=None) -> str:
             return COACHING_DISCARDED
         _set_coaching(case_id, "NONE_APPROVED")
         return COACHING_STORED
-    res = call_llm(g.COACHING, case_id, COACHING)
+    res = call_llm(g.COACHING, case_id, COACHING, solo_ver=payload.get("_call_ver"))
     if not lock_current(case_id, COACHING, payload, token):
         return COACHING_DISCARDED
     items = [i for i in res.data.items if i.behavior in templates]  # 검수 안 된 행동은 무시
@@ -716,6 +717,25 @@ def _record_final_failure(case_id: int, step: str, payload: dict, code: str, tok
     return True
 
 
+def _step_job_queued(case_id: int, step: str, payload: dict) -> bool:
+    """같은 사연·단계·세대(·순번·캐릭터)의 대기 중(PENDING) CASE_LLM job 이 이미 있나 (중복 등록 방지)."""
+    return bool(_q("""SELECT 1 FROM job WHERE kind = 'CASE_LLM' AND status = 'PENDING' AND payload->>'case_id' = %s AND payload->>'step' = %s
+                        AND payload->>'gen' = %s AND COALESCE(payload->>'seq', '') = %s AND COALESCE(payload->>'persona', '') = %s LIMIT 1""",
+                   [str(case_id), step, str(payload.get("gen")), str(payload.get("seq") or ""), str(payload.get("persona") or "")]))
+
+
+def _requeue_latest(case_id: int, step: str, payload: dict) -> None:
+    """INPUT_VERSION_CHANGED 뒤: 사연 행을 잠그고 최신 상태를 본다 (_release_and_requeue 의 같은 트랜잭션 안).
+    아직 이 단계가 차례이고 새 버전의 안전 확인이 끝났으며 같은 job 이 대기 중이 아닐 때만 한 번 다시 넣는다.
+    새 버전이 아직 확인 전이면 넣지 않는다: 그 버전의 SAFETY job 이 돌고, 통과하면 resume() 이 이 단계를 넣는다."""
+    _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [case_id])
+    c = case_row(case_id)
+    if c is None or not is_confirmed(c) or not is_current(case_id, step, payload) or not can_send(case_id):
+        return
+    if not _step_job_queued(case_id, step, payload):
+        enqueue_step(case_id, step, eager=False, **_carry(payload))
+
+
 def _release_and_requeue(case_id: int, gen: int, step: str, token, requeue=None) -> None:
     """내 토큰을 비우고(행·횟수는 유지) 필요하면 후속 job 을 넣는다: 업무(default) 연결 하나의 한 트랜잭션에서.
     원장 연결로 claim 행을 고치지 않으므로 업무 연결이 잡은 잠금과 엇갈릴 일(교착)이 없고, 해제와 재등록이 함께 커밋되거나 함께 롤백된다.
@@ -747,7 +767,7 @@ def _coaching_unfinished(case_id: int, gen: int, unit: str, token) -> None:
         c = case_row(case_id)
         owed = bool(c and c["run_gen"] == gen and c["status"] == "COMPLETED" and c["coaching_state"] in (None, "PENDING")
                     and not _q("SELECT 1 FROM coaching_plan WHERE case_id = %s", [case_id]) and can_send(case_id))
-        if owed and is_confirmed(c):
+        if owed and is_confirmed(c) and not _step_job_queued(case_id, COACHING, {"gen": gen}):
             enqueue_step(case_id, COACHING, gen=gen)
 
 
@@ -808,7 +828,7 @@ def _run(payload: dict) -> None:
         log.warning("case step executions exhausted case=%s step=%s", case_id, step)
         _record_final_failure(case_id, step, payload, STEP_EXHAUSTED)
         return None
-    if step in GATED_STEPS:
+    if step in GATED_STEPS or step == COACHING:  # COACHING 도 확인된 글(is_current)로만 돈다: 같은 버전을 매 전송 예약에 싣는다
         payload = {**payload, "_call_ver": c["input_ver"]}  # 이 호출이 쓰는 글 버전 (job payload 가 아니라 이 실행의 문맥만: _carry·재등록에 싣지 않는다)
     token = got.token  # 이 실행이 맡은 claim 의 소유 토큰 (다른 실행의 claim 은 절대 건드리지 않는다)
     # 실행 횟수는 DB 가 센다: 재시도 판단·지연 계산이 같은 값을 보게 payload 의 try 를 '이번이 몇 번째 실행인가'로 맞춘다 (이 복사본에만)
@@ -834,6 +854,14 @@ def _run(payload: dict) -> None:
         return None
     if not _owns(case_id, gen, step, token):
         log.info("case step ownership lost case=%s step=%s", case_id, step)  # 인계받은 새 실행이 있다: 실패·재등록을 쓰지 않는다
+        return None
+    if code == VERSION_CHANGED:
+        # 전송 직전에 입력 버전·안전 확인이 달라졌다 (모델은 부르지 않았다). 오류가 아니다: 최신 상태에 맞춰 이어간다.
+        log.info("case step input version changed case=%s step=%s", case_id, step)
+        if step == COACHING:
+            _coaching_unfinished(case_id, gen, unit, token)
+        else:
+            _release_and_requeue(case_id, gen, step, token, lambda: _requeue_latest(case_id, step, payload))
         return None
     if code in _QUIET:
         log.info("case step stopped case=%s step=%s code=%s", case_id, step, code)

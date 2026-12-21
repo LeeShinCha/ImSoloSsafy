@@ -191,19 +191,30 @@ def _block_unsafe(case_id: int) -> None:
         raise err
 
 
+# 조회하는 사람 기준 노출 조건 (PR #13 고추론 검수 #3). 응답에 쓸 행·AI 결과는 반드시 이 조건과 **같은 SQL 문장**에서 읽는다.
+#   작성자: 자기 사연은 공개 상태와 무관하게 보되, 안전 전환·안전 미확인이면 본문(요약·AI 결과)을 내보내지 않는다.
+#   그 밖의 사람: _VISIBLE (PUBLISHED·완료·안전 확인·작성자 CASE_PUBLIC 동의) 이고 차단 관계가 아닐 때만.
+# 파라미터 순서: (viewer_id, viewer_id)
+_VIEW_COND = f"""((c.author_id::text = %s AND c.status <> 'SAFETY_REDIRECT' AND c.input_ver > 0 AND c.safety_ver = c.input_ver)
+                  OR ({_VISIBLE} AND NOT is_blocked_between(%s, c.author_id)))"""
+
+
 def _visible_to(viewer_id, row: dict | None) -> dict:
-    """작성자는 자기 공개 사연을 어느 상태든 본다. 다른 사람은 _VISIBLE 이고 차단 관계가 아닐 때만 (아니면 없는 것처럼 404)."""
+    """작성자는 자기 공개 사연을 어느 상태든 본다 (안전 전환·미확인이면 차단 응답). 다른 사람은 _VISIBLE 이고 차단 관계가 아닐 때만 (아니면 없는 것처럼 404).
+    돌려주는 행은 권한·안전·노출 조건과 같은 SQL 문장에서 읽은 것이다. 첫 조회(row)는 '있는지·작성자인지'만 보고, 재조회가 실패하면
+    (삭제·안전 전환·철회) 이전 행으로 되돌아가지 않는다: 작성자는 지금 상태의 차단 응답 또는 404, 다른 사람은 404."""
     if row is None:
         raise _not_found()
     _sweep()
-    if str(row["author_id"]) == str(viewer_id):
+    mine = str(row["author_id"]) == str(viewer_id)
+    if mine:
         _block_unsafe(row["case_id"])  # 안전 확인을 못 마친 사연은 작성자에게도 요약·AI 결과를 내보내지 않는다 (철회는 따로 허용)
-        return _public_row(row["id"]) or row
-    ok = _q(f"""SELECT 1 FROM public_case p JOIN relation_case c ON c.id = p.case_id
-                 WHERE p.id = %s AND {_VISIBLE} AND NOT is_blocked_between(%s, c.author_id)""", [row["id"], str(viewer_id)])
-    if not ok:
+    rows = _q(f"{_PC_SELECT} WHERE p.id = %s AND {_VIEW_COND}", [row["id"], str(viewer_id), str(viewer_id)])
+    if not rows:
+        if mine:
+            _block_unsafe(row["case_id"])  # 그사이 안전 전환·미확인이 됐으면 차단 응답, 아니면(삭제 등) 404
         raise _not_found()
-    return _public_row(row["id"])
+    return dict(zip(_PC_COLS, rows[0]))
 
 
 def _has_consent(user_id, kind: str) -> bool:
@@ -253,12 +264,23 @@ def _ready_for_public(case_id: int, case_status: str) -> None:
 
 
 # ---------------------------------------------------------------- 공개 요약 (작성자): 미리보기 → 제출
-def _generate_summary(case_id: int) -> tuple[str, list[str]]:
+def _summary_ver(case_id: int) -> int:
+    """요약에 쓸 사연의 확인된 입력 버전 (페이로드를 읽기 전에 본다). 확인 안 됐으면 보내지 않는다."""
+    c = pipeline.case_row(case_id)
+    if c is None or not pipeline.is_confirmed(c):
+        raise ApiError("CASE_NOT_READY", "분석과 안전 확인이 끝난 사연만 공개할 수 있어요", status=409, case_status=c["status"] if c else None)
+    return c["input_ver"]
+
+
+def _generate_summary(case_id: int, ver: int) -> tuple[str, list[str]]:
+    """ver: _summary_ver() 가 페이로드를 읽기 전에 본 입력 버전. 모든 전송 시도의 예약이 같은 버전·안전 확인을 다시 확인한다 (어긋나면 모델을 부르지 않고 409)."""
     if not ledger.take_summary_slot(case_id, MAX_SUMMARY_RUNS):  # 호출 전에 자리를 잡는다 (동시 요청도 상한 안)
         raise ApiError("PUBLIC_SUMMARY_LIMIT", "공개 요약은 사연당 몇 번까지만 만들 수 있어요", status=429)
     try:
-        res = call_llm(g.PUBLIC_SUMMARY, case_id, "PUBSUM")
+        res = call_llm(g.PUBLIC_SUMMARY, case_id, "PUBSUM", solo_ver=ver)
     except g.LLMBlocked as e:
+        if e.code == ledger.VERSION_CHANGED:  # 모델 오류가 아니다: 입력이 바뀌었으니 최신 상태에서 다시 신청하게 한다
+            raise ApiError("CASE_NOT_READY", "사연이 바뀌었어요. 안전 확인이 끝난 뒤 다시 시도해 주세요", status=409) from None
         if e.code == "PII_REMAINING":
             raise ApiError("PUBLIC_SUMMARY_UNSAFE", "개인정보가 남아 있어 요약을 만들 수 없어요", status=422) from None
         status = {"CASE_SAFETY_LOCKED": 409, "CONSENT_REQUIRED": 403, "CONTENT_NOT_FOUND": 404}.get(e.code, 503)
@@ -295,14 +317,15 @@ def publish_case(user_id, case_id: int) -> dict:
 
     # 새 요약이 필요한 때: 처음이거나 거절·철회 뒤. 작성자가 고치던 초안(DRAFT)과, 투표가 남은 철회 사연(요약을 못 바꾼다)은 그대로 쓴다
     voted = bool(pc) and bool(_q("SELECT 1 FROM case_vote WHERE public_case_id = %s", [pc["id"]]))
-    summary, masked = (None, [])
+    summary, masked, sum_ver = (None, [], None)
     if pc is None or (pc["status"] in ("REJECTED", "WITHDRAWN") and not voted):
-        summary, masked = _generate_summary(case_id)  # 모델 호출은 사연 행 잠금보다 먼저
+        sum_ver = _summary_ver(case_id)
+        summary, masked = _generate_summary(case_id, sum_ver)  # 모델 호출은 사연 행 잠금보다 먼저
 
     err = None
     with db_errors(), transaction.atomic():
-        st = _q("SELECT status FROM relation_case WHERE id = %s FOR UPDATE", [case_id])
-        if not st or st[0][0] not in ("COMPLETED", "DEFERRED") or not pipeline.safety_confirmed(case_id):
+        st = _q("SELECT status, input_ver FROM relation_case WHERE id = %s FOR UPDATE", [case_id])
+        if not st or st[0][0] not in ("COMPLETED", "DEFERRED") or not pipeline.safety_confirmed(case_id) or (sum_ver is not None and st[0][1] != sum_ver):
             raise ApiError("CASE_SAFETY_LOCKED" if st and st[0][0] == "SAFETY_REDIRECT" else "CASE_NOT_READY",
                            "지금은 공개할 수 없는 상태예요", status=409)
         if pc is None:
@@ -509,9 +532,12 @@ def _result(pc_id: int, closed: bool) -> dict:
     return {"visible": True, "final": closed, "min_sample": min_sample, "options": options}
 
 
-def _ai_result(case_id: int) -> dict | None:
-    """AI 책임 비율만. 개인 지수·근거·분석 본문·모델이 쓴 한계 문구는 읽지도 않는다 (한계 문구는 서버 고정 문장)."""
-    v = _q("SELECT result, responsibility_a, responsibility_b FROM case_verdict WHERE case_id = %s", [case_id])
+def _ai_result(case_id: int, pc_id: int, viewer_id) -> dict | None:
+    """AI 책임 비율만. 개인 지수·근거·분석 본문·모델이 쓴 한계 문구는 읽지도 않는다 (한계 문구는 서버 고정 문장).
+    조회하는 사람 기준 노출 조건(_VIEW_COND)과 같은 문장에서 읽는다: 그사이 안전 전환·삭제·철회가 커밋됐으면 없는 것(None)."""
+    v = _q(f"""SELECT v.result, v.responsibility_a, v.responsibility_b FROM case_verdict v
+                 JOIN public_case p ON p.case_id = v.case_id JOIN relation_case c ON c.id = p.case_id
+                WHERE v.case_id = %s AND p.id = %s AND {_VIEW_COND}""", [case_id, pc_id, str(viewer_id), str(viewer_id)])
     if not v:
         return None
     scored = v[0][0] == "SCORED"
@@ -531,7 +557,7 @@ def public_detail(viewer_id, row: dict) -> dict:
         "can_vote": (not mine) and row["status"] == "PUBLISHED" and not closed and my_vote is None,
         "result": _result(row["id"], closed),
         # AI 결과는 투표한 사람에게만 (마감돼도 투표 안 한 사람에게는 숨김, 작성자는 자기 결과 API 를 쓴다)
-        "ai_result": _ai_result(row["case_id"]) if my_vote is not None else None,
+        "ai_result": _ai_result(row["case_id"], row["id"], viewer_id) if my_vote is not None else None,
         "disclaimer": DISCLAIMER,
     }
 

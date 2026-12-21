@@ -222,15 +222,22 @@ def call_llm(
     gateway: g.LLMGateway | None = None,
     max_tokens: int | None = None,
     dual_ver: int | None = None,
+    solo_ver: int | None = None,
 ) -> g.LLMResult:
     """외부(또는 가짜) LLM 호출. 오류는 LLMBlocked / LLMError(코드만) / ApiError(CASE_BUDGET_EXCEEDED).
     gateway·max_tokens 는 테스트용 주입 지점이다.
     dual_ver: 양측 진술(DUAL) 호출의 입력 버전. COMPARE 와 참여자별 안전 검사(extra={"side": "A"|"B"})는 반드시 주고, 그 밖의 호출은 주지 않는다.
     DUAL 호출은 모든 시도(스키마 재시도 포함) 직전에 ledger.reserve 가 양쪽 현재 동의·제재·차단·미종료·연결 확인·입력 버전과 시도 상한(COMPARE 는 READY·양쪽 SAFE 도)을 한 문장으로 확인하고,
-    호출 뒤 ledger.settle 이 다시 확인해 어긋났으면 결과를 버린다 (LLMBlocked DUAL_NOT_SENDABLE). 저장 직전의 부모 행 잠금 재확인은 호출자(dual_pipeline)가 한다."""
+    호출 뒤 ledger.settle 이 다시 확인해 어긋났으면 결과를 버린다 (LLMBlocked DUAL_NOT_SENDABLE). 저장 직전의 부모 행 잠금 재확인은 호출자(dual_pipeline)가 한다.
+    solo_ver: SOLO 호출(안전 검사 자신 제외: 분석·질문·판정·코칭·공개 요약)이 쓰는 페이로드의 입력 버전. 호출자는 페이로드를 읽기 **전에** 본 input_ver 를 준다.
+    모든 시도(스키마 재시도 포함) 직전에 ledger.reserve 가 부모 행을 잠근 뒤 input_ver = safety_ver = solo_ver > 0 을 다시 확인한다 — 어긋나면 모델을 부르지 않고
+    LLMBlocked(INPUT_VERSION_CHANGED) (모델 오류 아님, 호출자가 최신 상태에 맞춰 이어간다). 저장 시점 검사만으로는 이미 나간 글을 되돌릴 수 없다 (PR #13 #2).
+    None 이면 버전 확인을 하지 않는다 (안전 검사 자신, 직접 호출하는 테스트·평가)."""
     is_dual = purpose == g.COMPARE or bool((extra or {}).get("side"))
     if is_dual != (dual_ver is not None):
         raise g.LLMBlocked("EXTRA_INVALID")  # DUAL 호출에 입력 버전이 없거나, SOLO 호출에 입력 버전이 왔다
+    if solo_ver is not None and (is_dual or purpose == g.SAFETY_CHECK or solo_ver <= 0):
+        raise g.LLMBlocked("EXTRA_INVALID")  # solo_ver 는 안전 검사가 아닌 SOLO 호출의 확인된 버전(> 0)만
     spec = SPECS[g.SAFETY_CHECK_DUAL if is_dual and purpose == g.SAFETY_CHECK else purpose]
     if step is not None and not _STEP.match(step):
         raise g.LLMBlocked("EXTRA_INVALID")
@@ -246,7 +253,7 @@ def call_llm(
             log.warning("llm send boundary re-masked purpose=%s case=%s types=%s", purpose, case_id, ",".join(masked))
         est = estimate_tokens(spec.system, payload, max_tokens)
         budgeted = purpose not in g.UNBUDGETED or is_dual  # DUAL 은 안전 검사 둘과 비교를 한 예산(+시도 상한)에 센다
-        ledger.reserve(case_id, est if budgeted else 0, dual_ver, compare=purpose == g.COMPARE)  # 매 시도마다 사연·동의·예산(DUAL 은 양쪽 조건·시도 상한)을 다시 본다
+        ledger.reserve(case_id, est if budgeted else 0, dual_ver, compare=purpose == g.COMPARE, solo_ver=solo_ver)  # 매 시도마다 사연·동의·예산(DUAL 은 양쪽 조건·시도 상한)을 다시 본다
         in_strings = list(residual.strings_of(payload))
         try:
             res = clean_output(gateway.run(purpose, case_id, spec.system, payload, spec.schema, max_tokens), in_strings)

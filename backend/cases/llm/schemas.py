@@ -172,3 +172,21 @@ class PublicSummaryOut(BaseModel):
     """PUBLIC_SUMMARY: 공개용 비식별 요약 초안 (U6). AI 판정·점수는 담지 않는다. 전송 경계가 출력의 개인정보를 다시 가린다."""
 
     summary: str = Field(min_length=20, max_length=PUBLIC_SUMMARY_MAX)
+
+
+# ---- COMPARE (U11, 양측 진술) ----
+# 근거 참조(내부 전용): `A:<칸>` / `B:<칸>` (event|own_view|partner_view|background). 서버(verdict_rules.validate_compare)가 화자별로 확인하고
+# 저장·응답에는 넣지 않는다. 형식이 틀려도 스키마 오류로 보지 않고 서버가 그 항목을 버린다.
+class CompareItem(BaseModel):
+    text: str = Field(min_length=1, max_length=200)  # 상대 원문 인용 없이 다시 쓴 한 문장
+    evidence: list[str] = Field(default_factory=list, max_length=6)
+
+
+class CompareOut(BaseModel):
+    """COMPARE: 일치하는 점 / 서로 다르게 기억하는 점 / 확인할 수 없는 점. 책임 비율·개인 지수·코칭은 없다.
+    held=true 는 양쪽에 의미 있게 보여 줄 비교를 만들 수 없다는 뜻이다 (서버가 보류로 처리한다)."""
+
+    held: bool = False
+    agree: list[CompareItem] = Field(default_factory=list, max_length=5)
+    differ: list[CompareItem] = Field(default_factory=list, max_length=5)
+    unknown: list[CompareItem] = Field(default_factory=list, max_length=5)

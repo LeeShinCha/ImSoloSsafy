@@ -130,3 +130,53 @@ def check(out: VerdictOut, src: dict[str, str]) -> Checked:
                "grounds": grounds, "areas": [],
                "limits": (INSUFFICIENT + out.limits) if downgraded else out.limits}
     return Checked(row=row, needs_retry=scored and (bad or downgraded or not complete), downgraded=downgraded)
+
+
+# ---------------------------------------------------------------- 양측 진술 비교 (COMPARE, T3-12)
+# 근거 참조는 화자를 가른다: `A:<칸>` / `B:<칸>` (event|own_view|partner_view|background). 위의 SOLO 참조(`S:`·`T:`)와 형식이 달라 서로 섞이지 않는다.
+# 항목마다: 참조는 그 화자의 비어 있지 않은 칸을 가리켜야 한다 (없는 칸·빈 칸·question 칸·`S:`/`T:` 형식은 항목을 버린다).
+#   agree · differ: A 와 B 양쪽 근거가 모두 있어야 한다 (한쪽 진술만으로 '일치'·'차이'를 만들 수 없다).  unknown: 근거가 한 화자만이어도 된다.
+# 항목 문장이 어느 진술의 원문 24자 이상을 그대로 담으면 버린다 (상대 원문 인용 금지). 서버는 결과에 근거를 싣지 않는다.
+# 의미 있는 두 사람 비교(agree 또는 differ 가 하나 이상 남음)가 없으면 보류(HELD)다.
+COMPARE_REF_RE = re.compile(r"^[AB]:(?:event|own_view|partner_view|background)$")
+COMPARE_COPY_LEN = 24
+HELD_NOTE = "양쪽 진술만으로는 두 사람에게 함께 보여 줄 만한 비교를 만들지 못했어요. 비교를 보류해요."
+COMPARE_LIMITS = "각자 쓴 글만으로 정리한 참고용 비교이며 누가 옳은지 판단하지 않아요. 법적 판단이나 심리 진단이 아니에요."
+
+
+def compare_sources(a: dict, b: dict) -> dict[str, str]:
+    """`A:<칸>`·`B:<칸>` → 공백 정리한 (마스킹된) 원문. 비어 있는 칸과 question 칸은 들어가지 않는다."""
+    out = {f"A:{f}": norm(a.get(f)) for f in FACT_FIELDS if norm(a.get(f))}
+    out.update({f"B:{f}": norm(b.get(f)) for f in FACT_FIELDS if norm(b.get(f))})
+    return out
+
+
+def _copies(text: str, sources: dict[str, str]) -> bool:
+    t = norm(text)
+    return any(t[i:i + COMPARE_COPY_LEN] in src for i in range(0, max(0, len(t) - COMPARE_COPY_LEN + 1)) for src in sources.values())
+
+
+def validate_compare(out, a: dict, b: dict) -> dict:
+    """모델의 CompareOut 을 화자별로 검증해 저장할 모양으로 돌려준다: {"result": "DONE"|"HELD", "body": {"agree": [문장], "differ": [...], "unknown": [...]}, "dropped": n}.
+    dropped = 검증에 실패해 버린 항목 수 (내용 없음, 로그용)."""
+    src = compare_sources(a, b)
+    dropped = 0
+
+    def keep(items, need_both: bool) -> list[str]:
+        nonlocal dropped
+        kept = []
+        for it in items:
+            refs = list(dict.fromkeys(it.evidence))
+            speakers = {r[0] for r in refs}
+            ok = bool(refs) and all(COMPARE_REF_RE.match(r) and r in src for r in refs)
+            ok = ok and (speakers == {"A", "B"} if need_both else bool(speakers))
+            if ok and not _copies(it.text, src):
+                kept.append(norm(it.text))
+            else:
+                dropped += 1
+        return list(dict.fromkeys(kept))
+
+    agree, differ, unknown = keep(out.agree, True), keep(out.differ, True), keep(out.unknown, False)
+    if out.held or not (agree or differ):
+        return {"result": "HELD", "body": {"agree": [], "differ": [], "unknown": []}, "dropped": dropped}
+    return {"result": "DONE", "body": {"agree": agree, "differ": differ, "unknown": unknown}, "dropped": dropped}

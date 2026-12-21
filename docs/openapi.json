@@ -1281,6 +1281,115 @@
         "title": "CommentOut",
         "type": "object"
       },
+      "CompareOut": {
+        "description": "두 참여자에게 같은 비교 결과 또는 공통 진행·보류·종료 상태. 상대 진술 원문·근거·책임 비율·개인 지수·코칭은 없다.",
+        "properties": {
+          "case_id": {
+            "title": "Case Id",
+            "type": "integer"
+          },
+          "checking": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checking"
+          },
+          "comparison": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompareResultOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notice"
+          },
+          "safety": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SafetyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id",
+          "state"
+        ],
+        "title": "CompareOut",
+        "type": "object"
+      },
+      "CompareResultOut": {
+        "properties": {
+          "agree": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Agree",
+            "type": "array"
+          },
+          "differ": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Differ",
+            "type": "array"
+          },
+          "limits": {
+            "title": "Limits",
+            "type": "string"
+          },
+          "unknown": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unknown",
+            "type": "array"
+          }
+        },
+        "required": [
+          "agree",
+          "differ",
+          "unknown",
+          "limits"
+        ],
+        "title": "CompareResultOut",
+        "type": "object"
+      },
       "ConnectionIn": {
         "properties": {
           "message": {
@@ -1679,12 +1788,20 @@
             "title": "Can Invite",
             "type": "boolean"
           },
+          "can_renew_link": {
+            "title": "Can Renew Link",
+            "type": "boolean"
+          },
           "can_start_solo": {
             "title": "Can Start Solo",
             "type": "boolean"
           },
           "can_submit": {
             "title": "Can Submit",
+            "type": "boolean"
+          },
+          "can_view_compare": {
+            "title": "Can View Compare",
             "type": "boolean"
           },
           "can_withdraw": {
@@ -1707,7 +1824,9 @@
           "can_confirm",
           "can_submit",
           "can_withdraw",
-          "can_start_solo"
+          "can_start_solo",
+          "can_renew_link",
+          "can_view_compare"
         ],
         "title": "DualMeOut",
         "type": "object"
@@ -1798,6 +1917,17 @@
           "case_id": {
             "title": "Case Id",
             "type": "integer"
+          },
+          "checking": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checking"
           },
           "invite_expires_at": {
             "anyOf": [
@@ -8885,6 +9015,44 @@
         ]
       }
     },
+    "/api/v1/cases/{case_id}/compare": {
+      "get": {
+        "description": "양측 진술 비교 결과 (A·B 모두, 참여가 확인된 참여자만). 진행 중·보류·종료는 공통 상태만 준다.",
+        "operationId": "cases_api_dual_compare",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompareOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Dual Compare",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
     "/api/v1/cases/{case_id}/dual": {
       "get": {
         "operationId": "cases_api_dual_status",
@@ -8965,6 +9133,44 @@
           }
         ],
         "summary": "Dual Confirm",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{case_id}/dual/link/renew": {
+      "post": {
+        "description": "참여한 사람(B)이 연결 확인값을 새로 받는다 (만료·키 교체·오답 상한일 때만). 이전 값은 즉시 무효.",
+        "operationId": "cases_api_dual_renew_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DualStatusOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Dual Renew Link",
         "tags": [
           "cases"
         ]

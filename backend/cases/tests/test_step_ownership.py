@@ -561,11 +561,11 @@ def test_ready_to_failed_transition_and_retry_roundtrip(user):
     assert SM.transition(c.id, "READY").status == "READY"  # FAILED→READY (재시도)는 그대로 된다
 
 
-MARKS = {k: f"-- ========== {k} 추가" for k in ("U5", "U6", "U7", "U8", "U9", "U10")}
+MARKS = {k: f"-- ========== {k} 추가" for k in ("U5", "U6", "U7", "U8", "U9", "U10", "U11")}
 MIGS = {
     "U5": "cases.migrations.0003_u5_columns", "U6": "cases.migrations.0004_u6", "U7": "cases.migrations.0005_u7_end_detail",
     "U8": "cases.migrations.0006_u8_error_detail", "U9": "cases.migrations.0007_u9_step_recovery",
-    "U10": "cases.migrations.0008_u10_dual_invite",
+    "U10": "cases.migrations.0008_u10_dual_invite", "U11": "cases.migrations.0009_u11_dual_compare",
 }
 
 
@@ -574,19 +574,19 @@ def _section_sql(key):
 
 
 def test_migration_sql_sections_do_not_overlap_or_omit():
-    """#48: sql/30_impl3.sql 은 표식 순서대로 U5<U6<U7<U8<U9<U10 로 나뉘고, 각 마이그레이션 RunSQL 은 정확히 자기 구역(표식 줄 다음~다음 표식 앞)이다.
+    """#48: sql/30_impl3.sql 은 표식 순서대로 U5<U6<U7<U8<U9<U10<U11 로 나뉘고, 각 마이그레이션 RunSQL 은 정확히 자기 구역(표식 줄 다음~다음 표식 앞)이다.
     합치면 U5 표식 이후 파일 전체와 같다 (빠지거나 두 번 들어간 줄이 없다)."""
     text = read_sql("30_impl3.sql")
-    pos = [text.index(MARKS[k]) for k in ("U5", "U6", "U7", "U8", "U9", "U10")]
-    assert pos == sorted(pos) and len(set(pos)) == 6
+    pos = [text.index(MARKS[k]) for k in ("U5", "U6", "U7", "U8", "U9", "U10", "U11")]
+    assert pos == sorted(pos) and len(set(pos)) == 7
     for m in MARKS.values():
         assert text.count(m) == 1  # 표식은 파일에 하나씩
     ends = pos[1:] + [len(text)]
-    for key, start, end in zip(("U5", "U6", "U7", "U8", "U9", "U10"), pos, ends):
+    for key, start, end in zip(("U5", "U6", "U7", "U8", "U9", "U10", "U11"), pos, ends):
         expected = text[start:end].split("\n", 1)[1]
         assert _section_sql(key) == expected, key
     # 구역이 서로의 표식을 품지 않는다
-    for key in ("U5", "U6", "U7", "U8", "U9", "U10"):
+    for key in ("U5", "U6", "U7", "U8", "U9", "U10", "U11"):
         for other, mark in MARKS.items():
             assert mark not in _section_sql(key), (key, other)
 

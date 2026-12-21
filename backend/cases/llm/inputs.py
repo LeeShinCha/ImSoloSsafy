@@ -36,9 +36,13 @@ class AnalyzeExtra(_Strict):
     persona_code: Annotated[str, Field(pattern=r"^[A-Z_]{1,20}$")]
 
 
+class SafetyExtra(_Strict):
+    side: Literal["A", "B"] | None = None  # 양측 진술(DUAL)의 참여자별 안전 검사: 그 참여자의 진술만으로 입력을 만든다 (SOLO 는 비운다)
+
+
 EXTRA: dict[str, type[_Strict]] = {
-    g.INTAKE_EXTRACT: NoExtra, g.QUESTION: NoExtra, g.SAFETY_CHECK: NoExtra,
-    g.ANALYZE: AnalyzeExtra, g.VERDICT: NoExtra, g.COACHING: NoExtra, g.PUBLIC_SUMMARY: NoExtra,
+    g.INTAKE_EXTRACT: NoExtra, g.QUESTION: NoExtra, g.SAFETY_CHECK: SafetyExtra,
+    g.ANALYZE: AnalyzeExtra, g.VERDICT: NoExtra, g.COACHING: NoExtra, g.PUBLIC_SUMMARY: NoExtra, g.COMPARE: NoExtra,
 }
 
 
@@ -93,6 +97,39 @@ class SafetyIn(_Strict):
     rule_hints: list[s.RiskKind] = Field(default_factory=list, max_length=7)
 
 
+class SideStatementIn(_Strict):
+    """DUAL 참여자 한 사람의 마스킹된 진술. 제목·관계 메모는 작성자(A)만 가진다 (B 는 None)."""
+
+    title: str | None = Field(default=None, max_length=100)
+    relationship: str | None = Field(default=None, max_length=100)
+    event: str = Field(max_length=3000)
+    own_view: str | None = Field(default=None, max_length=2000)
+    partner_view: str | None = Field(default=None, max_length=2000)
+    background: str | None = Field(default=None, max_length=2000)
+    question: str | None = Field(default=None, max_length=500)
+
+
+class DualSafetyIn(_Strict):
+    """DUAL 참여자별 안전 검사 입력: 그 참여자의 진술 하나와 규칙 B 힌트뿐이다 (상대 진술·추가 질문 없음)."""
+
+    statement: SideStatementIn
+    rule_hints: list[s.RiskKind] = Field(default_factory=list, max_length=7)
+
+
+class CompareSide(_Strict):
+    """비교 입력의 한쪽 진술: 근거로 쓸 수 있는 네 칸만 (제목·관계 메모·AI 에게 한 질문은 보내지 않는다)."""
+
+    event: str = Field(max_length=3000)
+    own_view: str | None = Field(default=None, max_length=2000)
+    partner_view: str | None = Field(default=None, max_length=2000)
+    background: str | None = Field(default=None, max_length=2000)
+
+
+class CompareIn(_Strict):
+    a: CompareSide
+    b: CompareSide
+
+
 class PublicSummaryIn(_Strict):
     """공개 요약 입력: 진술과 추가 질문 답만. 판정·분석·개인 지수는 보내지 않는다 (요약에 AI 결과가 섞이지 않게)."""
 
@@ -133,7 +170,7 @@ class CoachingIn(_Strict):
 
 INPUT_MODELS: dict[str, type[_Strict]] = {
     g.INTAKE_EXTRACT: IntakeIn, g.SAFETY_CHECK: SafetyIn, g.QUESTION: QuestionIn,
-    g.ANALYZE: AnalyzeIn, g.VERDICT: VerdictInput, g.COACHING: CoachingIn, g.PUBLIC_SUMMARY: PublicSummaryIn,
+    g.ANALYZE: AnalyzeIn, g.VERDICT: VerdictInput, g.COACHING: CoachingIn, g.PUBLIC_SUMMARY: PublicSummaryIn, g.COMPARE: CompareIn,
 }
 
 
@@ -175,6 +212,42 @@ def _statement(case_id: int) -> dict:
         raise _blocked("INPUT_MISSING")
     return {"title": title, "relationship": note, "event": event, "own_view": own, "partner_view": partner,
             "background": bg, "question": question}
+
+
+def _dual_statements(case_id: int) -> tuple[str, dict[str, dict]]:
+    """DUAL 사연의 (제목, side → 마스킹된 진술 칸들). SOLO 이면 막는다 (SOLO 입력은 SOLO 빌더만)."""
+    rows = _q("SELECT mode, title, relationship_note FROM relation_case WHERE id = %s", [case_id])  # 제목·관계 메모는 A 의 글이다
+    if not rows:
+        raise _blocked("CONTENT_NOT_FOUND")
+    if rows[0][0] != "DUAL":
+        raise _blocked("CASE_MODE_UNSUPPORTED")
+    out: dict[str, dict] = {}
+    for side, event, own, partner, bg, question in _q(
+            "SELECT side, event, own_view, partner_view, background, question FROM case_statement WHERE case_id = %s", [case_id]):
+        out[side] = {"event": event, "own_view": own, "partner_view": partner, "background": bg, "question": question}
+    return rows[0][1], {k: v | ({"title": rows[0][1], "relationship": rows[0][2]} if k == "A" else {}) for k, v in out.items()}
+
+
+def dual_statements(case_id: int) -> tuple[dict, dict]:
+    """(A 진술 칸들, B 진술 칸들): 비교 근거 검증용. 저장된 마스킹 진술이다."""
+    _, st = _dual_statements(case_id)
+    return st.get("A", {}), st.get("B", {})
+
+
+def _dual_side(case_id: int, side: str) -> dict:
+    _, st = _dual_statements(case_id)
+    if side not in st:
+        raise _blocked("INPUT_MISSING")
+    return st[side]
+
+
+def dual_rule_hints(case_id: int, side: str) -> list[str]:
+    """DUAL 참여자 한 사람의 저장된(마스킹된) 진술 칸마다 검사한 규칙 B 힌트 (그 사람의 글만 본다. 칸을 이어 붙이지 않는다)."""
+    hints: set[str] = set()
+    for v in _dual_side(case_id, side).values():
+        if isinstance(v, str):
+            hints.update(safety_gate.detect_hints(v))
+    return [k for k in safety_gate.RISK_KINDS if k in hints]
 
 
 def _turns(case_id: int) -> list[dict]:
@@ -234,6 +307,15 @@ def build_payload(purpose: str, case_id: int, extra: dict | None = None) -> dict
     """그 사연의 행만으로 payload dict 를 만든다 (입력 스키마로 검증된 형태). 실패는 LLMBlocked(코드)."""
     ex = validate_extra(purpose, extra)
     try:
+        if purpose == g.COMPARE:
+            _, st = _dual_statements(case_id)
+            if "A" not in st or "B" not in st:
+                raise _blocked("INPUT_MISSING")
+            fields = ("event", "own_view", "partner_view", "background")
+            return CompareIn.model_validate({k.lower(): {f: st[k][f] for f in fields} for k in ("A", "B")}).model_dump(mode="json")
+        if purpose == g.SAFETY_CHECK and getattr(ex, "side", None):
+            raw = {"statement": _dual_side(case_id, ex.side), "rule_hints": dual_rule_hints(case_id, ex.side)}
+            return DualSafetyIn.model_validate(raw).model_dump(mode="json")
         if purpose == g.INTAKE_EXTRACT:
             raw = {"statement": _statement(case_id)}
         elif purpose == g.SAFETY_CHECK:

@@ -6,7 +6,8 @@ from django.db.migrations.exceptions import IrreversibleError
 
 from common.sqlfile import read_sql
 
-U10_MARK = "-- ========== U10 추가"  # U10 구역은 파일 맨 끝 (0007 은 이 표식 앞까지만 읽는다)
+U10_MARK = "-- ========== U10 추가"  # 0007 은 이 표식 앞까지만 읽는다
+U11_MARK = "-- ========== U11 추가"  # U10 구역은 이 표식 앞에서 끝난다 (U11 은 0009)
 
 REVERSE = """DROP TRIGGER IF EXISTS public_case_dual_block_trg ON public_case;
 DROP FUNCTION IF EXISTS public_case_dual_block();
@@ -58,8 +59,8 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        # sql/30_impl3.sql 의 'U10 추가' 구역 (표식 줄 다음부터 파일 끝까지). 역방향은 U10 이 더한 것만 지운다 (되돌리면 B 진술·초대 기록도 사라진다)
-        migrations.RunSQL(read_sql("30_impl3.sql").split(U10_MARK, 1)[1].split("\n", 1)[1], reverse_sql=REVERSE),
+        # sql/30_impl3.sql 의 'U10 추가' 구역 (표식 줄 다음부터 U11 표식 앞까지). 역방향은 U10 이 더한 것만 지운다 (되돌리면 B 진술·초대 기록도 사라진다)
+        migrations.RunSQL(read_sql("30_impl3.sql").split(U10_MARK, 1)[1].split(U11_MARK, 1)[0].split("\n", 1)[1], reverse_sql=REVERSE),
         # 관리되지 않는 모델(managed=False)이라 DB 는 건드리지 않고 모델 상태만 맞춘다
         migrations.CreateModel(
             name='CaseInvite',

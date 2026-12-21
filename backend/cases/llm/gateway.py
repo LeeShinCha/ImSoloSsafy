@@ -23,7 +23,10 @@ VERDICT = "VERDICT"
 COACHING = "COACHING"
 SAFETY_CHECK = "SAFETY_CHECK"
 PUBLIC_SUMMARY = "PUBLIC_SUMMARY"  # U6: 공개용 비식별 요약
-PURPOSES = (INTAKE_EXTRACT, QUESTION, ANALYZE, VERDICT, COACHING, SAFETY_CHECK, PUBLIC_SUMMARY)
+COMPARE = "COMPARE"  # U11: 양측 진술 비교 (일치·차이·확인 불가). DUAL 전용, 안전 확인이 끝난 같은 입력 버전에서 1회
+PURPOSES = (INTAKE_EXTRACT, QUESTION, ANALYZE, VERDICT, COACHING, SAFETY_CHECK, PUBLIC_SUMMARY, COMPARE)
+# 양측 진술의 참여자별 안전 검사: 목적(llm_run.purpose)은 SAFETY_CHECK 그대로고, 시스템 프롬프트만 따로 쓴다 (prompts.SPECS 의 키)
+SAFETY_CHECK_DUAL = "SAFETY_CHECK_DUAL"
 # 사연당 토큰 예산(12000)에 넣지 않는 목적. 안전 검사는 예산 때문에 건너뛰거나 실패하면 안 되고(fail closed 가 사연을 죽인다),
 # 공개 요약은 분석이 끝난 뒤에 돈다. 횟수는 다른 곳에서 막는다 (안전 검사 = 글이 들어올 때만, 공개 요약 = 서비스의 생성 상한)
 UNBUDGETED = frozenset({SAFETY_CHECK, PUBLIC_SUMMARY})

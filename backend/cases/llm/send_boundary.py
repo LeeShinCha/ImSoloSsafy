@@ -112,6 +112,39 @@ def estimate_tokens(system: str, payload: dict, max_tokens: int) -> int:
     return math.ceil(chars / 2) + math.ceil(max_tokens * ratio)
 
 
+_DUAL_WORST: dict[str, int] = {}
+
+
+def _worst_payloads() -> dict[str, dict]:
+    """DUAL 입력의 최대 크기 payload (필드 상한을 모두 채운 것). 예산 계산용."""
+    f = {"event": "가" * 3000, "own_view": "가" * 2000, "partner_view": "가" * 2000, "background": "가" * 2000}
+    side = {**f, "question": "가" * 500}
+    return {
+        g.SAFETY_CHECK: {"statement": {**side, "title": "가" * 100, "relationship": "가" * 100}, "rule_hints": ["SELF_HARM"] * 7},
+        g.COMPARE: {"a": f, "b": f},
+    }
+
+
+def dual_worst_estimates() -> dict[str, int]:
+    """DUAL 시도 한 번이 예약하는 토큰 추정치의 최댓값 (안전 검사 · 비교). 최대 크기 입력과 각 목적의 max_tokens 로 계산한다."""
+    if not _DUAL_WORST:
+        pl = _worst_payloads()
+        _DUAL_WORST[g.SAFETY_CHECK] = estimate_tokens(SPECS[g.SAFETY_CHECK_DUAL].system, pl[g.SAFETY_CHECK], SPECS[g.SAFETY_CHECK_DUAL].max_tokens)
+        _DUAL_WORST[g.COMPARE] = estimate_tokens(SPECS[g.COMPARE].system, pl[g.COMPARE], SPECS[g.COMPARE].max_tokens)
+    return dict(_DUAL_WORST)
+
+
+# DUAL 한 사연의 시도 상한(ledger.DUAL_ATTEMPT_CAP = 10) 중 안전 검사에 쓸 수 있는 최대와 비교에 쓸 수 있는 최대 (예약 합의 최악을 이 둘로 묶는다)
+DUAL_SAFETY_ATTEMPTS, DUAL_COMPARE_ATTEMPTS = 6, 4
+
+
+def dual_token_budget() -> int:
+    """DUAL 사연의 token_budget: 최악의 예약 합 = 안전 검사 시도 6 × 최대 추정 + 비교 시도 4 × 최대 추정 (+15% 여유: 마스킹이 글자를 늘리는 경우).
+    예약은 tokens_used + 추정 ≤ 예산일 때만 되므로, 시도 상한(10)과 이 예산 중 먼저 닿는 쪽이 호출을 막는다. 실제 사용량은 정산이 줄인다."""
+    w = dual_worst_estimates()
+    return math.ceil((DUAL_SAFETY_ATTEMPTS * w[g.SAFETY_CHECK] + DUAL_COMPARE_ATTEMPTS * w[g.COMPARE]) * 1.15)
+
+
 def can_send(case_id: int) -> bool:
     """처리기가 '조용히 끝낼지' 판단하는 사전 조건 검사 (사연 있음 + 안전 전환 아님 + 동의). 잠금·예약 없음."""
     from django.db import connection
@@ -187,10 +220,17 @@ def call_llm(
     *,
     gateway: g.LLMGateway | None = None,
     max_tokens: int | None = None,
+    dual_ver: int | None = None,
 ) -> g.LLMResult:
     """외부(또는 가짜) LLM 호출. 오류는 LLMBlocked / LLMError(코드만) / ApiError(CASE_BUDGET_EXCEEDED).
-    gateway·max_tokens 는 테스트용 주입 지점이다."""
-    spec = SPECS[purpose]
+    gateway·max_tokens 는 테스트용 주입 지점이다.
+    dual_ver: 양측 진술(DUAL) 호출의 입력 버전. COMPARE 와 참여자별 안전 검사(extra={"side": "A"|"B"})는 반드시 주고, 그 밖의 호출은 주지 않는다.
+    DUAL 호출은 모든 시도(스키마 재시도 포함) 직전에 ledger.reserve 가 양쪽 현재 동의·제재·차단·미종료·연결 확인·입력 버전과 시도 상한을 한 문장으로 확인하고,
+    호출 뒤 ledger.settle 이 다시 확인해 어긋났으면 결과를 버린다 (LLMBlocked DUAL_NOT_SENDABLE). 저장 직전의 부모 행 잠금 재확인은 호출자(dual_pipeline)가 한다."""
+    is_dual = purpose == g.COMPARE or bool((extra or {}).get("side"))
+    if is_dual != (dual_ver is not None):
+        raise g.LLMBlocked("EXTRA_INVALID")  # DUAL 호출에 입력 버전이 없거나, SOLO 호출에 입력 버전이 왔다
+    spec = SPECS[g.SAFETY_CHECK_DUAL if is_dual and purpose == g.SAFETY_CHECK else purpose]
     if step is not None and not _STEP.match(step):
         raise g.LLMBlocked("EXTRA_INVALID")
     if getattr(settings, "LLM_BACKEND", "fake") == "claude" and cn.is_draft() and not cn.draft_send_allowed():
@@ -204,8 +244,8 @@ def call_llm(
         if masked:  # 접수 단계 마스킹을 빠져나온 것이 있었다는 신호. 유형만 남긴다
             log.warning("llm send boundary re-masked purpose=%s case=%s types=%s", purpose, case_id, ",".join(masked))
         est = estimate_tokens(spec.system, payload, max_tokens)
-        budgeted = purpose not in g.UNBUDGETED
-        ledger.reserve(case_id, est if budgeted else 0)  # 매 시도마다 사연·동의·예산을 다시 본다
+        budgeted = purpose not in g.UNBUDGETED or is_dual  # DUAL 은 안전 검사 둘과 비교를 한 예산(+시도 상한)에 센다
+        ledger.reserve(case_id, est if budgeted else 0, dual_ver)  # 매 시도마다 사연·동의·예산(DUAL 은 양쪽 조건·시도 상한)을 다시 본다
         in_strings = list(residual.strings_of(payload))
         try:
             res = clean_output(gateway.run(purpose, case_id, spec.system, payload, spec.schema, max_tokens), in_strings)
@@ -213,17 +253,17 @@ def call_llm(
             known = (e.input_tokens + e.output_tokens) > 0
             ledger.settle(case_id, purpose, e.model or getattr(settings, "LLM_MODEL", ""), spec.version, est,
                           e.input_tokens, e.output_tokens, known, _STATUS.get(e.code, "ERROR"), None, budgeted,
-                          error_detail=e.detail if e.code == g.LLM_BAD_OUTPUT else None)
+                          error_detail=e.detail if e.code == g.LLM_BAD_OUTPUT else None, dual_ver=dual_ver)
             log.warning("llm failed purpose=%s case=%s code=%s detail=%s attempt=%s", purpose, case_id, e.code, e.detail, attempt)
             if e.code == g.LLM_BAD_OUTPUT and attempt < attempts:
                 continue
             raise g.LLMError(e.code, e.input_tokens, e.output_tokens, e.model, e.detail) from None
         except Exception:  # noqa: BLE001  게이트웨이 구현이 규칙을 어겨도 원문이 새지 않게 코드로만
-            ledger.settle(case_id, purpose, "", spec.version, est, 0, 0, False, "ERROR", None, budgeted)
+            ledger.settle(case_id, purpose, "", spec.version, est, 0, 0, False, "ERROR", None, budgeted, dual_ver=dual_ver)
             log.warning("llm failed purpose=%s case=%s code=%s attempt=%s", purpose, case_id, g.LLM_UNAVAILABLE, attempt)
             raise g.LLMError(g.LLM_UNAVAILABLE) from None
         blocked = ledger.settle(case_id, purpose, res.model, spec.version, est, res.input_tokens, res.output_tokens,
-                                True, "OK", res.latency_ms, budgeted)
+                                True, "OK", res.latency_ms, budgeted, dual_ver=dual_ver)
         log.info("llm ok purpose=%s case=%s in=%s out=%s ms=%s", purpose, case_id, res.input_tokens, res.output_tokens, res.latency_ms)
         if blocked:  # 호출 중 안전 전환·동의 철회·삭제: 결과를 쓰지 않는다 (토큰은 이미 정산)
             raise g.LLMBlocked(blocked)

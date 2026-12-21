@@ -510,6 +510,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cases/{case_id}/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dual Compare
+         * @description 양측 진술 비교 결과 (A·B 모두, 참여가 확인된 참여자만). 진행 중·보류·종료는 공통 상태만 준다.
+         */
+        get: operations["cases_api_dual_compare"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cases/{case_id}/dual": {
         parameters: {
             query?: never;
@@ -541,6 +561,26 @@ export interface paths {
          * @description 초대한 사람(A)이 참여자를 확인한다: 참여한 사람이 받은 연결 확인값을 따로 전해 받아 입력한다 (틀리면 시도 횟수가 쌓인다).
          */
         post: operations["cases_api_dual_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/dual/link/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dual Renew Link
+         * @description 참여한 사람(B)이 연결 확인값을 새로 받는다 (만료·키 교체·오답 상한일 때만). 이전 값은 즉시 무효.
+         */
+        post: operations["cases_api_dual_renew_link"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2723,6 +2763,35 @@ export interface components {
             /** Parent Id */
             parent_id: number | null;
         };
+        /**
+         * CompareOut
+         * @description 두 참여자에게 같은 비교 결과 또는 공통 진행·보류·종료 상태. 상대 진술 원문·근거·책임 비율·개인 지수·코칭은 없다.
+         */
+        CompareOut: {
+            /** Case Id */
+            case_id: number;
+            /** Checking */
+            checking?: string | null;
+            comparison?: components["schemas"]["CompareResultOut"] | null;
+            /** Message */
+            message?: string | null;
+            /** Notice */
+            notice?: string | null;
+            safety?: components["schemas"]["SafetyOut"] | null;
+            /** State */
+            state: string;
+        };
+        /** CompareResultOut */
+        CompareResultOut: {
+            /** Agree */
+            agree: string[];
+            /** Differ */
+            differ: string[];
+            /** Limits */
+            limits: string;
+            /** Unknown */
+            unknown: string[];
+        };
         /** ConnectionIn */
         ConnectionIn: {
             /** Message */
@@ -2871,10 +2940,14 @@ export interface components {
             can_confirm: boolean;
             /** Can Invite */
             can_invite: boolean;
+            /** Can Renew Link */
+            can_renew_link: boolean;
             /** Can Start Solo */
             can_start_solo: boolean;
             /** Can Submit */
             can_submit: boolean;
+            /** Can View Compare */
+            can_view_compare: boolean;
             /** Can Withdraw */
             can_withdraw: boolean;
             /** Side */
@@ -2906,6 +2979,8 @@ export interface components {
         DualStatusOut: {
             /** Case Id */
             case_id: number;
+            /** Checking */
+            checking?: string | null;
             /** Invite Expires At */
             invite_expires_at?: string | null;
             /** Link Code */
@@ -5794,6 +5869,28 @@ export interface operations {
             };
         };
     };
+    cases_api_dual_compare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompareOut"];
+                };
+            };
+        };
+    };
     cases_api_dual_status: {
         parameters: {
             query?: never;
@@ -5830,6 +5927,28 @@ export interface operations {
                 "application/json": components["schemas"]["DualConfirmIn"];
             };
         };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DualStatusOut"];
+                };
+            };
+        };
+    };
+    cases_api_dual_renew_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description OK */
             200: {

@@ -292,14 +292,14 @@ def test_b_submit_masked_stored_with_author_and_double_submit_409(a, b, api):
     assert jobs() == 0
 
 
-def test_confirm_flow_ready_state_without_any_job(a, b, api):
+def test_confirm_flow_checking_state_registers_two_safety_jobs_once(a, b, api):
     cid, _ = joined(api, a, b)
     assert confirm_a(api, a, b, cid).json()["state"] == "CONFIRMED"
     assert dstat(api, b, cid)["state"] == "CONFIRMED"
     b_submit(api, b, cid)
-    assert dstat(api, a, cid)["state"] == "READY" and dstat(api, a, cid)["partner"]["submitted"]
-    confirm_a(api, a, b, cid)  # 멱등
-    assert jobs() == 0 and q("SELECT safety_ver FROM relation_case WHERE id=%s", [cid]) == [(0,)]
+    assert dstat(api, a, cid)["state"] == "CHECKING" and dstat(api, a, cid)["partner"]["submitted"]
+    confirm_a(api, a, b, cid)  # 멱등: 두 번째 확인은 안전 검사를 다시 등록하지 않는다
+    assert jobs() == 2 and q("SELECT safety_ver FROM relation_case WHERE id=%s", [cid]) == [(0,)]  # 참여자별 안전 검사 둘만 등록 (JOBS_EAGER=off: 실행은 워커가)
 
 
 def test_confirm_before_join_409(a, api):
@@ -317,7 +317,8 @@ def test_b_risky_statement_ends_commonly_and_only_b_sees_safety(a, b, api):
     da = dstat(api, a, cid)
     assert da["state"] == "ENDED" and da["safety"] is None and not da["partner"]["joined"]
     assert api(a).get(f"/cases/{cid}").json()["safety"] is None
-    assert dstat(api, b, cid)["safety"] is None
+    assert dstat(api, b, cid)["safety"]  # 본인(B)에게는 이후 조회에서도 안내가 남는다
+    assert q("SELECT side, result FROM case_side_safety WHERE case_id=%s", [cid]) == [("B", "RISK")]
 
 
 # ---------------------------------------------------------------- 비공개
@@ -466,8 +467,9 @@ def test_recovery_sweep_never_enqueues_for_dual(a, b, api):
     b_submit(api, b, cid)
     confirm_a(api, a, b, cid)
     q("UPDATE relation_case SET updated_at = now() - interval '1 day'")
+    before = jobs()  # 마지막 조건에서 등록한 DUAL 안전 검사 job 둘 (스윕이 아니라 요청 경로가 등록한다)
     recovery.sweep(grace_seconds=0)
-    assert jobs() == 0
+    assert jobs() == before == 2
 
 
 def test_db_guards_direct_writes(a, b, c, api):
@@ -590,7 +592,8 @@ def test_other_account_that_joined_first_cannot_be_confirmed_with_real_partners_
     assert q("SELECT count(*) FROM case_participant WHERE link_confirmed_at IS NOT NULL")[0][0] == 0
 
 
-def test_confirm_attempts_are_limited(a, b, api):
+def test_confirm_attempts_are_limited(a, b, api, monkeypatch):
+    monkeypatch.setattr(dual, "LINK_WRONG_CAP", 99)  # 계정 한도만 본다 (발급별 누적 상한은 test_dual_link_renewal.py)
     cid, _ = joined(api, a, b)
     real = link_of(api, b, cid)
     wrong = "AAA-AAA" if real != "AAA-AAA" else "BBB-BBB"
@@ -714,7 +717,7 @@ MIG = "cases.migrations.0008_u10_dual_invite"
 def test_migration_0008_covers_only_u10_and_0007_stops_before():
     text = read_sql("30_impl3.sql")
     section = import_module(MIG).Migration.operations[0].sql
-    assert section == text.split("-- ========== U10 추가", 1)[1].split("\n", 1)[1]
+    assert section == text.split("-- ========== U10 추가", 1)[1].split("-- ========== U11 추가", 1)[0].split("\n", 1)[1]
     u9 = import_module("cases.migrations.0007_u9_step_recovery").u9_sql()
     for token in ("case_invite", "dual_ended_at", "link_confirmed_at"):
         assert token in section and token not in u9, token

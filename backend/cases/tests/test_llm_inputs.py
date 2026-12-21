@@ -105,9 +105,10 @@ def test_missing_extraction_blocks(user, fake):
 
 
 def test_all_purposes_build(case, fake):
-    for p in g.PURPOSES:
+    solo = [p for p in g.PURPOSES if p != g.COMPARE]  # COMPARE 는 DUAL 전용 (test_dual_compare.py)
+    for p in solo:
         call_llm(p, case.id, extra=PERSONA if p == g.ANALYZE else None, gateway=fake)
-    assert sum(fake.counts.values()) == len(g.PURPOSES)
+    assert sum(fake.counts.values()) == len(solo)
 
 
 # ---- 2. 잔존 식별자 탐지 ----

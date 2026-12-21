@@ -37,6 +37,11 @@
 | 59 | 2026-12-21 | T3-12 1단계 | 중간 | B 진술에서 위험이 규칙에 걸리면 비교만 종료하고 운영자 알림(SELF_HARM job)은 만들지 않는다 — B 위험 정책(알림·개인 안내 보관) 확정 필요 | `backend/cases/dual.py` — **결정 필요 (안전 운영 담당)**: 구현하지 않고 정책 확정 뒤 B 전용 알림 경로로 설계 (B 본문·위험 유형·알림 여부가 A 응답에 섞이지 않게) |
 | 60 | 2026-12-21 | T3-12 1단계 | 낮음 | **부분 완료** — 만료는 처음 관찰되는 자리(조회·수락·발급 등)에서 `dual_ended_at` 으로 영속된다 (`dual.settle_expired`). 남은 일: 만료 초대 정리(housekeeping)와 `case_invite_attempt` 1일 정리 구현 — 정리는 초대 행을 지우기 전에 **반드시 `dual.settle_expired()` 를 먼저** 돌려야 한다(아무도 안 본 만료 사연이 INVITE_NEEDED 로 되돌아가지 않게) | `sql/30_impl3.sql` run_cases_housekeeping |
 | 61 | 2026-12-21 | T3-12 1단계 | 낮음 | 앱 화면(작성·코드 입력·대기·철회)·커플 링크/공유/질문(T3-12 나머지)·A 본인 진술만 삭제하는 철회(지금 A 철회는 비교 종료, 진술 삭제는 사연 삭제) | `app/src/screens/cases/` |
+| 62 | 2026-12-22 | T3-12 2단계 | 중간 | DUAL 복구 스윕: `recovery.py` 는 mode='SOLO' 만 훑어 DUAL 의 고아 단계(DUAL_SAFETY·DUAL_COMPARE job 유실)는 자동 복구되지 않는다. 운영은 `JOBS_EAGER=off` 워커 재시도(core 시도 한도)에 의존. 필요하면 DUAL 단계 전용 스윕(자격·ver 확인 후 등록만)을 추가 | cases/recovery.py, dual_pipeline.py |
+| 63 | 2026-12-22 | T3-12 2단계 | 중간 | B 쪽 모델 안전 검사 위험(RISK)도 #59 와 같이 운영자 알림·안전 기록 없음(비교 종료 + B 에게만 안내). 알림 정책 확정 시 B 위험 알림 경로 추가. 참여자별 위험 종류·확신도는 저장하지 않는다(`case_side_safety` 는 SAFE/RISK/UNCERTAIN/ERROR 만) | dual_pipeline.py, 0009 |
+| 64 | 2026-12-22 | T3-12 2단계 | 낮음 | 동의를 다시 하거나 차단·제재를 풀어도 이미 끝난 비교는 되살리지 않는다(새 비교는 새 사연으로). 되살림 정책 필요 시 별도 설계 | dual.py |
+| 65 | 2026-12-22 | T3-12 2단계 | 낮음 | 비교 결과 화면·연결 확인값 재발급 UI·CHECKING/COMPARED/HELD 상태 표시는 앱 커밋 3 에서. 운영 모델 `COMPARE`·`SAFETY_CHECK_DUAL` 프롬프트(v1-dual)는 실제 모델 평가 전(가짜 모델로만 검증) | app/, llm/prompts.py |
+| 66 | 2026-12-22 | T3-12 2단계 | 낮음 | 연결 확인값 HMAC 키 교체(`DUAL_LINK_KEY_VERSION`)는 설정값 하나로만 지원(이전 키 보관 없음): 교체 시 미확인 B 는 재발급이 필요. 운영 키 순환 절차 문서화 필요 | dual.py |
 
 ## 완료
 

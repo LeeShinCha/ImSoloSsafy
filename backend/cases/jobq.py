@@ -38,7 +38,12 @@ def enqueue(kind: str, payload: dict, delay: int = 0, eager: bool = True) -> int
 
 
 def run_eagerly(job_id: int) -> None:
-    """등록해 둔 job 을 JOBS_EAGER 모드에 따라 지금(now) 또는 커밋 직후(commit) 처리한다. off 면 아무것도 안 한다 (잠금을 쥐지 않은 곳에서 부른다)."""
+    """등록해 둔 job 을 JOBS_EAGER 모드에 따라 지금(now) 또는 커밋 직후(commit) 처리한다. off 면 아무것도 안 한다 (잠금을 쥐지 않은 곳에서 부른다).
+
+    주의: now 는 호출한 자리에서 곧바로 실행한다. 호출자가 사연 부모 행 잠금을 쥔 트랜잭션 안이면(예: retry_case) 그 잠금을 쥔 채 단계가 돈다.
+    같은 연결 원장(테스트 기본)에서는 문제가 없지만, 원장이 별도 연결이면 reserve 가 그 잠금을 기다리다 LLM_UNAVAILABLE 로 실패한다.
+    now 는 개발·테스트 전용이고 운영은 commit 또는 off 다: commit 은 트랜잭션 커밋 뒤(잠금 해제 뒤)에, off 는 워커가 별도로 실행한다.
+    양측 진술(DUAL)은 잠금 안에서 eager=False 로 등록만 하고, 잠금 밖에서 이 함수를 부른다 (dual._run_started)."""
     mode = getattr(settings, "JOBS_EAGER", "off")
     if mode == "now":
         common_jobs.run_one(job_id)

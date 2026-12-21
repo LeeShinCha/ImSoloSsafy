@@ -53,20 +53,34 @@ class _Txn:
         return suppress
 
 
-def reserve(case_id: int, estimate: int) -> None:
-    """estimate=0 이면 예산에 더하지 않는다 (예산 밖 목적: gateway.UNBUDGETED. 사연·동의·안전 전환 확인은 똑같이 한다)."""
+DUAL_ATTEMPT_CAP = 10  # 양측 진술(DUAL) 사연 하나의 모델 호출 시도 상한 (참여자별 안전 검사 2 + 재확인 2 + 비교 1 + 스키마·일시 오류 재시도 5). 예산(token_budget)과 함께 막는다
+
+
+def _dual_cv() -> str:
+    return cn.current_version("CASE_AI_PROCESSING")
+
+
+def reserve(case_id: int, estimate: int, dual_ver: int | None = None) -> None:
+    """estimate=0 이면 예산에 더하지 않는다 (예산 밖 목적: gateway.UNBUDGETED. 사연·동의·안전 전환 확인은 똑같이 한다).
+    dual_ver: 양측 진술(DUAL) 사연의 입력 버전. DUAL 사연은 이 값이 있어야 하고(SOLO 는 없어야 한다), 같은 조건부 UPDATE 안에서
+    시도 상한(DUAL_ATTEMPT_CAP)과 case_dual_sendable()(양쪽 현재 동의·제재·차단·미종료·연결 확인·입력 버전)을 함께 확인한다.
+    재시도·재확인 시도마다 처음부터 다시 본다 (호출 전 마지막 문)."""
     with _Txn() as cur:
         cur.execute(
-            """UPDATE relation_case SET tokens_used = tokens_used + %s
+            """UPDATE relation_case SET tokens_used = tokens_used + %s,
+                      dual_calls = dual_calls + (CASE WHEN mode = 'DUAL' THEN 1 ELSE 0 END)
                 WHERE id = %s AND status <> 'SAFETY_REDIRECT'
                   AND tokens_used + %s <= token_budget
+                  AND (mode = 'DUAL') = (%s::int IS NOT NULL)
+                  AND (mode <> 'DUAL' OR (dual_calls < %s AND case_dual_sendable(id, %s, %s)))
                   AND {CONSENT}""".replace("{CONSENT}", cn.live_consent_sql("CASE_AI_PROCESSING", "author_id")),
-            [estimate, case_id, estimate],
+            [estimate, case_id, estimate, dual_ver, DUAL_ATTEMPT_CAP, dual_ver, _dual_cv()],
         )
         if cur.rowcount == 1:
             return
         cur.execute(
-            "SELECT status, " + cn.live_consent_sql("CASE_AI_PROCESSING", "author_id") + " FROM relation_case WHERE id = %s", [case_id]
+            "SELECT status, " + cn.live_consent_sql("CASE_AI_PROCESSING", "author_id") + ", mode, dual_calls, case_dual_sendable(id, %s, %s) "
+            "FROM relation_case WHERE id = %s", [dual_ver or 0, _dual_cv(), case_id]
         )
         row = cur.fetchone()
     if row is None:
@@ -75,21 +89,29 @@ def reserve(case_id: int, estimate: int) -> None:
         raise g.LLMBlocked("CASE_SAFETY_LOCKED")
     if not row[1]:
         raise g.LLMBlocked("CONSENT_REQUIRED")
+    if (row[2] == "DUAL") != (dual_ver is not None):
+        raise g.LLMBlocked("CASE_MODE_UNSUPPORTED")
+    if row[2] == "DUAL":
+        if not row[4]:
+            raise g.LLMBlocked("DUAL_NOT_SENDABLE")  # 철회·종료·차단·제재·동의(버전)·입력 버전 변경 중 어느 것이든 같은 코드 (사유는 밖으로 나가지 않는다)
+        if row[3] >= DUAL_ATTEMPT_CAP:
+            raise ApiError("CASE_BUDGET_EXCEEDED", "이 사연에 쓸 수 있는 AI 사용량을 다 썼어요")
     raise ApiError("CASE_BUDGET_EXCEEDED", "이 사연에 쓸 수 있는 AI 사용량을 다 썼어요")
 
 
 def settle(
     case_id: int, purpose: str, model: str, prompt_version: str, estimate: int,
     tokens_in: int, tokens_out: int, usage_known: bool, status: str, latency_ms: int | None, budgeted: bool = True,
-    error_detail: str | None = None,
+    error_detail: str | None = None, dual_ver: int | None = None,
 ) -> str | None:
-    """정산 + llm_run. error_detail 은 status=SCHEMA_ERROR 일 때만 허용 목록 값을 남긴다(DB CHECK). 돌려주는 값: 결과를 써도 되면 None, 아니면 막는 이유 코드. budgeted=False 면 tokens_used 를 건드리지 않는다."""
+    """정산 + llm_run. error_detail 은 status=SCHEMA_ERROR 일 때만 허용 목록 값을 남긴다(DB CHECK). 돌려주는 값: 결과를 써도 되면 None, 아니면 막는 이유 코드. budgeted=False 면 tokens_used 를 건드리지 않는다.
+    dual_ver 가 있으면(DUAL) 정산 때 양쪽 조건(case_dual_sendable)도 다시 본다: 호출 중 철회·종료·차단·동의 변경이 있었으면 DUAL_NOT_SENDABLE (결과를 버린다)."""
     delta = (tokens_in + tokens_out - estimate) if (usage_known and budgeted) else 0
     with _Txn() as cur:
         cur.execute(
             """UPDATE relation_case SET tokens_used = GREATEST(0, tokens_used + %s) WHERE id = %s
-               RETURNING status, {CONSENT}""".replace("{CONSENT}", cn.live_consent_sql("CASE_AI_PROCESSING", "author_id")),
-            [delta, case_id],
+               RETURNING status, {CONSENT}, mode, case_dual_sendable(id, %s, %s)""".replace("{CONSENT}", cn.live_consent_sql("CASE_AI_PROCESSING", "author_id")),
+            [delta, case_id, dual_ver or 0, _dual_cv()],
         )
         row = cur.fetchone()
         if row is None:  # 호출 중에 사연이 지워졌다
@@ -105,6 +127,8 @@ def settle(
         return "CASE_SAFETY_LOCKED"
     if not row[1]:
         return "CONSENT_REQUIRED"
+    if row[2] == "DUAL" and not row[3]:
+        return "DUAL_NOT_SENDABLE"
     return None
 
 

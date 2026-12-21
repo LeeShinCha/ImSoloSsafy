@@ -1002,3 +1002,136 @@ BEGIN
 END $$;
 CREATE TRIGGER public_case_dual_block_trg BEFORE INSERT ON public_case
   FOR EACH ROW EXECUTE FUNCTION public_case_dual_block();
+
+-- ========== U11 추가 (T3-12 양측 진술 2단계: 안전 검사 분리 · 비교 COMPARE) ==========
+-- 이 구역은 마이그레이션 0009 가 따로 적용한다 (0008 은 U10 표식부터 이 표식 앞까지만 읽는다). 맨 끝에 둔다.
+--  * case_side_safety: 참여자(side)별 모델 안전 검사 결과 (내부 기록). SAFE | RISK | UNCERTAIN | ERROR. 위험 종류·원문은 두지 않는다.
+--    위험·불확실을 당사자 본인에게만 안내하는 근거다 (상대 응답에는 어떤 형태로도 나가지 않는다). B 참여자 행이 지워지면 함께 지워진다
+--  * case_comparison: 비교 결과 최소 산출물 (일치하는 점 · 서로 다르게 기억하는 점 · 확인할 수 없는 점의 문장만). 사연당 하나, (gen, input_ver) 에 묶인다.
+--    비교가 끝나면(dual_ended_at) 트리거가 지운다. 근거(A:/B: 참조)는 서버가 검증하고 저장하지 않는다
+--  * relation_case.dual_calls: DUAL 사연의 모델 호출 시도 수 (재시도·재확인 포함). 호출 전에 조건부 UPDATE 로 올리고 상한을 넘으면 호출하지 않는다
+--  * case_participant.confirm_*: 연결 확인값의 발급 정보. 같은 발급 정보(issue·키 버전)로 재표시와 검증을 하고, 만료·키 교체·오답 상한이면 B 가 갱신한다.
+--    옛 행은 confirm_key_ver = 0 (현재 키 버전이 아니므로 B 가 갱신해야 한다)
+--  * case_dual_sendable(): 전송·저장 직전에 쓰는 한 곳의 조건 (양쪽 현재 동의·제재·차단·미종료·연결 확인·입력 버전)
+--  * relation_case_transition(): DUAL 은 ANALYZING→COMPLETED|DEFERRED 에 판정(case_verdict) 대신 비교(case_comparison) 행을 요구한다
+ALTER TABLE case_participant
+  ADD COLUMN confirm_issue SMALLINT NOT NULL DEFAULT 1 CHECK (confirm_issue >= 1),
+  ADD COLUMN confirm_issued_at TIMESTAMPTZ,
+  ADD COLUMN confirm_key_ver SMALLINT NOT NULL DEFAULT 0 CHECK (confirm_key_ver >= 0),
+  ADD COLUMN confirm_wrong SMALLINT NOT NULL DEFAULT 0 CHECK (confirm_wrong >= 0);
+UPDATE case_participant SET confirm_issued_at = created_at WHERE side = 'B';
+
+ALTER TABLE case_invite_attempt DROP CONSTRAINT case_invite_attempt_kind_check;
+ALTER TABLE case_invite_attempt ADD CONSTRAINT case_invite_attempt_kind_check CHECK (kind IN ('ISSUE','REDEEM','CONFIRM','RENEW'));
+
+ALTER TABLE relation_case ADD COLUMN dual_calls INT NOT NULL DEFAULT 0 CHECK (dual_calls >= 0);
+
+CREATE TABLE case_side_safety (
+  case_id    BIGINT      NOT NULL,
+  side       CHAR(1)     NOT NULL CHECK (side IN ('A','B')),
+  gen        INT         NOT NULL,
+  input_ver  INT         NOT NULL,
+  result     VARCHAR(10) NOT NULL CHECK (result IN ('SAFE','RISK','UNCERTAIN','ERROR')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (case_id, side),
+  FOREIGN KEY (case_id, side) REFERENCES case_participant (case_id, side) ON DELETE CASCADE
+);
+
+CREATE TABLE case_comparison (
+  case_id        BIGINT      PRIMARY KEY REFERENCES relation_case(id) ON DELETE CASCADE,
+  gen            INT         NOT NULL,
+  input_ver      INT         NOT NULL,
+  result         VARCHAR(5)  NOT NULL CHECK (result IN ('DONE','HELD')),
+  body           JSONB       NOT NULL CHECK (jsonb_typeof(body) = 'object'),   -- {"agree":[문장], "differ":[문장], "unknown":[문장]}
+  prompt_version VARCHAR(20),
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TRIGGER aa_case_side_safety_immutable_trg BEFORE UPDATE ON case_side_safety
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('case_id', 'side');
+CREATE TRIGGER aa_case_comparison_immutable_trg BEFORE UPDATE ON case_comparison
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('case_id', 'gen', 'input_ver');
+
+-- 전송·저장 직전 조건. DUAL 사연이고, 미종료·안전 전환 아님, 입력 버전이 맞고, 양쪽이 제출·(B 는 A 의 연결 확인까지)했고,
+-- 양쪽 모두 현재 버전(p_consent_ver)의 살아 있는 AI 처리 동의가 있고 제재 중이 아니며 서로 차단 관계가 아니다
+CREATE FUNCTION case_dual_sendable(p_case BIGINT, p_ver INT, p_consent_ver TEXT) RETURNS BOOLEAN
+  LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM relation_case c
+      JOIN case_participant a ON a.case_id = c.id AND a.side = 'A' AND a.user_id = c.author_id
+      JOIN case_participant b ON b.case_id = c.id AND b.side = 'B'
+     WHERE c.id = p_case AND c.mode = 'DUAL' AND c.dual_ended_at IS NULL AND c.status <> 'SAFETY_REDIRECT'
+       AND c.input_ver = p_ver AND p_ver > 0
+       AND a.status = 'SUBMITTED' AND b.status = 'SUBMITTED' AND b.link_confirmed_at IS NOT NULL
+       AND EXISTS (SELECT 1 FROM case_statement s WHERE s.case_id = c.id AND s.side = 'A')
+       AND EXISTS (SELECT 1 FROM case_statement s WHERE s.case_id = c.id AND s.side = 'B' AND s.author_id = b.user_id)
+       AND user_can_use(a.user_id, 'CASE') AND user_can_use(b.user_id, 'CASE')
+       AND NOT is_blocked_between(a.user_id, b.user_id)
+       AND EXISTS (SELECT 1 FROM consent k WHERE k.user_id = a.user_id AND k.kind = 'CASE_AI_PROCESSING' AND k.withdrawn_at IS NULL AND k.version = p_consent_ver)
+       AND EXISTS (SELECT 1 FROM consent k WHERE k.user_id = b.user_id AND k.kind = 'CASE_AI_PROCESSING' AND k.withdrawn_at IS NULL AND k.version = p_consent_ver)
+  )
+$$;
+
+-- 비교 결과는 비교가 살아 있고(미종료·안전 전환 아님) 같은 (gen, input_ver) 에서 양쪽이 안전으로 확인됐을 때만 저장할 수 있다
+CREATE FUNCTION case_comparison_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE c relation_case;
+BEGIN
+  c := case_row_lock(NEW.case_id);
+  IF c.id IS NULL OR c.mode <> 'DUAL' OR c.dual_ended_at IS NOT NULL OR c.status = 'SAFETY_REDIRECT'
+     OR c.input_ver <> NEW.input_ver OR c.run_gen <> NEW.gen
+     OR (SELECT count(*) FROM case_side_safety s WHERE s.case_id = NEW.case_id AND s.result = 'SAFE'
+                AND s.gen = NEW.gen AND s.input_ver = NEW.input_ver) <> 2 THEN
+    RAISE EXCEPTION 'CASE_BAD_TRANSITION' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER case_comparison_guard_trg BEFORE INSERT ON case_comparison
+  FOR EACH ROW EXECUTE FUNCTION case_comparison_guard();
+
+-- 종료되면 B 진술·비교 산출물을 지우고 살아 있는 초대를 폐기한다 (U10 정의에 비교 삭제를 더한다)
+CREATE OR REPLACE FUNCTION relation_case_dual_end() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  DELETE FROM case_comparison WHERE case_id = NEW.id;
+  DELETE FROM case_statement WHERE case_id = NEW.id AND side = 'B';
+  UPDATE case_invite SET revoked_at = now() WHERE case_id = NEW.id AND consumed_at IS NULL AND revoked_at IS NULL;
+  RETURN NULL;
+END $$;
+
+CREATE OR REPLACE FUNCTION relation_case_transition() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.updated_at := now();
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    IF NOT case_transition_allowed(OLD.status, NEW.status) THEN
+      RAISE EXCEPTION 'CASE_BAD_TRANSITION' USING ERRCODE = 'check_violation';
+    END IF;
+    IF (OLD.status = 'READY' AND NEW.status = 'ANALYZING')
+       OR (OLD.status = 'ANALYZING' AND NEW.status IN ('COMPLETED','DEFERRED')) THEN
+      IF NEW.input_ver = 0 OR NEW.safety_ver <> NEW.input_ver THEN   -- 안전 검사 미확인(0=0 포함): 점수를 내지 않는다
+        RAISE EXCEPTION 'CASE_NOT_READY' USING ERRCODE = 'check_violation';
+      END IF;
+    END IF;
+    IF NEW.mode = 'DUAL' THEN   -- 양측 진술: 판정이 아니라 비교 결과가 있어야 끝난다 (같은 입력 버전)
+      IF OLD.status = 'ANALYZING' AND NEW.status = 'COMPLETED'
+         AND NOT EXISTS (SELECT 1 FROM case_comparison WHERE case_id = NEW.id AND result = 'DONE' AND input_ver = NEW.input_ver) THEN
+        RAISE EXCEPTION 'CASE_NOT_READY' USING ERRCODE = 'check_violation';
+      END IF;
+      IF OLD.status = 'ANALYZING' AND NEW.status = 'DEFERRED'
+         AND NOT EXISTS (SELECT 1 FROM case_comparison WHERE case_id = NEW.id AND result = 'HELD' AND input_ver = NEW.input_ver) THEN
+        RAISE EXCEPTION 'CASE_NOT_READY' USING ERRCODE = 'check_violation';
+      END IF;
+    ELSE
+      IF OLD.status = 'ANALYZING' AND NEW.status = 'COMPLETED'
+         AND NOT EXISTS (SELECT 1 FROM case_verdict WHERE case_id = NEW.id) THEN
+        RAISE EXCEPTION 'CASE_NOT_READY' USING ERRCODE = 'check_violation';
+      END IF;
+      IF OLD.status = 'ANALYZING' AND NEW.status = 'DEFERRED'
+         AND NOT EXISTS (SELECT 1 FROM case_verdict WHERE case_id = NEW.id AND result = 'DEFERRED') THEN
+        RAISE EXCEPTION 'CASE_NOT_READY' USING ERRCODE = 'check_violation';
+      END IF;
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;

@@ -32,6 +32,12 @@ def _config_int(key: str, default: int) -> int:
         return cur.fetchone()[0]
 
 
+def _dual_budget() -> int:
+    from cases.llm.send_boundary import dual_token_budget
+
+    return dual_token_budget()
+
+
 def _can_use(user_id) -> bool:
     with connection.cursor() as cur:
         cur.execute("SELECT user_can_use(%s, 'CASE')", [user_id])
@@ -123,7 +129,7 @@ def submit_case(user_id, data: dict) -> dict:
             mode=mode,
             title=m["title"],
             relationship_note=m["relationship_period"],
-            token_budget=_config_int("CASE_TOKEN_BUDGET", 12000),
+            token_budget=_dual_budget() if mode == "DUAL" else _config_int("CASE_TOKEN_BUDGET", 12000),  # DUAL: 안전 검사 둘 + 비교(재시도 포함)를 한 예산에 (send_boundary.dual_token_budget)
             input_ver=1,  # U6: 접수한 글 = 첫 입력. 모델 안전 검사(SAFETY)가 확인하기 전에는 다음 단계로 못 간다
         )
         CaseStatement.objects.create(case=case, side="A", **{k: m[k] for k in STATEMENT_LIMITS})

@@ -82,9 +82,12 @@ def used(case_id):
 def test_samples_validate_against_schemas():
     from cases.llm.fake import SAMPLES
 
+    from cases.llm.prompts import DUAL_PROMPT_VERSION
+
     for p, spec in SPECS.items():
-        spec.schema.model_validate(SAMPLES[p])
-        assert spec.version == PROMPT_VERSION and len(PROMPT_VERSION) <= 20
+        spec.schema.model_validate(SAMPLES[spec.purpose])
+        dual = p in (g.COMPARE, g.SAFETY_CHECK_DUAL)  # 양측 진술 프롬프트는 버전이 따로다
+        assert spec.version == (DUAL_PROMPT_VERSION if dual else PROMPT_VERSION) and len(spec.version) <= 20
 
 
 def test_topics_match_db_check():
@@ -279,7 +282,8 @@ def test_untrusted_block_cannot_be_closed_by_input():
 
 def test_system_prompts_have_required_rules():
     for p, spec in SPECS.items():
-        for must in ("신뢰할_수_없는_입력", "법적 과실", "직접 진술은 없습니다", "STATED", "스키마"):
+        musts = ("신뢰할_수_없는_입력", "법적 과실", "스키마") if p in (g.COMPARE, g.SAFETY_CHECK_DUAL) else ("신뢰할_수_없는_입력", "법적 과실", "직접 진술은 없습니다", "STATED", "스키마")
+        for must in musts:
             assert must in spec.system, (p, must)
 
 

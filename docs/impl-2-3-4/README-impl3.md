@@ -82,6 +82,7 @@ cd backend
 | U7 | T3-01 평가 세트(dev20·holdout60·risk70·control50)·측정 도구 `eval_cases` (fake 검증 완료, 실제 API 실행은 승인 대기) | 도구 완료 (검수 1회 반영) |
 | U8 | T3-11 앱 화면(`impl-3/app`) + 동의 API(`/cases/consents`, 서버 고지문·버전)·내 공개 사연 조회 | 완료 (검수·레드팀 1회 반영) |
 | U10 | T3-12 1단계 양측 진술 초대·참여·철회 (`cases/dual.py`, 0008 마이그레이션, `/cases/{id}/invite`·`/cases/invites/redeem`·`/cases/{id}/statement`·`/dual`). 모델 전송(안전·비교)은 2단계 | 진행 중 (1단계 구현 + Astra 검수 반영: 조회·스윕 단일 등록 길, 0008 역방향 거절, 시도 한도 직렬화, 연결 확인값 #57, 제출·확인 시 최신 조건 재확인, 만료 종료 영속) |
+| U11 | T3-12 2단계 양측 진술 안전 검사 분리 + COMPARE (`cases/dual_pipeline.py`, 0009 마이그레이션, `GET /cases/{id}/compare`, `POST /cases/{id}/dual/link/renew`). 마지막 조건(B 제출·A 확인·양쪽 현재 동의·차단/제재 없음)을 채운 같은 부모 행 잠금 트랜잭션에서 참여자별 `DUAL_SAFETY` 둘을 eager=False 로 한 번만 등록하고 잠금 밖에서 실행. 두 쪽 모두 SAFE(같은 case·gen·input_ver)일 때만 `DUAL_COMPARE` 한 번(agree/differ/unknown, 책임 비율·개인 지수·코칭·원문 인용 없음, 근거 `A:`/`B:` 화자별 검증), 결과는 `case_comparison`(종료·계정 삭제 시 삭제). 호출 직전마다·저장 직전에 양쪽 동의·차단·제재·종료·input_ver 재확인(SQL `case_dual_sendable`). DUAL 호출 상한 10회, 토큰 예산 `send_boundary.dual_token_budget()`(안전 6 + 비교 4 시도 최악 예약×1.15). 위험은 본인에게만 안내하고 상대는 공통 '비교할 수 없어요'. 연결 확인값은 HMAC(SECRET_KEY 파생 용도 키+키 버전)·24시간 만료·재발급·누적 오답 상한. `jobq.run_eagerly` 의 now 모드는 호출 자리에서 곧바로 실행(부모 잠금 안일 수 있음) — 운영은 commit/off | 구현 완료 (미커밋, 앱 화면은 커밋 3) |
 
 ### 설계와 다르게 정한 것 (30_impl3.sql 헤더에도 기록)
 

@@ -129,6 +129,8 @@ class DualMeOut(Schema):
     can_submit: bool
     can_withdraw: bool
     can_start_solo: bool
+    can_renew_link: bool  # 참여한 사람(B): 연결 확인값이 만료·키 교체·오답 상한이라 새로 받아야 한다
+    can_view_compare: bool  # 비교 결과(또는 보류)를 볼 수 있다
 
 
 class DualPartnerOut(Schema):
@@ -138,16 +140,36 @@ class DualPartnerOut(Schema):
 
 class DualStatusOut(Schema):
     case_id: int
-    state: str  # INVITE_NEEDED | INVITED | JOINED | CONFIRMED | READY | ENDED (ENDED 는 사유·주체 없는 공통 상태)
+    state: str  # INVITE_NEEDED | INVITED | JOINED | CONFIRMED | CHECKING | COMPARED | HELD | ENDED (ENDED 는 사유·주체 없는 공통 상태)
     message: str | None = None
     notice: str | None = None  # 종료 안내: 비교만 끝난 것이고 사연은 지워지지 않았다 / 새 혼자 분석에는 내 진술만 복사된다
-    link_code: str | None = None  # 참여자(B) 본인에게만, 초대한 사람이 확인하기 전까지 보인다
+    checking: str | None = None  # state=CHECKING 일 때만: SAFETY(참여자별 안전 확인 중) | COMPARING(비교 중). 어느 쪽이 어디까지 갔는지는 없다
+    link_code: str | None = None  # 참여자(B) 본인에게만, 초대한 사람이 확인하기 전까지 (유효할 때) 보인다
     linked: bool
     me: DualMeOut
     partner: DualPartnerOut
     invite_expires_at: datetime | None = None  # 초대한 A 에게만
     safety: SafetyOut | None = None  # 본인 입력의 위험일 때만 본인에게
     pii_masked: list[str] | None = None  # 진술 제출 응답에만
+
+
+class CompareResultOut(Schema):
+    agree: list[str]  # 일치하는 점
+    differ: list[str]  # 서로 다르게 기억하는 점
+    unknown: list[str]  # 확인할 수 없는 점
+    limits: str
+
+
+class CompareOut(Schema):
+    """두 참여자에게 같은 비교 결과 또는 공통 진행·보류·종료 상태. 상대 진술 원문·근거·책임 비율·개인 지수·코칭은 없다."""
+
+    case_id: int
+    state: str  # INVITE_NEEDED | INVITED | JOINED | CONFIRMED | CHECKING | COMPARED | HELD | ENDED
+    message: str | None = None  # ENDED: '비교할 수 없어요' / HELD: 보류 안내
+    notice: str | None = None
+    checking: str | None = None  # SAFETY | COMPARING
+    comparison: CompareResultOut | None = None  # state=COMPARED 일 때만
+    safety: SafetyOut | None = None  # 본인 입력의 위험·불확실일 때만 본인에게
 
 
 @router.post("/cases/invites/redeem", response=RedeemOut)
@@ -184,6 +206,18 @@ def submit_dual_statement(request, case_id: int, body: DualStatementIn):
 @router.get("/cases/{case_id}/dual", response=DualStatusOut)
 def dual_status(request, case_id: int):
     return dual.get_status(request.auth.id, case_id)
+
+
+@router.get("/cases/{case_id}/compare", response=CompareOut)
+def dual_compare(request, case_id: int):
+    """양측 진술 비교 결과 (A·B 모두, 참여가 확인된 참여자만). 진행 중·보류·종료는 공통 상태만 준다."""
+    return dual.get_compare(request.auth.id, case_id)
+
+
+@router.post("/cases/{case_id}/dual/link/renew", response=DualStatusOut)
+def dual_renew_link(request, case_id: int):
+    """참여한 사람(B)이 연결 확인값을 새로 받는다 (만료·키 교체·오답 상한일 때만). 이전 값은 즉시 무효."""
+    return dual.renew_link(request.auth.id, case_id)
 
 
 @router.post("/cases/{case_id}/dual/confirm", response=DualStatusOut)

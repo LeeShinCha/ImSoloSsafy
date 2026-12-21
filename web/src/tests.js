@@ -45,7 +45,7 @@ export async function testHubPage(app) {
           answered === 0 ? '답하기' : answered < values.total ? '이어서 답하기' : '답 수정하기'
         }</a>${answered ? '<a class="btn" href="#value-stats">다른 사람들의 답 보기</a>' : ''}</div></section>
     </div>
-    <div class="rail"><a class="btn" href="#archive">연애 유형 도감</a><a class="btn" href="#daily">오늘의 질문</a><a class="btn" href="#home">밸런스 게임</a><a class="btn" href="#manual">나의 연애 사용설명서</a></div>
+    <div class="rail"><a class="btn" href="#archive">연애 유형 도감</a><a class="btn" href="#manual">나의 연애 사용설명서</a></div>
     ${stats.participants_total != null ? `<p class="muted">지금까지 ${stats.participants_total}명이 참여했어요.</p>` : ''}`;
 }
 

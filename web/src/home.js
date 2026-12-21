@@ -123,7 +123,9 @@ export async function dailyPage(app) {
       <small>${esc(q.publish_date)}</small><h2>${esc(q.body)}</h2><div class="answer-list">${q.options
         .map(
           o =>
-            `<button type="button" data-choice="${o.index}" aria-pressed="${q.my_choice === o.index}">${esc(o.label)}${
+            `<button type="button" data-choice="${o.index}" aria-pressed="${q.my_choice === o.index}"${
+              q.my_choice != null ? ' disabled' : ''
+            }>${esc(o.label)}${
               q.my_choice != null && q.choice_counts
                 ? ` · ${total ? Math.round((100 * (q.choice_counts[o.index] ?? 0)) / total) : 0}%`
                 : ''
@@ -131,13 +133,14 @@ export async function dailyPage(app) {
         )
         .join('')}</div><p class="muted">${
         q.my_choice == null
-          ? '답은 다른 사람에게 보이지 않고 매칭 점수에도 쓰지 않아요.'
+          ? '하루에 한 번만 답할 수 있어요. 답은 다른 사람에게 보이지 않아요.'
           : q.choice_counts
-          ? '다른 사람들의 선택이에요.'
-          : '참여한 사람이 10명이 넘으면 비율이 보여요.'
+          ? '다른 사람들의 선택이에요. 오늘의 질문은 한 번만 답할 수 있어요.'
+          : '오늘의 질문은 한 번만 답할 수 있어요. 참여한 사람이 10명이 넘으면 비율이 보여요.'
       }</p><p class="error"></p></div></div>`;
     app.querySelectorAll('[data-choice]').forEach(btn => {
       btn.onclick = () =>
+        q.my_choice == null &&
         busy(btn, async () => {
           q = await api.post('/daily-question/answer', { question_id: q.id, choice: Number(btn.dataset.choice) });
           render();

@@ -36,6 +36,7 @@
 | ASSESSMENT_UNAVAILABLE | 409 | 문항이 아직 없음 | T-10 |
 | LOVE_RECEIVE_REQUIRED | 409 | 사랑의 언어: 받고 싶은 방식(RECEIVE) 없이 표현하는 방식(GIVE)을 냄 | T1-06 |
 | QUESTION_NOT_FOUND | 404 | 오늘의 질문이 없거나 오늘 문항이 아님 (미래 문항 포함), 없는 밸런스 게임 문항 | T-11, T1-13 |
+| ALREADY_ANSWERED | 409 | 오늘의 질문에 이미 답함 (한 번만 답할 수 있음, 2026-12-21) | Q22 |
 | DUPLICATE_FACTOR | 400 | 이상형 TOP5에 같은 항목이 두 번 | T-12 |
 | INVALID_CURSOR | 422 | 추천 목록 cursor가 올바르지 않음 | T-15 |
 | ALREADY_REACTED | 409 | 이미 좋아요·패스했거나 매칭됐던(해제 포함) 사람 | T-16 |

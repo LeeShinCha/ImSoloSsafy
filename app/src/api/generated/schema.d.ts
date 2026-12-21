@@ -270,7 +270,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 밸런스 게임 (매칭 점수에 쓰지 않음) */
+        /** 밸런스 게임 */
         get: operations["assessments_api_balance_games"];
         put?: never;
         post?: never;
@@ -742,7 +742,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 오늘의 질문 답하기 */
+        /** 오늘의 질문 답하기 (한 번만, 이미 답했으면 409 ALREADY_ANSWERED) */
         post: operations["assessments_api_answer_daily"];
         delete?: never;
         options?: never;
@@ -1609,9 +1609,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 내 우선순위 TOP5 */
+        /** 내 이상형 우선순위 */
         get: operations["preferences_api_get_priorities"];
-        /** TOP5 정하기 (1위 2배 ~ 5위 1배 가중치) */
+        /** 이상형 우선순위 정하기 (1위 2배 ~ 4위 1.25배 가중치) */
         put: operations["preferences_api_put_priorities"];
         post?: never;
         delete?: never;
@@ -3892,7 +3892,7 @@ export interface components {
         PrioritiesIO: {
             /**
              * Factors
-             * @description 1위부터 순서대로 5개 (VALUES, IDEAL, LOVE_LANGUAGE, LIFESTYLE, INTERESTS). 빈 목록이면 기본
+             * @description 1위부터 순서대로 4개 (INTERESTS, LIFESTYLE, IDEAL, VALUES). 빈 목록이면 기본
              */
             factors: string[];
         };
@@ -5936,6 +5936,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

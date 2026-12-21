@@ -142,7 +142,7 @@ def pair_up(a: Any, b: Any) -> None:
     ProfileInterest.objects.filter(user_id=b.id).delete()
     ids = ProfileInterest.objects.filter(user_id=a.id).values_list("interest_id", flat=True)
     ProfileInterest.objects.bulk_create([ProfileInterest(user_id=b.id, interest_id=i) for i in list(ids)])
-    IdealPreference.objects.filter(user_id__in=[a.id, b.id]).update(level="PREFER")
+    IdealPreference.objects.filter(user_id__in=[a.id, b.id]).delete()  # 원하는 특성은 직접 골라 보게 비워 둔다
 
 
 def demo_app(django_app: Start, port: int) -> Start:

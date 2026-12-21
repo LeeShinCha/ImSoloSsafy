@@ -56,6 +56,19 @@ def my_choices(user_id: UUID, question_ids: list[int]) -> dict[int, int]:
     return dict(rows.values_list("question_id", "choice"))
 
 
+def choice_answers(user_ids: list[UUID] | None = None) -> dict[UUID, dict[int, int]]:
+    """점수 엔진 입력: {사람: {문항: 고른 보기}}. 켜져 있는 오늘의 질문·밸런스 게임만."""
+    rows = ChoiceAnswer.objects.filter(
+        question__kind__in=[Question.Kind.DAILY, Question.Kind.BALANCE], question__is_active=True
+    )
+    if user_ids is not None:
+        rows = rows.filter(user_id__in=user_ids)
+    out: dict[UUID, dict[int, int]] = {}
+    for uid, qid, choice in rows.values_list("user_id", "question_id", "choice").iterator(chunk_size=5000):
+        out.setdefault(uid, {})[qid] = choice
+    return out
+
+
 def choice_counts(question_ids: list[int]) -> dict[int, dict[int, int]]:
     """{문항: {보기: 사람 수}}. 답한 사람이 STATS_MIN_SAMPLE보다 적은 문항은 뺀다."""
     rows = ChoiceAnswer.objects.filter(question_id__in=question_ids).values("question_id", "choice")

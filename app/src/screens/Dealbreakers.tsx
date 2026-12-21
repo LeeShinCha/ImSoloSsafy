@@ -12,7 +12,11 @@ const load = async () => {
     unwrap(api.GET('/api/v1/assessments/values/me')),
   ]);
   const answered = new Map(answers.answers.map(a => [a.question_id, a.is_ok]));
-  return { questions: questions.filter(q => answered.has(q.id)), mine, answered };
+  return {
+    questions: questions.filter(q => answered.has(q.id)),
+    mine,
+    answered,
+  };
 };
 type Loaded = Awaited<ReturnType<typeof load>>;
 
@@ -43,7 +47,7 @@ function DealbreakersForm({ questions, mine, answered }: Loaded) {
         </>
       }
     >
-      <Body>여기서 고른 문항은 나와 답이 다른 사람과 서로 추천되지 않아요.</Body>
+      <Body>여기서 고른 문항 중, 나와 다른 답을 가지고 있는 사람과는 서로 추천되지 않아요.</Body>
       <Hint>내가 답한 문항만 {max}개까지 고를 수 있어요. 다른 사람에게는 보이지 않아요.</Hint>
       {questions.length === 0 && (
         <>

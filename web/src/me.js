@@ -1,4 +1,4 @@
-// 내 프로필: 매칭 참여, 프로필(사진 포함) → 내 특성 → 이상형(만나고 싶은 사람 포함) → 이상형 TOP5 → 양보할 수 없는 가치관, 동의·로그아웃·탈퇴
+// 내 프로필: 매칭 참여, 프로필(사진 포함) → 내 특성 → 이상형(만나고 싶은 사람 포함) → 이상형 우선순위 → 양보할 수 없는 가치관, 동의·로그아웃·탈퇴
 import { api, ApiError, tokens } from './api.js';
 import {
   CAMPUSES,
@@ -10,7 +10,9 @@ import {
   RELIGIONS,
   SNS_VISIBILITY,
   labelOf,
+  priorityOrder,
 } from '../../app/src/labels.ts';
+import { allPicks, allRows, excludedCount, ruleOf } from '../../app/src/idealRules.ts';
 import { busy, chips, chosen, confirmBox, esc, failed, head, loading, toast } from './ui.js';
 
 const MY_CONSENTS = ['DATING_ADULT', 'PHOTO_PROCESSING', 'SENSITIVE_RELIGION']; // 구현점 1에서 쓰는 선택 동의
@@ -55,8 +57,8 @@ export async function mePage(app, onSignedOut) {
     <div class="box menu" role="navigation" aria-label="내 프로필 메뉴">
       <a href="#me/profile">프로필<small>사진 포함</small>›</a>
       <a href="#me/traits">내 특성<small></small>›</a>
-      <a href="#me/ideal">이상형<small>만나고 싶은 사람 포함</small>›</a>
-      <a href="#me/top5">이상형 TOP 5<small></small>›</a>
+      <a href="#me/ideal">이상형<small></small>›</a>
+      <a href="#me/top5">이상형 우선순위<small></small>›</a>
       <a href="#me/dealbreakers">양보할 수 없는 가치관<small></small>›</a>
     </div>
     ${
@@ -338,15 +340,20 @@ export async function idealPage(app, tab) {
   let factors;
   let mine;
   let s;
+  let consents;
   try {
-    [factors, mine, s] = await Promise.all([api.get('/traits'), api.get('/me/preferences'), api.get('/me/match-settings')]);
+    [factors, mine, s, consents] = await Promise.all([
+      api.get('/traits'),
+      api.get('/me/preferences'),
+      api.get('/me/match-settings'),
+      api.get('/me/consents'),
+    ]);
   } catch (e) {
     app.innerHTML = failed(e);
     return;
   }
-  const key = (f, v) => `${f}/${v}`;
-  const saved = Object.fromEntries(mine.map(x => [key(x.factor, x.value_code), x.level]));
-  const levels = { ...saved };
+  const saved = allPicks(factors, mine);
+  const picks = { ...saved };
   const who = {
     want_genders: [...(s.want_genders ?? [])],
     age_min: s.age_min,
@@ -356,15 +363,40 @@ export async function idealPage(app, tab) {
     paused: s.paused ?? false,
   };
   const whoSaved = JSON.stringify(who);
-  const items = src =>
-    factors.flatMap(f =>
-      f.options.flatMap(o => {
-        const level = src[key(f.code, o.code)];
-        return level && level !== 'NEUTRAL' ? [{ factor: f.code, value_code: o.code, level }] : [];
-      }),
-    );
+  const items = src => allRows(factors, src);
+  // 특성 하나 고르기 (app/src/idealRules.ts): 5단계 / 원하는 값 하나 / 여러 개
+  const agreed = agreedSet(consents);
+  const pickHtml = f => {
+    if (f.needs_consent && !agreed.has(f.needs_consent)) {
+      return `<p><small>${esc(f.label)}은 따로 동의를 받아요. 동의를 거두면 바로 지워져요.</small></p><button type="button" data-consent="${esc(
+        f.needs_consent,
+      )}">동의하고 고르기</button>`;
+    }
+    const codes = f.options.map(o => o.code);
+    const rule = ruleOf(f.code, codes);
+    const value = picks[f.code] ?? null;
+    if (rule.kind === 'level') {
+      const cur = value ?? 'NEUTRAL';
+      return `<div><span>이 특성이 있는 사람</span> <small>${esc(labelOf(LEVELS, cur))}</small>
+        <div class="levels">${LEVELS.map(
+          ([code, text]) =>
+            `<button type="button" class="${code === 'EXCLUDE' ? 'exclude' : ''}" data-f="${esc(f.code)}" data-level="${code}" aria-pressed="${
+              cur === code
+            }" aria-label="${esc(`${f.label}: ${text}`)}">${text}</button>`,
+        ).join('')}</div></div>`;
+    }
+    const many = rule.kind === 'many';
+    const list = [...f.options.map(o => [o.code, o.label]), ...(many || rule.any ? [['', '상관없음']] : [])];
+    const on = code => (many ? (code === '' ? !(value ?? []).length : (value ?? []).includes(code)) : (value ?? '') === code);
+    return `<div class="chips">${list
+      .map(
+        ([code, label]) =>
+          `<button type="button" data-f="${esc(f.code)}" data-pick="${esc(code)}" aria-pressed="${on(code)}">${esc(label)}</button>`,
+      )
+      .join('')}</div>${many ? '<p><small>여러 개 고를 수 있어요.</small></p>' : ''}`;
+  };
   const render = () => {
-    const excluded = Object.values(levels).filter(l => l === 'EXCLUDE').length;
+    const excluded = excludedCount(picks);
     app.innerHTML = `<div class="narrow">${head('Ideal type', '이상형', back())}
       <div class="tabs" role="tablist">${[
         ['who', '만나고 싶은 사람'],
@@ -386,21 +418,9 @@ export async function idealPage(app, tab) {
                    <button type="button" id="leaveMatching">매칭 참여 끄기</button>`
                 : ''
             }<p><small>이 조건은 다른 사람에게 보이지 않아요.</small></p></section>`
-          : `<p class="muted">상대의 특성마다 어떤지 골라 주세요. 나만 볼 수 있어요. ‘제외’를 고르면 그 사람과 나는 서로 추천에 나오지 않아요. 상대가 적지 않은 항목은 계산하지 않아요.</p>
+          : `<p class="muted">특성마다 하나씩 골라 주세요. 나만 볼 수 있어요. ‘제외’를 고르면 그 사람과 나는 서로 추천에 나오지 않아요. 상대가 적지 않은 항목은 계산하지 않아요.</p>
             ${factors
-              .map(
-                f => `<section class="box"><h3>${esc(f.label)}</h3>${f.options
-                  .map(
-                    o => `<div><span>${esc(o.label)}</span> <small>${esc(labelOf(LEVELS, levels[key(f.code, o.code)] ?? 'NEUTRAL'))}</small>
-                    <div class="levels">${LEVELS.map(
-                      ([code, text]) =>
-                        `<button type="button" class="${code === 'EXCLUDE' ? 'exclude' : ''}" data-k="${esc(key(f.code, o.code))}" data-level="${code}" aria-pressed="${
-                          (levels[key(f.code, o.code)] ?? 'NEUTRAL') === code
-                        }" aria-label="${esc(`${f.label} ${o.label}: ${text}`)}">${text}</button>`,
-                    ).join('')}</div></div>`,
-                  )
-                  .join('')}</section>`,
-              )
+              .map(f => `<section class="box"><h3>${esc(f.label)}</h3>${pickHtml(f)}</section>`)
               .join('')}`
       }
       ${excluded ? `<p class="muted">제외를 ${excluded}개 골랐어요. 많이 고르면 추천이 크게 줄어요.</p>` : ''}
@@ -429,7 +449,30 @@ export async function idealPage(app, tab) {
     });
     app.querySelectorAll('[data-level]').forEach(b => {
       b.onclick = () => {
-        levels[b.dataset.k] = b.dataset.level;
+        picks[b.dataset.f] = b.dataset.level;
+        render();
+      };
+    });
+    app.querySelectorAll('[data-consent]').forEach(b => {
+      b.onclick = () =>
+        busy(b, async () => {
+          readWho();
+          await agree(b.dataset.consent);
+          agreed.add(b.dataset.consent);
+          render();
+        });
+    });
+    app.querySelectorAll('[data-pick]').forEach(b => {
+      b.onclick = () => {
+        const f = factors.find(x => x.code === b.dataset.f);
+        const rule = ruleOf(f.code, f.options.map(o => o.code));
+        const code = b.dataset.pick;
+        if (rule.kind === 'many') {
+          const cur = picks[f.code] ?? [];
+          picks[f.code] = code === '' ? [] : cur.includes(code) ? cur.filter(c => c !== code) : [...cur, code];
+        } else {
+          picks[f.code] = code === '' || picks[f.code] === code ? null : code;
+        }
         render();
       };
     });
@@ -452,8 +495,8 @@ export async function idealPage(app, tab) {
           }
           await api.put('/me/match-settings', { mode: s.mode, ...who });
         }
-        if (JSON.stringify(items(levels)) !== JSON.stringify(items(saved))) {
-          await api.put('/me/preferences', { items: items(levels) });
+        if (JSON.stringify(items(picks)) !== JSON.stringify(items(saved))) {
+          await api.put('/me/preferences', { items: items(picks) });
         }
         toast('이상형을 저장했어요.');
         location.hash = 'me';
@@ -472,10 +515,10 @@ export async function top5Page(app) {
     app.innerHTML = failed(e);
     return;
   }
-  let order = saved.length ? [...saved] : PRIORITY_FACTORS.map(([c]) => c);
+  let order = priorityOrder(saved);
   const render = () => {
-    app.innerHTML = `<div class="narrow">${head('Top 5', '이상형 TOP 5', back())}
-      <p>중요하게 보는 순서대로 놓아 주세요. 위에 있을수록 추천에 더 크게 반영돼요 (1위부터 2.0·1.75·1.5·1.25·1.0배).</p>
+    app.innerHTML = `<div class="narrow">${head('Priorities', '이상형 우선순위', back())}
+      <p>중요하게 보는 순서대로 놓아 주세요. 위에 있을수록 추천에 더 크게 반영돼요 (1위부터 2.0·1.75·1.5·1.25배).</p>
       <p class="muted">나만 볼 수 있어요. 바꾼 순서는 조금 뒤 추천에 반영돼요.</p>
       ${order
         .map((code, i) => {
@@ -531,7 +574,7 @@ export async function dealbreakersPage(app) {
   const ids = new Set(mine.question_ids.filter(id => answered.has(id)));
   const render = () => {
     app.innerHTML = `<div class="narrow">${head('Deal breakers', '양보할 수 없는 가치관', back())}
-      <p>여기서 고른 문항은 나와 답이 다른 사람과 서로 추천되지 않아요.</p>
+      <p>여기서 고른 문항 중, 나와 다른 답을 가지고 있는 사람과는 서로 추천되지 않아요.</p>
       <p class="muted">내가 답한 문항만 ${max}개까지 고를 수 있어요. 다른 사람에게는 보이지 않아요.</p>
       ${
         list.length

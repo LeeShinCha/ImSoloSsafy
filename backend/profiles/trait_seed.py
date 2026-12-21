@@ -1,4 +1,8 @@
-"""특성 기준 데이터 (T1-03, 설계 v3). 마이그레이션·schema.sql과 같은 내용. 값 코드는 응답에 저장되므로 바꾸지 않는다."""
+"""특성 기준 데이터 (T1-03, 설계 v3). 마이그레이션·schema.sql과 같은 내용. 값 코드는 응답에 저장되므로 바꾸지 않는다.
+
+2026-12-21 (기능명세서 Q20): 여사친·남사친 유무, 데이트 빈도·개인 시간 보기, 종교 보기를 바꿨다.
+이미 있는 DB는 profiles/0007이 같은 내용으로 고치고, 맞지 않게 된 옛 답을 지운다.
+"""
 
 from typing import Any
 
@@ -35,7 +39,7 @@ TRAIT_FACTORS: list[tuple[str, str, str, list[dict[str, str]], bool, bool, bool,
         "LIFE_PATTERN",
         "생활 패턴",
         "LIFESTYLE",
-        _o(("MORNING", "아침형"), ("NIGHT", "저녁형"), ("FLEX", "유동적")),
+        _o(("MORNING", "아침형"), ("FLEX", "유동적"), ("NIGHT", "저녁형")),
         False,
         False,
         True,
@@ -56,9 +60,9 @@ TRAIT_FACTORS: list[tuple[str, str, str, list[dict[str, str]], bool, bool, bool,
     ),
     (
         "OPPOSITE_FRIEND",
-        "여사친·남사친 가치관",
+        "여사친·남사친 유무",
         "USER_PROPOSED",
-        _o(("OPEN", "자유롭게"), ("LIMITED", "어느 정도만"), ("STRICT", "선을 분명히")),
+        _o(("HAS", "있음"), ("NONE", "없음")),
         False,
         False,
         False,
@@ -102,7 +106,9 @@ TRAIT_FACTORS: list[tuple[str, str, str, list[dict[str, str]], bool, bool, bool,
         "DATE_FREQ",
         "데이트 빈도",
         "CONTACT_DATE",
-        _o(("WEEKLY_2PLUS", "주 2회 이상"), ("WEEKLY", "주 1회"), ("BIWEEKLY", "2주 1회")),
+        _o(
+            ("WEEKLY_4PLUS", "주 4회 이상"), ("WEEKLY_2_3", "주 2~3회"), ("WEEKLY", "주 1회"), ("BIWEEKLY", "2주에 1회")
+        ),
         False,
         False,
         True,
@@ -113,7 +119,12 @@ TRAIT_FACTORS: list[tuple[str, str, str, list[dict[str, str]], bool, bool, bool,
         "PERSONAL_TIME",
         "개인 시간",
         "CONTACT_DATE",
-        _o(("IMPORTANT", "꼭 필요"), ("BALANCED", "균형 있게"), ("TOGETHER", "함께가 좋음")),
+        _o(
+            ("DAILY", "거의 매일, 2시간 이상"),
+            ("WEEK_3_4", "일주일에 3~4번, 2시간 이상"),
+            ("WEEK_1_2", "일주일에 1~2번, 2시간 이상"),
+            ("RARE", "거의 필요 없음"),
+        ),
         False,
         False,
         True,
@@ -125,7 +136,7 @@ TRAIT_FACTORS: list[tuple[str, str, str, list[dict[str, str]], bool, bool, bool,
         "RELIGION",
         "종교",
         "VALUES",
-        _o(("NONE", "없음"), ("HAS", "있음")),
+        _o(("NONE", "무교"), ("CHRISTIAN", "개신교"), ("CATHOLIC", "천주교"), ("BUDDHIST", "불교"), ("OTHER", "기타")),
         False,
         False,
         False,

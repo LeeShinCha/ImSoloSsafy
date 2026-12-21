@@ -4,13 +4,17 @@ import { api, ApiError, unwrap, type Schemas } from '../api/client';
 import { DISCLAIMER } from '../content/loveTypes';
 import { useNav, type Route } from '../nav';
 import { useAction, useLoad } from '../ui/hooks';
-import { Body, Button, Card, ErrorText, Hint, Loading, Row, Screen, Title } from '../ui/kit';
+import { Body, Button, Card, ErrorText, Hint, LinkRow, Loading, Row, Screen, Title } from '../ui/kit';
 import { Person } from '../ui/Person';
 import { ReportBlock } from '../ui/ReportBlock';
 
 type Feed = Schemas['FeedOut'];
 const fetchFeed = (cursor?: string) =>
-  unwrap(api.GET('/api/v1/recommendations', { params: { query: cursor ? { cursor } : {} } }));
+  unwrap(
+    api.GET('/api/v1/recommendations', {
+      params: { query: cursor ? { cursor } : {} },
+    }),
+  );
 const load = () => fetchFeed();
 
 const EMPTY: Record<string, { title: string; text: string; action?: [string, Route] }> = {
@@ -29,13 +33,19 @@ const EMPTY: Record<string, { title: string; text: string; action?: [string, Rou
     text: '필요한 항목을 채우면 다시 추천을 받을 수 있어요.',
     action: ['남은 항목 보기', { name: 'join' }],
   },
-  PREPARING: { title: '추천을 준비하고 있어요', text: '10분쯤 뒤에 다시 확인해 주세요.' },
+  PREPARING: {
+    title: '추천을 준비하고 있어요',
+    text: '10분쯤 뒤에 다시 확인해 주세요.',
+  },
   NO_CANDIDATES: {
     title: '조건에 맞는 사람이 아직 없어요',
     text: '이상형의 ‘제외’나 나이·캠퍼스 조건을 줄이면 더 많은 사람을 만날 수 있어요.',
     action: ['조건 보기', { name: 'preferences', tab: 'who' }],
   },
-  ALL_SEEN: { title: '오늘 추천을 모두 봤어요', text: '새로운 사람이 참여하면 여기에 보여 드릴게요.' },
+  ALL_SEEN: {
+    title: '오늘 추천을 모두 봤어요',
+    text: '새로운 사람이 참여하면 여기에 보여 드릴게요.',
+  },
 };
 
 export function FeedScreen() {
@@ -63,10 +73,18 @@ export function FeedScreen() {
     );
   }
   const card = data.items[0];
+  // 오늘의 질문·밸런스 게임은 추천 탭 맨 위에 둔다 (2026-12-21, 테스트 탭에서 옮김)
+  const extras = (
+    <>
+      <LinkRow label="오늘의 질문" onPress={() => nav.push({ name: 'daily' })} />
+      <LinkRow label="밸런스 게임" onPress={() => nav.push({ name: 'balance' })} />
+    </>
+  );
   if (!card) {
     const empty = EMPTY[data.empty_reason ?? 'ALL_SEEN'] ?? EMPTY.ALL_SEEN;
     return (
       <Screen title="추천">
+        {extras}
         <Card>
           <Title>{empty.title}</Title>
           <Body>{empty.text}</Body>
@@ -95,7 +113,9 @@ export function FeedScreen() {
     action.run(async () => {
       try {
         const result = await unwrap(
-          api.POST('/api/v1/reactions', { body: { target_id: card.user_id, kind } }),
+          api.POST('/api/v1/reactions', {
+            body: { target_id: card.user_id, kind },
+          }),
         );
         if (result.matched && result.match_id != null) {
           setMatched({ id: result.match_id, name: card.name });
@@ -128,6 +148,7 @@ export function FeedScreen() {
         </>
       }
     >
+      {extras}
       <Person key={card.user_id} person={card} />
       {(card.reasons.length > 0 || card.value_match_rate != null) && (
         <Card>

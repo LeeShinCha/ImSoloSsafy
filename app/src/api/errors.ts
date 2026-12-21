@@ -19,6 +19,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   DUPLICATE_FACTOR: '같은 항목을 두 번 고를 수 없어요.',
   INVALID_CURSOR: '목록을 처음부터 다시 불러올게요.',
   ALREADY_REACTED: '이미 반응한 사람이에요.',
+  ALREADY_ANSWERED: '오늘의 질문에는 이미 답했어요.',
   LIKE_LIMIT: '오늘 좋아요를 모두 썼어요. 내일 다시 만나요.',
   WRITE_TOO_FAST: '너무 빠르게 쓰고 있어요. 잠시 뒤에 다시 시도해 주세요.',
   DUPLICATE_CONTENT: '같은 내용을 방금 올렸어요.',

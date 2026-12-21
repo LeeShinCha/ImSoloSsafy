@@ -19,7 +19,7 @@ from preferences.models import (
     AGE_MIN,
     MAX_VALUE_DEALBREAKERS,
     PREFERENCE_LEVELS,
-    PRIORITY_FACTORS,
+    RANKABLE_FACTORS,
     IdealPreference,
     IdealPriority,
     MatchSettings,
@@ -84,13 +84,13 @@ class PreferenceService:
 
     @staticmethod
     def set_priorities(user_id: UUID, factors: list[str]) -> None:
-        """TOP5 순서. 5개 요소를 모두 순서대로 주거나, 빈 목록으로 지운다(기본 가중치)."""
+        """이상형 우선순위. 4개 항목을 모두 순서대로 주거나, 빈 목록으로 지운다(기본 가중치)."""
         if len(factors) != len(set(factors)):
-            raise ApiError("DUPLICATE_FACTOR", "TOP5에 같은 항목이 두 번 있습니다", status=400)
-        if set(factors) - set(PRIORITY_FACTORS):
+            raise ApiError("DUPLICATE_FACTOR", "우선순위에 같은 항목이 두 번 있습니다", status=400)
+        if set(factors) - set(RANKABLE_FACTORS):
             raise _bad("알 수 없는 항목이 있습니다")
-        if factors and len(factors) != len(PRIORITY_FACTORS):
-            raise _bad("5개 항목을 모두 순서대로 골라 주세요")
+        if factors and len(factors) != len(RANKABLE_FACTORS):
+            raise _bad(f"{len(RANKABLE_FACTORS)}개 항목을 모두 순서대로 골라 주세요")
         with transaction.atomic():
             IdealPriority.objects.filter(user_id=user_id).delete()
             IdealPriority.objects.bulk_create(

@@ -49,13 +49,19 @@ export const REPORT_REASONS = [
   ['SPAM', '광고·도배'],
   ['OTHER', '기타'],
 ] as const;
+/** 이상형 우선순위 (2026-12-21, 예전 TOP 5). 4개만 고른다. 사랑의 언어는 고르지 않는다. */
 export const PRIORITY_FACTORS = [
-  ['VALUES', '가치관', '괜찮다·안 괜찮다 답이 얼마나 같은지'],
-  ['IDEAL', '이상형', '내가 고른 선호에 얼마나 맞는지'],
-  ['LOVE_LANGUAGE', '사랑의 언어', '마음을 주고받는 방식이 맞는지'],
-  ['LIFESTYLE', '생활 습관', '생활 습관이 내 선호에 맞는지'],
   ['INTERESTS', '취미', '같은 취미가 있는지'],
+  ['LIFESTYLE', '생활습관', '생활습관이 내 선호에 맞는지'],
+  ['IDEAL', '이상형', '내가 고른 선호에 얼마나 맞는지'],
+  ['VALUES', '가치관 (20문답 기준)', '가치관 20문항의 괜찮다·안 괜찮다 답이 얼마나 같은지'],
 ] as const;
+/** 저장된 순위가 지금 고를 수 있는 4개와 맞으면 그대로, 아니면 기본 순서. */
+export function priorityOrder(saved: string[]): string[] {
+  const codes: string[] = PRIORITY_FACTORS.map(([c]) => c);
+  const kept = saved.filter(c => codes.includes(c));
+  return kept.length === codes.length ? kept : codes;
+}
 export const VALUE_CATEGORY_FALLBACK = '가치관';
 export const CONSENTS: Record<string, string> = {
   TERMS: '이용약관',

@@ -252,15 +252,15 @@ def get_daily(request: HttpRequest) -> dict[str, object]:
 
 @router.post(
     "/daily-question/answer",
-    response={200: DailyQuestionOut, 404: ErrorOut, 422: ErrorOut},
-    summary="오늘의 질문 답하기",
+    response={200: DailyQuestionOut, 404: ErrorOut, 409: ErrorOut, 422: ErrorOut},
+    summary="오늘의 질문 답하기 (한 번만, 이미 답했으면 409 ALREADY_ANSWERED)",
 )
 def answer_daily(request: HttpRequest, data: ChoiceIn) -> dict[str, object]:
     user_id = request.auth.id  # type: ignore[attr-defined]
     return _daily(user_id, AssessmentService.answer_daily(user_id, data.question_id, data.choice))
 
 
-@router.get("/balance-games", response=list[ChoiceQuestionOut], summary="밸런스 게임 (매칭 점수에 쓰지 않음)")
+@router.get("/balance-games", response=list[ChoiceQuestionOut], summary="밸런스 게임")
 def balance_games(request: HttpRequest) -> list[dict[str, object]]:
     return _choices(request.auth.id, selectors.balance_questions())  # type: ignore[attr-defined]
 

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { api, unwrap } from '../api/client';
-import { PRIORITY_FACTORS } from '../labels';
+import { PRIORITY_FACTORS, priorityOrder } from '../labels';
 import { useNav } from '../nav';
 import { useAction, useLoad } from '../ui/hooks';
 import { Body, Button, Card, ErrorText, Hint, Loading, Row, Screen, Title } from '../ui/kit';
@@ -16,7 +16,7 @@ export function Priorities() {
 function Form({ saved }: { saved: string[] }) {
   const nav = useNav();
   const { busy, error, run } = useAction();
-  const [order, setOrder] = useState(saved.length ? saved : PRIORITY_FACTORS.map(([code]) => code as string));
+  const [order, setOrder] = useState(priorityOrder(saved));
   const up = (i: number) =>
     setOrder(prev => [...prev.slice(0, i - 1), prev[i], prev[i - 1], ...prev.slice(i + 1)]);
   const save = (factors: string[]) =>
@@ -26,7 +26,7 @@ function Form({ saved }: { saved: string[] }) {
     });
   return (
     <Screen
-      title="이상형 TOP 5"
+      title="이상형 우선순위"
       onBack={nav.back}
       footer={
         <>

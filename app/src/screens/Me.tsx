@@ -36,7 +36,9 @@ export function Me({ onSignedOut }: { onSignedOut: () => void }) {
   const withdrawConsent = (kind: string) =>
     action.run(async () => {
       const consents = await unwrap(
-        api.DELETE('/api/v1/me/consents/{kind}', { params: { path: { kind: kind as ConsentKind } } }),
+        api.DELETE('/api/v1/me/consents/{kind}', {
+          params: { path: { kind: kind as ConsentKind } },
+        }),
       );
       setData({ ...data, consents });
     });
@@ -77,8 +79,8 @@ export function Me({ onSignedOut }: { onSignedOut: () => void }) {
       <Hint>매칭: {status}</Hint>
       <LinkRow label="프로필" value="사진 포함" onPress={() => nav.push({ name: 'profile' })} />
       <LinkRow label="내 특성" onPress={() => nav.push({ name: 'traits' })} />
-      <LinkRow label="이상형" value="만나고 싶은 사람 포함" onPress={() => nav.push({ name: 'preferences' })} />
-      <LinkRow label="이상형 TOP 5" onPress={() => nav.push({ name: 'priorities' })} />
+      <LinkRow label="이상형" onPress={() => nav.push({ name: 'preferences' })} />
+      <LinkRow label="이상형 우선순위" onPress={() => nav.push({ name: 'priorities' })} />
       <LinkRow label="양보할 수 없는 가치관" onPress={() => nav.push({ name: 'dealbreakers' })} />
       {data.consents
         .filter(c => c.agreed && !c.required)

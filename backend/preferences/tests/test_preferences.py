@@ -1,4 +1,4 @@
-"""T1-03 비공개 이상형, T1-04 매칭 설정·참여, TOP5."""
+"""T1-03 비공개 이상형, T1-04 매칭 설정·참여, 이상형 우선순위(예전 TOP5)."""
 
 from typing import Any
 
@@ -14,7 +14,7 @@ from safety import selectors as safety
 from tests_support.factories import client_for, ensure_traits, make_member, make_user
 
 pytestmark = pytest.mark.django_db
-TOP5 = ["LOVE_LANGUAGE", "VALUES", "INTERESTS", "IDEAL", "LIFESTYLE"]
+TOP = ["VALUES", "INTERESTS", "IDEAL", "LIFESTYLE"]  # 2026-12-21: 4개, 사랑의 언어는 고르지 않는다
 
 
 @pytest.fixture(autouse=True)
@@ -73,7 +73,7 @@ def test_bad_preferences_are_rejected(items: list[tuple[str, str, str]]) -> None
 def test_religion_trait_needs_consent_and_is_erased_on_withdrawal() -> None:
     user = make_member()
     c = client_for(user)
-    pref = {"items": [{"factor": "RELIGION", "value_code": "HAS", "level": "EXCLUDE"}]}
+    pref = {"items": [{"factor": "RELIGION", "value_code": "BUDDHIST", "level": "DISLIKE"}]}
     traits = {"traits": {"RELIGION": "NONE", "SMOKING": "NON"}}
     for r in (put(c, "traits", traits), put(c, "preferences", pref)):
         assert r.status_code == 403 and r.json()["kind"] == "SENSITIVE_RELIGION"
@@ -183,19 +183,21 @@ def test_withdrawing_dating_consent_leaves_matching() -> None:
     assert MatchSettings.objects.get(user=user).mode == "TEST_ONLY"
 
 
-# ---------------------------------------------------------------- TOP5
+# ---------------------------------------------------------------- 이상형 우선순위
 
 
 def test_priorities_order_and_errors() -> None:
     user = make_member()
     c = client_for(user)
     assert c.get("/api/v1/me/priorities").json() == {"factors": []}
-    assert put(c, "priorities", {"factors": TOP5}).json() == {"factors": TOP5}
+    assert put(c, "priorities", {"factors": TOP}).json() == {"factors": TOP}
     assert RecomputeRequest.objects.filter(user_id=user.id).exists()
-    dup = put(c, "priorities", {"factors": [*TOP5[:4], TOP5[0]]})
+    dup = put(c, "priorities", {"factors": [*TOP[:3], TOP[0]]})
     assert dup.status_code == 400 and dup.json()["code"] == "DUPLICATE_FACTOR"
     assert put(c, "priorities", {"factors": ["VALUES"]}).status_code == 422
-    assert put(c, "priorities", {"factors": [*TOP5[:4], "AGE"]}).status_code == 422
+    assert put(c, "priorities", {"factors": [*TOP[:3], "AGE"]}).status_code == 422
+    assert put(c, "priorities", {"factors": [*TOP[:3], "LOVE_LANGUAGE"]}).status_code == 422
+    assert put(c, "priorities", {"factors": [*TOP, "LOVE_LANGUAGE"]}).status_code == 422
     assert put(c, "priorities", {"factors": []}).json() == {"factors": []}
 
 

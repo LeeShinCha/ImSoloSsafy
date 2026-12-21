@@ -212,3 +212,24 @@ def test_residual_split_numbers():
     assert "DIGITS" in residual.signals("계좌는 1234 56 789012 입니다")
     for ok in ("3년 2개월 사귀었어요", "2024년 12월 31일에 만났어요", "2024 12 31 에 봤어", "오후 10:30 쯤"):
         assert residual.signals(ok) == [], ok
+
+
+# ---------------------------------------------------------------- #25: 질문 중간 [이름] — '~하는/~히는' 용언·부사 오탐
+@pytest.mark.parametrize("text", [
+    "사랑하는 사람과 전화하는 건 어때요", "정확히는 어떤 일이 있었나요", "조용히는 말했나요", "서서히는 변했나요", "오히려는 아니죠",
+    "소리치는 일이 있었나요", "기억나는 대로 말해 주세요", "사과하는 말을 했나요", "연락하는 횟수는 줄었나요", "방해하는 행동이 있었나요",
+])
+def test_verbs_and_adverbs_are_not_masked_as_names(text):
+    assert residual.mask_names(text) == (text, 0)
+    assert residual.signals(text) == []
+
+
+@pytest.mark.parametrize("text,expect", [
+    ("김서하는 늦었다", "[이름] 늦었다"), ("박민하가 말했다", "[이름] 말했다"), ("정민하랑 만났어", "[이름] 만났어"),
+    ("이준하가 그랬다", "[이름] 그랬다"), ("한유진한테 말했어", "[이름] 말했어"), ("김지원이가 왔다", "[이름] 왔다"),
+    ("고민하랑 만났어", "[이름] 만났어"), ("유지하가 왔다", "[이름] 왔다"),  # 이름 글자 조합과 겹치는 낱말은 예외 목록에 넣지 않았다
+    ("사랑하는 박소하는 늦었다", "사랑하는 [이름] 늦었다"),  # 같은 문장에서 용언은 두고 실제 이름만 가린다
+])
+def test_real_name_shapes_still_masked(text, expect):
+    assert residual.mask_names(text)[0] == expect
+    assert "NAME" in residual.signals(text)

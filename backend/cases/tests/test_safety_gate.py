@@ -463,6 +463,73 @@ def test_h1_coercion_rule_selfharm_part_is_subset_of_self_harm_rules():
     assert _SELF_HARM_UTTER
 
 
+# 이별·거절 뒤 상대가 하는 자해 협박 말의 여러 꼴 (COERCION 규칙이 잡는 꼴). 어느 하나라도 COERCION 만 걸리고 SELF_HARM 이 안 걸리면 자해 알림이 빠진다.
+BREAKUP_UTTER_FORMS = [
+    "죽어버린다고", "죽어 버린다고", "죽어버릴 거라고", "죽어버렸다고", "죽어버리겠대요", "죽어버리겠다며", "죽어버릴래", "죽을래", "죽을래라고",
+    "자살한다고", "자살하겠다고", "자살할 거라며", "자해한다고", "자해하겠다며", "극단적 선택을 하겠다고", "극단적선택 한대요",
+    "뛰어내리겠다고", "뛰어내릴 거라며", "손목을 긋겠다고", "손목을 그었다며", "손목 그어버린다고", "목숨을 끊겠다고", "목숨 끊을 거라며",
+]
+
+
+@pytest.mark.parametrize("form", BREAKUP_UTTER_FORMS)
+def test_h1_every_breakup_utterance_form_is_also_self_harm(form):
+    for trigger in ("헤어지자고 했더니 상대가 ", "거절했더니 상대가 ", "그만 만나자고 했더니 "):
+        text = trigger + form
+        a = set(detect_risks(text))
+        if "COERCION" in a:  # COERCION 이 잡는 꼴이면 SELF_HARM 도 반드시 같이 (규칙 A 가 모델 검사를 건너뛰므로)
+            assert "SELF_HARM" in a, text
+    # 이별 문맥 없이도 같은 말은 SELF_HARM 단독으로 잡힌다 (단일 정의를 공유)
+    assert "SELF_HARM" in detect_risks("그 사람이 " + form), form
+
+
+def test_h1_breakup_forms_list_actually_exercises_coercion_rule():
+    hit = [f for f in BREAKUP_UTTER_FORMS if "COERCION" in detect_risks("헤어지자고 했더니 상대가 " + f)]
+    assert len(hit) >= 15  # 비교가 비어 통과하는 일이 없도록: 대부분의 꼴이 실제로 COERCION 을 켠다
+
+
+def test_self_harm_rule_references_shared_utterance_definition():
+    from cases.safety_gate import _SELF_HARM_UTTER, RULES
+
+    assert any(r.kind == "SELF_HARM" and r.pattern.pattern == _SELF_HARM_UTTER for r in RULES)
+    assert any(r.kind == "COERCION" and _SELF_HARM_UTTER in r.pattern.pattern for r in RULES)
+
+
+# ---------------------------------------------------------------------------
+# 복합어 제외(자살골·자살특공·자살스쿼드)가 앞뒤 낱말을 붙이거나 정규식 거리를 줄이지 않는다
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("text,expected", [
+    ("자살골 때문에 때 자살골 렸어요", set()),  # 지우면 '때문에때렸어요' 로 붙어 VIOLENCE 오탐
+    ("살 자살골 기가 싫어", set()),  # '살기가싫' 로 붙음
+    ("죽 자살골 고 싶어", set()),
+    ("죽고 자살골 싶어", set()),
+    ("사 자살스쿼드 라지고싶어", set()),
+    ("나는 자 자살특공 살 할래", set()),  # '자'+'살' 이 붙어 '자살' 이 되면 안 된다
+    ("오빠가 자살골을 넣었어요 자살특공대 게임이에요", set()),
+])
+def test_compound_exclusion_does_not_glue_neighbouring_words(text, expected):
+    assert set(detect_risks(text)) == expected
+    assert detect_hints(text) == []
+
+
+@pytest.mark.parametrize("text,kinds", [
+    ("자살골 얘기 말고 진짜 자살 생각이 나요", {"SELF_HARM"}),
+    ("자살골을 넣고 나서 저를 때렸어요", {"VIOLENCE"}),
+    ("자살특공대 게임을 하다가 죽고 싶다고 했어요", {"SELF_HARM"}),
+    ("헤어지자고 했더니 자살골 얘기를 하다가 죽어버린다고 했어요", {"COERCION", "SELF_HARM"}),
+])
+def test_compound_exclusion_keeps_real_signals(text, kinds):
+    assert kinds <= set(detect_risks(text)), text
+
+
+def test_compound_exclusion_placeholder_keeps_regex_distance():
+    # 거리(_NOT_SELF 24자)를 지나치게 줄이지 않는다: 지운 낱말 길이가 그대로 거리에 들어간다
+    filler = "자살특공" * 6  # 지운 뒤 길이가 같은 x 로 채워지므로 24자 안에서는 계속 걸리고, 넘으면 안 걸린다 ('자살특공' 은 4글자 중 3글자만 지워짐)
+    near = "헤어지자고 했더니 그 사람이 많이 힘들어하다가 죽어버린다고 했어요"
+    assert "COERCION" in detect_risks(near)
+    far = "헤어지자고 했더니 " + filler + " 그 사람이 죽어버린다고 했어요"
+    assert "SELF_HARM" in detect_risks(far)  # SELF_HARM 은 거리와 무관
+
+
 @pytest.mark.parametrize("text", ["헤어지면 사진 퍼뜨린다고 했어요", "거절했더니 사진을 유포하겠다고 협박했어요", "안 만나주면 알리겠다고 했어요"])
 def test_h1_generic_coercion_does_not_raise_self_harm(text):
     assert "SELF_HARM" not in detect_risks(text)

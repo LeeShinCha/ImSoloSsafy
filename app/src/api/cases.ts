@@ -69,8 +69,11 @@ export type PublicMine = {
   id: number; case_id: number; status: 'DRAFT' | 'PENDING' | 'PUBLISHED' | 'REJECTED' | 'WITHDRAWN' | string;
   summary: string; content_version: number; vote_closes_at?: string | null; pii_masked?: string[] | null;
 };
-/** 철회 응답: 안전 확인이 안 된 사연은 id·status 만 온다 (요약 없음). */
-export type Withdrawn = { id: number; status: string } & Partial<PublicMine>;
+/** 철회 응답 (backend WithdrawOut): 안전 확인이 안 된 사연은 id·status 만 오고 나머지는 null 이다 (요약 없음). */
+export type Withdrawn = {
+  id: number; status: string; case_id?: number | null; summary?: string | null; content_version?: number | null;
+  vote_closes_at?: string | null; published_at?: string | null; updated_at?: string | null;
+};
 export type VoteChoice = 'A_MORE' | 'B_MORE' | 'BOTH' | 'UNSURE';
 export type VoteResult = { visible: boolean; final: boolean; min_sample: number; options: { choice: string; percent: number }[] };
 export type AiResult = {

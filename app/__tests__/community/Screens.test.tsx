@@ -394,6 +394,26 @@ test('공개 신청: 사연만 내리기와 공개 동의 철회는 서로 다�
   expect(log).not.toContain('POST /public-cases/9/withdraw');
 });
 
+test('공개 신청: 요약 없는 철회 응답(null 필드)도 철회 상태만 반영하고 요약을 비운다', async () => {
+  const log: string[] = [];
+  serve((m, p) => {
+    log.push(`${m} ${p}`);
+    if (p === '/cases/consents') return [200, [cstate('CASE_PUBLIC', true)]];
+    if (p === '/cases/1/public') return [200, { id: 9, case_id: 1, status: 'PUBLISHED', summary: '공개된 요약이에요 공개된 요약이에요', content_version: 3 }];
+    if (p === '/public-cases/9/withdraw') {
+      return [200, { id: 9, status: 'WITHDRAWN', case_id: null, summary: null, content_version: null, vote_closes_at: null, published_at: null, updated_at: null }];
+    }
+    return [200, {}];
+  });
+  const tree = await render(stack('CasePublish', { caseId: 1 }, { CasePublish: ({ params }: any) => <CasePublish params={params} /> }));
+  await press(tree, 'publish-withdraw');
+  expect(log).toContain('POST /public-cases/9/withdraw');
+  expect(texts(tree)).toContain('공개를 철회했어요.');
+  expect(tree.root.findByProps({ testID: 'summary-text' }).props.children).toBe('');
+  expect(has(tree, 'publish-withdraw')).toBe(false);
+  expect(has(tree, 'publish-again')).toBe(true);
+});
+
 test('공개 신청: 안전 전환된 사연이면 요약을 비우고 안전 화면으로 간다', async () => {
   serve((m, p) => {
     if (p === '/cases/consents') return [200, [cstate('CASE_PUBLIC', true)]];

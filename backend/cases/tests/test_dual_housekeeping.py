@@ -185,3 +185,17 @@ def test_locked_case_is_skipped_keeps_its_invite_and_is_ended_by_the_next_run(a,
     out = hk()  # 다음 실행: 이제 종료를 찍고 (만료 30일) 초대도 정리한다
     assert out["case_invite_settled"] == 1 and out["case_invite"] == 1 and ended(locked) and n_invites(locked) == 0
     assert dstat(api, a, locked)["state"] == "ENDED"
+
+
+def test_settle_loop_is_capped_at_500_per_run_and_next_run_finishes(a, make_user):
+    q("UPDATE service_config SET value='100000' WHERE key='CASE_DAILY_LIMIT'")
+    q("INSERT INTO relation_case (author_id, mode, title) SELECT %s, 'DUAL', 't' FROM generate_series(1, 501)", [a.id])
+    q("""INSERT INTO case_invite (case_id, token_digest, expires_at)
+         SELECT id, encode(sha256(id::text::bytea), 'hex'), now() - interval '30 days' FROM relation_case WHERE mode = 'DUAL' AND author_id = %s""", [a.id])
+    assert q("SELECT count(*) FROM relation_case WHERE mode='DUAL'")[0][0] == 501
+    first = hk()
+    assert first["case_invite_settled"] == 500 and q("SELECT count(*) FROM relation_case WHERE dual_ended_at IS NOT NULL")[0][0] == 500
+    assert first["case_invite"] == 500 and n_invites() == 1  # 아직 안 끝난 사연의 살아 있는 초대는 남는다
+    second = hk()
+    assert second["case_invite_settled"] == 1 and second["case_invite"] == 1 and n_invites() == 0
+    assert q("SELECT count(*) FROM relation_case WHERE mode='DUAL' AND dual_ended_at IS NULL")[0][0] == 0

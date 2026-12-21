@@ -249,3 +249,16 @@ def test_empty_settings_default_to_v1_and_boundary_values_work(settings):
     settings.DUAL_LINK_KEY_VERSION = 32767
     settings.DUAL_LINK_KEYS = [1, "32767"]
     assert dual.accepted_link_key_versions() == {1, 32767}
+
+
+@pytest.mark.parametrize("keys", ["1,,2", "1,x", "0", [3, -1], "32768"])
+def test_bad_accepted_list_fails_redeem_before_b_is_created_or_invite_consumed(a, b, api, settings, keys):
+    cid = make_case(api, a)
+    code = invite(api, a, cid)
+    settings.DUAL_LINK_KEY_VERSION = 2
+    settings.DUAL_LINK_KEYS = keys
+    assert api(b).post("/cases/invites/redeem", {"code": code}).status_code == 500
+    assert not q("SELECT 1 FROM case_participant WHERE case_id=%s AND side='B'", [cid])
+    assert q("SELECT consumed_at IS NULL FROM case_invite WHERE case_id=%s", [cid]) == [(True,)]
+    settings.DUAL_LINK_KEYS = "1,2"  # 고치면 같은 초대로 참여된다 (소비되지 않았다)
+    assert api(b).post("/cases/invites/redeem", {"code": code}).status_code == 200

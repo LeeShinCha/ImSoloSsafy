@@ -390,6 +390,7 @@ def revoke_invite(user_id, case_id: int) -> None:
 
 def redeem(user_id, raw_code: str) -> dict:
     require_enabled()
+    accepted_link_key_versions()  # 설정 오류(발급 버전·받아 줄 목록)는 B 를 만들고 초대를 소비하기 전에 드러낸다
     _attempt(user_id, "REDEEM", REDEEM_LIMIT)
     code = normalize_code(raw_code)
     if code is None:
@@ -537,6 +538,7 @@ def normalize_link(raw: str | None) -> str | None:
 def renew_link(user_id, case_id: int) -> dict:
     """B 가 연결 확인값을 새로 받는다 (아직 A 가 확인하기 전, 값이 만료됐거나 키가 바뀌었거나 오답 상한에 닿았을 때만).
     새 발급은 순번이 올라 이전 값은 즉시 무효이고, 유효 시간·오답 수가 새로 시작한다. 한 참여에서 최대 LINK_MAX_ISSUES 번까지."""
+    accepted_link_key_versions()  # 설정 오류는 발급 전에 드러낸다
     _attempt(user_id, "RENEW", RENEW_LIMIT)
     with db_errors(), transaction.atomic():
         c, me, parts = _context(user_id, case_id, lock=True)

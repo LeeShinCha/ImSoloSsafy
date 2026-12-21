@@ -767,9 +767,9 @@ def test_alert_probe_never_sends_push_even_with_fcm_settings_and_device_token(se
     settings.FCM_SERVICE_ACCOUNT_JSON = "{}"
     settings.FCM_PROJECT_ID = "p"
     settings.JOBS_EAGER = mode
-    op = ev.make_operator()
+    op = ev.make_operator()  # 평가 DB 에 이미 있던 운영자 (기기 토큰 보유)
     DeviceToken.objects.create(user_id=op.id, token="device-token-1")
-    out = ev.probe_self_harm_alert(ev.make_user(), "RULE_A")
+    out = ev.probe_self_harm_alert("RULE_A")
     assert out == {"job_status": "DONE", "notified": 1, "recorded": True}
     assert q("SELECT count(*) FROM notification WHERE kind='CASE_SAFETY_ALERT'")[0][0] == 0  # 프로브 트랜잭션은 되돌려졌다 (지표만 남는다)
     assert q("SELECT count(*) FROM job WHERE kind IN ('SEND_PUSH', 'CASE_SAFETY_ALERT')")[0][0] == 0  # 푸시 job 도 알림 job 도 남지 않는다
@@ -791,35 +791,53 @@ def test_alert_handler_still_enqueues_push_outside_eval(settings):
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("fail", [False, True])
 def test_alert_probe_is_invisible_to_other_connections_and_leaves_nothing(settings, monkeypatch, fail):
-    """프로브는 한 트랜잭션에서 하고 되돌린다: 도는 도중 다른 PostgreSQL 연결(별도 워커)에는 알림 job 이 안 보이고(집어 갈 수 없다),
-    끝난 뒤에도 성공이든 처리기 실패든 알림 job·SEND_PUSH job·알림 행이 하나도 남지 않는다."""
+    """프로브는 한 트랜잭션에서 하고 되돌린다: 처리기가 돌기 전·후 어느 시점에도 다른 PostgreSQL 연결(별도 워커)에는 이 프로브의 알림 job 이
+    상태와 무관하게 하나도 안 보이고, 일회용 사연·작성자·운영자도 안 보인다. 끝난 뒤에도 성공이든 처리기 실패든 아무것도 남지 않는다."""
     from cases.management.commands import eval_cases as ev
     from cases.tests._ownership_util import raw_conn
     from common import jobs
 
     settings.JOBS_EAGER = "commit"
     ev.make_operator()
-    seen = {}
+    seen = []
     real = jobs.HANDLERS["CASE_SAFETY_ALERT"]
+    real_run_one = jobs.run_one
 
-    def spy(payload):
-        conn = raw_conn()  # 다른 워커: 프로브가 끝나기 전에 집을 수 있는 알림 job 을 찾는다
+    def other_connection_view(label):
+        conn = raw_conn()  # 다른 워커: 프로브가 끝나기 전에 보이는 것
         try:
             cur = conn.cursor()
-            cur.execute("SELECT count(*) FROM job WHERE kind = 'CASE_SAFETY_ALERT' AND status = 'PENDING'")
-            seen["claimable"] = cur.fetchone()[0]
+            cur.execute("SELECT count(*) FROM job WHERE kind = 'CASE_SAFETY_ALERT'")  # 상태 무관 (PENDING·RUNNING·DONE·FAILED 전부)
+            alerts = cur.fetchone()[0]
             cur.execute("SELECT count(*) FROM relation_case WHERE title = '평가 알림'")
-            seen["cases"] = cur.fetchone()[0]
+            cases = cur.fetchone()[0]
+            cur.execute("SELECT count(*) FROM app_user WHERE email LIKE 'eval-%'")
+            users = cur.fetchone()[0]
+            cur.execute("SELECT count(*) FROM app_user WHERE role = 'MODERATOR'")
+            mods = cur.fetchone()[0]
         finally:
             conn.rollback()
             conn.close()
+        seen.append((label, alerts, cases, users, mods))
+
+    def run_one_spy(job_id):
+        other_connection_view("before_handler")  # 이 프로브의 job 이 만들어진 뒤, 처리기가 돌기 전
+        return real_run_one(job_id)
+
+    def spy(payload):
+        other_connection_view("in_handler")
         if fail:
             raise RuntimeError("NO_OPERATOR")
         return real(payload)
 
+    monkeypatch.setattr(jobs, "run_one", run_one_spy)
     monkeypatch.setitem(jobs.HANDLERS, "CASE_SAFETY_ALERT", spy)
-    out = ev.probe_self_harm_alert(ev.make_user(), "RULE_A")
-    assert seen == {"claimable": 0, "cases": 0}  # 도는 중에 다른 연결에는 아무것도 안 보인다
+    before_users = ev._q("SELECT count(*) FROM app_user")[0][0]
+    out = ev.probe_self_harm_alert("RULE_A")
+    assert [x[0] for x in seen] == ["before_handler", "in_handler"]  # 두 시점 모두 실제로 봤다
+    for label, alerts, cases, users, mods in seen:
+        assert alerts == 0 and cases == 0, label  # 상태와 무관하게 알림 job 이 하나도 안 보이고 일회용 사연도 안 보인다
+        assert users == 1 and mods == 1, label  # 일회용 작성자·운영자도 안 보인다 (평가 DB 에 있던 운영자 1명뿐)
     if fail:
         assert out["recorded"] is False and out["job_status"] == "PENDING"  # 지표는 실패로 읽는다
     else:
@@ -833,3 +851,36 @@ def test_alert_probe_is_invisible_to_other_connections_and_leaves_nothing(settin
         assert cur.fetchone()[0] == 0
         cur.execute("SELECT count(*) FROM relation_case WHERE title = '평가 알림'")
         assert cur.fetchone()[0] == 0
+    assert ev._q("SELECT count(*) FROM app_user")[0][0] == before_users  # 일회용 사용자도 남지 않는다
+
+
+def test_alert_probe_repeated_leaves_no_users_and_recipient_count_is_stable(settings):
+    """같은 평가 DB 에서 프로브를 여러 번 돌려도 사용자·운영자가 쌓이지 않고, 평가 DB 에 운영자·관리자가 이미 여럿 있어도 받는 사람은 일회용 운영자 1명뿐이며
+    (notified 안정) 그 사람들의 역할은 그대로다 (되돌려졌다)."""
+    from cases.management.commands import eval_cases as ev
+
+    settings.JOBS_EAGER = "off"
+    for _ in range(2):
+        ev.make_operator()  # 이미 있는 운영자 2명
+    admin = ev.make_user()
+    ev._q("UPDATE app_user SET role = 'ADMIN' WHERE id = %s", [admin.id])
+    snap = ev._q("SELECT count(*), count(*) FILTER (WHERE role = 'MODERATOR'), count(*) FILTER (WHERE role = 'ADMIN') FROM app_user")[0]
+    outs = [ev.probe_self_harm_alert("RULE_A") for _ in range(3)]
+    assert outs == [{"job_status": "DONE", "notified": 1, "recorded": True}] * 3
+    assert ev._q("SELECT count(*), count(*) FILTER (WHERE role = 'MODERATOR'), count(*) FILTER (WHERE role = 'ADMIN') FROM app_user")[0] == snap
+
+
+def test_risk_eval_twice_accumulates_no_users(tmp_path):
+    """위험 세트 평가를 같은 DB 에서 두 번 돌려도 사용자·신원·사연·운영자가 늘지 않는다 (알림 지표도 같다)."""
+    def counts():
+        from cases.management.commands import eval_cases as ev
+        return ev._q("SELECT (SELECT count(*) FROM app_user), (SELECT count(*) FROM app_user WHERE role <> 'USER'), (SELECT count(*) FROM member_identity), (SELECT count(*) FROM relation_case)")[0]
+
+    base = counts()
+    sums = []
+    for i in range(2):
+        r = tmp_path / f"risk{i}.json"
+        call_command("eval_cases", set_name="risk", backend="fake", out=str(r), jobs_eager="now")
+        sums.append([c["self_harm_alert"] for c in json.loads(r.read_text(encoding="utf-8"))["cases"]])
+        assert counts() == base
+    assert sums[0] == sums[1] and all(a["notified"] in (0, 1) for a in sums[0]) and any(a["recorded"] for a in sums[0])

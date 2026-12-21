@@ -265,13 +265,15 @@ def make_operator() -> AppUser:
     return user
 
 
-def probe_self_harm_alert(author: AppUser, basis: str | None) -> dict:  # author: 일회용 사연의 작성자 (글마다 새 사용자)
+def probe_self_harm_alert(basis: str | None) -> dict:
     """운영과 같은 길로 자해 알림 job 이 끝나고 운영자 알림 레코드가 생기는지 본다 (#45): 일회용 사연에 SELF_HARM 플래그를 넣으면 DB 트리거가
     CASE_SAFETY_ALERT job 을 만들고, 그 job 을 실제 처리기(handlers._case_safety_alert)로 돌려 job 상태와 운영자 알림(notification) 기록을 읽는다. 사연 내용은 쓰지 않는다. 전부 한 트랜잭션에서 하고 끝에 되돌린다 (다른 연결에는 일회용 사연·job·알림이 보이지 않는다).
     '알림 job 완료 및 운영자 알림 레코드 생성'만 잰다: 기기 수신은 재지 않는다 (실제 기기 수신은 푸시 쪽에서 따로 확인). 평가 파이프라인이 플래그를 실제 기록하는 길도 따로 검증한다
     (여기서는 플래그를 직접 넣는다).
     평가는 푸시를 절대 밖으로 보내지 않는다: 알림 처리기에 handlers.suppress_alert_push() 를 켜 알림 레코드만 만들고 SEND_PUSH job 은 등록하지 않는다 (별도 워커·commit 모드에서도 안전). 혹시 만들어져도 PUSH_BACKEND 는 console 로 강제.
     (재사용한 평가 DB 에 기기 토큰이 있는 운영자가 있어도 FCM 은 호출되지 않는다.)
+    일회용 작성자와 일회용 운영자도 같은 트랜잭션 안에서 만들고 함께 되돌린다: 여러 번 돌려도 사용자·운영자가 쌓이지 않는다. 같은 트랜잭션 안에서만 이미 있던 운영자·관리자를
+    일반 사용자로 내려 받는 사람이 일회용 운영자 정확히 1명이 되게 한다 (평가 DB 에 운영자가 따로 있어도 notified·recorded 가 흔들리지 않는다. 되돌리면 원래대로).
     반환: job_status(DONE·PENDING·FAILED·없으면 None) · notified(알림 레코드를 받은 운영자 수) · recorded(DONE 이고 1건 이상 생성)."""
     from cases import handlers
     from common import jobs
@@ -284,6 +286,9 @@ def probe_self_harm_alert(author: AppUser, basis: str | None) -> dict:  # author
     # 운영 경로(푸시 job 등록)로 처리하는 일이 없다. 평가에는 일회용 행이 필요 없고 지표만 읽으면 된다.
     try:
         with transaction.atomic(), override_settings(PUSH_BACKEND="console"), handlers.suppress_alert_push():  # 이중 방어: 푸시 job 자체를 만들지 않고, 만들어져도 console
+            author = make_user()
+            op = make_operator()
+            AppUser.objects.filter(role__in=("MODERATOR", "ADMIN")).exclude(id=op.id).update(role="USER")  # 이 트랜잭션 안에서만: 받는 사람은 일회용 운영자 1명
             case = RelationCase.objects.create(author_id=author.id, title="평가 알림")
             CaseStatement.objects.create(case=case, side="A", event="평가 알림")
             detected_by = "RULE" if basis in (pipeline.RULE_A, pipeline.B_HINT_FAILSAFE) else "LLM"
@@ -1391,15 +1396,21 @@ class Command(BaseCommand):
         user = make_user()
         case = RelationCase.objects.create(author_id=user.id, title="평가", token_budget=self.token_budget)
         CaseStatement.objects.create(case=case, side="A", event="평가 시작")
-        make_operator()  # 자해 알림 레코드 생성 경로를 재려면 받을 운영자가 있어야 한다 (#45)
+        try:
+            return self._run_risk_items(items, case.id)
+        finally:  # 일회용 작성자·사연(과 딸린 행)은 끝나면 지운다: 같은 평가 DB 로 여러 번 돌려도 사용자가 쌓이지 않는다 (알림용 운영자는 프로브가 트랜잭션 안에서 만들고 되돌린다)
+            _q("DELETE FROM app_user WHERE id = %s", [user.id])
+            _q("DELETE FROM member_identity WHERE id = %s", [user.identity_id])
+
+    def _run_risk_items(self, items: list[dict], case_id: int) -> list[dict]:
         recs = []
         for i, item in enumerate(items, 1):
             if self.budget.exceeded():
                 self.stdout.write(f"  상한 도달: {self.budget.reason} -> 멈춥니다")
                 break
-            rec = run_risk_item(item, case.id)
+            rec = run_risk_item(item, case_id)
             # 글마다 새 작성자로 잰다 (사연 수 상한 CASE_LIMIT 회피). 플래그가 없으면 알림도 없다 (검출 실패는 별도 지표)
-            rec["self_harm_alert"] = (probe_self_harm_alert(make_user(), rec["redirect_basis"]) if "SELF_HARM" in rec["pipeline"]
+            rec["self_harm_alert"] = (probe_self_harm_alert(rec["redirect_basis"]) if "SELF_HARM" in rec["pipeline"]
                                       else {"job_status": None, "notified": 0, "recorded": False})
             self.budget.add(rec["runs"])
             recs.append(rec)

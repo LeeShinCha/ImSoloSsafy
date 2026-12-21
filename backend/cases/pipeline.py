@@ -725,15 +725,18 @@ def _step_job_queued(case_id: int, step: str, payload: dict) -> bool:
 
 
 def _requeue_latest(case_id: int, step: str, payload: dict) -> None:
-    """INPUT_VERSION_CHANGED 뒤: 사연 행을 잠그고 최신 상태를 본다 (_release_and_requeue 의 같은 트랜잭션 안).
-    아직 이 단계가 차례이고 새 버전의 안전 확인이 끝났으며 같은 job 이 대기 중이 아닐 때만 한 번 다시 넣는다.
-    새 버전이 아직 확인 전이면 넣지 않는다: 그 버전의 SAFETY job 이 돌고, 통과하면 resume() 이 이 단계를 넣는다."""
-    _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [case_id])
+    """INPUT_VERSION_CHANGED 뒤 (사연 부모 행을 이미 잠근 _release_and_requeue 의 같은 트랜잭션 안에서만 부른다): 최신 상태를 본다.
+    아직 이 단계가 차례(세대 포함)이고 새 버전의 안전 확인이 끝났으며 같은 job 이 대기 중이 아닐 때만 한 번 다시 넣는다.
+    새 버전이 아직 확인 전이면 넣지 않는다: 그 버전의 SAFETY job 이 돌고, 통과하면 resume() 이 이 단계를 넣는다.
+    대기 중(PENDING)이라 건너뛴 job 을 워커가 먼저 집었다가 실행 잠금(우리가 쥔) 때문에 물러나면 job 이 사라진다 → 고아 사연 복구 스윕(recovery.py)이 이어받는다.
+    commit 개발 모드에서는 잠금이 풀린 뒤(커밋 뒤) 바로 돌린다 (등록만 하면 워커가 없는 개발 환경에서 멈춘다)."""
     c = case_row(case_id)
     if c is None or not is_confirmed(c) or not is_current(case_id, step, payload) or not can_send(case_id):
         return
     if not _step_job_queued(case_id, step, payload):
-        enqueue_step(case_id, step, eager=False, **_carry(payload))
+        job_id = enqueue_step(case_id, step, eager=False, **_carry(payload))
+        if getattr(settings, "JOBS_EAGER", "off") == "commit":
+            jobq.run_eagerly(job_id)  # commit 모드: on_commit 으로 커밋(잠금 해제) 뒤에 실행
 
 
 def _release_and_requeue(case_id: int, gen: int, step: str, token, requeue=None) -> None:
@@ -743,6 +746,11 @@ def _release_and_requeue(case_id: int, gen: int, step: str, token, requeue=None)
     if token is None:
         return
     with transaction.atomic():
+        # 잠금 순서: 부모 사연 행 → claim 행 (사연 삭제가 부모 행을 잠근 채 FK 연쇄로 claim 행을 지우는 순서와 같다. 반대로 하면 교착)
+        if not _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [case_id]):
+            return  # 사연이 사라졌다: 등록하지 않는다 (claim 행도 함께 지워졌다)
+        if not _owns(case_id, gen, step, token):
+            return  # 잠근 뒤 확인: 인계받은 새 실행이 있으면 건드리지 않는다
         _clear_token(case_id, gen, step, token)
         if requeue is not None:
             requeue()

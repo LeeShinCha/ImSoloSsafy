@@ -232,6 +232,18 @@ def _author_out(row: dict) -> dict:
             "published_at": row["published_at"], "updated_at": row["updated_at"]}
 
 
+def _author_row_safe(user_id, case_id: int, pc_id: int | None = None) -> dict:
+    """작성자용 응답 행: 작성자 일치 + 안전 전환 아님·안전 확인됨을 요약을 읽는 **같은 SQL 문장**에서 확인한다 (PR #13 재검수).
+    못 읽으면(그사이 안전 전환·미확인·삭제) 이전 행으로 되돌아가지 않는다: 지금 상태가 차단이면 그 차단 응답(409), 아니면 404."""
+    where, key = ("p.id = %s", pc_id) if pc_id is not None else ("p.case_id = %s", case_id)
+    rows = _q(f"{_PC_SELECT} WHERE {where} AND c.author_id::text = %s AND c.status <> 'SAFETY_REDIRECT' AND c.input_ver > 0 AND c.safety_ver = c.input_ver",
+              [key, str(user_id)])
+    if not rows:
+        _block_unsafe(case_id)
+        raise _not_found()
+    return dict(zip(_PC_COLS, rows[0]))
+
+
 def get_mine_for_case(user_id, case_id: int) -> dict:
     """작성자 본인의 공개 사연(초안 포함). 사연이 없거나 남의 것이거나 공개 신청한 적이 없으면 404."""
     from cases.models import RelationCase
@@ -243,10 +255,9 @@ def get_mine_for_case(user_id, case_id: int) -> dict:
         raise _locked(c)
     _block_unsafe(case_id)
     _sweep()
-    row = _case_public_row(case_id)
-    if row is None:
+    if _case_public_row(case_id) is None:  # 공개 신청한 적이 없다 (요약은 읽지 않는다)
         raise _not_found()
-    return _author_out(row)
+    return _author_out(_author_row_safe(user_id, case_id))
 
 
 def _ready_for_public(case_id: int, case_status: str) -> None:
@@ -342,7 +353,7 @@ def publish_case(user_id, case_id: int) -> dict:
         err = _moderate(pc_id, version, text)
     if err is not None:  # 초안(DRAFT)과 검증 결과는 남긴다: 작성자가 고쳐서(PATCH) 다시 낼 수 있다
         raise err
-    out = _author_out(_public_row(pc_id))
+    out = _author_out(_author_row_safe(user_id, case_id, pc_id))
     out["pii_masked"] = masked
     return out
 
@@ -373,7 +384,7 @@ def edit_summary(user_id, pc_id: int, summary: str) -> dict:
         err = _moderate(pc_id, version, text)
     if err is not None:
         raise err
-    out = _author_out(_public_row(pc_id))
+    out = _author_out(_author_row_safe(user_id, row["case_id"], pc_id))
     out["pii_masked"] = masked
     return out
 
@@ -400,7 +411,7 @@ def submit(user_id, pc_id: int, content_version: int) -> dict:
             _q("UPDATE public_case SET status = 'PENDING', consented_at = now(), vote_closes_at = NULL WHERE id = %s", [pc_id])
     if err is not None:
         raise err
-    return _author_out(_public_row(pc_id))
+    return _author_out(_author_row_safe(user_id, row["case_id"], pc_id))
 
 
 def withdraw(user_id, pc_id: int) -> dict:
@@ -414,7 +425,10 @@ def withdraw(user_id, pc_id: int) -> dict:
     if st["status"] not in ("COMPLETED", "DEFERRED") or st["blocked"] or st["rechecking"] or not pipeline.safety_confirmed(own["case_id"]):
         # 철회는 언제나 되지만, 안전 확인이 안 된(불확실·오류·재검사 중·안전 전환) 사연에는 요약을 다시 내보내지 않는다: 성공과 상태만
         return {"id": pc_id, "status": "WITHDRAWN"}
-    return _author_out(_public_row(pc_id))
+    try:
+        return _author_out(_author_row_safe(user_id, own["case_id"], pc_id))
+    except ApiError:  # 읽는 사이 안전 전환·미확인이 됐다: 요약 없는 성공
+        return {"id": pc_id, "status": "WITHDRAWN"}
 
 
 # ---------------------------------------------------------------- 운영자 검수

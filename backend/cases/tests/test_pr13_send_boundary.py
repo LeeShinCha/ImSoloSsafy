@@ -33,6 +33,23 @@ def dfg(fg):
     return fg
 
 
+def wait_for_lock_wait(query_part: str, timeout: float = 10.0) -> bool:
+    """다른 연결 하나가 query_part 를 담은 문장으로 잠금(Lock) 대기 중일 때까지 기다린다."""
+    mon = raw_conn()
+    mon.autocommit = True
+    try:
+        end = time.time() + timeout
+        while time.time() < end:
+            cur = mon.cursor()
+            cur.execute("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE %s", [f"%{query_part}%"])
+            if cur.fetchone()[0] >= 1:
+                return True
+            time.sleep(0.05)
+        return False
+    finally:
+        mon.close()
+
+
 # ================================================================ #1 DUAL 예약: 부모 행 잠금 대기 중 철회가 커밋돼도 이전 진술을 보내지 않는다
 @pytest.mark.django_db(transaction=True, databases=DBS)
 def test_dual_reservation_waiting_on_parent_lock_sees_committed_withdraw(a, b, api, dfg, settings):
@@ -60,7 +77,7 @@ def test_dual_reservation_waiting_on_parent_lock_sees_committed_withdraw(a, b, a
 
     t = threading.Thread(target=worker)
     t.start()
-    time.sleep(0.8)  # 예약이 행 잠금에서 기다리는 중
+    assert wait_for_lock_wait("FOR NO KEY UPDATE")  # 예약이 부모 행 잠금에서 실제로 기다리는 중 (pg_stat_activity 의 Lock 대기)
     assert t.is_alive()
     holder.commit()
     holder.close()
@@ -303,3 +320,179 @@ def test_response_row_is_read_with_the_visibility_conditions_in_one_statement(us
     assert r.status_code == 200
     bodies = [x["sql"] for x in ctx.captured_queries if "p.summary" in x["sql"]]
     assert bodies and all("safety_ver" in s and "is_blocked_between" in s for s in bodies[1:] or bodies[-1:]), bodies  # 요약을 읽는 문장은 노출 조건을 함께 가진다
+
+
+# ================================================================ 재검수 #1: 작성자용 공개 요약 조회·응답도 같은 문장에서
+@pytest.mark.django_db(transaction=True, databases=DBS)
+def test_author_case_public_summary_not_leaked_when_safety_commits_after_check(user, api, fg, live_case, monkeypatch):
+    cid, pc = live_case
+    after_author_check(monkeypatch, lambda: safety_flag(cid))  # 작성자 검사 직후·요약 읽기 직전
+    r = api(user).get(f"/cases/{cid}/public")
+    assert r.status_code == 409 and r.json()["code"] == "CASE_SAFETY_LOCKED" and "summary" not in r.content.decode()
+
+
+@pytest.mark.django_db(transaction=True, databases=DBS)
+def test_author_case_public_summary_404_when_deleted_after_check(user, api, fg, live_case, monkeypatch):
+    cid, pc = live_case
+    after_author_check(monkeypatch, lambda: delete_case(cid))
+    r = api(user).get(f"/cases/{cid}/public")
+    assert r.status_code == 404 and "summary" not in r.content.decode()
+
+
+@pytest.mark.django_db(transaction=True, databases=DBS)
+def test_withdraw_response_has_no_summary_when_safety_commits_before_read(user, api, fg, live_case, monkeypatch):
+    from cases import pipeline
+
+    cid, pc = live_case
+    real, done = pipeline.safety_confirmed, {"d": False}
+
+    def wrapper(case_id):
+        out = real(case_id)
+        if not done["d"]:
+            done["d"] = True
+            safety_flag(cid)  # 철회의 안전 확인 통과 직후 안전 전환이 커밋된다
+        return out
+
+    monkeypatch.setattr(pipeline, "safety_confirmed", wrapper)
+    r = api(user).post(f"/public-cases/{pc}/withdraw")
+    assert r.status_code == 200 and r.json()["status"] == "WITHDRAWN" and r.json()["summary"] is None  # 철회는 성공, 요약은 없다
+
+
+# ================================================================ 재검수 #2: 재등록의 잠금 순서 (부모 행 → claim 행)
+@pytest.mark.django_db(transaction=True, databases=DBS)
+def test_release_and_requeue_takes_parent_lock_before_claim_row(user, settings):
+    from cases import pipeline
+
+    settings.LLM_LEDGER_ALIAS = "default"
+    cs = make_case(user)
+    got = ledger.claim(cs.id, 0, "QUESTION", "1")
+    holder = raw_conn()  # 사연 삭제 쪽: 부모 행 잠금을 먼저 쥐고 있다
+    holder.cursor().execute("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [cs.id])
+    out = {}
+
+    def worker():
+        try:
+            pipeline._release_and_requeue(cs.id, 0, "QUESTION", got.token, lambda: out.setdefault("requeued", True))
+            out["done"] = True
+        except Exception as e:  # noqa: BLE001
+            out["err"] = e
+        finally:
+            connections.close_all()
+
+    t = threading.Thread(target=worker)
+    t.start()
+    assert wait_for_lock_wait("relation_case")  # 부모 행에서 기다리는 중
+    probe, claim_free = raw_conn(), True  # 이때 claim 행은 아직 잠기지 않았어야 한다 (잠겨 있으면 삭제의 연쇄 삭제와 서로 기다린다)
+    try:
+        probe.cursor().execute("SELECT 1 FROM case_step_claim WHERE case_id = %s FOR UPDATE NOWAIT", [cs.id])
+    except Exception:  # noqa: BLE001  (LockNotAvailable)
+        claim_free = False
+    finally:
+        probe.rollback()
+        probe.close()
+    try:
+        holder.cursor().execute("SET lock_timeout = '4s'")  # 순서가 틀리면(claim 행을 먼저 잡았으면) 서로 기다린다: 멈추지 말고 실패
+        holder.cursor().execute("DELETE FROM relation_case WHERE id = %s", [cs.id])  # 연쇄로 claim 행도 지운다
+        holder.commit()
+    finally:
+        holder.rollback()
+        holder.close()
+    t.join(20)
+    assert claim_free
+    assert out.get("done") and "err" not in out and "requeued" not in out  # 사연이 사라졌으면 등록 없이 끝난다
+
+
+@pytest.mark.django_db(transaction=True, databases=DBS)
+def test_requeue_stops_without_enqueue_when_generation_changed(user, settings):
+    from cases import pipeline
+
+    settings.LLM_LEDGER_ALIAS = "default"
+    cs = make_case(user)
+    q("UPDATE relation_case SET input_ver = 1, safety_ver = 1, status = 'QUESTIONING', run_gen = 1 WHERE id=%s", [cs.id])
+    got = ledger.claim(cs.id, 0, "QUESTION", "1")
+    pipeline._release_and_requeue(cs.id, 0, "QUESTION", got.token, lambda: pipeline._requeue_latest(cs.id, pipeline.QUESTION, {"gen": 0, "seq": 1}))
+    assert pending(cs.id, "QUESTION") == []  # 세대가 바뀌었다: 토큰만 풀고 등록 없음
+    assert q("SELECT claim_token FROM case_step_claim WHERE case_id=%s", [cs.id])[0][0] is None
+
+
+# ================================================================ 재검수 #3: 0행 UPDATE 는 사유를 다시 가른다
+@pytest.mark.django_db(transaction=True, databases=DBS)
+def test_dual_partner_block_between_precheck_and_update_is_not_budget_error(a, b, api, dfg, settings, monkeypatch):
+    settings.CASES_DUAL_ENABLED = True
+    settings.JOBS_EAGER = "off"
+    settings.LLM_LEDGER_ALIAS = "default"
+    cid = started(api, a, b)
+    run_safety_only(cid)
+    ver = ver_of(cid)
+    calls_before = q("SELECT dual_calls, tokens_used FROM relation_case WHERE id=%s", [cid])[0]
+    n_before = dfg.counts[g.COMPARE]
+    real, n = ledger._dual_cv, {"c": 0}
+
+    def cv():  # 1번째: 사전 확인, 2번째: 예약 UPDATE 의 파라미터를 만들 때 (그 사이에 상대 차단이 커밋된다: 부모 행을 잠그지 않는 쓰기)
+        n["c"] += 1
+        if n["c"] == 2:
+            commit_other("INSERT INTO block (blocker_id, blocked_id) VALUES (%s, %s)", [a.id, b.id])
+        return real()
+
+    monkeypatch.setattr(ledger, "_dual_cv", cv)
+    with pytest.raises(g.LLMBlocked) as e:
+        call_llm(g.COMPARE, cid, "COMPARE", dual_ver=ver)
+    assert e.value.code == "DUAL_NOT_SENDABLE"
+    assert dfg.counts[g.COMPARE] == n_before
+    assert q("SELECT dual_calls, tokens_used FROM relation_case WHERE id=%s", [cid])[0] == calls_before
+
+
+def test_budget_error_only_when_really_exhausted(user):
+    cs = make_case(user, token_budget=100)
+    with pytest.raises(Exception) as e:
+        ledger.reserve(cs.id, 500)
+    assert getattr(e.value, "code", None) == "CASE_BUDGET_EXCEEDED"
+
+
+# ================================================================ 후속: 실제 두 연결 SOLO 예약 직전 커밋 · 복구 스윕 · commit 모드
+@pytest.mark.django_db(transaction=True, databases=DBS)
+def test_solo_commit_by_other_connection_before_first_reservation_sends_nothing(user, fg, settings, monkeypatch):
+    settings.LLM_LEDGER_ALIAS = "default"
+    cs = make_case(user)
+    q("UPDATE relation_case SET input_ver = 1, safety_ver = 1, status = 'QUESTIONING' WHERE id=%s", [cs.id])
+    hook_build(monkeypatch, g.QUESTION, 1, lambda cid: commit_other("UPDATE relation_case SET input_ver = input_ver + 1 WHERE id=%s", [cid]))
+    with pytest.raises(g.LLMBlocked) as e:
+        call_llm(g.QUESTION, cs.id, "QUESTION", solo_ver=1)  # 호출자가 본 버전은 1 (페이로드를 읽기 전)
+    assert e.value.code == ledger.VERSION_CHANGED and fg.counts[g.QUESTION] == 0 and used(cs.id) == 0
+
+
+def test_requeue_skipped_job_lost_by_worker_is_recovered_by_sweep(user, api, fg, monkeypatch):
+    """대기 중이라 건너뛴 job 을 워커가 먼저 집었다가 실행 잠금 때문에 물러나 DONE 이 된 경우 → 고아 복구 스윕이 새로 하나 넣는다."""
+    from cases import recovery
+
+    hook_build(monkeypatch, g.QUESTION, 1, bump_confirmed)
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"]))
+    cid = submit(api, user)
+    jobs_ = pending(cid, "QUESTION")
+    assert len(jobs_) == 1
+    q("UPDATE job SET status='DONE' WHERE kind='CASE_LLM' AND payload->>'step'='QUESTION' AND status='PENDING' AND (payload->>'case_id')=%s", [str(cid)])
+    assert pending(cid, "QUESTION") == []
+    rep = recovery.sweep(grace_seconds=0)
+    assert rep.counts.get(recovery.ENQUEUED, 0) == 1 and len(pending(cid, "QUESTION")) == 1
+
+
+def test_requeue_runs_after_commit_in_commit_mode(user, api, fg, settings, monkeypatch, django_capture_on_commit_callbacks):
+    from django.db import transaction
+
+    from cases import jobq, pipeline
+
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"]))
+    cid = submit(api, user)
+    settings.JOBS_EAGER = "commit"
+    cs_status = True
+    q("DELETE FROM case_turn WHERE case_id=%s", [cid])
+    ran = []
+    monkeypatch.setattr(jobq.common_jobs, "run_one", lambda job_id: ran.append(job_id))
+    q("DELETE FROM job WHERE kind='CASE_LLM' AND (payload->>'case_id')=%s", [str(cid)])
+    q("UPDATE relation_case SET status='QUESTIONING', input_ver=1, safety_ver=1 WHERE id=%s", [cid])
+    if cs_status:
+        with django_capture_on_commit_callbacks(execute=True) as cbs:
+            with transaction.atomic():
+                pipeline._requeue_latest(cid, pipeline.QUESTION, {"gen": 0, "seq": 1})
+                assert ran == []  # 잠금(트랜잭션) 안에서는 돌리지 않는다
+        assert len(cbs) == 1 and len(ran) == 1 and len(pending(cid, "QUESTION")) == 1

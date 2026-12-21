@@ -75,31 +75,37 @@ def reserve(case_id: int, estimate: int, dual_ver: int | None = None, compare: b
     재시도·재확인 시도마다 처음부터 다시 본다 (호출 전 마지막 문)."""
     consent = cn.live_consent_sql("CASE_AI_PROCESSING", "author_id")
     blocked: str | None = None
+
+    def classify(cur) -> str | None:
+        """지금 상태(새 문장)를 보고 못 보내는 이유를 가른다. 보낼 수 있으면 None, 예산·시도 상한에 걸렸으면 'BUDGET'."""
+        cur.execute(
+            "SELECT status, " + consent + ", mode, dual_calls, case_dual_sendable(id, %s, %s), case_dual_compare_ready(id, %s), input_ver, safety_ver, "
+            "tokens_used + %s <= token_budget FROM relation_case WHERE id = %s",
+            [dual_ver or 0, _dual_cv(), dual_ver or 0, estimate, case_id],
+        )
+        row = cur.fetchone()
+        if row is None:
+            return "CONTENT_NOT_FOUND"
+        if row[0] == "SAFETY_REDIRECT":
+            return "CASE_SAFETY_LOCKED"
+        if not row[1]:
+            return "CONSENT_REQUIRED"
+        if (row[2] == "DUAL") != (dual_ver is not None):
+            return "CASE_MODE_UNSUPPORTED"
+        if row[2] == "DUAL" and (not row[4] or (compare and not row[5])):
+            return "DUAL_NOT_SENDABLE"  # 철회·종료·차단·제재·동의(버전)·입력 버전 변경 중 어느 것이든 같은 코드 (사유는 밖으로 나가지 않는다)
+        if row[2] != "DUAL" and solo_ver is not None and not (solo_ver > 0 and row[6] == solo_ver and row[7] == solo_ver):
+            return VERSION_CHANGED
+        if (row[2] == "DUAL" and row[3] >= DUAL_ATTEMPT_CAP) or not row[8]:
+            return "BUDGET"
+        return None
+
     with _Txn() as cur:
         cur.execute("SELECT 1 FROM relation_case WHERE id = %s FOR NO KEY UPDATE", [case_id])  # 1) 부모 행 잠금 (원장 lock_timeout 안에서만 기다린다)
         if cur.fetchone() is None:
             blocked = "CONTENT_NOT_FOUND"
         else:
-            cur.execute(  # 2) 잠금 뒤 별도 문장으로 지금 상태를 다시 읽는다
-                "SELECT status, " + consent + ", mode, dual_calls, case_dual_sendable(id, %s, %s), case_dual_compare_ready(id, %s), input_ver, safety_ver, "
-                "tokens_used + %s <= token_budget FROM relation_case WHERE id = %s",
-                [dual_ver or 0, _dual_cv(), dual_ver or 0, estimate, case_id],
-            )
-            row = cur.fetchone()
-            if row[0] == "SAFETY_REDIRECT":
-                blocked = "CASE_SAFETY_LOCKED"
-            elif not row[1]:
-                blocked = "CONSENT_REQUIRED"
-            elif (row[2] == "DUAL") != (dual_ver is not None):
-                blocked = "CASE_MODE_UNSUPPORTED"
-            elif row[2] == "DUAL" and (not row[4] or (compare and not row[5])):
-                blocked = "DUAL_NOT_SENDABLE"  # 철회·종료·차단·제재·동의(버전)·입력 버전 변경 중 어느 것이든 같은 코드 (사유는 밖으로 나가지 않는다)
-            elif row[2] != "DUAL" and solo_ver is not None and not (solo_ver > 0 and row[6] == solo_ver and row[7] == solo_ver):
-                blocked = VERSION_CHANGED
-            if blocked is None and row[2] == "DUAL" and row[3] >= DUAL_ATTEMPT_CAP:
-                blocked = "BUDGET"
-            if blocked is None and not row[8]:
-                blocked = "BUDGET"
+            blocked = classify(cur)  # 2) 잠금 뒤 별도 문장으로 지금 상태를 다시 읽는다
             if blocked is None:  # 3) 예약: 종료·버전 조건을 UPDATE 의 WHERE 에도 직접 둔다
                 cur.execute(
                     """UPDATE relation_case SET tokens_used = tokens_used + %s,
@@ -116,9 +122,13 @@ def reserve(case_id: int, estimate: int, dual_ver: int | None = None, compare: b
                 )
                 if cur.rowcount == 1:
                     return
-                blocked = "BUDGET"
-    if blocked == "CONTENT_NOT_FOUND" or blocked in ("CASE_SAFETY_LOCKED", "CONSENT_REQUIRED", "CASE_MODE_UNSUPPORTED", "DUAL_NOT_SENDABLE", VERSION_CHANGED):
+                # 0행: 사전 확인 뒤 부모 행을 잠그지 않는 쪽(상대 차단·제재·동의 철회 등)이 커밋됐을 수 있다. 잠금을 쥔 채 새 문장으로 다시 가른다.
+                # 예산 오류는 정말 상한에 닿았을 때만 (사유가 안 잡히면 안전하게 못 보냄으로 본다: 예약은 이미 일어나지 않았다)
+                blocked = classify(cur) or "NOT_SENDABLE_NOW"
+    if blocked in ("CONTENT_NOT_FOUND", "CASE_SAFETY_LOCKED", "CONSENT_REQUIRED", "CASE_MODE_UNSUPPORTED", "DUAL_NOT_SENDABLE", VERSION_CHANGED):
         raise g.LLMBlocked(blocked)
+    if blocked == "NOT_SENDABLE_NOW":
+        raise g.LLMBlocked("DUAL_NOT_SENDABLE" if dual_ver is not None else VERSION_CHANGED)
     raise ApiError("CASE_BUDGET_EXCEEDED", "이 사연에 쓸 수 있는 AI 사용량을 다 썼어요")
 
 

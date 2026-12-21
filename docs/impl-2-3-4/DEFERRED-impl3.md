@@ -24,12 +24,10 @@
 | 28 | 2026-12-15 | 재현율 검수 | 높음 | 복수 유형 검출 일반화 평가 + 유형별 운영(안내·통계) 필요성 결정. 새 세트 부분 놓침 S06·S15·S22·S30(규칙 A 구조)·S21(모델) — 이 5건만 겨냥한 규칙 확대는 금지 | `backend/cases/safety_gate.py` |
 | 29 | 2026-12-15 | 재현율 검수 | 중간 | 정상적인 보호·도움 행동에 대한 모델 오탐 검토 (safety_dev S08) | SAFETY_CHECK |
 | 30 | 2026-12-15 | 재현율 검수 | 낮음 | 확정·의심 유형 분리 저장 설계 (유형별 안내 도입 시). R63 의심 유형 미검출도 여기서 | `sql/30_impl3.sql` case_safety_flag |
-| 31 | 2026-12-15 | 파이프라인 정리 계획 검토 | 중간 | 프로세스 강제 종료·바깥 롤백으로 생긴 모든 단계의 고아 claim 자동 복구 (10분 만료는 다음 job 이 와야만 효력, 만료가 job 을 만들지 않음) | `backend/cases/pipeline.py`, `backend/cases/llm/ledger.py` |
 | 32 | 2026-12-15 | 파이프라인 정리 계획 검토 | 낮음 | 분석 도중 안전 버전이 바뀌는 흐름이 생기면 모든 단계 저장 직전(lock_current) 안전 확인 재검사 (지금 PERSONA 등은 호출 전만 확인) | `backend/cases/pipeline.py` is_current |
 | 33 | 2026-12-15 | 파이프라인 정리 계획 검토 | 중간 | 출력 절단 재시도 횟수 최적화(목적별 0·1회)와 동적 출력 상한 — `error_detail` 실측 뒤 결정 (#20 과 함께) | `backend/cases/llm/send_boundary.py` |
 | 34 | 2026-12-15 | 파이프라인 정리 계획 검토 | 낮음 | 원장에 논리 호출 ID·시도 번호 기록 → 평가의 SCHEMA_ERROR 재시도 묶기 추정 대체 (PERSONA 연속 호출 오묶음 가능) | `llm_run`, `eval_cases.py` _group |
 | 40 | 2026-12-15 | 파이프라인 정리 2차 검수 | 낮음 | 테스트 정리: 실제 잠금 테스트가 모든 DatabaseError 를 잠금 실패로 봄 → SQLSTATE 55P03 확인·lock_timeout 범위 한정. 토큰 미포함 테스트를 소스 문자열 검사 대신 실제 job payload 조회로 | `backend/cases/tests/test_pipefix.py` |
-| 44 | 2026-12-15 | 파이프라인 정리 3차 검수 | 낮음 | RUNNING 이 유지된 채 10분 넘은 job 의 claim 정리 테스트 추가 (지금은 RUNNING→DONE 만 검증) | `backend/cases/tests/test_pipefix.py` |
 | 45 | 2026-12-15 | PR #7 병합 최종 검수 | 중간 | 위험 유형 재현율 측정과 실제 운영자 알림 전달 성공률 구분 (eval_cases.py self_harm_alert_reached 는 플래그 검출만 셈) | `backend/cases/management/commands/eval_cases.py` |
 | 46 | 2026-12-15 | PR #7 병합 최종 검수 | 중간 | input_ver=0 인 비정상·레거시 완료 사연의 질문·코칭·공개 상세 차단 일관성 점검 | `backend/cases/pipeline.py`, `backend/cases/public.py` |
 | 53 | 2026-12-15 | PR #7 병합 재검수 | 중간 | 상대를 향한 공격적 발언('죽어버려' 등, 이번에 COERCION 자해 협박 꼴에서 빠짐)을 문맥 의존 THREAT B 로 볼지 평가 | `backend/cases/safety_gate.py` |
@@ -71,3 +69,5 @@
 | 41 | 2026-12-21 | 코칭 복구 정리 | `ledger.release_orphan()`·`pipeline._clear_orphan_coaching_claim()` 삭제 — 남은 코칭 claim 은 실행 잠금을 쥔 다음 COACHING job 이 시간과 무관하게 인계 (재검사 통과 resume 포함) |
 | 42 | 2026-12-21 | 코칭 복구 정리 | 옛 job 이 끝났는지 RUNNING 여부로 추정하지 않는다: 업무는 끝났는데 job 이 RUNNING 이면 core 가 다시 집었을 때 결과가 있으면 모델 호출 없이 DONE, 토큰만 남았으면 인계. 테스트 test_coaching_recovery.py |
 | 35 | 2026-12-21 | 코칭 복구 정리 | (잔여분) `_QUIET` 재등록 반복 상한을 DB 실행 횟수로 통일·테스트. claim 획득 실패(원장 장애)는 새 job 을 만들지 않고 같은 job 의 core 재시도로(한도 우회 차단), VERDICT 분석 대기는 claim 전에 걸러 횟수를 쓰지 않음, 일반 재시도의 토큰 해제·재등록 한 트랜잭션, cases 작업 등록 길 하나(`cases/jobq.py`, core.jobs.enqueue + 모드별 eager, 지연 job 은 eager 제외), run() 이 트랜잭션 밖 호출 시 스스로 트랜잭션을 연다 |
+| 31 | 2026-12-21 | 고아 사연 복구 | 잔여 고아 사연(진행 중인데 job 이 없음: 충돌 DONE 뒤 원래 실행 사망·job FAILED·행 유실) 보조 복구 `cases/recovery.py` + `recover_case_jobs`(--dry-run·--limit 50·--grace-seconds 120, 5분 cron). 같은 단계 실행 잠금 아래 재판단 후 job 하나만 등록, 횟수 소진은 최종 실패 기록, 오래된 RUNNING 은 경고 수만. 제외: 답변 대기·안전 전환·동의 철회·옛 완료·불확실 기록·NULL 코칭·DEFERRED |
+| 44 | 2026-12-21 | 고아 사연 복구 | 새 모델로 재구성: 오래된 RUNNING(10분 초과) 은 스윕이 고치지 않고 core 가 다시 집는다(test_old_running_job_is_left_to_core_and_reclaimed_once), 2배 초과는 경고 수, 살아 있는 실행(실행 잠금)은 claim 이 10분 넘어도 건너뜀 |

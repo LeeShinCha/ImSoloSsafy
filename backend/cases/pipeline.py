@@ -671,7 +671,7 @@ def _coaching_unfinished(case_id: int, gen: int, unit: str, token) -> None:
     실패를 삼키지 않는다: 예외는 그대로 올라가 job 이 롤백되고 core 가 같은 job 을 다시 돌린다. 이때 원장 쪽 claim 은 토큰이 남아 있어도
     다음 실행이 (실행 잠금을 쥐고) 시간과 무관하게 인계하므로 영영 막히지 않는다.
     다시 넣는 횟수는 DB 실행 횟수(execution_count, MAX_TRIES)가 막는다: _QUIET 이 반복돼도 다 쓰면 run() 이 코칭만 FAILED 로 닫는다.
-    TODO(커밋 ③): 재등록 전에 job 이 모두 사라졌거나 core 의 재시도마저 소진돼 진행 중인데 job 이 없는 사연은 recover_case_jobs 스윕이 회수한다."""
+    재등록 전에 job 이 모두 사라졌거나 core 의 재시도마저 소진돼 진행 중인데 job 이 없는 사연은 recover_case_jobs 스윕(cases/recovery.py)이 회수한다."""
     with transaction.atomic():
         _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [case_id])
         if not _owns(case_id, gen, COACHING, token):  # 부모 행을 잠근 뒤 확인한다: 인계받은 새 실행이 있으면 아무것도 하지 않는다
@@ -715,7 +715,7 @@ def _run(payload: dict) -> None:
     if not try_exec_lock(case_id, gen, step, unit):
         # 같은 일을 하는 살아 있는 실행이 있다: 모델 호출·claim 인계·횟수 증가·결과 기록 모두 하지 않고 물러난다.
         # 이 job 은 정상 종료로 처리돼 DONE 이 된다. 그 뒤 살아 있던 실행마저 죽으면 이 일을 이어갈 job 이 없다:
-        # TODO(커밋 ③): 진행 중인데 job 이 사라진 '잔여 고아 사연'은 recover_case_jobs 스윕이 회수한다.
+        # 그런 '잔여 고아 사연'은 recover_case_jobs 스윕(cases/recovery.py)이 같은 실행 잠금 아래에서 다시 확인하고 job 을 하나 넣는다.
         log.info("case step execution lock busy case=%s step=%s", case_id, step)
         return None
     if not can_send(case_id):

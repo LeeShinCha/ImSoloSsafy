@@ -1,0 +1,500 @@
+"""커밋 ③ (DEFERRED #31 #44): 잔여 고아 사연 복구 스윕 (cases/recovery.py · recover_case_jobs). FakeGateway 만 쓴다 (실제 API 없음).
+
+'죽은 원래 실행'은 별도 실제 PostgreSQL 연결(hold_lock)을 닫는 것으로, 시간 경과는 grace_seconds=0 과 job.locked_at 이동으로 흉내 낸다.
+기준 문서: SMH's agent/plans/orphan2-astra-out.md §7·§10-C, own1-review-astra.md ('충돌 → DONE → 기존 연결 종료 → 스윕 → 대체 실행 한 번').
+"""
+
+import io
+import threading
+
+import pytest
+from django.core.management import call_command
+from django.db import connections
+
+from cases import pipeline, recovery
+from cases.llm import gateway as g
+from cases.llm import ledger
+from cases.tests._llm_util import make_case
+from cases.tests._ownership_util import hold_lock
+from cases.tests.test_pipefix import completed_pending, cstate, plans  # noqa: F401
+from cases.tests.test_pipeline import fg, intake, q, question, status, submit, user, verdict  # noqa: F401  (fg·user 는 fixture)
+from cases.tests.test_step_ownership import DBS, burn, claim_row, fresh_case, job_rows, make_old
+from core import jobs as core_jobs
+
+pytestmark = pytest.mark.django_db
+R = recovery
+
+
+@pytest.fixture(autouse=True)
+def _no_daily_limit():
+    """ORM 으로 한 사용자가 사연을 여럿 만든다: 하루 접수 한도(2)를 이 파일에서만 풀어 둔다."""
+    q("UPDATE service_config SET value='1000' WHERE key='CASE_DAILY_LIMIT'")
+
+
+# ---------------------------------------------------------------- 도우미
+def sweep(settings, **kw):
+    """스윕은 job 을 등록만 한다: 같은 프로세스에서 바로 처리되지 않게 off 로 둔다. 기본은 유예 0 (방금 만든 사연도 대상)."""
+    settings.JOBS_EAGER = "off"
+    kw.setdefault("grace_seconds", 0)
+    return recovery.sweep(**kw)
+
+
+def lose_jobs(cid):
+    q("DELETE FROM job WHERE kind='CASE_LLM' AND (payload->>'case_id')=%s", [str(cid)])
+
+
+def active_jobs(cid, step=None):
+    return [r for r in job_rows(cid, step) if r[1] in ("PENDING", "RUNNING")]
+
+
+def mk(user, st="READY", **kw):
+    """안전 확인된(input_ver = safety_ver = 1) 사연을 ORM 으로 바로 그 상태에 만든다. job·claim 은 없다."""
+    kw.setdefault("input_ver", 1)
+    kw.setdefault("safety_ver", 1)
+    c = make_case(user, **kw)  # DB 가 새 사연은 RECEIVED 로만 받는다: 허용된 전이로 올라간다
+    for step in {"RECEIVED": [], "QUESTIONING": ["QUESTIONING"], "READY": ["READY"], "ANALYZING": ["READY", "ANALYZING"]}[st]:
+        q("UPDATE relation_case SET status=%s WHERE id=%s", [step, c.id])
+    return c
+
+
+def completed(api, user, fg, settings, deferred=False):
+    settings.JOBS_EAGER = "now"
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict(result="DEFERRED") if deferred else verdict())
+    cid = submit(api, user)
+    assert status(cid) == ("DEFERRED" if deferred else "COMPLETED")
+    settings.JOBS_EAGER = "off"
+    return cid
+
+
+def need_recheck(cid, with_request=True):
+    """끝난 사연에 새 글이 들어와 재검사가 필요한 상태. with_request: 누군가 재검사를 요청해 SAFETY job 이 만들어졌다가 사라진 흔적(DONE 행)."""
+    q("UPDATE relation_case SET input_ver = 2, safety_ver = 1 WHERE id=%s", [cid])
+    if with_request:
+        pipeline.enqueue_step(cid, pipeline.SAFETY, ver=2, gen=0)
+        q("UPDATE job SET status='DONE' WHERE kind='CASE_LLM' AND (payload->>'case_id')=%s AND payload->>'step'='SAFETY' AND payload->>'ver'='2'", [str(cid)])
+
+
+def snapshot():
+    return (q("SELECT count(*), coalesce(sum(attempts),0), string_agg(id::text||status, ',' ORDER BY id) FROM job")[0],
+            q("SELECT count(*), coalesce(sum(execution_count),0), count(claim_token) FROM case_step_claim")[0],
+            q("SELECT string_agg(id::text||status||run_gen::text||coalesce(fail_code,'')||coalesce(coaching_state,'')||updated_at::text, ',' ORDER BY id) FROM relation_case")[0])
+
+
+# ---------------------------------------------------------------- 필수 시나리오: 충돌 → DONE → 원래 연결 종료 → 스윕 → 대체 실행 한 번 (실제 core.run_once · 독립 연결)
+@pytest.mark.django_db(transaction=True, databases=DBS)
+def test_conflict_done_worker_dies_sweep_one_replacement_execution(user, fg, settings, api):
+    settings.LLM_LEDGER_ALIAS = "ledger"
+    settings.JOBS_EAGER = "off"
+    fg.push(g.INTAKE_EXTRACT, intake([]))
+    cid = submit(api, user)
+    (job_id, _, _), = job_rows(cid, "SAFETY")
+    # 원래 실행: 독립 연결이 실행 잠금을 쥐고 claim 도 맡았다 (자기 job 행은 이미 닫혀 있다: eager 경로·행 유실 등으로 core 가 회수할 행이 없다)
+    ledger.claim(cid, 0, "SAFETY", "1", 3)
+    original = hold_lock(cid, 0, "SAFETY", "1")
+    try:
+        out = core_jobs.run_once()  # 같은 일의 중복 job: 실행 잠금 충돌 → 아무것도 하지 않고 정상 종료
+    finally:
+        original.close()  # 원래 실행이 죽었다 (잠금 해제)
+    assert out.job_id == job_id and out.status == "DONE"
+    assert fg.counts[g.SAFETY_CHECK] == 0
+    assert core_jobs.run_once() is None  # core 가 회수할 행이 없다: 사연은 멈춘 채다
+    assert q("SELECT safety_ver FROM relation_case WHERE id=%s", [cid])[0][0] == 0 and active_jobs(cid) == []
+
+    rep = recovery.sweep(grace_seconds=0)
+    assert rep.counts == {R.ENQUEUED: 1} and rep.ids[R.ENQUEUED] == [cid]
+    assert len(active_jobs(cid, "SAFETY")) == 1
+    again = recovery.sweep(grace_seconds=0)  # 같은 사연을 다시 스윕해도 대체 job 은 하나
+    assert again.counts == {R.SKIP_ACTIVE_JOB: 1}
+    assert len(job_rows(cid, "SAFETY")) == 2  # 원래 DONE 1 + 대체 1
+
+    assert core_jobs.run_once().status == "DONE"  # 대체 실행 한 번
+    assert fg.counts[g.SAFETY_CHECK] == 1
+    assert q("SELECT safety_ver FROM relation_case WHERE id=%s", [cid])[0][0] == 1
+    assert claim_row(cid, "SAFETY", "1") == (2, False, "TAKEOVER")  # 원래 claim 을 인계해 정확히 한 번 더 실행
+    assert [r[1] for r in job_rows(cid, "INTAKE")] == ["PENDING"]  # 사연이 이어진다
+    assert recovery.sweep(grace_seconds=0).counts.get(R.ENQUEUED) is None
+
+
+# ---------------------------------------------------------------- 고아 유형
+def test_job_done_but_case_in_progress_is_recovered(api, user, fg, settings):
+    cid = fresh_case(api, user, fg, settings)
+    (job_id, _, _), = job_rows(cid, "SAFETY")
+    q("UPDATE job SET status='DONE' WHERE id=%s", [job_id])
+    rep = sweep(settings)
+    assert rep.counts == {R.ENQUEUED: 1}
+    assert len(active_jobs(cid, "SAFETY")) == 1
+    assert core_jobs.run_once().status == "DONE" and q("SELECT safety_ver FROM relation_case WHERE id=%s", [cid])[0][0] == 1
+    assert fg.counts[g.SAFETY_CHECK] == 1
+
+
+def test_job_failed_but_case_in_progress_recovers_while_under_limit(api, user, fg, settings):
+    cid = fresh_case(api, user, fg, settings)
+    (job_id, _, _), = job_rows(cid, "SAFETY")
+    q("UPDATE job SET status='FAILED', attempts=3 WHERE id=%s", [job_id])  # core 의 시도 한도를 다 썼다
+    ledger.claim(cid, 0, "SAFETY", "1", 3)  # 실행 1회 (토큰이 남은 흔적)
+    assert sweep(settings).counts == {R.ENQUEUED: 1}
+    assert core_jobs.run_once().status == "DONE"
+    assert q("SELECT safety_ver FROM relation_case WHERE id=%s", [cid])[0][0] == 1
+    assert claim_row(cid, "SAFETY", "1")[0] == 2
+
+
+def test_job_failed_by_execution_limit_closes_case_with_final_failure_not_new_job(api, user, fg, settings):
+    cid = fresh_case(api, user, fg, settings)
+    (job_id, _, _), = job_rows(cid, "SAFETY")
+    q("UPDATE job SET status='FAILED', attempts=3 WHERE id=%s", [job_id])
+    burn(cid, "SAFETY", "1", 3)
+    rep = sweep(settings)
+    assert rep.counts == {R.FAILURE_RECORDED: 1}
+    assert q("SELECT status, fail_step, fail_code FROM relation_case WHERE id=%s", [cid])[0] == ("FAILED", "SAFETY", pipeline.STEP_EXHAUSTED)
+    assert active_jobs(cid) == [] and fg.counts[g.SAFETY_CHECK] == 0
+    assert recovery.classify(cid, 0).category == R.SKIP_FAILED
+
+
+def test_no_job_and_no_claim_is_recovered(api, user, fg, settings):
+    cid = fresh_case(api, user, fg, settings)
+    lose_jobs(cid)
+    assert claim_row(cid, "SAFETY", "1") is None
+    assert sweep(settings).counts == {R.ENQUEUED: 1}
+    payload = q("SELECT payload FROM job WHERE kind='CASE_LLM' AND (payload->>'case_id')=%s AND status='PENDING'", [str(cid)])
+    assert len(payload) == 1
+
+
+@pytest.mark.parametrize("st,step,extra", [
+    ("RECEIVED", "SAFETY", None),  # 확인 전(input_ver=1, safety_ver=0)
+    ("READY", "ANALYZE", None),
+    ("ANALYZING", "PERSONA", None),
+])
+def test_recovers_the_step_the_case_is_waiting_for(user, settings, st, step, extra):
+    c = mk(user, st, safety_ver=0 if st == "RECEIVED" else 1)
+    plan = recovery.classify(c.id, 0)
+    assert plan.category == R.RECOVER and plan.step == step
+    sweep(settings)
+    (row,) = q("SELECT payload FROM job WHERE kind='CASE_LLM' AND status='PENDING' AND (payload->>'case_id')=%s", [str(c.id)])
+    p = row[0] if isinstance(row[0], dict) else __import__("json").loads(row[0])
+    assert p["step"] == step and p["gen"] == 0
+
+
+def test_intake_question_and_verdict_steps_are_chosen_by_state(user, settings):
+    a = mk(user, "RECEIVED")  # 확인됨 + 추출 없음 → INTAKE (make_case 가 추출을 넣으므로 지운다)
+    q("DELETE FROM case_extraction WHERE case_id=%s", [a.id])
+    assert recovery.classify(a.id, 0).step == pipeline.INTAKE
+    b = mk(user, "QUESTIONING")  # 추출 있음 + 질문 없음 → QUESTION seq=1
+    pb = recovery.classify(b.id, 0)
+    assert (pb.step, pb.unit, pb.extra) == (pipeline.QUESTION, "1", {"seq": 1})
+    c = mk(user, "ANALYZING")
+    for code in pipeline.persona_codes():
+        q("INSERT INTO case_analysis (case_id, persona_code, body) VALUES (%s, %s, '{}')", [c.id, code])
+    assert recovery.classify(c.id, 0).step == pipeline.VERDICT
+
+
+def test_persona_unit_is_per_persona_other_persona_job_does_not_cover(user, settings):
+    settings.JOBS_EAGER = "off"
+    c = mk(user, "ANALYZING")
+    codes = pipeline.persona_codes()
+    q("INSERT INTO case_analysis (case_id, persona_code, body) VALUES (%s, %s, '{}')", [c.id, codes[0]])
+    pipeline.enqueue_step(c.id, pipeline.PERSONA, persona=codes[2], gen=0)  # 다른 캐릭터 job
+    plan = recovery.classify(c.id, 0)
+    assert plan.category == R.RECOVER and plan.extra == {"persona": codes[1]}
+    pipeline.enqueue_step(c.id, pipeline.PERSONA, persona=codes[1], gen=0)
+    assert recovery.classify(c.id, 0).category == R.SKIP_ACTIVE_JOB
+
+
+def test_coaching_pending_completed_without_job_is_recovered(api, user, fg, settings):
+    cid = completed_pending(api, user, fg)
+    settings.JOBS_EAGER = "off"
+    lose_jobs(cid)
+    assert sweep(settings).counts == {R.ENQUEUED: 1}
+    assert len(active_jobs(cid, "COACHING")) == 1
+
+
+def test_coaching_exhausted_marks_only_coaching_failed(api, user, fg, settings):
+    cid = completed_pending(api, user, fg)
+    settings.JOBS_EAGER = "off"
+    lose_jobs(cid)
+    burn(cid, "COACHING", "0", 3)
+    assert sweep(settings).counts == {R.FAILURE_RECORDED: 1}
+    assert cstate(cid) == ("FAILED", pipeline.STEP_EXHAUSTED) and status(cid) == "COMPLETED"  # 결과는 그대로
+    assert active_jobs(cid) == []
+
+
+def test_ready_exhausted_goes_to_failed(user, settings):
+    c = mk(user, "READY")
+    burn(c.id, "ANALYZE", "0", 3)
+    assert sweep(settings).counts == {R.FAILURE_RECORDED: 1}
+    assert q("SELECT status, fail_step, fail_code FROM relation_case WHERE id=%s", [c.id])[0] == ("FAILED", "ANALYZE", pipeline.STEP_EXHAUSTED)
+
+
+def test_completed_recheck_exhausted_records_safety_check_error_and_keeps_status(api, user, fg, settings):
+    cid = completed(api, user, fg, settings)
+    need_recheck(cid)
+    burn(cid, "SAFETY", "2", 3)
+    assert recovery.classify(cid, 0).category == R.EXHAUSTED
+    assert sweep(settings).counts == {R.FAILURE_RECORDED: 1}
+    assert q("SELECT status, fail_step, fail_code FROM relation_case WHERE id=%s", [cid])[0] == ("COMPLETED", "SAFETY", "SAFETY_CHECK_ERROR")
+    assert recovery.classify(cid, 0).category == R.SKIP_SAFETY_BLOCKED  # 기록이 남았으니 사용자가 다시 누르기 전에는 안 돈다
+    assert active_jobs(cid) == []
+
+
+def test_completed_recheck_with_request_trace_is_recovered(api, user, fg, settings):
+    cid = completed(api, user, fg, settings)
+    need_recheck(cid)  # SAFETY job 이 만들어졌다가 DONE 으로 닫힌 흔적
+    assert sweep(settings).counts == {R.ENQUEUED: 1}
+    assert len(active_jobs(cid, "SAFETY")) == 1
+
+
+# ---------------------------------------------------------------- 중복 금지: 유효한 job 은 core 몫
+def test_valid_pending_and_running_jobs_get_no_duplicate(api, user, fg, settings):
+    cid = fresh_case(api, user, fg, settings)
+    before = job_rows(cid)
+    rep = sweep(settings)
+    assert rep.counts == {R.SKIP_ACTIVE_JOB: 1} and job_rows(cid) == before  # PENDING
+    (job_id, _, _), = before
+    q("UPDATE job SET status='RUNNING', locked_at=now(), attempts=1 WHERE id=%s", [job_id])
+    assert sweep(settings).counts == {R.SKIP_ACTIVE_JOB: 1} and len(job_rows(cid)) == 1  # RUNNING
+
+
+def test_delayed_pending_job_counts_as_active(api, user, fg, settings):
+    cid = fresh_case(api, user, fg, settings)
+    q("UPDATE job SET run_after = now() + interval '1 hour' WHERE (payload->>'case_id')=%s", [str(cid)])
+    assert sweep(settings).counts == {R.SKIP_ACTIVE_JOB: 1}
+
+
+def test_old_generation_job_does_not_cover_current_generation(api, user, fg, settings):
+    cid = fresh_case(api, user, fg, settings)
+    q("UPDATE relation_case SET run_gen = 1 WHERE id=%s", [cid])  # 재시도로 세대가 올랐다: gen 0 job 은 낡았다
+    plan = recovery.classify(cid, 0)
+    assert plan.category == R.RECOVER and plan.gen == 1
+    sweep(settings)
+    assert q("SELECT count(*) FROM job WHERE (payload->>'case_id')=%s AND payload->>'gen'='1' AND status='PENDING'", [str(cid)])[0][0] == 1
+
+
+def test_unconfirmed_case_with_pending_next_step_job_is_covered(user, settings):
+    """확인 전 사연의 INTAKE job 이 있으면 그 job 이 SAFETY 를 먼저 넣는다: 스윕이 SAFETY 를 하나 더 넣지 않는다."""
+    settings.JOBS_EAGER = "off"
+    c = mk(user, "RECEIVED", safety_ver=0)
+    pipeline.enqueue_step(c.id, pipeline.INTAKE, gen=0)
+    assert recovery.classify(c.id, 0).category == R.SKIP_ACTIVE_JOB
+
+
+def test_grace_period_protects_fresh_progress(api, user, fg, settings):
+    cid = fresh_case(api, user, fg, settings)
+    lose_jobs(cid)
+    q("UPDATE relation_case SET input_ver = input_ver WHERE id=%s", [cid])
+    assert sweep(settings, grace_seconds=120).counts == {R.SKIP_GRACE: 1}
+    assert active_jobs(cid) == []
+    assert sweep(settings, grace_seconds=0).counts == {R.ENQUEUED: 1}
+
+
+def test_limit_caps_number_recovered(user, settings):
+    ids = [mk(user, "READY").id for _ in range(3)]
+    rep = sweep(settings, limit=2)
+    assert rep.counts[R.ENQUEUED] == 2
+    assert sum(len(active_jobs(i)) for i in ids) == 2
+    assert sweep(settings, limit=2).counts[R.ENQUEUED] == 1  # 나머지 하나는 다음 스윕에서
+
+
+# ---------------------------------------------------------------- 동시 스윕 → 대체 job 하나
+def test_stale_plan_after_another_sweep_enqueued_is_not_applied_twice(user, settings):
+    """스윕 둘이 같은 후보를 집었다: 먼저 등록한 쪽 뒤에 온 쪽은 잠금 아래 재판단에서 PENDING job 을 보고 물러난다."""
+    settings.JOBS_EAGER = "off"
+    c = mk(user, "READY")
+    plan = recovery.classify(c.id, 0)
+    assert recovery._apply(plan, 0)[0] == R.ENQUEUED
+    out, again = recovery._apply(plan, 0)  # 오래된 판단으로 다시 적용
+    assert out == R.CHANGED and again.category == R.SKIP_ACTIVE_JOB
+    assert len(active_jobs(c.id)) == 1
+
+
+def test_live_execution_holding_lock_makes_sweep_skip(api, user, fg, settings):
+    cid = fresh_case(api, user, fg, settings)
+    lose_jobs(cid)
+    ledger.claim(cid, 0, "SAFETY", "1", 3)
+    q("UPDATE case_step_claim SET claimed_at = now() - interval '11 minutes' WHERE case_id=%s", [cid])  # #44: claim 이 10분 넘었다
+    holder = hold_lock(cid, 0, "SAFETY", "1")  # 느리지만 살아 있는 실행
+    try:
+        rep = sweep(settings)
+    finally:
+        holder.close()
+    assert rep.counts == {R.LOCK_BUSY: 1} and active_jobs(cid) == []
+    assert claim_row(cid, "SAFETY", "1") == (1, True, "FIRST")  # claim 은 건드리지 않았다
+    assert sweep(settings).counts == {R.ENQUEUED: 1}  # 실행이 죽은 뒤(연결 종료)에는 복구
+
+
+@pytest.mark.django_db(transaction=True, databases=DBS)
+def test_two_concurrent_sweeps_create_exactly_one_job(user, settings):
+    settings.LLM_LEDGER_ALIAS = "ledger"
+    settings.JOBS_EAGER = "off"
+    c = mk(user, "READY")
+    barrier, results, errors = threading.Barrier(2), [], []
+
+    def worker():
+        try:
+            barrier.wait(timeout=10)
+            results.append(recovery.sweep(grace_seconds=0))
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+        finally:
+            connections.close_all()
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert not errors, errors
+    assert len(active_jobs(c.id)) == 1 and len(job_rows(c.id)) == 1
+    assert sum(r.counts.get(R.ENQUEUED, 0) for r in results) == 1
+
+
+# ---------------------------------------------------------------- 제외 대상
+def test_excluded_answer_waiting(api, user, fg, settings):
+    settings.JOBS_EAGER = "now"
+    fg.push(g.INTAKE_EXTRACT, intake(["PRIOR_AGREEMENT"])).push(g.QUESTION, question("PRIOR_AGREEMENT"))
+    cid = submit(api, user)
+    assert status(cid) == "QUESTIONING" and recovery.classify(cid, 0).category == R.SKIP_ANSWER_WAITING
+    assert sweep(settings).counts == {R.SKIP_ANSWER_WAITING: 1}
+    assert active_jobs(cid) == []
+
+
+def test_excluded_safety_redirect_and_failed(user, settings):
+    a, b = mk(user, "READY"), mk(user, "READY")
+    q("UPDATE relation_case SET status='SAFETY_REDIRECT' WHERE id=%s", [a.id])
+    q("UPDATE relation_case SET status='FAILED', fail_step='ANALYZE', fail_code='X' WHERE id=%s", [b.id])
+    assert recovery.classify(a.id, 0).category == R.SKIP_SAFETY_REDIRECT
+    assert recovery.classify(b.id, 0).category == R.SKIP_FAILED
+    assert sweep(settings).counts.get(R.ENQUEUED) is None and active_jobs(a.id) == [] and active_jobs(b.id) == []
+
+
+def test_excluded_consent_withdrawn(user, settings):
+    c = mk(user, "READY")
+    q("UPDATE consent SET withdrawn_at = now() WHERE user_id=%s AND kind='CASE_AI_PROCESSING'", [user.id])
+    assert recovery.classify(c.id, 0).category == R.SKIP_NOT_SENDABLE
+    assert sweep(settings).counts == {R.SKIP_NOT_SENDABLE: 1} and active_jobs(c.id) == []
+
+
+def test_excluded_old_completed_case_without_recheck_request(api, user, fg, settings):
+    cid = completed(api, user, fg, settings)
+    q("UPDATE relation_case SET safety_ver = 0 WHERE id=%s", [cid])  # 안전 검사 이전의 옛 완료 사연
+    lose_jobs(cid)
+    q("DELETE FROM case_step_claim WHERE case_id=%s AND step='SAFETY'", [cid])
+    assert recovery.classify(cid, 0).category == R.SKIP_OLD_COMPLETED
+    calls = fg.counts[g.SAFETY_CHECK]
+    rep = sweep(settings)
+    assert R.ENQUEUED not in rep.counts and active_jobs(cid) == [] and fg.counts[g.SAFETY_CHECK] == calls  # 외부 API 로 새로 보내지 않는다
+
+
+def test_excluded_safety_uncertain_and_check_error_records(api, user, fg, settings):
+    for code in ("SAFETY_UNCERTAIN", "SAFETY_CHECK_ERROR"):
+        cid = completed(api, user, fg, settings)
+        need_recheck(cid)
+        q("UPDATE relation_case SET fail_step='SAFETY', fail_code=%s WHERE id=%s", [code, cid])
+        assert recovery.classify(cid, 0).category == R.SKIP_SAFETY_BLOCKED
+        assert active_jobs(cid) == []
+    assert R.ENQUEUED not in sweep(settings).counts
+
+
+def test_excluded_failed_in_progress_uncertain_case(user, settings):
+    c = mk(user, "READY", safety_ver=0)
+    q("UPDATE relation_case SET status='FAILED', fail_step='SAFETY', fail_code='SAFETY_UNCERTAIN' WHERE id=%s", [c.id])
+    assert recovery.classify(c.id, 0).category in (R.SKIP_FAILED, R.SKIP_SAFETY_BLOCKED)
+
+
+def test_excluded_legacy_null_coaching_state(api, user, fg, settings):
+    cid = completed(api, user, fg, settings)
+    q("UPDATE relation_case SET coaching_state = NULL, coaching_code = NULL WHERE id=%s", [cid])
+    lose_jobs(cid)
+    assert recovery.classify(cid, 0).category == R.SKIP_LEGACY
+    assert R.ENQUEUED not in sweep(settings).counts and active_jobs(cid) == []
+
+
+def test_excluded_legacy_input_ver_zero(user, settings):
+    c = mk(user, "READY", input_ver=0, safety_ver=0)
+    assert recovery.classify(c.id, 0).category == R.SKIP_LEGACY
+    assert R.ENQUEUED not in sweep(settings).counts
+
+
+def test_excluded_normal_deferred_and_finished_coaching(api, user, fg, settings):
+    d = completed(api, user, fg, settings, deferred=True)
+    ok = completed(api, user, fg, settings)
+    q("UPDATE relation_case SET coaching_state='NONE_APPROVED' WHERE id=%s", [ok])
+    assert recovery.classify(d, 0).category == R.SKIP_NORMAL_END and recovery.classify(ok, 0).category == R.SKIP_NORMAL_END
+    assert R.ENQUEUED not in sweep(settings).counts
+
+
+# ---------------------------------------------------------------- dry-run
+def test_dry_run_writes_nothing_and_calls_no_model(api, user, fg, settings):
+    a = fresh_case(api, user, fg, settings)  # 복구 대상 (job 을 잃음)
+    lose_jobs(a)
+    b = mk(user, "READY")
+    burn(b.id, "ANALYZE", "0", 3)  # 소진 대상
+    before = snapshot()
+    rep = recovery.sweep(grace_seconds=0, dry_run=True)
+    assert rep.dry_run and rep.counts == {R.RECOVER: 1, R.EXHAUSTED: 1}
+    assert snapshot() == before and sum(fg.counts.values()) == 0
+    assert not other_lock_taken(a)  # 실행 잠금도 잡지 않는다
+
+
+def other_lock_taken(cid) -> bool:
+    from cases.tests._ownership_util import other_can_lock
+
+    return not other_can_lock(cid, 0, "SAFETY", "1")
+
+
+def test_command_dry_run_output_has_counts_and_ids_only(user, settings):
+    c = mk(user, "READY", event="아주 개인적인 이야기 본문")
+    settings.JOBS_EAGER = "off"
+    out = io.StringIO()
+    before = snapshot()
+    call_command("recover_case_jobs", "--dry-run", "--grace-seconds", "0", "--limit", "10", stdout=out)
+    text = out.getvalue()
+    assert "DRY-RUN" in text and "recover: 1" in text and f"case_ids=[{c.id}]" in text and "stale_running_jobs: 0" in text
+    assert "개인적인" not in text and "약속" not in text
+    assert snapshot() == before
+
+
+def test_command_real_run_enqueues_and_reports(user, settings):
+    c = mk(user, "READY")
+    settings.JOBS_EAGER = "off"
+    out = io.StringIO()
+    call_command("recover_case_jobs", "--grace-seconds", "0", stdout=out)
+    assert "enqueued: 1" in out.getvalue() and len(active_jobs(c.id)) == 1
+    out2 = io.StringIO()
+    call_command("recover_case_jobs", "--grace-seconds", "0", stdout=out2)
+    assert "skip_active_job: 1" in out2.getvalue() and len(active_jobs(c.id)) == 1
+
+
+# ---------------------------------------------------------------- #44 재구성: 오래된 RUNNING 은 core 몫, 스윕은 행을 건드리지 않고 경고만
+def test_old_running_job_is_left_to_core_and_reclaimed_once(api, user, fg, settings):
+    cid = fresh_case(api, user, fg, settings)
+    (job_id, _, _), = job_rows(cid, "SAFETY")
+    ledger.claim(cid, 0, "SAFETY", "1", 3)
+    q("UPDATE case_step_claim SET claimed_at = now() - interval '11 minutes' WHERE case_id=%s", [cid])
+    make_old(job_id, settings.JOB_LOCK_TIMEOUT_SECONDS + 60)  # RUNNING 이 10분을 넘겼다 (아직 2배는 아님)
+    row = q("SELECT status, locked_at, attempts FROM job WHERE id=%s", [job_id])[0]
+    rep = sweep(settings)
+    assert rep.counts == {R.SKIP_ACTIVE_JOB: 1} and rep.stale_running == 0
+    assert q("SELECT status, locked_at, attempts FROM job WHERE id=%s", [job_id])[0] == row and len(job_rows(cid)) == 1  # 행·job 수 그대로
+    out = core_jobs.run_once()  # core 가 다시 집는다
+    assert out.job_id == job_id and out.status == "DONE"
+    assert fg.counts[g.SAFETY_CHECK] == 1 and claim_row(cid, "SAFETY", "1") == (2, False, "TAKEOVER")
+
+
+def test_very_old_running_job_is_only_a_warning_count(api, user, fg, settings):
+    cid = fresh_case(api, user, fg, settings)
+    (job_id, _, _), = job_rows(cid, "SAFETY")
+    make_old(job_id, 2 * settings.JOB_LOCK_TIMEOUT_SECONDS + 100)
+    row = q("SELECT status, locked_at FROM job WHERE id=%s", [job_id])[0]
+    rep = sweep(settings)
+    assert rep.stale_running == 1 and rep.counts == {R.SKIP_ACTIVE_JOB: 1}
+    assert q("SELECT status, locked_at FROM job WHERE id=%s", [job_id])[0] == row and len(job_rows(cid)) == 1
+    out = io.StringIO()
+    call_command("recover_case_jobs", "--dry-run", "--grace-seconds", "0", stdout=out)
+    assert "stale_running_jobs: 1" in out.getvalue() and "경고" in out.getvalue()
+
+
+def test_sweep_never_touches_job_rows_it_did_not_create(api, user, fg, settings):
+    cid = fresh_case(api, user, fg, settings)
+    (job_id, _, _), = job_rows(cid, "SAFETY")
+    q("UPDATE job SET status='FAILED', attempts=3, last_error='x' WHERE id=%s", [job_id])
+    sweep(settings)
+    assert q("SELECT status, attempts, last_error FROM job WHERE id=%s", [job_id])[0] == ("FAILED", 3, "x")  # 옛 행은 그대로

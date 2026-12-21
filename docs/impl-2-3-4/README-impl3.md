@@ -44,6 +44,22 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 
 `impl-2-4`와 같은 포트를 쓰므로 DB 이름(`impl3`)으로 구분한다.
 
+### 고아 사연 복구 스윕 (`recover_case_jobs`)
+
+사연이 진행 중인데 이어갈 job 이 하나도 없는 경우(실행 잠금 충돌로 job 이 DONE 된 뒤 원래 실행마저 죽음, job FAILED, 행 유실, 구버전 잔여)를 5분마다 찾아 job 을 하나 넣는다.
+core 가 회수하는 PENDING·RUNNING job 은 건드리지 않는다. 판단 기준·제외 대상은 `backend/cases/recovery.py` 맨 위 설명.
+
+```powershell
+cd backend
+.venv\Scripts\python manage.py recover_case_jobs --dry-run     # 쓰기 없이 분류별 개수만 (모델 호출 없음)
+.venv\Scripts\python manage.py recover_case_jobs               # 실제 복구 (기본: --limit 50, --grace-seconds 120)
+```
+
+- 운영: **cron 으로 5분마다** (`*/5 * * * * cd /app/backend && python manage.py recover_case_jobs`). 워커(`JOBS_EAGER=off`)와 따로 돈다. 스윕은 job 을 등록만 하고 처리는 워커가 한다.
+- 출력은 분류별 개수와 사연 id 뿐이다 (사연 내용·개인정보 없음). `enqueued` 복구 job 등록 · `failure_recorded` 실행 횟수 소진으로 최종 실패 기록 · `lock_busy` 살아 있는 실행이 있어 건너뜀 · `skip_*` 제외.
+- `stale_running_jobs` 가 0 이 아니면 `JOB_LOCK_TIMEOUT_SECONDS × 2` 넘게 RUNNING 인 CASE_LLM job 이 있다는 뜻이다: 워커 장애 의심 (스윕은 그 행을 고치지 않는다. core 가 다시 집는다).
+- 사용자 동작 없이 옛 완료 사연을 외부 API 로 보내지 않는다 (재검사 요청 흔적이 없는 완료 사연은 제외). 평가 DB 에는 붙이지 않는다.
+
 ## 진행
 
 | 단위 | 내용 | 상태 |

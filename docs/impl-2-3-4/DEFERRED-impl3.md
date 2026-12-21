@@ -37,6 +37,8 @@
 | 65 | 2026-12-22 | T3-12 2단계 | 낮음 | 비교 결과 화면·연결 확인값 재발급 UI·CHECKING/COMPARED/HELD 상태 표시는 앱 커밋 3 에서. 운영 모델 `COMPARE`·`SAFETY_CHECK_DUAL` 프롬프트(v1-dual)는 실제 모델 평가 전(가짜 모델로만 검증) | app/, llm/prompts.py |
 | 67 | 2026-12-22 | T3-12 2단계 검수 | 중간 | 출시 전 DUAL 비용 검증: 최대 길이 입력·JSON 이스케이프가 많은 입력·사용량을 아는 정산(settle)·타임아웃이 섞인 시도에서 `dual_token_budget()`(안전 6회·비교 4회 기준 예약 추정×1.15)과 시도 상한 10(목적 구분 없는 게이트웨이 예약 총합, SDK 내부 HTTP 재시도 미포함)이 실제 사용량과 맞는지 실측 | llm/send_boundary.py, llm/ledger.py |
 | 68 | 2026-12-22 | 하드닝 B (#46 잔여) | 낮음 | input_ver=0 인 '진행 중' 사연(RECEIVED·QUESTIONING·READY·ANALYZING·FAILED, 옛·비정상 행)은 SAFETY job 이 돌 수 없어(`safety_ver < input_ver` 거짓) 모델은 안 부르지만 영영 멈춘다. 끝난 사연처럼 재시도 시 input_ver=1 로 올리거나 일괄 보정(SQL) 필요 — 실제로 생기는 행인지 먼저 확인 | `backend/cases/pipeline.py`, `flow.py` retry_case, 마이그레이션 |
+| 69 | 2026-12-22 | PR #13 고추론 검수 3차 | 중간 | 공개 submit()·withdraw() 가 소유권 조회 뒤 사연이 삭제되면 트랜잭션 안 `_public_row()` 가 None 을 돌려줘 500 가능 (기존 경로). 제출은 404, 철회는 요약 없는 성공으로 처리 + 회귀 테스트 |
+| 70 | 2026-12-22 | PR #13 고추론 검수 3차 | 낮음 | JOBS_EAGER=commit 개발 모드에서 모델 응답 뒤 버전이 달라 폐기하는 `_stale` 경로는 job 만 등록 (예약 전 거절 경로는 on_commit 실행). 두 경로 등록 방식 통일, 워커가 실행 잠금에 막혀 DONE 되는 순서 통합 테스트 |
 
 ## 완료
 

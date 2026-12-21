@@ -21,9 +21,11 @@ export const SAFETY_CHECK_ERROR = 'SAFETY_CHECK_ERROR';
 export const isSafetyBlock = (code?: string | null) => code === SAFETY_UNCERTAIN || code === SAFETY_CHECK_ERROR;
 /** 끝난 사연의 안전 재검사가 진행 중이면 'RUNNING' (결과는 아직 막혀 있다). */
 export type SafetyCheck = 'RUNNING' | null;
+/** 목록 전용: 'UNCERTAIN' 은 안전 확인을 못 마쳐 멈춘 사연 (상세는 failure·safety 로 알린다). */
+export type ListSafetyCheck = SafetyCheck | 'UNCERTAIN';
 export const UNCERTAIN_FALLBACK = '안전 확인을 마치지 못해 분석을 멈췄어요';
 
-export type CaseSummary = { id: number; status: CaseStatus; title: string | null; created_at: string };
+export type CaseSummary = { id: number; status: CaseStatus; title: string | null; created_at: string; safety_check?: ListSafetyCheck };
 export type CaseDetail = CaseSummary & {
   statement?: Record<string, string | null> | null;
   disclaimer: string;

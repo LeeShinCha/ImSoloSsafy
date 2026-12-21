@@ -982,6 +982,17 @@
             "title": "Id",
             "type": "integer"
           },
+          "safety_check": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safety Check"
+          },
           "status": {
             "title": "Status",
             "type": "string"

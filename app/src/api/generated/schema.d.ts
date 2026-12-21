@@ -2502,6 +2502,8 @@ export interface components {
             created_at: string;
             /** Id */
             id: number;
+            /** Safety Check */
+            safety_check?: string | null;
             /** Status */
             status: string;
             /** Title */

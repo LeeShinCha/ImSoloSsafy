@@ -485,3 +485,29 @@ def test_normal_withdrawn_case_is_still_readable_by_author(user, api, fg):
     assert api(user).post(f"/public-cases/{pc}/withdraw").status_code == 200
     r = api(user).get(f"/public-cases/{pc}")
     assert r.status_code == 200 and r.json()["status"] == "WITHDRAWN" and r.json()["summary"] == SUMMARY
+
+
+# ---------------------------------------------------------------- 목록의 safety_check (DEFERRED #5/#56)
+def _list_item(api, user, cid):
+    return next(x for x in api(user).get("/cases").json() if x["id"] == cid)
+
+
+@pytest.mark.parametrize("kind", ["COMPLETED", "DEFERRED"])
+def test_list_marks_uncertain_and_rechecking_and_clears(user, api, fg, settings, kind):
+    cid = uncertain(api, user, fg, kind)
+    it = _list_item(api, user, cid)
+    assert it["safety_check"] == "UNCERTAIN" and it["status"] == kind
+    assert set(it) == {"id", "status", "title", "created_at", "safety_check"}  # 본문·실패 상세는 목록에 없다
+    settings.JOBS_EAGER = "off"
+    assert api(user).post(f"/cases/{cid}/retry").status_code == 200
+    assert _list_item(api, user, cid)["safety_check"] == "RUNNING"
+    fg.push(g.SAFETY_CHECK, risks())
+    jobs.run_pending()
+    assert _list_item(api, user, cid)["safety_check"] is None
+
+
+def test_list_normal_and_other_users_cases_have_no_safety_check(user, api, fg, make_user):
+    cid = done(api, user, fg)
+    assert _list_item(api, user, cid)["safety_check"] is None
+    other = make_user()
+    assert api(other).get("/cases").json() == []

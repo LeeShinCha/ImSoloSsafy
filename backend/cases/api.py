@@ -41,6 +41,7 @@ class CaseSummaryOut(Schema):
     status: str
     title: str | None  # SAFETY_REDIRECT 사연은 None
     created_at: datetime
+    safety_check: str | None = None  # "RUNNING": 끝난 사연의 안전 재검사 진행 중 (결과는 아직 막힘) / "UNCERTAIN": 안전 확인을 못 마쳐 멈춤 (목록 전용, 상세는 failure·safety 로 알린다)
 
 
 class CaseOut(CaseSummaryOut):
@@ -52,7 +53,6 @@ class CaseOut(CaseSummaryOut):
     disclaimer: str
     safety: SafetyOut | None = None
     pii_masked: list[str] | None = None  # 접수 응답에만
-    safety_check: str | None = None  # "RUNNING": 끝난 사연의 안전 재검사 진행 중 (결과는 아직 막힘)
     failure: dict | None = None  # FAILED 일 때만: {"code", "step"} (기록이 없으면 None)
 
 

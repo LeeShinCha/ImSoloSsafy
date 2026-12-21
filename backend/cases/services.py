@@ -16,7 +16,7 @@ from django.db import connection, transaction
 from cases import consent_notice, safety_gate
 from cases.handlers import ensure_registered
 from cases.models import CaseStatement, RelationCase
-from cases.safety_info import DISCLAIMER, block_message, safety_payload
+from cases.safety_info import BLOCK_CODES, DISCLAIMER, block_message, safety_payload
 from common import jobs
 from common.errors import ApiError, db_errors
 
@@ -141,9 +141,19 @@ def submit_case(user_id, data: dict) -> dict:
     return out
 
 
+def _list_safety_check(c: RelationCase) -> str | None:
+    """목록용 안전 표시. pipeline.safety_state 와 같은 규칙을 이미 읽은 행에서 계산한다.
+    UNCERTAIN: 안전 확인을 못 마쳐 멈춘 기록이 있고 아직 확인 전 / RUNNING: 끝난 사연의 재검사 진행 중 / 그 밖에는 None."""
+    if c.input_ver <= 0 or c.safety_ver >= c.input_ver or c.status not in ("FAILED", "COMPLETED", "DEFERRED"):
+        return None
+    if c.fail_code in BLOCK_CODES:
+        return "UNCERTAIN"
+    return "RUNNING" if c.status != "FAILED" else None
+
+
 def list_cases(user_id) -> list[dict]:
     qs = RelationCase.objects.filter(author_id=user_id).order_by("-created_at", "-id")
-    return [case_summary(c) for c in qs]
+    return [{**case_summary(c), "safety_check": _list_safety_check(c)} for c in qs]  # 이미 읽은 행으로 가른다 (사연마다 따로 묻지 않는다)
 
 
 def get_case(user_id, case_id: int) -> dict:

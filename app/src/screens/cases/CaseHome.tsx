@@ -6,7 +6,7 @@ import { useNav } from '../../community/Stack';
 import { Button, Card, Empty, ErrorText, Loading, s } from '../../community/ui/kit';
 import { useLoad } from '../../community/ui/useLoad';
 import { NoticeText, useConsents } from './Consent';
-import { routeFor, STATUS_LABEL } from './labels';
+import { listStatusLabel, routeFor } from './labels';
 
 /** 동의 관리: 두 동의의 상태·고지문·철회. 동의 자체는 사연을 쓰거나 공개 신청할 때 고지문을 읽고 직접 한다. */
 function ConsentManager() {
@@ -51,7 +51,7 @@ export function CaseHome() {
         <Card key={c.id} testID={`case-${c.id}`} onPress={() => nav.push(routeFor(c.status), { caseId: c.id })}>
           <Text style={s.h2}>{c.title ?? '안전 안내가 필요한 사연'}</Text>
           <View style={s.row}>
-            <Text style={s.sub}>{STATUS_LABEL[c.status] ?? c.status}</Text>
+            <Text style={s.sub}>{listStatusLabel(c)}</Text>
             <Text style={s.sub}>· {c.created_at.slice(0, 10)}</Text>
           </View>
         </Card>

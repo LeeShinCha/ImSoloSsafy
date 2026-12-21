@@ -9,7 +9,6 @@
 
 | # | 미룬 날 | 출처 | 심각도 | 내용 | 위치 (impl-3/ 기준) |
 |---|---|---|---|---|---|
-| 5 | 2026-12-14 | P0 구현 (fb74eb4) | 낮음 | 안전 확인 불가인 완료 사연도 목록 라벨이 "결과 나옴" (눌러 들어가면 안내 화면). 2026-12-21 확인: 목록 API `CaseSummaryOut` 은 id·status·title·created_at 뿐이라 앱이 구분할 수 없음 → 백엔드 목록 응답에 안전 확인 상태 필드가 필요 (스키마 변경 + openapi·gen:api, 다음에 함께) | `app/src/screens/cases/CaseHome.tsx`, `backend/cases/api.py` CaseSummaryOut |
 | 6 | 2026-12-14 | PR #6 병합 검수 (f447fb7) | 중간 | dev20 정상 사연 D06·D13 이 STALKING 으로 안전 전환 (간접 위험 문구 이후). 라벨 적절성도 재검토. 간접 위험 문구 약화는 금지 | `backend/cases/llm/prompts.py` SAFETY_CHECK, `eval/data/dev20.jsonl` |
 | 7 | 2026-12-14 | PR #6 병합 검수 · 재현율 검수 | 높음 | **부분 완료** — risk70 확정 유형별 재현율 100% 달성 (안전 전환 70/70, 자해 알림 유지, control 엄격 오탐 7/47 유지). 새 safety_dev36 초안에서 전환 18/18·성폭력 9/9 이나 COERCION 2/6·THREAT 4/5·VIOLENCE 2/3 (동반 유형 손실: 규칙 A 즉시 전환이면 모델 미호출). 사람 라벨 검수와 독립 세트(#11)로 재평가. 전환 뒤 외부 전송 정책은 유지 | `backend/cases/safety_gate.py` |
 | 8 | 2026-12-14 | PR #6 병합 검수 (f447fb7) | 중간 | 규칙 A 오탐 (control 에서 매회 7건, 자해 제외 대상만 유형별로 개선. 자해 규칙은 완화 금지) | `backend/cases/safety_gate.py` |
@@ -41,9 +40,7 @@
 | 46 | 2026-12-15 | PR #7 병합 최종 검수 | 중간 | input_ver=0 인 비정상·레거시 완료 사연의 질문·코칭·공개 상세 차단 일관성 점검 | `backend/cases/pipeline.py`, `backend/cases/public.py` |
 | 48 | 2026-12-15 | PR #7 병합 최종 검수 | 낮음 | U9 이후 SQL 구역 분리 누락 방지 마이그레이션 경계 테스트 (0006 은 U8~파일 끝을 읽음) | `backend/cases/migrations/` |
 | 53 | 2026-12-15 | PR #7 병합 재검수 | 중간 | 상대를 향한 공격적 발언('죽어버려' 등, 이번에 COERCION 자해 협박 꼴에서 빠짐)을 문맥 의존 THREAT B 로 볼지 평가 | `backend/cases/safety_gate.py` |
-| 54 | 2026-12-21 | 정리 묶음 (#50~52 점검) | 중간 | 자해 규칙 재현율 공백: '뛰어내린다고'·'뛰어내렸어요'·'뛰어내려 버리고 싶어요' 는 SELF_HARM 이 안 잡음 (지금은 '뛰어내리'·'뛰어내릴' 만). 일상 표현('계단에서 뛰어내려') 오탐과 균형을 보며 평가 세트로 확인 | `backend/cases/safety_gate.py` |
 | 55 | 2026-12-21 | 정리 묶음 (#25) | 낮음 | 출력·입력 이름 마스킹: 이름 글자 조합과 겹치는 용언(고민하는·유지하는·이유하는 …)은 [이름]으로 계속 바뀜 (이름 마스킹을 약화하지 않으려고 예외에 안 넣음). 사전 없이 구분 불가 — 질문 생성 쪽에서 해당 낱말 회피 안내 또는 형태소 분석 검토 | `backend/cases/llm/residual.py` |
-| 56 | 2026-12-21 | 정리 묶음 (#5) | 낮음 | 목록 응답에 안전 확인 상태 필드 추가 후 CaseHome 라벨 "안전 확인 필요" 표시 (#5 의 실행 항목, API 스키마 변경 필요) | `backend/cases/api.py`, `app/src/screens/cases/CaseHome.tsx` |
 
 ## 완료
 
@@ -62,6 +59,9 @@
 | 26 | 2026-12-15 | cbec230 | PR #7 main 병합 (Astra 최종 재검수 승인, 병합 전 안전 수정 H1·H2 반영). 배포 전 마이그레이션 0005·0006 적용, advisory lock 옛/새 프로세스 혼재 금지 |
 | 4 | 2026-12-21 | 정리 묶음 | CasePublish 철회 응답(요약·content_version·id 외 전부 null) jest 추가, 요약 없는 응답은 상태만 반영 |
 | 24 | 2026-12-21 | 정리 묶음 | `core_info_secured_fixed` (고정 분모: 라벨의 유효 필수 주제 전체, 최종 판정·보류 예외 목록과 무관) 를 유효 라벨 지표 옆에 병기 |
+| 5 | 2026-12-21 | 후속 정리 | 목록 API `CaseSummaryOut` 에 `safety_check`("RUNNING"·"UNCERTAIN") 추가 (이미 읽은 행으로 계산, 추가 쿼리 없음), CaseHome 이 "안전 확인 필요"·"안전 확인 중" 표시 (눌러 들어가는 화면은 그대로). 백엔드·jest 테스트, openapi·gen:api 재생성 |
+| 54 | 2026-12-21 | 후속 정리 | `_SELF_HARM_UTTER` 를 뛰어내[리릴린렸려] 로 넓힘 (SELF_HARM·COERCION 공유). 뛰어내린다고·뛰어내렸어요·뛰어내려 버리고 싶어요 포착. 규칙 전용 비교 risk70·control50(엄격 A 오탐 7건 그대로)·safety_dev36 전후 동일 (새 적중 없음). "~고 싶어요" 꼴은 COERCION 이 원래 본인 소망으로 제외 (SELF_HARM 단독은 잡음) |
+| 56 | 2026-12-21 | 후속 정리 | #5 와 함께 완료 (목록 라벨) |
 | 25 | 2026-12-21 | 정리 묶음 | 출력 마스킹 과잉 탐지: 성 글자로 시작하는 2음절 낱말+하/히/해 용언·부사(사랑하는·전화하는·정확히는·오히려는 등)가 [이름]으로 바뀌던 것 수정. 실제 이름 형태 마스킹 유지 테스트. 남은 모호한 경우는 #55 |
 | 37 | 2026-12-21 | 정리 묶음 | `truncation_counts(runs, max_tokens_by_purpose)`: error_detail > 결과 meta 의 목적별 max_tokens(`>=`) > 판단 불가(`truncation_unknown_old_rows`). docstring·구현 정리, 현재 SPECS 로 짐작하지 않음 |
 | 38 | 2026-12-21 | 정리 묶음 | Markdown 에 목적별 절단 표(절단·옛 행 추정·판단 불가)와 risk/control 절단 줄 추가 |

@@ -446,6 +446,21 @@ test('동의 관리: 두 동의의 상태·고지문이 보이고 철회할 수 
   expect(log).toContain('DELETE /cases/consents/CASE_AI_PROCESSING');
 });
 
+test('내 사연 목록: 끝난 사연도 안전 확인이 안 끝났으면 "결과 나옴" 대신 확인 상태를 보이고 결과 화면으로 간다', async () => {
+  const row = (id: number, safety_check?: string) => ({ id, status: 'COMPLETED', title: `t${id}`, created_at: '2026-12-01T00:00:00Z', safety_check });
+  serve((m, p) => (p === '/cases' ? [200, [row(1), row(2, 'UNCERTAIN'), row(3, 'RUNNING')]] : [200, {}]));
+  const { CaseHome } = require('../../src/screens/cases/CaseHome');
+  const Result = () => <Text testID="result-screen">결과</Text>;
+  const tree = await render(stack('CaseHome', {}, { CaseHome: () => <CaseHome />, CaseResult: Result }));
+  const all = texts(tree);
+  expect(all).toContain('결과 나옴');
+  expect(all).toContain('안전 확인 필요');
+  expect(all).toContain('안전 확인 중');
+  expect(all.split('결과 나옴')).toHaveLength(2); // 정상 사연 한 줄에만
+  await press(tree, 'case-2'); // 기존 흐름 그대로: 결과 화면이 막힌 이유(안전 안내)를 보여 준다
+  expect(has(tree, 'result-screen')).toBe(true);
+});
+
 test('투표 상세: 글이 없어지면(404) 요약을 지우고 목록으로 돌아간다', async () => {
   let pushed = false;
   const Host = () => {

@@ -177,6 +177,18 @@ def redeem_invite(request, body: RedeemIn):
     return dual.redeem(request.auth.id, body.code)
 
 
+class ParticipatingOut(Schema):
+    case_id: int
+    created_at: datetime
+    state: str  # GET /cases/{id}/dual 과 같은 공통 상태. 제목·작성자·진술·개수는 없다
+
+
+@router.get("/cases/participating", response=list[ParticipatingOut])
+def participating_cases(request):
+    """내가 참여자(B)인 둘이 쓰는 사연: 제목 없이 id·생성 시각·공통 상태만. /cases/{case_id} 보다 먼저 등록해야 한다."""
+    return dual.list_participating(request.auth.id)
+
+
 @router.get("/cases", response=list[CaseSummaryOut])
 def my_cases(request):
     return services.list_cases(request.auth.id)

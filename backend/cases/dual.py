@@ -555,6 +555,15 @@ def submit_statement(user_id, case_id: int, data: dict) -> dict:
 
 
 # ---------------------------------------------------------------- 상태 · 철회 · 새 SOLO
+def list_participating(user_id) -> list[dict]:
+    """내가 B 참여자인 DUAL 사연의 (case_id, created_at, 공통 상태). 참여 행이 없어진 사연은 나오지 않는다.
+    상태는 get_status 와 같은 _state 로 정한다. 제목·작성자·진술·건수는 싣지 않는다."""
+    settle_expired()
+    rows = _q("""SELECT rc.id, rc.created_at FROM relation_case rc JOIN case_participant p ON p.case_id = rc.id
+                  WHERE rc.mode = 'DUAL' AND p.side = 'B' AND p.user_id = %s ORDER BY rc.created_at DESC, rc.id DESC""", [str(user_id)])
+    return [{"case_id": cid, "created_at": created, "state": _state(_case(cid), _participants(cid), _live_invite(cid))} for cid, created in rows]
+
+
 def get_status(user_id, case_id: int) -> dict:
     c, me, parts = _context(user_id, case_id)
     return _status_out(user_id, c, parts)
@@ -570,14 +579,17 @@ def get_compare(user_id, case_id: int) -> dict:
     st = _status_out(user_id, c, parts)
     comparison = None
     if st["state"] == "COMPARED":
-        rows = _q("SELECT body FROM case_comparison WHERE case_id = %s AND result = 'DONE' AND gen = %s AND input_ver = %s", [case_id, c["run_gen"], c["input_ver"]])
+        # 자격 재확인(case_dual_visible)을 본문을 읽는 같은 문장에 넣는다: 앞선 상태 확인 뒤에 차단·제재·동의 철회가 커밋돼도 옛 문장을 내보내지 않는다
+        rows = _q("""SELECT body FROM case_comparison WHERE case_id = %s AND result = 'DONE' AND gen = %s AND input_ver = %s
+                        AND case_dual_visible(%s, %s)""",
+                  [case_id, c["run_gen"], c["input_ver"], case_id, consent_notice.current_version("CASE_AI_PROCESSING")])
         if rows:
             from cases.verdict_rules import COMPARE_LIMITS
 
             body = rows[0][0] if isinstance(rows[0][0], dict) else json.loads(rows[0][0])
             comparison = {"agree": body.get("agree", []), "differ": body.get("differ", []), "unknown": body.get("unknown", []), "limits": COMPARE_LIMITS}
-        else:
-            st["state"] = "CHECKING"  # 사연 상태는 끝났는데 결과 행이 아직 없다 (경쟁): 진행 중으로 본다
+        else:  # 그사이 자격을 잃었다: 본문 없이 사유 없는 종료
+            st.update(state="ENDED", message=ENDED_MESSAGE, notice=ENDED_NOTICE_A if me["side"] == "A" else ENDED_NOTICE_B, checking=None)
     if st["state"] == "HELD":
         from cases.verdict_rules import HELD_NOTE
 

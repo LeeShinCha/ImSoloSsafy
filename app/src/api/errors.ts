@@ -111,7 +111,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   CASE_QUESTION_ANSWERED: '이미 답한 질문이에요.',
   CASE_QUESTION_PENDING: '아직 답하지 않은 질문이 있어요.',
   CASE_QUESTION_LIMIT: '질문은 여기까지예요.',
-  CASE_MODE_UNSUPPORTED: '지금은 혼자 쓰는 사연만 받아요.',
+  CASE_MODE_UNSUPPORTED: '지원하지 않는 사연 방식이에요.',
   CASE_VERSION_MISMATCH:
     '요약이 바뀌었어요. 최신 내용을 확인하고 다시 제출해 주세요.',
   CASE_ALREADY_PUBLISHED: '이미 공개 신청한 사연이에요.',

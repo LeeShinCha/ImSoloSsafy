@@ -26,6 +26,12 @@ export function routeFor(status: CaseStatus, mode?: string | null): string {
 /** 목록 줄의 상태 문구. 끝난 사연이라도 안전 확인이 안 끝났으면 '결과 나옴' 대신 확인 상태를 보여 준다. */
 const DUAL_LABEL: Partial<Record<CaseStatus, string>> = { COMPLETED: '비교 결과 나옴', DEFERRED: '판단 보류', SAFETY_REDIRECT: '안전 안내' };
 
+const PART_LABEL: Record<string, string> = {
+  JOINED: '연결 확인 중', CONFIRMED: '내 입장 쓰기', CHECKING: '비교 진행 중', COMPARED: '비교 결과 나옴', HELD: '판단 보류', ENDED: '비교 종료',
+};
+/** 참여 중인 비교 줄: 제목 없이 공통 상태만. */
+export const participatingLabel = (state: string) => `둘이 · ${PART_LABEL[state] ?? '비교 진행 중'}`;
+
 export function listStatusLabel(c: Pick<CaseSummary, 'status' | 'safety_check' | 'mode'>): string {
   if (c.mode === 'DUAL') return `둘이 · ${DUAL_LABEL[c.status] ?? '비교 진행 중'}`;
   if (c.safety_check === 'UNCERTAIN') return '안전 확인 필요';

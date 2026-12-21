@@ -4565,6 +4565,30 @@
         "title": "OverviewOut",
         "type": "object"
       },
+      "ParticipatingOut": {
+        "properties": {
+          "case_id": {
+            "title": "Case Id",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id",
+          "created_at",
+          "state"
+        ],
+        "title": "ParticipatingOut",
+        "type": "object"
+      },
       "ParticipationIn": {
         "properties": {
           "ack_reveal_notice": {
@@ -8908,6 +8932,38 @@
           }
         ],
         "summary": "Redeem Invite",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/cases/participating": {
+      "get": {
+        "description": "내가 참여자(B)인 둘이 쓰는 사연: 제목 없이 id·생성 시각·공통 상태만. /cases/{case_id} 보다 먼저 등록해야 한다.",
+        "operationId": "cases_api_participating_cases",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ParticipatingOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Participating Cases",
         "tags": [
           "cases"
         ]

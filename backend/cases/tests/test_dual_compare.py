@@ -609,3 +609,74 @@ def test_stale_result_gen_or_ver_is_not_shown(a, b, api, fg):
     q("UPDATE relation_case SET input_ver = input_ver + 1 WHERE id=%s", [cid])  # 결과가 옛 입력 버전의 것
     for u in (a, b):
         assert compare_of(api, u, cid)["comparison"] is None
+
+
+# ---------------------------------------------------------------- 상태 확인과 본문 읽기 사이에 자격을 잃어도 본문은 나가지 않는다 (자격 재확인이 본문을 읽는 같은 문장에 있다)
+@pytest.mark.parametrize("how", ["block", "consent_withdrawn"])
+def test_loss_between_status_check_and_body_read_returns_no_text(a, b, api, fg, monkeypatch, how):
+    from cases import dual
+
+    cid = compared(api, a, b, fg)
+    real = dual._status_out
+
+    def racing(*args, **kw):
+        out = real(*args, **kw)  # 여기까지는 아직 COMPARED 로 보인다
+        assert out["state"] == "COMPARED"
+        if how == "block":
+            q("INSERT INTO block (blocker_id, blocked_id) VALUES (%s, %s)", [a.id, b.id])
+        else:
+            q("UPDATE consent SET withdrawn_at = now() WHERE user_id = %s AND kind = 'CASE_AI_PROCESSING'", [b.id])
+        return out
+
+    monkeypatch.setattr(dual, "_status_out", racing)
+    for u, notice_has in ((a, "비교만 끝났어요"), (b, "내 진술은 남지 않아요")):
+        monkeypatch.setattr(dual, "_status_out", real)  # 사용자마다 한 번씩만 끼어든다
+        if u is a:
+            monkeypatch.setattr(dual, "_status_out", racing)
+        r = api(u).get(f"/cases/{cid}/compare")
+        if u is b and how == "block":
+            assert r.status_code in (200, 404)
+            if r.status_code == 404:
+                continue
+        assert r.status_code == 200
+        cp = r.json()
+        assert cp["state"] == "ENDED" and cp["comparison"] is None and cp["message"] == "비교할 수 없어요"
+        assert notice_has in cp["notice"]
+        assert "limits" not in json.dumps(cp, ensure_ascii=False) or cp["comparison"] is None
+
+
+# ---------------------------------------------------------------- GET /cases/participating
+def test_participating_lists_only_my_b_cases_without_any_detail(a, b, c, api, fg):
+    cid, _ = joined(api, a, b)
+    r = api(b).get("/cases/participating")
+    assert r.status_code == 200
+    rows = r.json()
+    assert [x["case_id"] for x in rows] == [cid] and rows[0]["state"] == "JOINED"
+    assert set(rows[0]) == {"case_id", "created_at", "state"}  # 제목·작성자·건수 없음
+    assert api(a).get("/cases/participating").json() == []  # 작성자(A)는 GET /cases 로 본다
+    assert api(c).get("/cases/participating").json() == []  # 제3자
+    assert api(c).get(f"/cases/{cid}/dual").status_code == 404
+
+
+def test_participating_state_follows_dual_status_and_ended(a, b, api, fg):
+    cid, _ = joined(api, a, b)
+    go(api, a, b, cid)
+    assert api(b).get("/cases/participating").json()[0]["state"] == dstat(api, b, cid)["state"] == "COMPARED"
+    assert api(a).post(f"/cases/{cid}/dual/withdraw").status_code == 200  # 철회: 누가 했는지 알리지 않고 ENDED
+    assert api(b).get("/cases/participating").json()[0]["state"] == "ENDED"
+
+
+def test_participating_b_withdraw_and_blocked_and_row_gone(a, b, api, fg):
+    cid, _ = joined(api, a, b)
+    go(api, a, b, cid)
+    q("INSERT INTO block (blocker_id, blocked_id) VALUES (%s, %s)", [a.id, b.id])
+    assert api(b).get("/cases/participating").json()[0]["state"] == "ENDED"  # 결과가 사라진 사연은 공통 종료
+    q("DELETE FROM case_participant WHERE case_id=%s AND side='B'", [cid])
+    assert api(b).get("/cases/participating").json() == []  # 참여 행이 없으면 나오지 않는다
+
+
+def test_participating_requires_login_and_solo_cases_excluded(client, a, b, api):
+    assert client.get("/api/v1/cases/participating").status_code in (401, 403)
+    r = api(b).post("/cases", {"title": "t", "event": "e"})
+    assert api(b).get("/cases/participating").json() == []
+    assert r.status_code in (201, 403, 422)

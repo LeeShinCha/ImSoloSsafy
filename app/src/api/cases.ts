@@ -115,6 +115,8 @@ export const isAgreed = (list: ConsentState[] | null | undefined, kind: ConsentK
 
 export const casesApi = {
   list: () => call<CaseSummary[]>('GET', '/cases'),
+  /** 내가 참여자(B)인 둘이 사연: 제목·작성자 없이 id·시각·공통 상태만. */
+  participating: () => call<{ case_id: number; created_at: string; state: DualState | string }[]>('GET', '/cases/participating'),
   create: (b: CaseInput) => post<CaseDetail>('/cases', b),
   get: (id: number) => call<CaseDetail>('GET', `/cases/${id}`),
   remove: (id: number) => call<void>('DELETE', `/cases/${id}`),

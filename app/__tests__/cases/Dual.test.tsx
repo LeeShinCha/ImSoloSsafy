@@ -9,6 +9,7 @@ import { tokens } from '../../src/api/tokens';
 import { Stack } from '../../src/community/Stack';
 import { CaseCompare } from '../../src/screens/cases/CaseCompare';
 import { CaseDualStatus } from '../../src/screens/cases/CaseDualStatus';
+import { CaseHome } from '../../src/screens/cases/CaseHome';
 import { CaseDualWrite } from '../../src/screens/cases/CaseDualWrite';
 import { CaseInvite } from '../../src/screens/cases/CaseInvite';
 import { CaseJoin } from '../../src/screens/cases/CaseJoin';
@@ -59,6 +60,7 @@ beforeEach(async () => { await tokens.set({ access: 'dev', refresh: '' }); });
 const navs: { name: string; params: any }[] = [];
 const Probe = (name: string) => ({ params }: any) => { navs.push({ name, params }); return <Text>{name}</Text>; };
 const SCREENS = {
+  CaseHome: () => <CaseHome />,
   CaseWrite: () => <CaseWrite />,
   CaseInvite: ({ params }: any) => <CaseInvite params={params} />,
   CaseJoin: () => <CaseJoin />,
@@ -405,4 +407,109 @@ test('목록: 둘이 사연은 DUAL 진행 화면으로 가고 혼자 분석 화
   expect(routeFor('COMPLETED')).toBe('CaseResult');
   expect(listStatusLabel({ status: 'RECEIVED', mode: 'DUAL' })).toBe('둘이 · 비교 진행 중');
   expect(listStatusLabel({ status: 'COMPLETED', mode: 'DUAL' })).toBe('둘이 · 비교 결과 나옴');
+});
+
+test('목록: 참여 중인 비교는 제목 없이 공통 상태만 보이고 진행 화면으로 간다 (없으면 숨김)', async () => {
+  serve((m, p) => {
+    if (p === '/cases') return [200, []];
+    if (p === '/cases/participating') return [200, [{ case_id: 4, created_at: '2026-12-01T00:00:00Z', state: 'CHECKING' }]];
+    if (p === '/cases/consents') return [200, []];
+    if (p === '/cases/4/dual') return [200, status({ state: 'CHECKING', checking: 'SAFETY' }, { side: 'B' })];
+    return [200, {}];
+  });
+  const tree = await render(stack('CaseHome'));
+  expect(texts(tree)).toContain('참여 중인 비교');
+  expect(texts(tree)).toContain('둘이 · 비교 진행 중');
+  await press(tree, 'part-4');
+  expect(has(tree, 'dual-checking')).toBe(true);
+  serve((m, p) => (p === '/cases/participating' ? [200, []] : [200, []]));
+  const empty = await render(stack('CaseHome'));
+  expect(has(empty, 'participating')).toBe(false);
+});
+
+describe('폴링 (가짜 타이머)', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+  const tick = async (ms: number) => { await act(async () => { jest.advanceTimersByTime(ms); }); await act(async () => {}); };
+  const count = (calls: string[]) => calls.filter(c => c === 'GET /cases/1/dual').length;
+
+  test('CHECKING 이면 5초 뒤부터 늘려 가며 읽고, 끝난 상태가 되면 멈춘다', async () => {
+    let st = status({ state: 'CHECKING', checking: 'SAFETY' });
+    const calls = serve(() => [200, st]);
+    await render(stack('CaseDualStatus', { caseId: 1 }));
+    expect(count(calls)).toBe(1);
+    await tick(4900);
+    expect(count(calls)).toBe(1);
+    await tick(200); // 5초
+    expect(count(calls)).toBe(2);
+    await tick(7000);
+    expect(count(calls)).toBe(2); // 두 번째 간격은 7.5초
+    await tick(600);
+    expect(count(calls)).toBe(3);
+    st = status({ state: 'COMPARED' }, { can_view_compare: true });
+    await tick(30000);
+    expect(count(calls)).toBe(4);
+    await tick(120000);
+    expect(count(calls)).toBe(4); // COMPARED 는 끝난 상태: 더 읽지 않는다
+  });
+
+  test('간격은 30초를 넘지 않는다', async () => {
+    const calls = serve(() => [200, status({ state: 'CHECKING', checking: 'SAFETY' })]);
+    await render(stack('CaseDualStatus', { caseId: 1 }));
+    for (let i = 0; i < 12; i += 1) await tick(30000);
+    const before = count(calls);
+    await tick(30000);
+    expect(count(calls)).toBe(before + 1);
+  });
+
+  test('화면이 내려가면(언마운트) 멈춘다', async () => {
+    const calls = serve(() => [200, status({ state: 'CHECKING', checking: 'SAFETY' })]);
+    const tree = await render(stack('CaseDualStatus', { caseId: 1 }));
+    await act(async () => { tree.unmount(); });
+    mounted.length = 0;
+    await tick(120000);
+    expect(count(calls)).toBe(1);
+  });
+
+  test('사용자가 할 일이 있는 상태(A 가 확인값 입력)나 종료 상태는 읽지 않는다. B 가 A 의 확인을 기다릴 때는 읽는다', async () => {
+    let calls = serve(() => [200, status({ state: 'JOINED' }, { side: 'A', can_confirm: true })]);
+    await render(stack('CaseDualStatus', { caseId: 1 }));
+    await tick(60000);
+    expect(count(calls)).toBe(1);
+    calls = serve(() => [200, status({ state: 'ENDED', message: '비교할 수 없어요' }, { can_withdraw: false })]);
+    await render(stack('CaseDualStatus', { caseId: 1 }));
+    await tick(60000);
+    expect(count(calls)).toBe(1);
+    calls = serve(() => [200, status({ state: 'JOINED', link_code: 'ABC-234' }, { side: 'B', status: 'SUBMITTED' })]);
+    await render(stack('CaseDualStatus', { caseId: 1 }));
+    await tick(5100);
+    expect(count(calls)).toBe(2);
+  });
+
+  test('폴링 중 ENDED 가 오면 확인값이 사라지고 멈춘다', async () => {
+    let ended = false;
+    const calls = serve(() => [200, ended
+      ? status({ state: 'ENDED', message: '비교할 수 없어요', notice: ENDED_B, link_code: 'LEAK-999' }, { side: 'B', can_withdraw: false })
+      : status({ state: 'JOINED', link_code: 'ABC-234' }, { side: 'B', status: 'SUBMITTED' })]);
+    const tree = await render(stack('CaseDualStatus', { caseId: 1 }));
+    expect(has(tree, 'link-code')).toBe(true);
+    ended = true;
+    await tick(5100);
+    expect(has(tree, 'link-code')).toBe(false);
+    expect(texts(tree)).not.toContain('LEAK');
+    await tick(60000);
+    expect(count(calls)).toBe(2);
+  });
+
+  test('비교 화면: 비교 중이면 읽고 결과가 오면 멈춘다', async () => {
+    let n = 0;
+    const calls: string[] = [];
+    globalThis.fetch = jest.fn(async () => { n += 1; calls.push('GET'); return json(200, n < 2 ? compared({ state: 'CHECKING', comparison: null, checking: 'COMPARING' }) : compared()); }) as jest.Mock;
+    const tree = await render(stack('CaseCompare', { caseId: 1 }));
+    expect(has(tree, 'cmp-wait')).toBe(true);
+    await tick(5100);
+    expect(texts(tree)).toContain('같이 기억하는 일');
+    await tick(120000);
+    expect(calls).toHaveLength(2);
+  });
 });

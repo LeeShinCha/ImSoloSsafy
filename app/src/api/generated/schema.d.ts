@@ -475,6 +475,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cases/participating": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Participating Cases
+         * @description 내가 참여자(B)인 둘이 쓰는 사연: 제목 없이 id·생성 시각·공통 상태만. /cases/{case_id} 보다 먼저 등록해야 한다.
+         */
+        get: operations["cases_api_participating_cases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cases/{case_id}": {
         parameters: {
             query?: never;
@@ -3872,6 +3892,18 @@ export interface components {
              */
             same_type_ratio: number | null;
         };
+        /** ParticipatingOut */
+        ParticipatingOut: {
+            /** Case Id */
+            case_id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** State */
+            state: string;
+        };
         /** ParticipationIn */
         ParticipationIn: {
             /**
@@ -5801,6 +5833,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RedeemOut"];
+                };
+            };
+        };
+    };
+    cases_api_participating_cases: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParticipatingOut"][];
                 };
             };
         };

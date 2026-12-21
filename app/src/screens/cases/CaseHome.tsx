@@ -6,7 +6,7 @@ import { useNav } from '../../community/Stack';
 import { Button, Card, Empty, ErrorText, Loading, s } from '../../community/ui/kit';
 import { useLoad } from '../../community/ui/useLoad';
 import { NoticeText, useConsents } from './Consent';
-import { listStatusLabel, routeFor } from './labels';
+import { listStatusLabel, participatingLabel, routeFor } from './labels';
 
 /** 동의 관리: 두 동의의 상태·고지문·철회. 동의 자체는 사연을 쓰거나 공개 신청할 때 고지문을 읽고 직접 한다. */
 function ConsentManager() {
@@ -38,6 +38,7 @@ function ConsentManager() {
 export function CaseHome() {
   const nav = useNav();
   const { data, error, loading, reload } = useLoad(() => casesApi.list(), []);
+  const part = useLoad(() => casesApi.participating(), []);
   const [manage, setManage] = useState(false);
   return (
     <ScrollView contentContainerStyle={s.pad}>
@@ -57,7 +58,18 @@ export function CaseHome() {
           </View>
         </Card>
       ))}
-      <Button title="새로고침" kind="ghost" testID="case-reload" onPress={reload} />
+      {part.data && part.data.length > 0 ? (
+        <View style={{ gap: 8 }} testID="participating">
+          <Text style={s.h2}>참여 중인 비교</Text>
+          {part.data.map(p => (
+            <Card key={p.case_id} testID={`part-${p.case_id}`} onPress={() => nav.push('CaseDualStatus', { caseId: p.case_id })}>
+              <Text style={s.h2}>{participatingLabel(p.state)}</Text>
+              <Text style={s.sub}>{p.created_at.slice(0, 10)}</Text>
+            </Card>
+          ))}
+        </View>
+      ) : null}
+      <Button title="새로고침" kind="ghost" testID="case-reload" onPress={() => { reload(); part.reload(); }} />
       <Button title={manage ? '동의 관리 닫기' : '동의 관리'} kind="ghost" testID="consent-manage" onPress={() => setManage(v => !v)} />
       {manage ? <ConsentManager /> : null}
     </ScrollView>

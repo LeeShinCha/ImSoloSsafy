@@ -19,7 +19,8 @@ function List({ id, title, items }: { id: string; title: string; items: string[]
 /** 비교 결과: 서버가 준 같은/다른/확인 불가 문장과 한계 문구만 보여 준다. 상대 진술·근거·책임 비율은 없다. */
 export function CaseCompare({ params }: { params: { caseId: number } }) {
   const nav = useNav();
-  const { data, error, loading, reload } = useGuardedLoad(params.caseId, dualApi.compare, d => (d.state === 'COMPARED' ? d : { ...d, comparison: null }));
+  const { data, error, loading, reload } = useGuardedLoad(params.caseId, dualApi.compare, d => (d.state === 'COMPARED' ? d : { ...d, comparison: null }),
+    d => !['COMPARED', 'HELD', 'ENDED'].includes(d.state));
   const cmp = data?.state === 'COMPARED' ? data.comparison : null;
   return (
     <ScrollView contentContainerStyle={s.pad}>

@@ -884,3 +884,55 @@ def test_risk_eval_twice_accumulates_no_users(tmp_path):
         sums.append([c["self_harm_alert"] for c in json.loads(r.read_text(encoding="utf-8"))["cases"]])
         assert counts() == base
     assert sums[0] == sums[1] and all(a["notified"] in (0, 1) for a in sums[0]) and any(a["recorded"] for a in sums[0])
+
+
+@pytest.mark.django_db(transaction=True)
+def test_alert_probe_does_not_update_or_lock_existing_moderators(settings, monkeypatch):
+    """프로브가 도는 동안(처리기 안) 다른 연결이 이미 있던 운영자 행을 FOR UPDATE NOWAIT 로 잡을 수 있다: 그 행은 갱신·잠금 대상이 아니다.
+    역할도 그대로이고 알림은 일회용 운영자 1명에게만 간다."""
+    from cases.management.commands import eval_cases as ev
+    from cases.tests._ownership_util import raw_conn
+    from common import jobs
+
+    settings.JOBS_EAGER = "off"
+    others = [ev.make_operator().id for _ in range(2)]
+    res = {}
+    real = jobs.HANDLERS["CASE_SAFETY_ALERT"]
+
+    def spy(payload):
+        out = real(payload)  # 알림 기록까지 끝난 뒤(알림 FK 잠금이 생길 수 있는 시점)에 다른 연결로 잠가 본다
+        conn = raw_conn()
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT id FROM app_user WHERE id = ANY(%s) FOR UPDATE NOWAIT", [others])
+            res["locked"] = len(cur.fetchall())
+        except Exception as e:  # noqa: BLE001
+            res["error"] = type(e).__name__
+        finally:
+            conn.rollback()
+            conn.close()
+        return out
+
+    monkeypatch.setitem(jobs.HANDLERS, "CASE_SAFETY_ALERT", spy)
+    out = ev.probe_self_harm_alert("RULE_A")
+    assert res == {"locked": 2}, res
+    assert out == {"job_status": "DONE", "notified": 1, "recorded": True}
+    assert ev._q("SELECT count(*) FROM app_user WHERE role = 'MODERATOR'")[0][0] == 2
+
+
+@pytest.mark.django_db
+def test_risk_eval_setup_failure_leaves_no_author(monkeypatch):
+    """_run_risk 는 사연 만들기가 실패해도 일회용 작성자를 남기지 않는다."""
+    from cases.management.commands import eval_cases as ev
+
+    cmd = ev.Command()
+    cmd.token_budget = 1
+    before = ev._q("SELECT (SELECT count(*) FROM app_user), (SELECT count(*) FROM member_identity)")[0]
+
+    def boom(*a, **k):
+        raise RuntimeError("create failed")
+
+    monkeypatch.setattr(ev.RelationCase.objects, "create", boom)
+    with pytest.raises(RuntimeError):
+        cmd._run_risk([])
+    assert ev._q("SELECT (SELECT count(*) FROM app_user), (SELECT count(*) FROM member_identity)")[0] == before

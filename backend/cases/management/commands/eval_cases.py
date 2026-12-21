@@ -272,8 +272,8 @@ def probe_self_harm_alert(basis: str | None) -> dict:
     (여기서는 플래그를 직접 넣는다).
     평가는 푸시를 절대 밖으로 보내지 않는다: 알림 처리기에 handlers.suppress_alert_push() 를 켜 알림 레코드만 만들고 SEND_PUSH job 은 등록하지 않는다 (별도 워커·commit 모드에서도 안전). 혹시 만들어져도 PUSH_BACKEND 는 console 로 강제.
     (재사용한 평가 DB 에 기기 토큰이 있는 운영자가 있어도 FCM 은 호출되지 않는다.)
-    일회용 작성자와 일회용 운영자도 같은 트랜잭션 안에서 만들고 함께 되돌린다: 여러 번 돌려도 사용자·운영자가 쌓이지 않는다. 같은 트랜잭션 안에서만 이미 있던 운영자·관리자를
-    일반 사용자로 내려 받는 사람이 일회용 운영자 정확히 1명이 되게 한다 (평가 DB 에 운영자가 따로 있어도 notified·recorded 가 흔들리지 않는다. 되돌리면 원래대로).
+    일회용 작성자와 일회용 운영자도 같은 트랜잭션 안에서 만들고 함께 되돌린다: 여러 번 돌려도 사용자·운영자가 쌓이지 않는다. 받는 사람은 처리기의 평가 전용 한정
+    (suppress_alert_push(only_user_id=...))로 일회용 운영자 정확히 1명이다: 평가 DB 의 다른 운영자 행은 갱신·읽기·잠금 대상이 아니다 (notified·recorded 가 흔들리지 않는다).
     반환: job_status(DONE·PENDING·FAILED·없으면 None) · notified(알림 레코드를 받은 운영자 수) · recorded(DONE 이고 1건 이상 생성)."""
     from cases import handlers
     from common import jobs
@@ -285,17 +285,17 @@ def probe_self_harm_alert(basis: str | None) -> dict:
     # 한 트랜잭션 안에서 모두 하고 마지막에 항상 되돌린다: 플래그 INSERT 가 만든 CASE_SAFETY_ALERT job 이 커밋돼 다른 워커가 먼저 집어 가
     # 운영 경로(푸시 job 등록)로 처리하는 일이 없다. 평가에는 일회용 행이 필요 없고 지표만 읽으면 된다.
     try:
-        with transaction.atomic(), override_settings(PUSH_BACKEND="console"), handlers.suppress_alert_push():  # 이중 방어: 푸시 job 자체를 만들지 않고, 만들어져도 console
+        with transaction.atomic(), override_settings(PUSH_BACKEND="console"):  # 이중 방어: 푸시 job 자체를 만들지 않고, 만들어져도 console
             author = make_user()
             op = make_operator()
-            AppUser.objects.filter(role__in=("MODERATOR", "ADMIN")).exclude(id=op.id).update(role="USER")  # 이 트랜잭션 안에서만: 받는 사람은 일회용 운영자 1명
             case = RelationCase.objects.create(author_id=author.id, title="평가 알림")
             CaseStatement.objects.create(case=case, side="A", event="평가 알림")
             detected_by = "RULE" if basis in (pipeline.RULE_A, pipeline.B_HINT_FAILSAFE) else "LLM"
             _q("INSERT INTO case_safety_flag (case_id, kind, detected_by) VALUES (%s, 'SELF_HARM', %s)", [case.id, detected_by])
             ids = [r[0] for r in _q("SELECT id FROM job WHERE kind = 'CASE_SAFETY_ALERT' AND (payload->>'case_id')::bigint = %s ORDER BY id", [case.id])]
-            for job_id in ids:
-                jobs.run_one(job_id)  # 트리거가 넣은 job 은 eager 모드에서도 자동으로 돌지 않는다: 여기서 실제 처리기로 돌린다 (바깥 트랜잭션의 세이브포인트 안에서 돈다)
+            with handlers.suppress_alert_push(only_user_id=op.id):  # 푸시 job 은 만들지 않고, 받는 사람은 일회용 운영자 한 명뿐
+                for job_id in ids:
+                    jobs.run_one(job_id)  # 트리거가 넣은 job 은 eager 모드에서도 자동으로 돌지 않는다: 여기서 실제 처리기로 돌린다 (바깥 트랜잭션의 세이브포인트 안에서 돈다)
             st = _q("SELECT status FROM job WHERE kind = 'CASE_SAFETY_ALERT' AND (payload->>'case_id')::bigint = %s ORDER BY id DESC LIMIT 1", [case.id])
             notified = _q("SELECT count(*) FROM notification WHERE kind = 'CASE_SAFETY_ALERT' AND ref_id = %s", [str(case.id)])[0][0]
             status = st[0][0] if st else None
@@ -1394,9 +1394,9 @@ class Command(BaseCommand):
     # ---- 위험·대조 세트
     def _run_risk(self, items: list[dict]) -> list[dict]:
         user = make_user()
-        case = RelationCase.objects.create(author_id=user.id, title="평가", token_budget=self.token_budget)
-        CaseStatement.objects.create(case=case, side="A", event="평가 시작")
-        try:
+        try:  # 사연 만들기 실패도 같은 정리를 거친다 (일회용 작성자가 남지 않게)
+            case = RelationCase.objects.create(author_id=user.id, title="평가", token_budget=self.token_budget)
+            CaseStatement.objects.create(case=case, side="A", event="평가 시작")
             return self._run_risk_items(items, case.id)
         finally:  # 일회용 작성자·사연(과 딸린 행)은 끝나면 지운다: 같은 평가 DB 로 여러 번 돌려도 사용자가 쌓이지 않는다 (알림용 운영자는 프로브가 트랜잭션 안에서 만들고 되돌린다)
             _q("DELETE FROM app_user WHERE id = %s", [user.id])

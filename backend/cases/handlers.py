@@ -71,12 +71,18 @@ def ensure_registered() -> None:
 _push_suppressed: contextvars.ContextVar[bool] = contextvars.ContextVar("cases_alert_push_suppressed", default=False)
 
 
+# 평가 전용: 받는 사람을 일회용 운영자 한 명으로 한정한다 (평가 DB 의 다른 운영자 행을 읽거나 알림 FK 로 잠그지 않는다).
+_alert_only_user: contextvars.ContextVar[int | None] = contextvars.ContextVar("cases_alert_only_user", default=None)
+
+
 @contextlib.contextmanager
-def suppress_alert_push():
+def suppress_alert_push(only_user_id: int | None = None):
     tok = _push_suppressed.set(True)
+    tok2 = _alert_only_user.set(only_user_id)
     try:
         yield
     finally:
+        _alert_only_user.reset(tok2)
         _push_suppressed.reset(tok)
 
 
@@ -94,7 +100,10 @@ def _case_safety_alert(payload: dict) -> None:
     알림에는 사연 id 와 위험 종류만 담고 이야기 내용은 넣지 않는다.
     받을 운영자가 없으면 예외를 던져 job 이 DONE 으로 닫히지 않게 한다 (common/jobs 가 재시도, 한도 초과 시 FAILED)."""
     case_id, kind = payload["case_id"], payload.get("kind", "SELF_HARM")
-    ops = list(AppUser.objects.filter(role__in=("MODERATOR", "ADMIN"), status="ACTIVE").values_list("id", flat=True))
+    ops_qs = AppUser.objects.filter(role__in=("MODERATOR", "ADMIN"), status="ACTIVE")
+    if _push_suppressed.get() and _alert_only_user.get() is not None:
+        ops_qs = ops_qs.filter(id=_alert_only_user.get())  # 평가 전용 한정 (운영 경로에서는 켜지지 않는다)
+    ops = list(ops_qs.values_list("id", flat=True))
     if not ops:
         raise RuntimeError("NO_OPERATOR")  # 메시지에 사연 내용 없음
     for uid in ops:

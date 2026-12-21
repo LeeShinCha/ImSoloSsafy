@@ -1,7 +1,7 @@
 // 구현점 3 (AI 연인 관계 분석) API. 응답 모양은 impl-3/backend/cases/api.py 의 스키마를 따른다.
 // 합칠 때: 이 파일과 src/screens/cases, src/ui/poll.ts 를 팀 앱으로 옮기면 된다.
 import { ApiError } from './client';
-import { call } from './http';
+import { call, S } from './http';
 
 export const DISCLAIMER = '법적 과실 판단이나 심리 진단이 아닙니다. 상대방의 직접 진술은 확인되지 않았습니다.';
 
@@ -25,7 +25,8 @@ export type SafetyCheck = 'RUNNING' | null;
 export type ListSafetyCheck = SafetyCheck | 'UNCERTAIN';
 export const UNCERTAIN_FALLBACK = '안전 확인을 마치지 못해 분석을 멈췄어요';
 
-export type CaseSummary = { id: number; status: CaseStatus; title: string | null; created_at: string; safety_check?: ListSafetyCheck };
+export type CaseMode = 'SOLO' | 'DUAL';
+export type CaseSummary = { id: number; status: CaseStatus; title: string | null; created_at: string; safety_check?: ListSafetyCheck; mode?: CaseMode | string | null };
 export type CaseDetail = CaseSummary & {
   statement?: Record<string, string | null> | null;
   disclaimer: string;
@@ -36,7 +37,7 @@ export type CaseDetail = CaseSummary & {
 };
 export type CaseInput = {
   title: string; event: string; own_view?: string; partner_view?: string; background?: string;
-  question?: string; relationship_period?: string;
+  question?: string; relationship_period?: string; mode?: CaseMode;
 };
 
 export type Turn = { seq: number; topic: string; question: string; answer: string | null; answer_unknown: boolean; answered: boolean };
@@ -128,6 +129,29 @@ export const casesApi = {
   result: (id: number) => call<CaseResult>('GET', `/cases/${id}/result`),
   coaching: (id: number) => call<Coaching>('GET', `/cases/${id}/coaching`),
   check: (planId: number, idx: number, done: boolean) => post<Plan>(`/coaching/${planId}/checks/${idx}`, { done }),
+};
+
+// ---------------------------------------------------------------- 양측 진술 (DUAL)
+export type DualState = 'INVITE_NEEDED' | 'INVITED' | 'JOINED' | 'CONFIRMED' | 'CHECKING' | 'COMPARED' | 'HELD' | 'ENDED';
+export type DualStatus = Omit<S['DualStatusOut'], 'state' | 'safety'> & { state: DualState | string; safety?: Safety | null };
+export type DualInvite = S['InviteOut'];
+export type DualRedeemed = S['RedeemOut'];
+export type DualCompare = Omit<S['CompareOut'], 'state' | 'safety'> & { state: DualState | string; safety?: Safety | null };
+export type DualStatementInput = { event: string; own_view?: string; partner_view?: string; background?: string; question?: string };
+export const COMPARE_DISCLAIMER = '두 분의 진술을 나란히 놓은 것일 뿐, 누가 맞는지 가리는 결과가 아니에요.';
+
+export const dualApi = {
+  /** 코드는 이 응답에서 한 번만 받는다. 저장하지 말고 화면 상태로만 둔다. */
+  invite: (id: number) => post<DualInvite>(`/cases/${id}/invite`),
+  revoke: (id: number) => call<void>('DELETE', `/cases/${id}/invite`),
+  redeem: (code: string) => post<DualRedeemed>('/cases/invites/redeem', { code }),
+  statement: (id: number, b: DualStatementInput) => post<DualStatus>(`/cases/${id}/statement`, b),
+  confirm: (id: number, code: string) => post<DualStatus>(`/cases/${id}/dual/confirm`, { code }),
+  renew: (id: number) => post<DualStatus>(`/cases/${id}/dual/link/renew`),
+  status: (id: number) => call<DualStatus>('GET', `/cases/${id}/dual`),
+  compare: (id: number) => call<DualCompare>('GET', `/cases/${id}/compare`),
+  withdraw: (id: number) => post<DualStatus>(`/cases/${id}/dual/withdraw`),
+  solo: (id: number) => post<CaseDetail>(`/cases/${id}/dual/solo`),
 };
 
 export const publicApi = {

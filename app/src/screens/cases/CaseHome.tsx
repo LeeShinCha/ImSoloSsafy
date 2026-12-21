@@ -44,11 +44,12 @@ export function CaseHome() {
       <Text style={s.h1}>내 사연</Text>
       <Text style={s.sub}>AI가 네 가지 관점으로 관계를 살펴 줘요. 실명 대신 A/B로 써 주세요.</Text>
       <Button title="새 사연 쓰기" testID="case-new" onPress={() => nav.push('CaseWrite')} />
+      <Button title="초대 코드 입력" kind="ghost" testID="case-join" onPress={() => nav.push('CaseJoin')} />
       <ErrorText message={error} />
       {loading && !data ? <Loading /> : null}
       {data && data.length === 0 ? <Empty text="아직 쓴 사연이 없어요." /> : null}
       {data?.map(c => (
-        <Card key={c.id} testID={`case-${c.id}`} onPress={() => nav.push(routeFor(c.status), { caseId: c.id })}>
+        <Card key={c.id} testID={`case-${c.id}`} onPress={() => nav.push(routeFor(c.status, c.mode), { caseId: c.id })}>
           <Text style={s.h2}>{c.title ?? '안전 안내가 필요한 사연'}</Text>
           <View style={s.row}>
             <Text style={s.sub}>{listStatusLabel(c)}</Text>

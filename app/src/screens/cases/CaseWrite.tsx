@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { ScrollView, Text } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
 import { casesApi, CaseInput, consentApi, LIMITS } from '../../api/cases';
 import { useNav } from '../../community/Stack';
-import { Button, Card, ErrorText, Field, s } from '../../community/ui/kit';
+import { Button, Card, Chip, ErrorText, Field, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
 import { errMsg } from '../../community/ui/useLoad';
 import { ConsentCard, useConsents } from './Consent';
@@ -15,6 +15,7 @@ const count = (v: string, max: number) => `${v.length}/${max}자`;
 export function CaseWrite() {
   const nav = useNav();
   const [f, setF] = useState({ title: '', event: '', own_view: '', partner_view: '', background: '', question: '', relationship_period: '' });
+  const [mode, setMode] = useState<'SOLO' | 'DUAL'>('SOLO');
   const [agree, setAgree] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { busy, run } = useLock();
@@ -34,11 +35,12 @@ export function CaseWrite() {
         await consentApi.grant('CASE_AI_PROCESSING', st.current_version);
       }
       const body: CaseInput = { title: f.title, event: f.event };
+      if (mode === 'DUAL') body.mode = 'DUAL';
       (['own_view', 'partner_view', 'background', 'question', 'relationship_period'] as const).forEach(k => {
         if (f[k].trim()) body[k] = f[k];
       });
       const c = await casesApi.create(body);
-      nav.replace(routeFor(c.status), { caseId: c.id });
+      nav.replace(mode === 'DUAL' ? 'CaseInvite' : routeFor(c.status), { caseId: c.id });
     } catch (e) {
       if (e instanceof ApiError && (e.code === 'CONSENT_REQUIRED' || e.code === 'CONSENT_VERSION_INVALID')) {
         setError('AI 분석 동의를 확인해 주세요. 고지문이 바뀌었다면 다시 읽고 동의해야 해요.');
@@ -58,6 +60,18 @@ export function CaseWrite() {
   return (
     <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
       <Text style={s.h1}>사연 쓰기</Text>
+      <Card testID="mode-choice">
+        <Text style={s.h2}>누구의 이야기로 볼까요?</Text>
+        <View style={s.row}>
+          <Chip label="혼자" selected={mode === 'SOLO'} onPress={() => setMode('SOLO')} testID="mode-solo" />
+          <Chip label="둘이" selected={mode === 'DUAL'} onPress={() => setMode('DUAL')} testID="mode-dual" />
+        </View>
+        {mode === 'DUAL' ? (
+          <Text style={s.sub} testID="mode-dual-help">
+            상대를 초대해 각자 따로 쓰면, 서로의 글은 보이지 않고 같은 점·다른 점만 나란히 보여 줘요. 상대가 연결을 확인하기 전에는 내용이 AI로 보내지지 않아요.
+          </Text>
+        ) : null}
+      </Card>
       <Card testID="guide-ab">
         <Text style={s.h2}>이름은 A/B로 써 주세요</Text>
         <Text style={s.body}>

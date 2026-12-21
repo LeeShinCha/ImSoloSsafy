@@ -28,17 +28,13 @@
 | 32 | 2026-12-15 | 파이프라인 정리 계획 검토 | 낮음 | 분석 도중 안전 버전이 바뀌는 흐름이 생기면 모든 단계 저장 직전(lock_current) 안전 확인 재검사 (지금 PERSONA 등은 호출 전만 확인) | `backend/cases/pipeline.py` is_current |
 | 33 | 2026-12-15 | 파이프라인 정리 계획 검토 | 중간 | 출력 절단 재시도 횟수 최적화(목적별 0·1회)와 동적 출력 상한 — `error_detail` 실측 뒤 결정 (#20 과 함께) | `backend/cases/llm/send_boundary.py` |
 | 34 | 2026-12-15 | 파이프라인 정리 계획 검토 | 낮음 | 원장에 논리 호출 ID·시도 번호 기록 → 평가의 SCHEMA_ERROR 재시도 묶기 추정 대체 (PERSONA 연속 호출 오묶음 가능) | `llm_run`, `eval_cases.py` _group |
-| 35 | 2026-12-15 | 파이프라인 정리 검수 | 중간 | 코칭 복구용 재등록 횟수 제한 없음 (`_QUIET` 반복 시 MAX_TRIES 우회, `try` 미전달) → 한도 소진 시 현재 job 확인 후 코칭만 FAILED. #31 과 함께 | `backend/cases/pipeline.py` _coaching_unfinished |
-| 36 | 2026-12-15 | 파이프라인 정리 검수 | 중간 | claim 토큰을 삭제 때만 검사 — 10분 인계 뒤 옛 job 이 결과·실패를 먼저 기록할 수 있음. 결과 기록 시점 소유권 확인 검토. #31 과 함께 | `backend/cases/pipeline.py` lock_current |
 | 39 | 2026-12-15 | 파이프라인 정리 2차 검수 | 중간 | 코칭 복구 이중 장애 — 복구 오류 처리 중 ledger.release 까지 실패하면 job 프레임워크 재실행이 남은 claim 에 막혀 조용히 끝날 수 있음. #31 과 함께 | `backend/cases/pipeline.py` _recover_coaching |
 | 40 | 2026-12-15 | 파이프라인 정리 2차 검수 | 낮음 | 테스트 정리: 실제 잠금 테스트가 모든 DatabaseError 를 잠금 실패로 봄 → SQLSTATE 55P03 확인·lock_timeout 범위 한정. 토큰 미포함 테스트를 소스 문자열 검사 대신 실제 job payload 조회로 | `backend/cases/tests/test_pipefix.py` |
 | 41 | 2026-12-15 | 파이프라인 정리 3차 검수 | 중간 | release_orphan() 은 키 기준 삭제(job 표 생존 확인으로만 보호) — 작업 ID·claim 소유자 연결 또는 관측한 claimed_at 일치 시만 삭제로 개선. **다른 단계로 확대 금지**. #31 과 함께 | `backend/cases/pipeline.py` _clear_orphan_coaching_claim, `ledger.py` release_orphan |
 | 42 | 2026-12-15 | 파이프라인 정리 3차 검수 | 중간 | 옛 코칭 job 의 업무 트랜잭션은 끝났지만 job 이 아직 RUNNING 인 순간 고아 정리가 생략되면 새 job 이 남은 claim 에 막힘 (원장 해제 실패와 겹칠 때). #31·#39 와 함께 | `backend/cases/pipeline.py` |
-| 43 | 2026-12-15 | 파이프라인 정리 3차 검수 | 낮음 | RUNNING 판정 SQL 의 `interval '10 minutes'` 를 `ledger.CLAIM_STALE_MINUTES` 와 한 곳에서 가져오기 | `backend/cases/pipeline.py` |
 | 44 | 2026-12-15 | 파이프라인 정리 3차 검수 | 낮음 | RUNNING 이 유지된 채 10분 넘은 job 의 claim 정리 테스트 추가 (지금은 RUNNING→DONE 만 검증) | `backend/cases/tests/test_pipefix.py` |
 | 45 | 2026-12-15 | PR #7 병합 최종 검수 | 중간 | 위험 유형 재현율 측정과 실제 운영자 알림 전달 성공률 구분 (eval_cases.py self_harm_alert_reached 는 플래그 검출만 셈) | `backend/cases/management/commands/eval_cases.py` |
 | 46 | 2026-12-15 | PR #7 병합 최종 검수 | 중간 | input_ver=0 인 비정상·레거시 완료 사연의 질문·코칭·공개 상세 차단 일관성 점검 | `backend/cases/pipeline.py`, `backend/cases/public.py` |
-| 48 | 2026-12-15 | PR #7 병합 최종 검수 | 낮음 | U9 이후 SQL 구역 분리 누락 방지 마이그레이션 경계 테스트 (0006 은 U8~파일 끝을 읽음) | `backend/cases/migrations/` |
 | 53 | 2026-12-15 | PR #7 병합 재검수 | 중간 | 상대를 향한 공격적 발언('죽어버려' 등, 이번에 COERCION 자해 협박 꼴에서 빠짐)을 문맥 의존 THREAT B 로 볼지 평가 | `backend/cases/safety_gate.py` |
 | 55 | 2026-12-21 | 정리 묶음 (#25) | 낮음 | 출력·입력 이름 마스킹: 이름 글자 조합과 겹치는 용언(고민하는·유지하는·이유하는 …)은 [이름]으로 계속 바뀜 (이름 마스킹을 약화하지 않으려고 예외에 안 넣음). 사전 없이 구분 불가 — 질문 생성 쪽에서 해당 낱말 회피 안내 또는 형태소 분석 검토 | `backend/cases/llm/residual.py` |
 
@@ -70,3 +66,7 @@
 | 50 | 2026-12-21 | 정리 묶음 | SELF_HARM 규칙 첫 줄이 `_SELF_HARM_UTTER` 를 직접 사용 (중복 낱말 제거, 매치 범위 동일). 규칙 전용 비교 risk70·control50·safety_dev36 전후 동일(규칙 A 전환 22/70·6/18, control 오탐 7/50) |
 | 51 | 2026-12-21 | 정리 묶음 | 이별·거절+자해 협박 꼴 23개로 COERCION 이 걸리면 SELF_HARM 도 걸리는지 행동 검증 + 규칙이 같은 정의를 참조하는지 검사 |
 | 52 | 2026-12-21 | 정리 묶음 | 복합어(자살골·자살특공·자살스쿼드)를 빈 문자열이 아닌 같은 길이 `x` 로 바꿔 앞뒤가 붙는 오탐(예: '때문에때렸어요')을 막음 + 회귀 테스트 |
+| 35 | 2026-12-21 | 실행 소유권 | 코칭 재등록·core 재집기·pipeline 재시도를 case_step_claim.execution_count(상한 MAX_TRIES) 하나로 센다. 소진: 일반 단계 FAILED(CASE_STEP_EXHAUSTED)·코칭만 FAILED·끝난 사연 SAFETY 재검사는 SAFETY_CHECK_ERROR. READY→FAILED 전이 추가(Python·DB). #31 잔여 고아 사연은 커밋 ③ |
+| 36 | 2026-12-21 | 실행 소유권 | 결과·실패 기록 직전 lock_current 가 claim 행을 FOR UPDATE 로 잠그고 UUID 소유 토큰 확인, 토큰은 결과와 같은 업무 트랜잭션에서 비움. 단계별 비차단 advisory 실행 잠금(R1·R2). 마이그레이션 0007 |
+| 43 | 2026-12-21 | 실행 소유권 | '오래된 RUNNING' 판정(_active_safety_job·고아 코칭 claim 정리·예비 job 지연)을 settings.JOB_LOCK_TIMEOUT_SECONDS 한 곳에서. CLAIM_STALE_MINUTES 삭제 |
+| 48 | 2026-12-21 | 실행 소유권 | U8/U9 구역 분리(0006 은 U9 표식 앞까지, 0007 은 U9만) + 각 마이그레이션 SQL == 파일 구역 경계 회귀 테스트 (test_step_ownership.py) |

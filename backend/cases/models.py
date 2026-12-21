@@ -307,6 +307,9 @@ class CaseStepClaim(models.Model):  # U5: 모델 호출 단위를 한 번만 맡
     step = models.CharField(max_length=12)
     unit = models.CharField(max_length=20)
     claimed_at = models.DateTimeField(auto_now_add=True)
+    claim_token = models.UUIDField(null=True, blank=True)  # U9: 현재 실행의 소유 표식 (NULL = 소유자 없음)
+    execution_count = models.SmallIntegerField(default=0)  # U9: 논리적 실행 횟수 (claim 을 끝내도 유지)
+    last_reason = models.CharField(max_length=40, null=True, blank=True)  # U9: 마지막 획득 이유 (진단용)
 
     class Meta:
         managed = False

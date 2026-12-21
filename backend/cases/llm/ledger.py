@@ -20,7 +20,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+import uuid
+from dataclasses import dataclass
 
 from django.conf import settings
 from django.db import DatabaseError, connections, transaction
@@ -107,41 +108,68 @@ def settle(
     return None
 
 
-# ---------------------------------------------------------------- 단계 claim (U5)
-CLAIM_STALE_MINUTES = 10
+# ---------------------------------------------------------------- 단계 claim (U5 → U9 실행 소유권)
+# case_step_claim 한 줄 = (사연·gen·단계·단위) 하나의 '논리적 일'. 행은 지우지 않고 오래 둔다 (실행 횟수가 이어져야 한다).
+#   claim_token      현재 실행의 소유 표식. NULL = 소유자 없음. 결과·실패는 이 토큰이 같을 때만 쓴다 (pipeline.lock_current)
+#   execution_count  지금까지 맡은 횟수. 한도(limit)를 넘으면 더는 맡지 못한다 (EXHAUSTED)
+# '지금 이 일을 실제로 하고 있는 실행이 있는가'는 이 표가 아니라 pipeline.run() 이 먼저 잡는 단계별 advisory 실행 잠금이 가른다.
+# 그 잠금을 쥔 호출자가 claim() 을 부르므로, 토큰이 남아 있어도 그것은 죽은 이전 실행의 흔적이다 → 시간(claimed_at)과 무관하게 인계한다.
+# (옛 방식은 claim 이 10분 안이면 건드리지 못해서, core 가 RUNNING 600초 뒤 job 을 다시 집어도 claim 이 599초면 그냥 끝나 버렸다 = R1)
+ACQUIRED, EXHAUSTED = "ACQUIRED", "EXHAUSTED"
+# 마지막 획득 이유 (last_reason, 진단용)
+REASON_FIRST, REASON_RETRY, REASON_TAKEOVER = "FIRST", "RETRY", "TAKEOVER"
 
 
-def claim(case_id: int, gen: int, step: str, unit: str) -> datetime | None:
-    """모델을 부르기 전에 '이 일'을 한 번만 맡는다. 원장 연결에서 바로 커밋하므로 업무 트랜잭션이 롤백돼도 남는다
-    (실패해서 다시 시도할 때는 release() 로 풀어 준다). 이미 맡은 사람이 있으면 None.
-    10분 넘게 남은 claim 은 죽은 job 으로 보고 다시 맡는다. 돌려주는 값은 이 claim 의 claimed_at (소유 표식: release() 가 같은 값일 때만 지운다)."""
+@dataclass(frozen=True)
+class ClaimResult:
+    status: str  # ACQUIRED | EXHAUSTED (ALREADY_RUNNING 은 여기서 정하지 않는다: pipeline 의 실행 잠금이 정한다)
+    token: str | None = None  # ACQUIRED 일 때만: 이 실행의 소유 토큰(UUID 문자열)
+    count: int = 0  # ACQUIRED 일 때 이번 실행이 몇 번째인가 (1 부터)
+
+    @property
+    def acquired(self) -> bool:
+        return self.status == ACQUIRED
+
+
+def claim(case_id: int, gen: int, step: str, unit: str, limit: int = 3) -> ClaimResult:
+    """모델을 부르기 전에 '이 일'을 맡는다. 원장 연결에서 바로 커밋하므로 업무 트랜잭션이 롤백돼도 횟수가 남는다.
+    호출자는 같은 일의 실행 잠금을 이미 쥐고 있고(pipeline.run), 결과가 이미 있는지도 확인했어야 한다.
+      행 없음 → 횟수 1 로 만든다.   행 있음 → 횟수 < limit 이면 +1 (토큰이 남아 있어도 죽은 실행으로 보고 인계).   횟수 ≥ limit → EXHAUSTED.
+    조건부 UPSERT 한 번이라 동시에 불러도 횟수는 정확하다."""
+    token = str(uuid.uuid4())
     with _Txn() as cur:
         cur.execute(
-            """INSERT INTO case_step_claim (case_id, gen, step, unit) VALUES (%s, %s, %s, %s)
-               ON CONFLICT (case_id, gen, step, unit) DO UPDATE SET claimed_at = now()
-                 WHERE case_step_claim.claimed_at < now() - make_interval(mins => %s)
-               RETURNING claimed_at""",
-            [case_id, gen, step, unit, CLAIM_STALE_MINUTES],
+            """INSERT INTO case_step_claim (case_id, gen, step, unit, claim_token, execution_count, claimed_at, last_reason)
+               VALUES (%s, %s, %s, %s, %s, 1, now(), %s)
+               ON CONFLICT (case_id, gen, step, unit) DO UPDATE
+                  SET claim_token = EXCLUDED.claim_token, execution_count = case_step_claim.execution_count + 1, claimed_at = now(),
+                      last_reason = CASE WHEN case_step_claim.claim_token IS NOT NULL THEN %s ELSE %s END
+                WHERE case_step_claim.execution_count < %s
+               RETURNING execution_count""",
+            [case_id, gen, step, unit, token, REASON_FIRST, REASON_TAKEOVER, REASON_RETRY, limit],
         )
         row = cur.fetchone()
-        return row[0] if row else None
+    if row is None:
+        return ClaimResult(EXHAUSTED)
+    return ClaimResult(ACQUIRED, token, int(row[0]))
 
 
-def release(case_id: int, gen: int, step: str, unit: str, token: datetime | None) -> None:
-    """claim() 이 돌려준 claimed_at 과 같은 claim 만 지운다: 10분 넘게 늦은 낡은 job 이, 그사이 인계받은 새 job 의 claim 을 지우지 못한다.
-    token 이 None(맡지 못한 job)이면 아무것도 지우지 않는다."""
+def release(case_id: int, gen: int, step: str, unit: str, token: str | None) -> None:
+    """claim() 이 돌려준 토큰과 같은 소유 표식만 비운다 (행·횟수는 그대로). 인계받은 새 실행의 토큰은 건드리지 못한다.
+    token 이 None(맡지 못한 실행)이면 아무것도 하지 않는다.
+    주의: 업무 연결이 이 행을 FOR UPDATE 로 잡고 있는 동안에는 부르지 않는다 (원장 연결이 기다려 교착). 그때는 pipeline 이 업무 연결에서 비운다."""
     if token is None:
         return
     with _Txn() as cur:
-        cur.execute("DELETE FROM case_step_claim WHERE case_id = %s AND gen = %s AND step = %s AND unit = %s AND claimed_at = %s",
+        cur.execute("UPDATE case_step_claim SET claim_token = NULL WHERE case_id = %s AND gen = %s AND step = %s AND unit = %s AND claim_token = %s",
                     [case_id, gen, step, unit, token])
 
 
 def release_orphan(case_id: int, gen: int, step: str, unit: str) -> None:
-    """소유자가 이미 끝난 것이 확실한 '고아' claim 을 키로 지운다. 일반 해제가 아니다: 호출자가 '이 일을 하는 job 이 없다'를 직접 확인한 경우에만
-    쓴다 (pipeline.resume 의 코칭 고아 claim 정리: 실행 중인 COACHING job 이 없을 때). 소유 확인이 필요한 곳은 release(token) 을 쓴다."""
+    """소유자가 이미 끝난 것이 확실한 '고아' claim 의 토큰을 키로 비운다 (행·횟수는 그대로 둔다: 지우면 한도가 초기화된다).
+    TODO(커밋 ②): 실행 잠금으로 죽은 claim 은 알아서 인계되므로 이 함수와 호출처(pipeline._clear_orphan_coaching_claim)는 제거 대상이다."""
     with _Txn() as cur:
-        cur.execute("DELETE FROM case_step_claim WHERE case_id = %s AND gen = %s AND step = %s AND unit = %s",
+        cur.execute("UPDATE case_step_claim SET claim_token = NULL WHERE case_id = %s AND gen = %s AND step = %s AND unit = %s",
                     [case_id, gen, step, unit])
 
 

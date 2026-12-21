@@ -608,9 +608,10 @@ def test_duplicate_question_job_does_not_call_or_fail(user, api, fg):
     assert q("SELECT count(*) FROM case_turn WHERE case_id=%s", [cid])[0][0] == 1
 
 
-def test_claim_blocks_second_job_even_if_state_looks_current(user, api, fg, settings):
-    """두 job 이 동시에 is_current 를 통과한 상황: 먼저 맡은 쪽만 모델을 부른다."""
+def test_exec_lock_blocks_second_job_even_if_state_looks_current(user, api, fg, settings):
+    """두 job 이 동시에 is_current 를 통과한 상황: 먼저 실행 잠금을 쥔 쪽(다른 연결)만 일을 한다. 못 쥔 쪽은 모델을 부르지 않는다 (U9: claim 시각이 아니라 잠금이 기준)."""
     from cases.llm import ledger
+    from cases.tests._ownership_util import hold_lock
 
     settings.JOBS_EAGER = "off"
     fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"]))
@@ -618,13 +619,18 @@ def test_claim_blocks_second_job_even_if_state_looks_current(user, api, fg, sett
     jobs.run_pending()  # SAFETY → INTAKE job 대기
     jobs.run_pending()  # INTAKE → QUESTION job 대기
     assert fg.counts[g.INTAKE_EXTRACT] == 1
-    token = ledger.claim(cid, 0, "QUESTION", "1")  # 다른 job 이 먼저 맡았다 (claimed_at 이 소유 표식)
-    assert token is not None
-    assert ledger.claim(cid, 0, "QUESTION", "1") is None
-    jobs.run_pending()
+    first = ledger.claim(cid, 0, "QUESTION", "1")  # 다른 job 이 먼저 맡았다
+    assert first.acquired
+    alive = hold_lock(cid, 0, "QUESTION", "1")  # 그 job 이 살아 있다
+    try:
+        jobs.run_pending()
+    finally:
+        alive.close()
     assert fg.counts[g.QUESTION] == 0 and status(cid) == "QUESTIONING"
-    ledger.release(cid, 0, "QUESTION", "1", token)
-    assert ledger.claim(cid, 0, "QUESTION", "1") is not None
+    assert q("SELECT execution_count FROM case_step_claim WHERE case_id=%s AND step='QUESTION'", [cid]) == [(1,)]  # 횟수도 안 올랐다
+    ledger.release(cid, 0, "QUESTION", "1", first.token)
+    nxt = ledger.claim(cid, 0, "QUESTION", "1")  # 해제 뒤에는 다음 실행이 맡는다 (횟수 이어짐)
+    assert nxt.acquired and nxt.count == 2
 
 
 def test_stale_generation_job_is_ignored_after_retry(user, api, fg):

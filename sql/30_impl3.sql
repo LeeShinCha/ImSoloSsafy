@@ -799,7 +799,7 @@ ALTER TABLE relation_case
     CHECK (question_end_detail IN ('SERVER_EARLY_STOP','MODEL_DONE','FINAL_CHECK_DONE','FINAL_CHECK_NO_NEW','NO_QUESTIONS','LIMIT','SKIPPED','DUPLICATE_TOPIC'));
 
 -- ========== U8 추가 (출력 오류 원인 구분: 절단·빈 출력·JSON·스키마·원문 복사) ==========
--- 이 구역은 마이그레이션 0006 이 따로 적용한다 (0005 는 U7 표식부터 이 표식 앞까지만 읽는다). 맨 끝에 둔다.
+-- 이 구역은 마이그레이션 0006 이 따로 적용한다 (0005 는 U7 표식부터 이 표식 앞까지만, 0006 은 이 표식부터 U9 표식 앞까지만 읽는다).
 --  * llm_run.error_detail: status = SCHEMA_ERROR 일 때만, 공개 오류 코드(LLM_BAD_OUTPUT)는 그대로 두고 내부 원인을 적는다.
 --    TRUNCATED 출력 토큰 상한으로 끝남(stop_reason=max_tokens) · EMPTY 빈 출력 · JSON 파싱 실패 · SCHEMA 스키마 검증 실패(마스킹 뒤 포함) · COPY 입력 원문 80자 복사.
 --    NULL = 옛 행 또는 원인 미상 (옛 행은 채우지 않는다: 지금의 max_tokens 로 과거 절단을 확정할 수 없다)
@@ -807,3 +807,34 @@ ALTER TABLE llm_run
   ADD COLUMN error_detail VARCHAR(10),
   ADD CONSTRAINT llm_run_error_detail_check
     CHECK (error_detail IS NULL OR (status = 'SCHEMA_ERROR' AND error_detail IN ('TRUNCATED','EMPTY','JSON','SCHEMA','COPY')));
+
+-- ========== U9 추가 (단계 실행 소유권·영속 실행 횟수 · READY→FAILED 전이) ==========
+-- 이 구역은 마이그레이션 0007 이 따로 적용한다 (0006 은 U8 표식부터 이 표식 앞까지만 읽는다). 맨 끝에 둔다.
+--  * case_step_claim 은 '지금 실행 중인 소유자'와 '지금까지 실행한 횟수'를 함께 둔다. 이제 claim 을 끝내도 행을 지우지 않고 소유 토큰만 비운다.
+--    claim_token      현재 실행의 소유 표식(UUID). NULL = 지금 실행 중인 소유자 없음. 결과·실패를 쓸 때 이 토큰이 같아야 한다
+--    execution_count  이 (사연·gen·단계·단위)를 논리적으로 실행한 횟수. 모델 호출 직전에 원장 연결이 올린다 (파이프라인 MAX_TRIES 가 상한)
+--    last_reason      마지막 획득 이유: FIRST 최초 · RETRY 정상 재시도 · TAKEOVER 죽은 실행의 claim 인계 (선택, 진단용)
+--    옛 행(U5~U8)은 실행 횟수를 알 수 없어 보수적으로 1 로 둔다. 토큰은 NULL (소유자 없음)
+--  * case_transition_allowed(): READY→FAILED 를 추가한다 (분석 단계가 실행 횟수를 다 써서 실패할 때). 함수는 앞 구역(상태 머신)에 이미 있어
+--    마이그레이션 0001 이 만들기 때문에 여기서 CREATE OR REPLACE 로 다시 정의한다. 서비스 CaseStateMachine 과 같아야 한다
+ALTER TABLE case_step_claim
+  ADD COLUMN claim_token UUID,
+  ADD COLUMN execution_count SMALLINT NOT NULL DEFAULT 0,
+  ADD COLUMN last_reason VARCHAR(40),
+  ADD CONSTRAINT case_step_claim_execution_count_check CHECK (execution_count >= 0);
+
+UPDATE case_step_claim SET execution_count = 1;
+
+CREATE OR REPLACE FUNCTION case_transition_allowed(p_from TEXT, p_to TEXT) RETURNS BOOLEAN
+  LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE
+    WHEN p_from = 'SAFETY_REDIRECT' THEN FALSE
+    WHEN p_to = 'SAFETY_REDIRECT' THEN p_from IN ('RECEIVED','QUESTIONING','READY','ANALYZING','COMPLETED','DEFERRED','FAILED')
+    WHEN p_from = 'RECEIVED'    THEN p_to IN ('QUESTIONING','READY','FAILED')
+    WHEN p_from = 'QUESTIONING' THEN p_to IN ('QUESTIONING','READY','DEFERRED','FAILED')
+    WHEN p_from = 'READY'       THEN p_to IN ('ANALYZING','FAILED')
+    WHEN p_from = 'ANALYZING'   THEN p_to IN ('COMPLETED','DEFERRED','FAILED')
+    WHEN p_from = 'FAILED'      THEN p_to IN ('READY','QUESTIONING')
+    ELSE FALSE
+  END
+$$;

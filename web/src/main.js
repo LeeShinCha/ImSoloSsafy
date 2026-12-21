@@ -2,6 +2,7 @@
 import './style.css';
 import { setOnAuthLost, tokens } from './api.js';
 import { loginPage } from './auth.js';
+import { privacyPage } from './privacy.js';
 import { archivePage, dailyPage, homePage, typePage } from './home.js';
 import { compatPage, feedPage, matchesPage, matchPage, sentPage } from './people.js';
 import { dealbreakersPage, idealPage, joinPage, mePage, profilePage, top5Page, traitsPage } from './me.js';
@@ -70,6 +71,10 @@ async function render() {
   const [page, ...args] = (location.hash.slice(1) || 'home').split('/');
   const nav = $('header nav');
   const profile = $('header .profile');
+  if (page === 'privacy') {
+    privacyPage(app); // 로그인 전에도 볼 수 있다
+    return;
+  }
   if (!tokens.get()) {
     nav.innerHTML = '';
     profile.hidden = true;

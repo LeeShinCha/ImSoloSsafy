@@ -49,3 +49,5 @@ fieldset{min-width:0;border:1px solid #55404c;border-radius:5px;padding:12px}
 @media(max-width:650px){.bar{grid-template-columns:6em 1fr 3em}.levels button{font-size:12px}}
 
 .consent-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid #3b2f38}.consent-row:last-child{border-bottom:0}
+.policy h2{margin-top:0}.policy h3{margin:18px 0 6px}.policy ul{margin:4px 0 10px;padding-left:20px}.policy li{margin:3px 0}
+footer a{color:inherit}

@@ -1,7 +1,8 @@
 // 로그인·가입: SSAFY 이메일 → 인증 코드 → (처음이면) 가입 정보와 필수 동의 3개. 체험 서버에서는 가상 회원으로 바로 들어갈 수 있다.
 import { api, ApiError, tokens } from './api.js';
 import { CAMPUSES, GENDERS } from '../../app/src/labels.ts';
-import { $, busy, chips, chosen, esc } from './ui.js';
+import { privacyHtml } from './privacy.js';
+import { $, busy, chips, chosen, esc, modal } from './ui.js';
 
 export async function loginPage(app, done) {
   let demo = [];
@@ -37,7 +38,7 @@ export async function loginPage(app, done) {
       <label>캠퍼스</label>${chips('campus', CAMPUSES, [], true)}
       <label>성별</label>${chips('gender', GENDERS, [], true)}
       <label class="check"><input type="checkbox" name="terms">이용약관에 동의해요 (필수)</label>
-      <label class="check"><input type="checkbox" name="privacy">개인정보 처리방침에 동의해요 (필수)</label>
+      <label class="check"><input type="checkbox" name="privacy">개인정보 처리방침에 동의해요 (필수) <button type="button" id="showPrivacy">내용 보기</button></label>
       <label class="check"><input type="checkbox" name="community">커뮤니티 운영정책에 동의해요 (필수)</label>
       <button class="primary">가입하기</button><p class="error"></p></form>
   </div>`;
@@ -84,6 +85,10 @@ export async function loginPage(app, done) {
         throw err;
       }
     });
+  };
+  $('#showPrivacy').onclick = e => {
+    e.preventDefault(); // 체크박스가 같이 눌리지 않게
+    modal(privacyHtml());
   };
   $('#signupForm').onsubmit = e => {
     e.preventDefault();

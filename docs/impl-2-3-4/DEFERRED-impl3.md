@@ -36,9 +36,9 @@
 | 64 | 2026-12-22 | T3-12 2단계 | 낮음 | 동의를 다시 하거나 차단·제재를 풀어도 이미 끝난 비교는 되살리지 않는다(새 비교는 새 사연으로). 되살림 정책 필요 시 별도 설계 | dual.py |
 | 65 | 2026-12-22 | T3-12 2단계 | 낮음 | 비교 결과 화면·연결 확인값 재발급 UI·CHECKING/COMPARED/HELD 상태 표시는 앱 커밋 3 에서. 운영 모델 `COMPARE`·`SAFETY_CHECK_DUAL` 프롬프트(v1-dual)는 실제 모델 평가 전(가짜 모델로만 검증) | app/, llm/prompts.py |
 | 67 | 2026-12-22 | T3-12 2단계 검수 | 중간 | 출시 전 DUAL 비용 검증: 최대 길이 입력·JSON 이스케이프가 많은 입력·사용량을 아는 정산(settle)·타임아웃이 섞인 시도에서 `dual_token_budget()`(안전 6회·비교 4회 기준 예약 추정×1.15)과 시도 상한 10(목적 구분 없는 게이트웨이 예약 총합, SDK 내부 HTTP 재시도 미포함)이 실제 사용량과 맞는지 실측 | llm/send_boundary.py, llm/ledger.py |
-| 68 | 2026-12-22 | 하드닝 B (#46 잔여) | 낮음 | input_ver=0 인 '진행 중' 사연(RECEIVED·QUESTIONING·READY·ANALYZING·FAILED, 옛·비정상 행)은 SAFETY job 이 돌 수 없어(`safety_ver < input_ver` 거짓) 모델은 안 부르지만 영영 멈춘다. 끝난 사연처럼 재시도 시 input_ver=1 로 올리거나 일괄 보정(SQL) 필요 — 실제로 생기는 행인지 먼저 확인 | `backend/cases/pipeline.py`, `flow.py` retry_case, 마이그레이션 |
-| 69 | 2026-12-22 | PR #13 고추론 검수 3차 | 중간 | 공개 submit()·withdraw() 가 소유권 조회 뒤 사연이 삭제되면 트랜잭션 안 `_public_row()` 가 None 을 돌려줘 500 가능 (기존 경로). 제출은 404, 철회는 요약 없는 성공으로 처리 + 회귀 테스트 |
-| 70 | 2026-12-22 | PR #13 고추론 검수 3차 | 낮음 | JOBS_EAGER=commit 개발 모드에서 모델 응답 뒤 버전이 달라 폐기하는 `_stale` 경로는 job 만 등록 (예약 전 거절 경로는 on_commit 실행). 두 경로 등록 방식 통일, 워커가 실행 잠금에 막혀 DONE 되는 순서 통합 테스트 |
+| 71 | 2026-12-22 | PR14 검수 | 낮음 | submit 에서 `_own()` 직후 사연이 삭제되고 사전 안전 확인(`_ready_for_public`)과 겹치면 404 대신 `CASE_NOT_READY` 409 가 먼저 나올 수 있다 (기존 순서) | backend/cases/public.py |
+| 73 | 2026-12-22 | PR #14 고추론 검수 2차 | 중간 · 팀 결정 | 공개 동의 재동의 정책: 동의 철회 정리(`_sweep`, 잠긴 사연은 SKIP LOCKED 로 다음 읽기로 밀림)가 돌기 전에 다시 동의하면 `PUBLISHED` 로 남은 글이 새 검수 없이 다시 보인다 (기존 지연 정리에도 있던 동작). 재동의 뒤 재공개 신청을 요구할지 팀 결정 → 요구하면 공개 신청과 동의 이력을 연결하고 '철회 → 정리 건너뜀 → 재동의' 회귀 테스트 | `backend/cases/public.py` |
+| 74 | 2026-12-22 | PR #14 고추론 검수 2차 | 낮음 | `review()` 가 커밋 뒤 공개 행을 다시 읽어 응답을 만든다: 그사이 사연이 삭제되면 None 역참조(500) 가능. 응답 필드를 잠금이 유지되는 트랜잭션 안에서 읽기 | `backend/cases/public.py` |
 
 ## 완료
 
@@ -95,3 +95,7 @@
 | PR13-2 | 2026-12-22 | PR #13 Astra xhigh 재검수 | 작성자 공개 요약 조회·신청·편집·제출·철회 응답을 작성자·안전 조건과 같은 문장에서 읽음, `_release_and_requeue` 잠금 순서(부모 행→claim)·commit 모드 재등록 실행·세대 변경 시 등록 없음, 예약 0행이면 잠금 아래 사유 재분류. 테스트 `test_pr13_send_boundary.py` |
 | PR13 | 2026-12-22 | PR #13 고추론 검수 | 병합 차단 3건 수정: (1) DUAL 전송 예약이 부모 행을 먼저 잠그고 별도 문장으로 종료·버전·양쪽 자격·비교 준비를 다시 본 뒤 예약 (UPDATE WHERE 에도 종료·버전 조건) (2) SOLO(안전 검사 제외: 질문·분석·판정·코칭·공개 요약)가 페이로드 버전을 매 시도 예약에 실어 `input_ver = safety_ver = 기대 버전 > 0` 확인, 어긋나면 모델 미호출·`INPUT_VERSION_CHANGED` 로 최신 상태에 맞춰 이어감(중복 job 없음), 공개 요약 저장도 같은 버전 확인 (3) 공개 상세·투표 응답의 요약·AI 결과를 권한·안전·노출 조건과 같은 SQL 문장에서 읽고 재조회 실패 시 이전 행으로 되돌아가지 않음. SQL 변경 없음. 테스트 `test_pr13_send_boundary.py` |
 | 66 | 2026-12-22 | 하드닝 A | 연결 확인값 키 순환: `DUAL_LINK_KEYS` 로 이전 버전 유예(저장된 `confirm_key_ver` 로 검증·재표시), 폐기된 버전은 갱신 경로. 순환 절차는 README-impl3.md |
+| 69 | 2026-12-22 | PR #13 후속 | `public.submit()`·`withdraw()` 가 부모 행 잠금(FOR UPDATE) 결과와 `_public_row()` None·작성자 불일치를 확인: 제출은 `_own` 과 같은 404, 철회는 요약 없는 성공(`{"id","status":"WITHDRAWN"}`)으로 일찍 반환 (삭제된 사연에 `safety_state`·`_author_row_safe` 를 부르지 않는다). 회귀 테스트 `test_followups.py` |
+| 70 | 2026-12-22 | PR #13 후속 | `_stale` 폐기 뒤 재등록도 `_requeue_latest` 로 통일 (확인·차례·전송 가능·중복 PENDING 검사, commit 모드는 커밋 뒤 실행, now·off 는 등록만). 테스트: commit 모드 커밋 뒤 1회 실행·now 모드 등록만·중복 방지·워커가 실행 잠금에 막혀 DONE → 복구 스윕이 새 job 1개 (`test_followups.py`) |
+| 68 | 2026-12-22 | 확인 결과 생기지 않음 (코드 변경 없음) | 새 사연은 접수 때 `input_ver=1` (`services.py`), 답변·DUAL 종료는 +1, U6 마이그레이션이 진술이 있는 기존 사연을 1 로 보정했다. 진행 중 상태로 갈 수 있는 사연은 모두 진술이 있으므로 정상 서비스 경로에서 input_ver=0 진행 중 행이 생기는 경로를 찾지 못했다. DB 는 0 을 허용하고 U6 는 진술 없는 옛 행은 보정하지 않으며, 운영 DB 기존 행은 조회하지 않았다. 끝난 사연의 재검사 경로(retry_case)는 `GREATEST(input_ver, 1)` 로 이미 보호 (#46) |
+| 72 | 2026-12-22 | PR14 잠금 순서 | 공개 사연 변경 경로의 잠금 순서를 부모 사연 → 공개 사연으로 통일 (DB 가드 트리거 `public_case_guard` 가 부모를 다시 잠그므로 거꾸로 잡으면 철회와 검수가 교착해 500). `review()` 는 case_id 를 잠금 없이 읽고 부모를 잠근 뒤 공개 행을 잠그며 없으면 404, `report_resolver` 의 `hide()` 는 부모 잠금 뒤 UPDATE, `_sweep()` 은 `FOR UPDATE OF c SKIP LOCKED` 로 잠긴 사연은 건너뛰고 나중 읽기에서 정리한다. 나머지(publish_case·edit_summary·submit·withdraw)는 이미 부모 먼저, 투표는 공개 행 FOR SHARE 만 잡고 부모를 잠그지 않는다. 두 연결 교착 회귀 테스트 `test_followups.py` |

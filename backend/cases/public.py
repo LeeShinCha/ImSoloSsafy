@@ -175,8 +175,12 @@ def _own(user_id, pc_id: int) -> dict:
 def _sweep() -> None:
     """작성자의 CASE_PUBLIC 동의가 철회된 공개 사연을 내린다. 공통(common)에 동의 철회 훅이 없어서 읽는 쪽에서 게으르게 처리한다.
     (읽기 요청이 쓰기를 하지만 멱등이고, 노출 자체는 _VISIBLE 이 어차피 막는다.)"""
-    _q("""UPDATE public_case p SET status = 'WITHDRAWN' FROM relation_case c
-            WHERE c.id = p.case_id AND p.status = 'PUBLISHED' AND NOT has_consent(c.author_id, 'CASE_PUBLIC')""")
+    # 잠금 순서: 부모 사연 → 공개 사연. 부모를 먼저 잠그되 다른 트랜잭션이 쥔 사연은 건너뛴다 (나중 읽기에서 정리된다. 노출은 _VISIBLE 이 이미 막는다)
+    _q("""UPDATE public_case SET status = 'WITHDRAWN'
+            WHERE status = 'PUBLISHED' AND case_id IN (
+              SELECT c.id FROM relation_case c JOIN public_case p ON p.case_id = c.id
+               WHERE p.status = 'PUBLISHED' AND NOT has_consent(c.author_id, 'CASE_PUBLIC')
+                 FOR UPDATE OF c SKIP LOCKED)""")
 
 
 def _block_unsafe(case_id: int) -> None:
@@ -399,8 +403,11 @@ def submit(user_id, pc_id: int, content_version: int) -> dict:
         raise ApiError("CONSENT_REQUIRED", "사연 공개 동의가 필요해요", status=403, kind="CASE_PUBLIC")
     err = None
     with db_errors(), transaction.atomic():
-        _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [row["case_id"]])
-        cur = _public_row(pc_id)
+        # _own 과 이 트랜잭션 사이에 사연(과 FK 연쇄로 공개 사연)이 지워졌을 수 있다: 락이 행을 못 잡거나 행이 없으면 _own 과 같은 404
+        locked = _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [row["case_id"]])
+        cur = _public_row(pc_id) if locked else None
+        if cur is None or str(cur["author_id"]) != str(user_id):
+            raise _not_found()
         if cur["content_version"] != content_version:  # 작성자가 본 글이 아니다 (그사이 고쳐졌다)
             raise ApiError("CASE_VERSION_MISMATCH", "요약이 바뀌었어요. 최신 요약을 확인하고 다시 제출해 주세요", status=409,
                            current_version=cur["content_version"])
@@ -417,10 +424,16 @@ def submit(user_id, pc_id: int, content_version: int) -> dict:
 def withdraw(user_id, pc_id: int) -> dict:
     """작성자 철회. 제재 중이어도 자기 글을 내릴 수는 있다. 이미 철회돼 있으면 그대로(멱등)."""
     own = _own(user_id, pc_id)
+    gone = False
     with db_errors(), transaction.atomic():
-        row = _public_row(pc_id)
-        if row["status"] != "WITHDRAWN":
+        locked = _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [own["case_id"]])
+        row = _public_row(pc_id) if locked else None
+        if row is None or str(row["author_id"]) != str(user_id):  # _own 뒤에 사연이 지워졌다: 이미 내려간 것이다
+            gone = True
+        elif row["status"] != "WITHDRAWN":
             _q("UPDATE public_case SET status = 'WITHDRAWN' WHERE id = %s", [pc_id])
+    if gone:
+        return {"id": pc_id, "status": "WITHDRAWN"}
     st = pipeline.safety_state(own["case_id"])
     if st["status"] not in ("COMPLETED", "DEFERRED") or st["blocked"] or st["rechecking"] or not pipeline.safety_confirmed(own["case_id"]):
         # 철회는 언제나 되지만, 안전 확인이 안 된(불확실·오류·재검사 중·안전 전환) 사연에는 요약을 다시 내보내지 않는다: 성공과 상태만
@@ -462,6 +475,11 @@ def review(user, pc_id: int, decision: str, expected_content_version: int) -> di
     if decision not in ("APPROVE", "REJECT"):
         raise ApiError("VALIDATION_ERROR", "decision 은 APPROVE 또는 REJECT 예요", status=422, field="decision")
     with transaction.atomic():
+        # 잠금 순서: 부모 사연 → 공개 사연 (withdraw·submit 과 같다. DB 가드 트리거가 부모를 다시 잠그므로 거꾸로 잡으면 교착한다).
+        # case_id 는 바뀌지 않는 값이라 잠금 없이 먼저 읽는다.
+        cid_rows = _q("SELECT case_id FROM public_case WHERE id = %s", [pc_id])
+        if not cid_rows or not _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [cid_rows[0][0]]):
+            raise _not_found()
         rows = _q(
             """SELECT p.status, p.content_version, c.author_id, c.input_ver > 0 AND c.safety_ver = c.input_ver
                  FROM public_case p JOIN relation_case c ON c.id = p.case_id WHERE p.id = %s FOR UPDATE OF p""",
@@ -605,7 +623,11 @@ def report_resolver(reporter_id: str, target_id: str):
         return None
     pc_id = row["id"]
 
+    case_id = row["case_id"]
+
     def hide():
-        _q("UPDATE public_case SET status = 'WITHDRAWN' WHERE id = %s AND status = 'PUBLISHED'", [pc_id])
+        # 잠금 순서: 부모 사연 → 공개 사연. 사연이 이미 지워졌으면 내릴 것도 없다
+        if _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [case_id]):
+            _q("UPDATE public_case SET status = 'WITHDRAWN' WHERE id = %s AND status = 'PUBLISHED'", [pc_id])
 
     return Target(str(row["author_id"]), row["summary"], hide)

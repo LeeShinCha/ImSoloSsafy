@@ -17,6 +17,9 @@ core 가 해결하는 것은 건드리지 않는다: PENDING·RUNNING job 은 (�
   4) 마지막 진행(사연 갱신·claim·job 등록 중 가장 늦은 시각)이 유예(grace)보다 오래됐을 때만.
   5) 그 일의 영속 실행 횟수(case_step_claim.execution_count)가 MAX_TRIES 미만이면 → job 하나 등록(복구), 이상이면 → 최종 실패 기록
      (pipeline._record_final_failure: 일반 단계 FAILED · 코칭 coaching_state=FAILED · 끝난 사연 SAFETY 재검사 SAFETY_CHECK_ERROR).
+  6) 인프라 장애 한도: 원장(claim)이 계속 실패하면 execution_count 가 오르지 않아 스윕이 FAILED job 마다 새 job id 를 발급하고, 새 id 마다 core 의
+     재시도 예산이 되살아난다. 그래서 같은 (사연·gen·단계·단위)에 스윕이 등록한 job(payload.sweep)을 세어 MAX_SWEEP_ENQUEUES 번째 이후에는
+     등록하지 않고 needs_operator 로 보고만 한다 (운영자 확인 필요). CASE_STEP_EXHAUSTED 는 DB 실행 횟수 소진에만 쓴다 (여기서 쓰지 않는다).
 
 실행 (_apply): 한 트랜잭션에서 pipeline 과 같은 단계 실행 잠금을 기다리지 않고 잡고(못 잡으면 살아 있는 실행이 있다 → 건너뜀),
 사연 행을 잠근 뒤 같은 기준으로 다시 판단하고 등록한다. 그래서 스윕 둘이 동시에 돌아도 대체 job 은 하나다 (먼저 온 쪽이 등록·커밋하면
@@ -41,10 +44,12 @@ log = logging.getLogger(__name__)
 
 DEFAULT_LIMIT = 50
 DEFAULT_GRACE_SECONDS = 120
+MAX_SWEEP_ENQUEUES = 3  # 같은 일에 스윕이 job 을 새로 넣을 수 있는 횟수 (실행 횟수가 오르지 않는 인프라 장애의 무한 재등록 방지)
 SCAN_CAP = 1000  # 한 번에 훑는 최대 사연 수 (그중 limit 건까지만 복구)
 
 # classify 결과 분류 (복구 대상 두 가지 + 건너뜀)
 RECOVER, EXHAUSTED = "recover", "exhausted"
+NEEDS_OPERATOR = "needs_operator"  # 스윕 재등록 한도 초과: 자동 복구를 멈추고 사람이 본다 (사연 상태는 그대로)
 SKIP_ACTIVE_JOB, SKIP_GRACE = "skip_active_job", "skip_grace"
 SKIP_ANSWER_WAITING, SKIP_SAFETY_REDIRECT, SKIP_FAILED = "skip_answer_waiting", "skip_safety_redirect", "skip_failed"
 SKIP_NOT_SENDABLE, SKIP_SAFETY_BLOCKED = "skip_not_sendable", "skip_safety_blocked"
@@ -193,6 +198,18 @@ def _executions(plan: Plan) -> int:
     return int(row[0][0]) if row else 0
 
 
+def _sweep_enqueues(plan: Plan) -> int:
+    """이 일(사연·gen·단계·단위)에 스윕이 이미 등록한 job 수 (상태 무관, job 표 읽기만)."""
+    rows = pipeline._q("SELECT payload FROM job WHERE kind = 'CASE_LLM' AND payload->>'case_id' = %s AND payload->>'step' = %s AND payload->>'sweep' IS NOT NULL",
+                       [str(plan.case_id), plan.step])
+    n = 0
+    for (raw,) in rows:
+        p = pipeline._j(raw) or {}
+        if p.get("gen", plan.gen) == plan.gen and _payload_unit(plan.step, p, plan.unit) == plan.unit:
+            n += 1
+    return n
+
+
 def classify(case_id: int, grace_seconds: int = DEFAULT_GRACE_SECONDS) -> Plan:
     """읽기만 한다 (쓰기·모델 호출·잠금 없음). 분류가 RECOVER·EXHAUSTED 면 복구 대상."""
     c = pipeline.case_row(case_id)
@@ -207,7 +224,12 @@ def classify(case_id: int, grace_seconds: int = DEFAULT_GRACE_SECONDS) -> Plan:
         return Plan(SKIP_ACTIVE_JOB, case_id, plan.step, plan.unit, plan.gen, plan.extra)
     if _progress_age_sec(case_id) < grace_seconds:
         return Plan(SKIP_GRACE, case_id, plan.step, plan.unit, plan.gen, plan.extra)
-    cat = EXHAUSTED if _executions(plan) >= pipeline.MAX_TRIES else RECOVER
+    if _executions(plan) >= pipeline.MAX_TRIES:
+        cat = EXHAUSTED
+    elif _sweep_enqueues(plan) >= MAX_SWEEP_ENQUEUES:
+        cat = NEEDS_OPERATOR
+    else:
+        cat = RECOVER
     return Plan(cat, case_id, plan.step, plan.unit, plan.gen, plan.extra)
 
 
@@ -243,7 +265,7 @@ def _apply(plan: Plan, grace_seconds: int) -> tuple[str, Plan | None]:
         if again.category != plan.category or again.key != plan.key:
             return CHANGED, again  # 그사이 다른 스윕·워커가 이어갔거나 상태가 바뀌었다
         if plan.category == RECOVER:
-            pipeline.enqueue_step(plan.case_id, plan.step, gen=plan.gen, **plan.extra)
+            pipeline.enqueue_step(plan.case_id, plan.step, gen=plan.gen, sweep=_sweep_enqueues(plan) + 1, **plan.extra)
             log.info("case recovery enqueued case=%s step=%s", plan.case_id, plan.step)
             return ENQUEUED, again
         # 횟수 소진 + 결과 없음: pipeline 의 EXHAUSTED 분기와 같은 방식으로 닫는다 (토큰 없이: 실행 잠금을 쥔 닫기 경로)
@@ -261,6 +283,10 @@ def sweep(limit: int = DEFAULT_LIMIT, grace_seconds: int = DEFAULT_GRACE_SECONDS
         if acted >= limit:
             break
         plan = classify(case_id, grace_seconds)
+        if plan.category == NEEDS_OPERATOR:
+            report.add(plan.category, case_id, keep_id=True)
+            log.warning("case recovery needs operator case=%s step=%s", case_id, plan.step)  # 사연 내용 없음
+            continue
         if plan.category not in (RECOVER, EXHAUSTED):
             report.add(plan.category)
             continue

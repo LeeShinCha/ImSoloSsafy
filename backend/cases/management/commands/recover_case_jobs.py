@@ -33,6 +33,8 @@ class Command(BaseCommand):
         for cat in sorted(report.counts):
             ids = report.ids.get(cat)
             self.stdout.write(f"  {cat}: {report.counts[cat]}" + (f"  case_ids={ids}" if ids else ""))
+        if report.counts.get(recovery.NEEDS_OPERATOR):
+            self.stdout.write("  [경고: needs_operator 사연은 자동 복구를 멈췄어요 (같은 단계에 스윕이 job 을 반복 등록했는데도 실행이 시작되지 못함: 원장·DB 장애 의심). 운영자 확인 필요]")
         if not report.counts:
             self.stdout.write("  (복구할 사연 없음)")
         self.stdout.write(f"  stale_running_jobs: {report.stale_running}" + ("  [경고: 워커 장애 의심]" if report.stale_running else ""))

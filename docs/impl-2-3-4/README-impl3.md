@@ -58,7 +58,15 @@ cd backend
 - 운영: **cron 으로 5분마다** (`*/5 * * * * cd /app/backend && python manage.py recover_case_jobs`). 워커(`JOBS_EAGER=off`)와 따로 돈다. 스윕은 job 을 등록만 하고 처리는 워커가 한다.
 - 출력은 분류별 개수와 사연 id 뿐이다 (사연 내용·개인정보 없음). `enqueued` 복구 job 등록 · `failure_recorded` 실행 횟수 소진으로 최종 실패 기록 · `lock_busy` 살아 있는 실행이 있어 건너뜀 · `skip_*` 제외.
 - `stale_running_jobs` 가 0 이 아니면 `JOB_LOCK_TIMEOUT_SECONDS × 2` 넘게 RUNNING 인 CASE_LLM job 이 있다는 뜻이다: 워커 장애 의심 (스윕은 그 행을 고치지 않는다. core 가 다시 집는다).
+- `needs_operator`: 같은 단계에 스윕이 job 을 3번 넣었는데도 실행 횟수가 오르지 않는(= 원장·DB 장애로 실행이 시작되지 못한) 사연이다. 자동 복구를 멈추고 매 스윕마다 보고만 한다 (사연 상태는 그대로, `CASE_STEP_EXHAUSTED` 도 기록하지 않는다). 장애를 고친 뒤 사용자 재시도(새 세대)나 운영자 조치로 푼다.
 - 사용자 동작 없이 옛 완료 사연을 외부 API 로 보내지 않는다 (재검사 요청 흔적이 없는 완료 사연은 제외). 평가 DB 에는 붙이지 않는다.
+
+### 개발 모드의 작업 처리 (`JOBS_EAGER`)
+
+- `now`(테스트)·`commit`(개발 기본)은 **지연 없이 바로 돌 job 만** 같은 프로세스에서 처리한다. 지연 재시도(타임아웃·일시 오류 뒤 `run_after` 가 있는 job)와
+  eager 처리기가 던진 예외의 core 재시도(백오프)는 **`python manage.py run_worker` 를 따로 띄워야** 처리된다. 워커가 없으면 `PENDING` 으로 남는다.
+- `commit` 의 즉시 실행 경로는 `common.jobs.run_one()` 을 쓰므로 **첫 실패는 common 의 설정·재시도 규칙을 따른다.** 그 뒤 재시도는 core 워커 몫이다.
+- 운영은 `off`: 모든 job 을 core 워커(`run_worker`)가 처리한다.
 
 ## 진행
 

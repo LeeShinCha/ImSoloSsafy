@@ -212,8 +212,12 @@ def test_coaching_exhausted_marks_only_coaching_failed(api, user, fg, settings):
     settings.JOBS_EAGER = "off"
     lose_jobs(cid)
     burn(cid, "COACHING", "0", 3)
+    verdict_before = q("SELECT * FROM case_verdict WHERE case_id=%s", [cid])
+    assert len(verdict_before) == 1
     assert sweep(settings).counts == {R.FAILURE_RECORDED: 1}
     assert cstate(cid) == ("FAILED", pipeline.STEP_EXHAUSTED) and status(cid) == "COMPLETED"  # 결과는 그대로
+    assert q("SELECT * FROM case_verdict WHERE case_id=%s", [cid]) == verdict_before  # 기존 판정을 건드리지 않았다
+    assert q("SELECT input_ver, safety_ver, fail_step, fail_code FROM relation_case WHERE id=%s", [cid])[0] == (1, 1, None, None)  # 안전·실패 기록도 그대로
     assert active_jobs(cid) == []
 
 
@@ -230,7 +234,12 @@ def test_completed_recheck_exhausted_records_safety_check_error_and_keeps_status
     burn(cid, "SAFETY", "2", 3)
     assert recovery.classify(cid, 0).category == R.EXHAUSTED
     assert sweep(settings).counts == {R.FAILURE_RECORDED: 1}
+    verdict_before = q("SELECT * FROM case_verdict WHERE case_id=%s", [cid])
     assert q("SELECT status, fail_step, fail_code FROM relation_case WHERE id=%s", [cid])[0] == ("COMPLETED", "SAFETY", "SAFETY_CHECK_ERROR")
+    assert q("SELECT * FROM case_verdict WHERE case_id=%s", [cid]) == verdict_before  # 판정은 지우지 않는다
+    err = pipeline.safety_block_error(cid)  # 결과 차단이 유지된다 (읽기·결과 API 모두 409)
+    assert err is not None and err.code == "SAFETY_CHECK_ERROR"
+    assert api(user).get(f"/cases/{cid}/result").status_code == 409
     assert recovery.classify(cid, 0).category == R.SKIP_SAFETY_BLOCKED  # 기록이 남았으니 사용자가 다시 누르기 전에는 안 돈다
     assert active_jobs(cid) == []
 
@@ -498,3 +507,49 @@ def test_sweep_never_touches_job_rows_it_did_not_create(api, user, fg, settings)
     q("UPDATE job SET status='FAILED', attempts=3, last_error='x' WHERE id=%s", [job_id])
     sweep(settings)
     assert q("SELECT status, attempts, last_error FROM job WHERE id=%s", [job_id])[0] == ("FAILED", 3, "x")  # 옛 행은 그대로
+
+
+# ---------------------------------------------------------------- 인프라 장애: 스윕 재등록 한도 (needs_operator)
+def test_repeated_ledger_failures_stop_at_needs_operator_not_exhausted(api, user, fg, settings, monkeypatch):
+    """원장(claim)이 계속 실패하면 execution_count 가 오르지 않는다. 스윕이 FAILED job 마다 새 id 를 발급하면 core 재시도 예산이 매번 되살아난다:
+    스윕 등록 한도(MAX_SWEEP_ENQUEUES) 뒤에는 등록을 멈추고 needs_operator 로만 보고한다. CASE_STEP_EXHAUSTED 는 쓰지 않는다."""
+    cid = fresh_case(api, user, fg, settings)
+    monkeypatch.setattr(ledger, "claim", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("ledger down")))
+
+    def drive():  # 실제 core.run_once 로 대기 job 을 시도 한도까지 돌린다 (대기 시간은 건너뛴다)
+        for _ in range(settings.JOB_MAX_ATTEMPTS + 1):
+            q("UPDATE job SET run_after = now() - interval '1 second' WHERE status='PENDING'")
+            core_jobs.run_once()
+
+    drive()  # 원래 job: 시도 한도 소진 → FAILED. 사연은 멈췄다
+    assert [r[1] for r in job_rows(cid, "SAFETY")] == ["FAILED"]
+    for n in range(1, R.MAX_SWEEP_ENQUEUES + 1):
+        assert sweep(settings).counts == {R.ENQUEUED: 1}, n
+        drive()
+        assert active_jobs(cid) == [] and len(job_rows(cid, "SAFETY")) == n + 1 and job_rows(cid, "SAFETY")[-1][1] == "FAILED"
+    sweeps = [pipeline._j(r[0]).get("sweep") for r in q("SELECT payload FROM job WHERE (payload->>'case_id')=%s ORDER BY id", [str(cid)])]
+    assert sweeps == [None, 1, 2, 3]  # 스윕이 만든 job 은 번호가 붙는다
+    total = q("SELECT count(*) FROM job")[0][0]
+
+    rep = sweep(settings)
+    assert rep.counts == {R.NEEDS_OPERATOR: 1} and rep.ids[R.NEEDS_OPERATOR] == [cid]
+    assert q("SELECT count(*) FROM job")[0][0] == total and active_jobs(cid) == []  # 더는 등록하지 않는다
+    assert q("SELECT status, fail_step, fail_code FROM relation_case WHERE id=%s", [cid])[0] == ("RECEIVED", None, None)  # EXHAUSTED 를 기록하지 않았다
+    assert claim_row(cid, "SAFETY", "1") is None and fg.counts[g.SAFETY_CHECK] == 0
+    assert sweep(settings).counts == {R.NEEDS_OPERATOR: 1}  # 다음 스윕도 같다 (조용히 멈추지 않고 계속 보고)
+    assert recovery.sweep(grace_seconds=0, dry_run=True).counts == {R.NEEDS_OPERATOR: 1}
+    out = io.StringIO()
+    call_command("recover_case_jobs", "--grace-seconds", "0", stdout=out)
+    assert "needs_operator: 1" in out.getvalue() and "운영자 확인 필요" in out.getvalue()
+
+
+def test_sweep_enqueue_cap_is_per_logical_step(user, settings):
+    """한도는 (사연·gen·단계·단위)별이다: 다른 gen·다른 단위의 스윕 job 은 세지 않는다."""
+    settings.JOBS_EAGER = "off"
+    c = mk(user, "READY")
+    for n in range(R.MAX_SWEEP_ENQUEUES):
+        pipeline.enqueue_step(c.id, pipeline.ANALYZE, gen=0, sweep=n + 1)
+    q("UPDATE job SET status='FAILED' WHERE (payload->>'case_id')=%s", [str(c.id)])
+    assert recovery.classify(c.id, 0).category == R.NEEDS_OPERATOR
+    q("UPDATE relation_case SET run_gen = 1 WHERE id=%s", [c.id])  # 새 세대(사용자 재시도)는 처음부터
+    assert recovery.classify(c.id, 0).category == R.RECOVER

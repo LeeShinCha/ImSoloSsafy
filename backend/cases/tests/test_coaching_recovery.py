@@ -166,6 +166,56 @@ def test_recovery_through_real_core_worker_requeues_and_completes(user, api, fg,
     assert cstate(cid) == ("READY", None) and plans(cid) == 1 and claim_row(cid, "COACHING") == (2, False, "RETRY")
 
 
+def test_requeue_failure_through_real_core_retries_same_job_after_backoff_with_one_plan(user, api, fg, approved, settings, monkeypatch):
+    """Astra(②): run_coaching() 직접 재호출이 아니라 실제 core.run_once 로 재등록 실패를 주입한다.
+    같은 job id 가 백오프 뒤 다시 실행되고, 새 job 은 생기지 않으며, 최종 코칭 계획은 하나다."""
+    cid = completed_pending(api, user, fg)
+    settings.JOBS_EAGER = "off"
+    settings.JOB_BACKOFF_BASE_SECONDS = 30  # 백오프가 실제로 걸리게 (테스트 설정이 0 에 가까워도)
+    fg.push(g.COACHING, during_call(lambda: None, then=g.LLMError("COACHING_EXISTS")))
+    first = pipeline.enqueue_step(cid, pipeline.COACHING)
+    base = len(job_rows(cid, "COACHING"))  # 접수 때 eager 로 돈 옛 DONE job + 지금 job
+    real = pipeline.enqueue_step
+    calls = []
+
+    def flaky(*a, **k):
+        calls.append(1)
+        raise RuntimeError("queue down")
+
+    monkeypatch.setattr(pipeline, "enqueue_step", flaky)
+    out = core_jobs.run_once()  # 조용히 끝남 → 재등록 시도 → 실패
+    assert out.job_id == first and out.status == "PENDING" and calls  # 예외로 올라가 core 가 같은 job 을 백오프로 되돌린다
+    assert job_status(first) == ("PENDING", 1) and run_after_in_future(first, 0)  # 백오프가 걸렸다
+    assert len(job_rows(cid, "COACHING")) == base and plans(cid) == 0 and cstate(cid) == ("PENDING", None)  # 새 job·계획 없음
+    assert core_jobs.run_once() is None  # 백오프 동안은 집히지 않는다
+
+    monkeypatch.setattr(pipeline, "enqueue_step", real)
+    q("UPDATE job SET run_after = now() - interval '1 second' WHERE id=%s", [first])  # 백오프가 지났다
+    again = core_jobs.run_once()
+    assert again.job_id == first and again.status == "DONE"  # 같은 ID 가 다시 실행돼 끝낸다
+    assert job_status(first) == ("DONE", 2)
+    assert len(job_rows(cid, "COACHING")) == base  # 끝까지 새 job 은 하나도 늘지 않았다
+    assert cstate(cid) == ("READY", None) and plans(cid) == 1
+
+
+def test_commit_mode_failure_leaves_delayed_job_pending_then_core_worker_finishes(user, api, fg, approved, settings, django_capture_on_commit_callbacks):
+    """JOBS_EAGER=commit: 커밋 직후 즉시 실행이 실패 → 지연 job PENDING (바로 돌지 않음) → run_after 뒤 core 워커(run_once)가 처리한다."""
+    cid = completed_pending(api, user, fg)
+    settings.JOBS_EAGER = "commit"
+    n = fg.counts[g.COACHING]
+    fg.push_error(g.COACHING, g.LLM_TIMEOUT)
+    with django_capture_on_commit_callbacks(execute=True):
+        pipeline.enqueue_step(cid, pipeline.COACHING)
+    assert fg.counts[g.COACHING] == n + 1 and plans(cid) == 0 and cstate(cid) == ("PENDING", None)
+    (retry,) = [r for r in job_rows(cid, "COACHING") if r[1] == "PENDING"]
+    assert run_after_in_future(retry[0], 3)  # 지연 job 은 eager 로 돌지 않는다
+    assert core_jobs.run_once() is None  # 아직 시간이 안 됐다
+    q("UPDATE job SET run_after = now() - interval '1 second' WHERE id=%s", [retry[0]])
+    out = core_jobs.run_once()
+    assert out.job_id == retry[0] and out.status == "DONE"
+    assert cstate(cid) == ("READY", None) and plans(cid) == 1
+
+
 def test_42_old_job_business_done_but_job_still_running_next_job_proceeds(user, api, fg, approved, settings):
     """#42: 옛 코칭 job 의 업무 트랜잭션은 끝났는데 job 행이 RUNNING 으로 남았다 (끝났는지 추정하지 않는다). core 가 다시 집으면:
     (a) 결과가 이미 있으면 모델 호출 없이 DONE  (b) 결과가 없고 토큰만 남았으면 인계해 끝낸다."""
@@ -202,9 +252,9 @@ def test_recovery_with_separate_ledger_connection_has_no_deadlock(user, fg, sett
     for _ in range(60):
         if core_jobs.run_once() is None:
             break
-    assert status(cid) == "COMPLETED" and cstate(cid)[0] in ("READY", "NONE_APPROVED")
-    if cstate(cid)[0] == "READY":
-        assert claim_row(cid, "COACHING")[0] == 2
+    assert status(cid) == "COMPLETED"
+    assert cstate(cid) == ("READY", None) and plans(cid) == 1  # NONE_APPROVED 로 빠져 복구 경로를 건너뛰지 않았다
+    assert claim_row(cid, "COACHING") == (2, False, "RETRY")  # 첫 실행(조용히 종료) + 재등록 job 의 실행, 토큰은 비었다
 
 
 # ---------------------------------------------------------------- claim 획득 실패 / 일반 재시도 / 실행 진입점

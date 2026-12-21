@@ -399,8 +399,11 @@ def submit(user_id, pc_id: int, content_version: int) -> dict:
         raise ApiError("CONSENT_REQUIRED", "사연 공개 동의가 필요해요", status=403, kind="CASE_PUBLIC")
     err = None
     with db_errors(), transaction.atomic():
-        _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [row["case_id"]])
-        cur = _public_row(pc_id)
+        # _own 과 이 트랜잭션 사이에 사연(과 FK 연쇄로 공개 사연)이 지워졌을 수 있다: 락이 행을 못 잡거나 행이 없으면 _own 과 같은 404
+        locked = _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [row["case_id"]])
+        cur = _public_row(pc_id) if locked else None
+        if cur is None or str(cur["author_id"]) != str(user_id):
+            raise _not_found()
         if cur["content_version"] != content_version:  # 작성자가 본 글이 아니다 (그사이 고쳐졌다)
             raise ApiError("CASE_VERSION_MISMATCH", "요약이 바뀌었어요. 최신 요약을 확인하고 다시 제출해 주세요", status=409,
                            current_version=cur["content_version"])
@@ -417,10 +420,16 @@ def submit(user_id, pc_id: int, content_version: int) -> dict:
 def withdraw(user_id, pc_id: int) -> dict:
     """작성자 철회. 제재 중이어도 자기 글을 내릴 수는 있다. 이미 철회돼 있으면 그대로(멱등)."""
     own = _own(user_id, pc_id)
+    gone = False
     with db_errors(), transaction.atomic():
-        row = _public_row(pc_id)
-        if row["status"] != "WITHDRAWN":
+        locked = _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [own["case_id"]])
+        row = _public_row(pc_id) if locked else None
+        if row is None or str(row["author_id"]) != str(user_id):  # _own 뒤에 사연이 지워졌다: 이미 내려간 것이다
+            gone = True
+        elif row["status"] != "WITHDRAWN":
             _q("UPDATE public_case SET status = 'WITHDRAWN' WHERE id = %s", [pc_id])
+    if gone:
+        return {"id": pc_id, "status": "WITHDRAWN"}
     st = pipeline.safety_state(own["case_id"])
     if st["status"] not in ("COMPLETED", "DEFERRED") or st["blocked"] or st["rechecking"] or not pipeline.safety_confirmed(own["case_id"]):
         # 철회는 언제나 되지만, 안전 확인이 안 된(불확실·오류·재검사 중·안전 전환) 사연에는 요약을 다시 내보내지 않는다: 성공과 상태만

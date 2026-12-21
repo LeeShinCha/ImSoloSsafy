@@ -849,8 +849,11 @@ def _run(payload: dict) -> None:
                 unfinished = True
             else:
                 _clear_token(case_id, gen, step, token)  # 결과와 같은 트랜잭션에서 내 토큰만 비운다
-                if payload.get("_stale"):  # 낡은 글 버전의 결과를 버렸다: 새 버전으로 같은 단계를 다시 (등록만: 실행 잠금을 쥔 채 즉시 실행하지 않는다)
-                    enqueue_step(case_id, step, eager=False, **_carry(payload))
+                if payload.get("_stale"):
+                    # 낡은 글 버전의 결과를 버렸다: 새 버전으로 같은 단계를 다시. VERSION_CHANGED 경로와 같은 _requeue_latest 를 쓴다
+                    # (확인·차례·전송 가능·중복 PENDING 검사, commit 개발 모드는 커밋 뒤 실행). lock_current 가 이 트랜잭션에서 사연 부모 행을 이미 잠갔다.
+                    # now·off 모드는 등록만이라 실행 잠금을 쥔 채 즉시 실행하지 않는다.
+                    _requeue_latest(case_id, step, payload)
     except Exception as e:  # noqa: BLE001  메시지·원인 체인은 쓰지 않는다 (코드만)
         exc = e
         code = _code_of(e)

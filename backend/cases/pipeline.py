@@ -155,8 +155,38 @@ def ensure_safety_check(case_id: int) -> None:
     with transaction.atomic():
         _q(_CHECK_LOCK_SQL, [case_id])
         c = case_row(case_id)  # 잠근 뒤 다시 본다: 먼저 온 읽기가 이미 넣었거나, 그사이 끝났거나 안전 전환됐을 수 있다
-        if _may_start_check(case_id, c):
+        if _may_start_check(case_id, c) and take_recovery_slot(case_id, c["run_gen"], SAFETY, str(c["input_ver"]), first_free=not _safety_history(case_id, c["run_gen"], c["input_ver"])):
             enqueue_step(case_id, SAFETY, ver=c["input_ver"])
+
+
+MAX_AUTO_ENQUEUES = 3  # 같은 일(사연·gen·단계·단위)에 자동 복구(스윕·읽기 재검사)가 job 을 새로 넣을 수 있는 횟수
+
+
+def recovery_count(case_id: int, gen: int, step: str, unit: str) -> int:
+    """이 일에 자동 복구가 job 을 등록한 횟수 (case_step_claim.recovery_count; 행이 없으면 0). job 이력과 무관하다."""
+    row = _q("SELECT recovery_count FROM case_step_claim WHERE case_id = %s AND gen = %s AND step = %s AND unit = %s", [case_id, gen, step, unit])
+    return int(row[0][0]) if row else 0
+
+
+def take_recovery_slot(case_id: int, gen: int, step: str, unit: str, first_free: bool = False) -> bool:
+    """자동 복구 job 을 하나 더 등록해도 되면 횟수를 올리고 True (호출자는 같은 트랜잭션에서 job 을 INSERT 한다). 한도에 닿았으면 False.
+    행이 없으면 만든다 (execution_count 0: 원장의 claim 이 이어서 올린다). first_free: 요청 이력이 없는 첫 등록은 세지 않고 흔적(행)만 남긴다."""
+    if first_free:
+        _q("""INSERT INTO case_step_claim (case_id, gen, step, unit) VALUES (%s, %s, %s, %s) ON CONFLICT (case_id, gen, step, unit) DO NOTHING""",
+           [case_id, gen, step, unit])
+        return True
+    return bool(_q("""INSERT INTO case_step_claim (case_id, gen, step, unit, recovery_count) VALUES (%s, %s, %s, %s, 1)
+                      ON CONFLICT (case_id, gen, step, unit) DO UPDATE SET recovery_count = case_step_claim.recovery_count + 1
+                       WHERE case_step_claim.recovery_count < %s RETURNING 1""", [case_id, gen, step, unit, MAX_AUTO_ENQUEUES]))
+
+
+def _safety_history(case_id: int, gen: int, ver: int) -> bool:
+    """이 세대·버전의 SAFETY 요청 흔적(claim 행 또는 job 행)이 있나. 있으면 읽기의 재등록은 '첫 요청'이 아니라 자동 재등록이다."""
+    return bool(_q("""SELECT 1 FROM case_step_claim WHERE case_id = %s AND gen = %s AND step = 'SAFETY' AND unit = %s
+                      UNION ALL
+                      SELECT 1 FROM job WHERE kind = 'CASE_LLM' AND payload->>'case_id' = %s AND payload->>'step' = 'SAFETY'
+                         AND COALESCE(payload->>'gen', %s) = %s AND COALESCE(payload->>'ver', %s) = %s
+                      LIMIT 1""", [case_id, gen, str(ver), str(case_id), str(gen), str(gen), str(ver), str(ver)]))
 
 
 def _active_safety_job(case_id: int, gen: int, ver: int) -> bool:
@@ -225,12 +255,13 @@ def persona_codes() -> list[str]:
     return [r[0] for r in _q("SELECT code FROM persona ORDER BY sort_order, code")]
 
 
-def enqueue_step(case_id: int, step: str, delay: int = 0, **extra) -> int:
-    """다음 단계 job. gen(재시도 세대)은 지금 값으로 채운다. QUESTION 은 seq(이 질문의 순번), PERSONA 는 persona 를 함께 넣는다."""
+def enqueue_step(case_id: int, step: str, delay: int = 0, eager: bool = True, **extra) -> int:
+    """다음 단계 job. gen(재시도 세대)은 지금 값으로 채운다. QUESTION 은 seq(이 질문의 순번), PERSONA 는 persona 를 함께 넣는다.
+    eager=False: JOBS_EAGER 와 무관하게 등록만 한다 (복구 스윕용)."""
     if "gen" not in extra:
         extra["gen"] = (case_row(case_id) or {}).get("run_gen", 0)
     payload = {"case_id": case_id, "step": step, **extra}
-    return jobq.enqueue("CASE_LLM", payload, delay)  # 지연 job 은 어느 실행 모드에서도 바로 돌리지 않는다 (cases/jobq.py)
+    return jobq.enqueue("CASE_LLM", payload, delay, eager=eager)  # 지연 job 은 어느 실행 모드에서도 바로 돌리지 않는다 (cases/jobq.py)
 
 
 def failure_info(case_id: int) -> dict | None:

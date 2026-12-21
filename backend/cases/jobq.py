@@ -4,6 +4,7 @@
   now    테스트: 같은 트랜잭션 안에서 바로 처리 (common.jobs.run_one — 같은 job 표·같은 처리기 표를 쓴다)
   commit 개발: 커밋 직후 같은 프로세스에서 처리
   off    운영: 워커(core.jobs.run_worker)가 집을 때까지 둔다
+복구 스윕은 eager=False 로 넣어 어느 모드에서도 바로 돌리지 않는다.
 지연(delay > 0) job 은 어느 모드에서도 바로 돌리지 않는다: run_after 를 지키는 건 워커(또는 run_pending)뿐이다.
 payload 에는 사연 id·단계·세대 같은 값만 넣는다 (claim 토큰·개인 내용은 넣지 않는다).
 """
@@ -20,8 +21,9 @@ from common import jobs as common_jobs
 from core import jobs as core_jobs
 
 
-def enqueue(kind: str, payload: dict, delay: int = 0) -> int:
-    """job 을 등록하고 id 를 돌려준다 (호출자의 트랜잭션 안에서 함께 커밋된다)."""
+def enqueue(kind: str, payload: dict, delay: int = 0, eager: bool = True) -> int:
+    """job 을 등록하고 id 를 돌려준다 (호출자의 트랜잭션 안에서 함께 커밋된다).
+    eager=False 는 JOBS_EAGER 가 무엇이든 등록만 한다 (복구 스윕: 사연 행 잠금 아래·명령 프로세스에서 모델을 부르지 않는다. 처리는 워커/run_once)."""
     from cases.handlers import ensure_registered
 
     ensure_registered()
@@ -30,7 +32,8 @@ def enqueue(kind: str, payload: dict, delay: int = 0) -> int:
         # core 는 run_after 를 파이썬 시계로 채운다. common.jobs.run_pending 은 DB now()(트랜잭션 시작 시각)와 비교하므로, 바로 돌 job 은 DB 시계로 맞춘다
         with connection.cursor() as cur:
             cur.execute("UPDATE job SET run_after = now() WHERE id = %s", [job.id])
-        _run_eagerly(job.id)
+        if eager:
+            _run_eagerly(job.id)
     return job.id
 
 

@@ -143,10 +143,11 @@ def claim(case_id: int, gen: int, step: str, unit: str, limit: int = 3) -> Claim
                VALUES (%s, %s, %s, %s, %s, 1, now(), %s)
                ON CONFLICT (case_id, gen, step, unit) DO UPDATE
                   SET claim_token = EXCLUDED.claim_token, execution_count = case_step_claim.execution_count + 1, claimed_at = now(),
-                      last_reason = CASE WHEN case_step_claim.claim_token IS NOT NULL THEN %s ELSE %s END
+                      last_reason = CASE WHEN case_step_claim.claim_token IS NOT NULL THEN %s
+                                         WHEN case_step_claim.execution_count = 0 THEN %s ELSE %s END
                 WHERE case_step_claim.execution_count < %s
                RETURNING execution_count""",
-            [case_id, gen, step, unit, token, REASON_FIRST, REASON_TAKEOVER, REASON_RETRY, limit],
+            [case_id, gen, step, unit, token, REASON_FIRST, REASON_TAKEOVER, REASON_FIRST, REASON_RETRY, limit],
         )
         row = cur.fetchone()
     if row is None:

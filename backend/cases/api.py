@@ -6,7 +6,7 @@ from datetime import datetime
 
 from ninja import Field, Router, Schema, Status
 
-from cases import flow, public, services
+from cases import dual, flow, public, services
 from common import reports
 
 router = Router(tags=["cases"])
@@ -20,7 +20,7 @@ class CaseIn(Schema):
     background: str | None = Field(None, max_length=2000)
     question: str | None = Field(None, max_length=500)
     relationship_period: str | None = Field(None, max_length=100)
-    mode: str = "SOLO"  # DUAL(양측 진술)은 P1. SOLO 외에는 422
+    mode: str = "SOLO"  # SOLO | DUAL(양측 진술: 초대·B 진술·A 확인은 /cases/{id}/invite·/statement·/dual). 그 밖의 값은 422
 
 
 class SafetyOut(Schema):
@@ -41,6 +41,7 @@ class CaseSummaryOut(Schema):
     status: str
     title: str | None  # SAFETY_REDIRECT 사연은 None
     created_at: datetime
+    mode: str | None = None  # SOLO | DUAL
     safety_check: str | None = None  # "RUNNING": 끝난 사연의 안전 재검사 진행 중 (결과는 아직 막힘) / "UNCERTAIN": 안전 확인을 못 마쳐 멈춤 (목록 전용, 상세는 failure·safety 로 알린다)
 
 
@@ -91,6 +92,62 @@ def create_case(request, body: CaseIn):
     return Status(201, services.submit_case(request.auth.id, body.dict()))
 
 
+# ---------------------------------------------------------------- 양측 진술 (DUAL) 초대·참여·철회 (T3-12 1단계)
+# 코드·계정 id·제목·본문은 URL 에 두지 않는다 (코드는 요청·응답 본문에만). 응답은 각자의 동작과 공통 진행 상태만 준다.
+class InviteOut(Schema):
+    code: str  # 이 응답에서만 볼 수 있다 (DB 에는 다이제스트만). 다시 보려면 재발급(이전 코드는 무효)
+    expires_at: datetime
+
+
+class RedeemIn(Schema):
+    code: str = Field(..., min_length=1, max_length=40)
+
+
+class RedeemOut(Schema):
+    case_id: int
+    side: str
+
+
+class DualStatementIn(Schema):  # 작성자·side 는 서버가 참여자 행으로 정한다
+    event: str = Field(..., min_length=1, max_length=3000)
+    own_view: str | None = Field(None, max_length=2000)
+    partner_view: str | None = Field(None, max_length=2000)
+    background: str | None = Field(None, max_length=2000)
+    question: str | None = Field(None, max_length=500)
+
+
+class DualMeOut(Schema):
+    side: str
+    status: str  # INVITED | JOINED | SUBMITTED | DECLINED | WITHDRAWN (본인 것만)
+    can_invite: bool
+    can_confirm: bool
+    can_submit: bool
+    can_withdraw: bool
+    can_start_solo: bool
+
+
+class DualPartnerOut(Schema):
+    joined: bool
+    submitted: bool
+
+
+class DualStatusOut(Schema):
+    case_id: int
+    state: str  # INVITE_NEEDED | INVITED | JOINED | CONFIRMED | READY | ENDED (ENDED 는 사유·주체 없는 공통 상태)
+    message: str | None = None
+    linked: bool
+    me: DualMeOut
+    partner: DualPartnerOut
+    invite_expires_at: datetime | None = None  # 초대한 A 에게만
+    safety: SafetyOut | None = None  # 본인 입력의 위험일 때만 본인에게
+    pii_masked: list[str] | None = None  # 진술 제출 응답에만
+
+
+@router.post("/cases/invites/redeem", response=RedeemOut)
+def redeem_invite(request, body: RedeemIn):
+    return dual.redeem(request.auth.id, body.code)
+
+
 @router.get("/cases", response=list[CaseSummaryOut])
 def my_cases(request):
     return services.list_cases(request.auth.id)
@@ -99,6 +156,42 @@ def my_cases(request):
 @router.get("/cases/{case_id}", response=CaseOut)
 def case_detail(request, case_id: int):
     return services.get_case(request.auth.id, case_id)
+
+
+@router.post("/cases/{case_id}/invite", response={201: InviteOut})
+def issue_invite(request, case_id: int):
+    return Status(201, dual.issue_invite(request.auth.id, case_id))
+
+
+@router.delete("/cases/{case_id}/invite", response={204: None})
+def revoke_invite(request, case_id: int):
+    dual.revoke_invite(request.auth.id, case_id)
+    return Status(204, None)
+
+
+@router.post("/cases/{case_id}/statement", response=DualStatusOut)
+def submit_dual_statement(request, case_id: int, body: DualStatementIn):
+    return dual.submit_statement(request.auth.id, case_id, body.dict())
+
+
+@router.get("/cases/{case_id}/dual", response=DualStatusOut)
+def dual_status(request, case_id: int):
+    return dual.get_status(request.auth.id, case_id)
+
+
+@router.post("/cases/{case_id}/dual/confirm", response=DualStatusOut)
+def dual_confirm(request, case_id: int):
+    return dual.confirm(request.auth.id, case_id)
+
+
+@router.post("/cases/{case_id}/dual/withdraw", response=DualStatusOut)
+def dual_withdraw(request, case_id: int):
+    return dual.withdraw(request.auth.id, case_id)
+
+
+@router.post("/cases/{case_id}/dual/solo", response={201: CaseOut})
+def dual_start_solo(request, case_id: int):
+    return Status(201, dual.start_solo(request.auth.id, case_id))
 
 
 @router.delete("/cases/{case_id}", response={204: None})

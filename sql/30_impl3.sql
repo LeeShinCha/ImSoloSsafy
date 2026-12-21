@@ -814,16 +814,28 @@ ALTER TABLE llm_run
 --    claim_token      현재 실행의 소유 표식(UUID). NULL = 지금 실행 중인 소유자 없음. 결과·실패를 쓸 때 이 토큰이 같아야 한다
 --    execution_count  이 (사연·gen·단계·단위)를 논리적으로 실행한 횟수. 모델 호출 직전에 원장 연결이 올린다 (파이프라인 MAX_TRIES 가 상한)
 --    last_reason      마지막 획득 이유: FIRST 최초 · RETRY 정상 재시도 · TAKEOVER 죽은 실행의 claim 인계 (선택, 진단용)
+--    recovery_count   자동 복구(스윕·결과 읽기의 재검사 재등록)가 job 을 새로 등록한 횟수. job 표의 이력은 공통 정리로 지워지므로 한도(3)를 여기에 둔다.
+--                     job INSERT 와 같은 트랜잭션에서 올린다. execution_count 와 별개다 (실행 횟수는 원장이, 등록 횟수는 복구가 올린다)
 --    옛 행(U5~U8)은 실행 횟수를 알 수 없어 보수적으로 1 로 둔다. 토큰은 NULL (소유자 없음)
+--  * case_recovery_cursor: 복구 스윕이 훑던 자리 (updated_at, id). 한 번에 훑는 수에 상한이 있어서, 제외 대상이 앞을 채워도 뒤쪽 사연에 닿도록
+--    실행마다 이어서 훑고 끝에 닿으면 처음으로 돌아간다. 한 줄(id = 1)만 쓴다. 개인정보 없음
 --  * case_transition_allowed(): READY→FAILED 를 추가한다 (분석 단계가 실행 횟수를 다 써서 실패할 때). 함수는 앞 구역(상태 머신)에 이미 있어
 --    마이그레이션 0001 이 만들기 때문에 여기서 CREATE OR REPLACE 로 다시 정의한다. 서비스 CaseStateMachine 과 같아야 한다
 ALTER TABLE case_step_claim
   ADD COLUMN claim_token UUID,
   ADD COLUMN execution_count SMALLINT NOT NULL DEFAULT 0,
   ADD COLUMN last_reason VARCHAR(40),
-  ADD CONSTRAINT case_step_claim_execution_count_check CHECK (execution_count >= 0);
+  ADD COLUMN recovery_count SMALLINT NOT NULL DEFAULT 0,
+  ADD CONSTRAINT case_step_claim_execution_count_check CHECK (execution_count >= 0),
+  ADD CONSTRAINT case_step_claim_recovery_count_check CHECK (recovery_count >= 0);
 
 UPDATE case_step_claim SET execution_count = 1;
+
+CREATE TABLE case_recovery_cursor (
+  id               SMALLINT    PRIMARY KEY CHECK (id = 1),
+  after_updated_at TIMESTAMPTZ NOT NULL,
+  after_id         BIGINT      NOT NULL
+);
 
 CREATE OR REPLACE FUNCTION case_transition_allowed(p_from TEXT, p_to TEXT) RETURNS BOOLEAN
   LANGUAGE sql IMMUTABLE AS $$
@@ -838,3 +850,151 @@ CREATE OR REPLACE FUNCTION case_transition_allowed(p_from TEXT, p_to TEXT) RETUR
     ELSE FALSE
   END
 $$;
+
+-- ========== U10 추가 (T3-12 양측 진술 1단계: 초대 · 참여 · 철회) ==========
+-- 이 구역은 마이그레이션 0008 이 따로 적용한다 (0007 은 U9 표식부터 이 표식 앞까지만 읽는다). 맨 끝에 둔다.
+--  * case_invite: 초대 코드. 코드 원문은 저장하지 않고 sha256 다이제스트만 둔다. 사연당 '살아 있는'(소비·폐기 전) 초대는 하나 (부분 유니크)
+--  * case_invite_attempt: 초대 발급·입력 시도 기록(시도 횟수 제한용). 사용자 삭제 시 함께 지워진다
+--  * case_participant.link_confirmed_at: A 가 '이 참여자가 맞다'고 최종 확인한 시각 (이후에만 전송이 가능하다. 전송은 다음 단계)
+--  * case_statement.author_id: B 진술의 작성자. B 계정이 삭제되면 FK CASCADE 로 B 진술도 함께 지워진다 (A 진술은 NULL: 사연에 매달린다)
+--  * relation_case.dual_ended_at: 비교 종료 시각. 거절·철회·초대 만료 뒤 철회·B 계정 삭제·동의 철회 어느 쪽이든 같은 표식이다 (사유·주체는 남기지 않는다).
+--    종료되면 트리거가 B 진술을 지우고 살아 있는 초대를 폐기한다. 한 번 종료되면 되돌릴 수 없다
+--  * DUAL 사연은 공개(public_case)로 올릴 수 없고, mode 는 바꿀 수 없다
+ALTER TABLE relation_case ADD COLUMN dual_ended_at TIMESTAMPTZ;
+ALTER TABLE case_participant ADD COLUMN link_confirmed_at TIMESTAMPTZ;
+ALTER TABLE case_statement ADD COLUMN author_id UUID REFERENCES app_user(id) ON DELETE CASCADE;
+CREATE INDEX case_statement_author_idx ON case_statement (author_id) WHERE author_id IS NOT NULL;
+ALTER TABLE case_statement ADD CONSTRAINT case_statement_author_side_check
+  CHECK ((side = 'B') = (author_id IS NOT NULL));      -- B 진술만 작성자를 가진다
+ALTER TABLE relation_case ADD CONSTRAINT relation_case_dual_ended_mode_check
+  CHECK (dual_ended_at IS NULL OR mode = 'DUAL');
+
+CREATE TABLE case_invite (
+  id           BIGSERIAL   PRIMARY KEY,
+  case_id      BIGINT      NOT NULL REFERENCES relation_case(id) ON DELETE CASCADE,
+  token_digest CHAR(64)    NOT NULL UNIQUE CHECK (token_digest ~ '^[0-9a-f]{64}$'),   -- sha256(코드) 16진수. 코드 원문은 어디에도 없다
+  expires_at   TIMESTAMPTZ NOT NULL,
+  consumed_at  TIMESTAMPTZ,
+  revoked_at   TIMESTAMPTZ,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (NOT (consumed_at IS NOT NULL AND revoked_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX case_invite_live_uq ON case_invite (case_id) WHERE consumed_at IS NULL AND revoked_at IS NULL;
+
+CREATE TABLE case_invite_attempt (
+  id         BIGSERIAL   PRIMARY KEY,
+  user_id    UUID        NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  kind       VARCHAR(10) NOT NULL CHECK (kind IN ('ISSUE','REDEEM')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX case_invite_attempt_idx ON case_invite_attempt (user_id, kind, created_at);
+
+CREATE TRIGGER aa_case_invite_immutable_trg BEFORE UPDATE ON case_invite
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('case_id', 'token_digest');
+-- mode 는 바꿀 수 없다 (SOLO 사연을 DUAL 로, 또는 그 반대로 바꿔 공개·전송 규칙을 피하지 못하게)
+CREATE TRIGGER aa_relation_case_mode_immutable_trg BEFORE UPDATE ON relation_case
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('mode');
+
+-- 초대는 종료되지 않은 DUAL 사연에만 만들 수 있다 (부모 행을 먼저 잠근다)
+CREATE FUNCTION case_invite_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE c relation_case;
+BEGIN
+  c := case_row_lock(NEW.case_id);
+  IF c.id IS NULL OR c.mode <> 'DUAL' OR c.dual_ended_at IS NOT NULL OR c.status = 'SAFETY_REDIRECT' THEN
+    RAISE EXCEPTION 'CASE_BAD_TRANSITION' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER case_invite_guard_trg BEFORE INSERT ON case_invite
+  FOR EACH ROW EXECUTE FUNCTION case_invite_guard();
+
+-- 참여자(DUAL 사연): A 는 작성자 본인 · B 는 작성자가 아니고 차단 관계가 아닌 사람 · 종료 뒤에는 새로 들어올 수 없다
+CREATE FUNCTION case_participant_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE c relation_case;
+BEGIN
+  c := case_row_lock(NEW.case_id);
+  IF c.id IS NULL THEN
+    RAISE EXCEPTION 'CASE_BAD_TRANSITION' USING ERRCODE = 'check_violation';
+  END IF;
+  IF c.mode <> 'DUAL' THEN RETURN NEW; END IF;   -- SOLO 사연의 옛 참여자 행(서비스는 만들지 않는다)은 그대로 둔다
+  IF NEW.side = 'A' THEN
+    IF NEW.user_id <> c.author_id THEN RAISE EXCEPTION 'CASE_BAD_TRANSITION' USING ERRCODE = 'check_violation'; END IF;
+  ELSE
+    IF NEW.user_id = c.author_id OR c.dual_ended_at IS NOT NULL OR c.status = 'SAFETY_REDIRECT'
+       OR is_blocked_between(NEW.user_id, c.author_id) THEN
+      RAISE EXCEPTION 'CASE_BAD_TRANSITION' USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER case_participant_guard_trg BEFORE INSERT ON case_participant
+  FOR EACH ROW EXECUTE FUNCTION case_participant_guard();
+
+-- B 진술: 참여(JOINED|SUBMITTED)한 본인 것만 · 종료·안전 전환 뒤에는 쓸 수 없다. A 진술(side A)은 그대로 둔다
+CREATE FUNCTION case_statement_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE c relation_case;
+BEGIN
+  IF NEW.side = 'B' THEN
+    c := case_row_lock(NEW.case_id);
+    IF c.id IS NULL OR c.mode <> 'DUAL' OR c.dual_ended_at IS NOT NULL OR c.status = 'SAFETY_REDIRECT'
+       OR NOT EXISTS (SELECT 1 FROM case_participant p WHERE p.case_id = NEW.case_id AND p.user_id = NEW.author_id
+                        AND p.side = 'B' AND p.status IN ('JOINED','SUBMITTED')) THEN
+      RAISE EXCEPTION 'CASE_BAD_TRANSITION' USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER case_statement_guard_trg BEFORE INSERT OR UPDATE ON case_statement
+  FOR EACH ROW EXECUTE FUNCTION case_statement_guard();
+
+-- B 참여자 행이 지워지면(B 계정 삭제 CASCADE 포함) 비교를 종료한다. 사연 자체가 지워지는 중이면 UPDATE 는 0행이라 아무 일도 없다
+CREATE FUNCTION case_participant_gone() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE relation_case SET dual_ended_at = now() WHERE id = OLD.case_id AND mode = 'DUAL' AND dual_ended_at IS NULL;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER case_participant_gone_trg AFTER DELETE ON case_participant
+  FOR EACH ROW WHEN (OLD.side = 'B') EXECUTE FUNCTION case_participant_gone();
+
+-- 종료 표식은 한 번 찍히면 바뀌지 않는다
+CREATE FUNCTION relation_case_dual_end_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.dual_ended_at IS NOT NULL AND NEW.dual_ended_at IS DISTINCT FROM OLD.dual_ended_at THEN
+    RAISE EXCEPTION 'CASE_IMMUTABLE_FIELD' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.dual_ended_at IS NOT NULL AND OLD.dual_ended_at IS NULL THEN   -- 입력이 바뀌었으니 입력 버전을 올려 이전 버전 위의 일을 무효로 둔다
+    NEW.input_ver := NEW.input_ver + 1;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER relation_case_dual_end_guard_trg BEFORE UPDATE OF dual_ended_at ON relation_case
+  FOR EACH ROW EXECUTE FUNCTION relation_case_dual_end_guard();
+
+-- 종료되면 B 진술을 지우고 살아 있는 초대를 폐기한다 (다음 단계의 비교 산출물도 같은 자리에서 지운다)
+CREATE FUNCTION relation_case_dual_end() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  DELETE FROM case_statement WHERE case_id = NEW.id AND side = 'B';
+  UPDATE case_invite SET revoked_at = now() WHERE case_id = NEW.id AND consumed_at IS NULL AND revoked_at IS NULL;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER relation_case_dual_end_trg AFTER UPDATE OF dual_ended_at ON relation_case
+  FOR EACH ROW WHEN (NEW.dual_ended_at IS NOT NULL AND OLD.dual_ended_at IS NULL)
+  EXECUTE FUNCTION relation_case_dual_end();
+
+-- DUAL 사연은 공개 사연(public_case)을 만들 수 없다. 이름이 public_case_guard_trg 보다 앞서 돈다
+CREATE FUNCTION public_case_dual_block() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM relation_case WHERE id = NEW.case_id AND mode = 'DUAL') THEN
+    RAISE EXCEPTION 'CASE_NOT_READY' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER public_case_dual_block_trg BEFORE INSERT ON public_case
+  FOR EACH ROW EXECUTE FUNCTION public_case_dual_block();

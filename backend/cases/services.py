@@ -38,7 +38,7 @@ def _can_use(user_id) -> bool:
         return cur.fetchone()[0]
 
 
-def _statement_dict(case_id: int) -> dict | None:
+def _statement_dict(case_id: int) -> dict | None:  # 사연 작성자(A) 본인의 진술. B 진술은 어떤 SOLO 응답에도 나가지 않는다
     st = CaseStatement.objects.filter(case_id=case_id, side="A").first()
     if st is None:
         return None
@@ -57,6 +57,9 @@ def case_detail(c: RelationCase) -> dict:
             "id": c.id, "status": c.status, "title": None, "created_at": c.created_at,
             "safety": safety_payload(), "disclaimer": DISCLAIMER,
         }
+    if c.mode == "DUAL":  # 양측 진술 사연: 작성자 본인의 진술과 접수 상태만. 비교 진행·상대 정보는 /cases/{id}/dual 이 맡는다
+        return {**case_summary(c), "mode": c.mode, "relationship_period": c.relationship_note, "question_count": 0, "updated_at": c.updated_at,
+                "statement": _statement_dict(c.id), "disclaimer": DISCLAIMER, "safety": None}
     from cases import pipeline
 
     safety = pipeline.safety_state(c.id)  # 본문을 읽기 전에 최신 상태를 한 번 읽고 이 값으로만 가른다
@@ -87,8 +90,9 @@ def case_detail(c: RelationCase) -> dict:
 
 def submit_case(user_id, data: dict) -> dict:
     """사연 접수. data: title, event, own_view, partner_view, background, question, relationship_period."""
-    if data.get("mode", "SOLO") != "SOLO":
-        raise ApiError("CASE_MODE_UNSUPPORTED", "지금은 혼자 쓰는 사연만 받아요", status=422)
+    mode = data.get("mode", "SOLO")
+    if mode not in ("SOLO", "DUAL"):
+        raise ApiError("CASE_MODE_UNSUPPORTED", "지원하지 않는 사연 종류예요", status=422)
     if not _can_use(user_id):
         raise ApiError("SANCTIONED", "사연 기능을 쓸 수 없는 상태예요", status=403, scope="CASE")
 
@@ -116,13 +120,17 @@ def submit_case(user_id, data: dict) -> dict:
     with db_errors(), transaction.atomic():
         case = RelationCase.objects.create(
             author_id=user_id,
-            mode="SOLO",
+            mode=mode,
             title=m["title"],
             relationship_note=m["relationship_period"],
             token_budget=_config_int("CASE_TOKEN_BUDGET", 12000),
             input_ver=1,  # U6: 접수한 글 = 첫 입력. 모델 안전 검사(SAFETY)가 확인하기 전에는 다음 단계로 못 간다
         )
         CaseStatement.objects.create(case=case, side="A", **{k: m[k] for k in STATEMENT_LIMITS})
+        if mode == "DUAL":
+            from cases import dual
+
+            dual.register_author(case.id, user_id)  # A 를 참여자로. DUAL 은 초대·상대 제출·연결 확인 전에는 아무 job 도 만들지 않는다
         if gate.risky:
             with connection.cursor() as cur:
                 for kind in gate.risk_kinds:
@@ -130,7 +138,7 @@ def submit_case(user_id, data: dict) -> dict:
                         "INSERT INTO case_safety_flag (case_id, kind, detected_by) VALUES (%s, %s, 'RULE')",
                         [case.id, kind],
                     )
-        else:
+        elif mode == "SOLO":
             jobq.enqueue("CASE_LLM", {"case_id": case.id, "step": "SAFETY", "gen": 0, "ver": 1})  # 통과하면 INTAKE 가 이어진다
         case = RelationCase.objects.get(id=case.id)  # 트리거가 바꾼 상태를 읽는다
     out = case_detail(case)
@@ -150,7 +158,7 @@ def _list_safety_check(c: RelationCase) -> str | None:
 
 def list_cases(user_id) -> list[dict]:
     qs = RelationCase.objects.filter(author_id=user_id).order_by("-created_at", "-id")
-    return [{**case_summary(c), "safety_check": _list_safety_check(c)} for c in qs]  # 이미 읽은 행으로 가른다 (사연마다 따로 묻지 않는다)
+    return [{**case_summary(c), "mode": c.mode, "safety_check": _list_safety_check(c)} for c in qs]  # 이미 읽은 행으로 가른다 (사연마다 따로 묻지 않는다)
 
 
 def get_case(user_id, case_id: int) -> dict:
@@ -210,6 +218,10 @@ def grant_consent(user_id, kind: str, version: str) -> dict:
 def withdraw_consent(user_id, kind: str) -> None:
     """동의 철회(withdrawn_at 기록). 살아 있는 동의가 없어도 오류 없이 끝난다(멱등)."""
     _check_kind(kind)
-    with connection.cursor() as cur:
+    with transaction.atomic(), connection.cursor() as cur:
         cur.execute("UPDATE consent SET withdrawn_at = now() WHERE user_id = %s AND kind = %s AND withdrawn_at IS NULL",
                     [str(user_id), kind])
+        if kind == "CASE_AI_PROCESSING":  # 진행 중인 양측 진술 비교에서 빠진다 (철회자의 진술·산출물은 종료 트리거가 지운다)
+            from cases import dual
+
+            dual.on_consent_withdrawn(user_id)

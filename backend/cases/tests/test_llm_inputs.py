@@ -38,8 +38,8 @@ def test_call_llm_has_no_payload_parameter():
     assert params[:4] == ["purpose", "case_id", "step", "extra"] and "user_payload" not in params
 
 
-def test_dual_mode_blocked(case, fake):
-    q("UPDATE relation_case SET mode='DUAL' WHERE id=%s", [case.id])
+def test_dual_mode_blocked(user, fake):
+    case = make_case(user, mode="DUAL")  # mode 는 만든 뒤에 바꿀 수 없다 (U10)
     with pytest.raises(g.LLMBlocked) as ei:
         call_llm(g.INTAKE_EXTRACT, case.id, gateway=fake)
     assert ei.value.code == "CASE_MODE_UNSUPPORTED" and fake.calls == []

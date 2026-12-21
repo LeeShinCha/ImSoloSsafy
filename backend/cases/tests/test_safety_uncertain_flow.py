@@ -497,7 +497,7 @@ def test_list_marks_uncertain_and_rechecking_and_clears(user, api, fg, settings,
     cid = uncertain(api, user, fg, kind)
     it = _list_item(api, user, cid)
     assert it["safety_check"] == "UNCERTAIN" and it["status"] == kind
-    assert set(it) == {"id", "status", "title", "created_at", "safety_check"}  # 본문·실패 상세는 목록에 없다
+    assert set(it) == {"id", "status", "title", "created_at", "mode", "safety_check"}  # 본문·실패 상세는 목록에 없다
     settings.JOBS_EAGER = "off"
     assert api(user).post(f"/cases/{cid}/retry").status_code == 200
     assert _list_item(api, user, cid)["safety_check"] == "RUNNING"

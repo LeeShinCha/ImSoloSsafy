@@ -117,7 +117,7 @@ def test_all_tables_functions_triggers_from_sql_file_exist():
     tables = set(re.findall(r"CREATE TABLE (\w+)", src))
     funcs = set(re.findall(r"CREATE FUNCTION (\w+)", src))
     triggers = set(re.findall(r"CREATE TRIGGER (\w+)", src))
-    assert len(tables) == 20
+    assert len(tables) == 23  # 20 + 복구 커서 1 + U10 초대 2 (case_invite·case_invite_attempt)
     have = lambda s: {r[0] for r in q(s)}  # noqa: E731
     assert tables <= have("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
     assert funcs <= have("SELECT proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE nspname = 'public'")
@@ -134,7 +134,7 @@ def test_coaching_template_seed_has_nine_behaviors():
 
 
 def test_nineteen_tables():
-    assert len(set(re.findall(r"CREATE TABLE (\w+)", read_sql("30_impl3.sql")))) == 20
+    assert len(set(re.findall(r"CREATE TABLE (\w+)", read_sql("30_impl3.sql")))) == 23
 
 
 def test_config_defaults_seeded():

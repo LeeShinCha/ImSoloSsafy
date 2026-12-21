@@ -18,14 +18,19 @@ core 가 해결하는 것은 건드리지 않는다: PENDING·RUNNING job 은 (�
   5) 그 일의 영속 실행 횟수(case_step_claim.execution_count)가 MAX_TRIES 미만이면 → job 하나 등록(복구), 이상이면 → 최종 실패 기록
      (pipeline._record_final_failure: 일반 단계 FAILED · 코칭 coaching_state=FAILED · 끝난 사연 SAFETY 재검사 SAFETY_CHECK_ERROR).
   6) 인프라 장애 한도: 원장(claim)이 계속 실패하면 execution_count 가 오르지 않아 스윕이 FAILED job 마다 새 job id 를 발급하고, 새 id 마다 core 의
-     재시도 예산이 되살아난다. 그래서 같은 (사연·gen·단계·단위)에 스윕이 등록한 job(payload.sweep)을 세어 MAX_SWEEP_ENQUEUES 번째 이후에는
-     등록하지 않고 needs_operator 로 보고만 한다 (운영자 확인 필요). CASE_STEP_EXHAUSTED 는 DB 실행 횟수 소진에만 쓴다 (여기서 쓰지 않는다).
+     재시도 예산이 되살아난다. 그래서 같은 (사연·gen·단계·단위)에 자동 복구가 job 을 등록한 횟수(case_step_claim.recovery_count)를 세어
+     MAX_SWEEP_ENQUEUES 번째 이후에는 등록하지 않고 needs_operator 로 보고만 한다 (운영자 확인 필요). 횟수는 job INSERT 와 같은 트랜잭션에서 올리고,
+     job 이력(공통 정리가 DONE 7일·FAILED 30일 뒤 지운다)과 무관하게 남는다. 끝난 사연의 안전 재검사를 읽기가 다시 넣는 길(pipeline.ensure_safety_check)도
+     같은 횟수를 쓴다 (첫 요청은 허용). CASE_STEP_EXHAUSTED 는 DB 실행 횟수 소진에만 쓴다 (여기서 쓰지 않는다).
 
 실행 (_apply): 한 트랜잭션에서 pipeline 과 같은 단계 실행 잠금을 기다리지 않고 잡고(못 잡으면 살아 있는 실행이 있다 → 건너뜀),
 사연 행을 잠근 뒤 같은 기준으로 다시 판단하고 등록한다. 그래서 스윕 둘이 동시에 돌아도 대체 job 은 하나다 (먼저 온 쪽이 등록·커밋하면
 뒤에 온 쪽은 잠금 아래 재판단에서 PENDING job 을 본다).
 dry_run 은 DB 에 아무것도 쓰지 않고 모델도 부르지 않는다 (실행 잠금도 잡지 않는다). 로그·출력에는 사연 id 와 단계 이름만 쓴다 (사연 내용·개인정보 없음).
-이 스윕은 job 을 '등록'만 한다. 처리는 워커(core.jobs.run_worker)가 한다 (JOBS_EAGER=off 가 운영 설정).
+이 스윕은 job 을 '등록'만 한다: JOBS_EAGER 가 now·commit 이어도 바로 처리하지 않는다 (eager=False). 처리는 워커(core.jobs.run_worker)·run_once 가 한다.
+
+훑는 범위: 사전 거름(_scan_ids)이 (updated_at, id) 순으로 SCAN_CAP 건씩 훑고, 끝낸 자리를 case_recovery_cursor 에 남겨 다음 실행이 이어서 훑는다.
+끝에 닿으면 처음으로 돌아간다. 그래서 답변 대기·needs_operator 같은 제외 대상이 앞을 채워도 뒤쪽 고아 사연에 닿는다 (dry-run 은 자리를 옮기지 않는다).
 """
 
 from __future__ import annotations
@@ -33,6 +38,7 @@ from __future__ import annotations
 import logging
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from django.conf import settings
 from django.db import transaction
@@ -176,8 +182,8 @@ def _covered_by_active_job(plan: Plan, c: dict) -> bool:
             continue  # 낡은 세대 job 은 현재 사연을 못 바꾼다
         if step == plan.step and _payload_unit(step, p, plan.unit) == plan.unit:
             return True
-        if unconfirmed_in_progress and step in pipeline.GATED_STEPS:
-            return True  # 확인 전 사연의 다음 단계 job 은 실행될 때 SAFETY 를 먼저 넣는다
+        if unconfirmed_in_progress and step in pipeline.GATED_STEPS and pipeline.is_current(plan.case_id, step, p):
+            return True  # 확인 전 사연의 다음 단계 job 은 실행될 때 SAFETY 를 먼저 넣는다 (워커와 같은 is_current 를 통과할 때만: 낡은 단계·순번·캐릭터 job 은 SAFETY 를 못 넣는다)
     return False
 
 
@@ -199,15 +205,8 @@ def _executions(plan: Plan) -> int:
 
 
 def _sweep_enqueues(plan: Plan) -> int:
-    """이 일(사연·gen·단계·단위)에 스윕이 이미 등록한 job 수 (상태 무관, job 표 읽기만)."""
-    rows = pipeline._q("SELECT payload FROM job WHERE kind = 'CASE_LLM' AND payload->>'case_id' = %s AND payload->>'step' = %s AND payload->>'sweep' IS NOT NULL",
-                       [str(plan.case_id), plan.step])
-    n = 0
-    for (raw,) in rows:
-        p = pipeline._j(raw) or {}
-        if p.get("gen", plan.gen) == plan.gen and _payload_unit(plan.step, p, plan.unit) == plan.unit:
-            n += 1
-    return n
+    """이 일(사연·gen·단계·단위)에 자동 복구가 이미 job 을 등록한 횟수 (case_step_claim.recovery_count: job 이력이 지워져도 남는다)."""
+    return pipeline.recovery_count(plan.case_id, plan.gen, plan.step, plan.unit)
 
 
 def classify(case_id: int, grace_seconds: int = DEFAULT_GRACE_SECONDS) -> Plan:
@@ -234,17 +233,35 @@ def classify(case_id: int, grace_seconds: int = DEFAULT_GRACE_SECONDS) -> Plan:
 
 
 # ---------------------------------------------------------------- 스윕
-def _scan_ids(cap: int = SCAN_CAP) -> list[int]:
-    """사전 거름(싼 조건): 진행 중 · 코칭 PENDING 인 확인된 완료 · 재검사 요청 흔적이 있는 끝난 사연. 옛 완료 사연은 여기서 빠진다."""
+def _load_cursor() -> tuple[datetime, int] | None:
+    rows = pipeline._q("SELECT after_updated_at, after_id FROM case_recovery_cursor WHERE id = 1")
+    return (rows[0][0], int(rows[0][1])) if rows else None
+
+
+def _save_cursor(pos: tuple[datetime, int] | None) -> None:
+    """None = 끝까지 훑었다 (다음 실행은 처음부터)."""
+    if pos is None:
+        pipeline._q("DELETE FROM case_recovery_cursor WHERE id = 1")
+    else:
+        pipeline._q("""INSERT INTO case_recovery_cursor (id, after_updated_at, after_id) VALUES (1, %s, %s)
+                       ON CONFLICT (id) DO UPDATE SET after_updated_at = EXCLUDED.after_updated_at, after_id = EXCLUDED.after_id""", list(pos))
+
+
+def _scan_ids(cap: int, after: tuple[datetime, int] | None = None) -> list[tuple[int, datetime]]:
+    """사전 거름(싼 조건): 진행 중 · 코칭 PENDING 인 확인된 완료 · 재검사 요청 흔적이 있는 끝난 사연. 옛 완료 사연은 여기서 빠진다.
+    (updated_at, id) 순으로 after 다음부터 cap 건. (id, updated_at) 목록."""
     rows = pipeline._q(
-        """SELECT rc.id FROM relation_case rc
-            WHERE rc.status IN ('RECEIVED', 'QUESTIONING', 'READY', 'ANALYZING')
+        """SELECT rc.id, rc.updated_at FROM relation_case rc
+            WHERE rc.mode = 'SOLO'
+              AND (rc.status IN ('RECEIVED', 'QUESTIONING', 'READY', 'ANALYZING')
                OR (rc.status = 'COMPLETED' AND rc.coaching_state = 'PENDING' AND rc.input_ver > 0 AND rc.safety_ver = rc.input_ver)
                OR (rc.status IN ('COMPLETED', 'DEFERRED') AND rc.input_ver > 0 AND rc.safety_ver < rc.input_ver
                    AND (EXISTS (SELECT 1 FROM case_step_claim s WHERE s.case_id = rc.id AND s.step = 'SAFETY')
-                        OR EXISTS (SELECT 1 FROM job j WHERE j.kind = 'CASE_LLM' AND j.payload->>'case_id' = rc.id::text AND j.payload->>'step' = 'SAFETY')))
-            ORDER BY rc.updated_at, rc.id LIMIT %s""", [cap])
-    return [r[0] for r in rows]
+                        OR EXISTS (SELECT 1 FROM job j WHERE j.kind = 'CASE_LLM' AND j.payload->>'case_id' = rc.id::text AND j.payload->>'step' = 'SAFETY'))))
+              AND (%s::timestamptz IS NULL OR (rc.updated_at, rc.id) > (%s::timestamptz, %s::bigint))
+            ORDER BY rc.updated_at, rc.id LIMIT %s""",
+        [after[0] if after else None, after[0] if after else None, after[1] if after else None, cap])
+    return [(r[0], r[1]) for r in rows]
 
 
 def stale_running_count() -> int:
@@ -265,7 +282,10 @@ def _apply(plan: Plan, grace_seconds: int) -> tuple[str, Plan | None]:
         if again.category != plan.category or again.key != plan.key:
             return CHANGED, again  # 그사이 다른 스윕·워커가 이어갔거나 상태가 바뀌었다
         if plan.category == RECOVER:
-            pipeline.enqueue_step(plan.case_id, plan.step, gen=plan.gen, sweep=_sweep_enqueues(plan) + 1, **plan.extra)
+            n = _sweep_enqueues(plan)
+            if not pipeline.take_recovery_slot(plan.case_id, plan.gen, plan.step, plan.unit):
+                return CHANGED, again  # 다른 자동 복구(읽기의 재검사 등록)가 그사이 한도를 채웠다
+            pipeline.enqueue_step(plan.case_id, plan.step, gen=plan.gen, eager=False, sweep=n + 1, **plan.extra)  # 등록만: JOBS_EAGER 와 무관하게 여기서 처리하지 않는다
             log.info("case recovery enqueued case=%s step=%s", plan.case_id, plan.step)
             return ENQUEUED, again
         # 횟수 소진 + 결과 없음: pipeline 의 EXHAUSTED 분기와 같은 방식으로 닫는다 (토큰 없이: 실행 잠금을 쥔 닫기 경로)
@@ -278,10 +298,16 @@ def _apply(plan: Plan, grace_seconds: int) -> tuple[str, Plan | None]:
 def sweep(limit: int = DEFAULT_LIMIT, grace_seconds: int = DEFAULT_GRACE_SECONDS, dry_run: bool = False) -> SweepReport:
     report = SweepReport(dry_run=dry_run)
     report.stale_running = stale_running_count()
+    cap = SCAN_CAP  # 호출 때 읽는다 (테스트가 줄여 쓴다)
+    rows = _scan_ids(cap, _load_cursor())
     acted = 0
-    for case_id in _scan_ids():
+    last = None  # 마지막으로 살펴본 자리
+    stopped_early = False
+    for case_id, updated_at in rows:
         if acted >= limit:
+            stopped_early = True
             break
+        last = (updated_at, case_id)
         plan = classify(case_id, grace_seconds)
         if plan.category == NEEDS_OPERATOR:
             report.add(plan.category, case_id, keep_id=True)
@@ -296,5 +322,7 @@ def sweep(limit: int = DEFAULT_LIMIT, grace_seconds: int = DEFAULT_GRACE_SECONDS
             continue
         outcome, _ = _apply(plan, grace_seconds)
         report.add(outcome, case_id, keep_id=True)
+    if not dry_run:
+        # 상한을 다 채웠거나 한도로 멈췄으면 이어서, 끝까지 훑었으면 처음으로 돌아간다
+        _save_cursor(last if (stopped_early or len(rows) >= cap) and last else None)
     return report
-

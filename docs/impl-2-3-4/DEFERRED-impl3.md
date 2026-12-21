@@ -32,6 +32,12 @@
 | 46 | 2026-12-15 | PR #7 병합 최종 검수 | 중간 | input_ver=0 인 비정상·레거시 완료 사연의 질문·코칭·공개 상세 차단 일관성 점검 | `backend/cases/pipeline.py`, `backend/cases/public.py` |
 | 53 | 2026-12-15 | PR #7 병합 재검수 | 중간 | 상대를 향한 공격적 발언('죽어버려' 등, 이번에 COERCION 자해 협박 꼴에서 빠짐)을 문맥 의존 THREAT B 로 볼지 평가 | `backend/cases/safety_gate.py` |
 | 55 | 2026-12-21 | 정리 묶음 (#25) | 낮음 | 출력·입력 이름 마스킹: 이름 글자 조합과 겹치는 용언(고민하는·유지하는·이유하는 …)은 [이름]으로 계속 바뀜 (이름 마스킹을 약화하지 않으려고 예외에 안 넣음). 사전 없이 구분 불가 — 질문 생성 쪽에서 해당 낱말 회피 안내 또는 형태소 분석 검토 | `backend/cases/llm/residual.py` |
+| 56 | 2026-12-21 | T3-12 1단계 | 높음 | DUAL 2단계: 양측 SAFETY(각 진술 분리)·COMPARE 목적·비교 결과 테이블·전송 경계/원장의 양쪽 동의·차단·연결 확인(`link_confirmed_at`)·입력 버전 재확인. 지금은 DUAL 이 어떤 모델에도 안 나간다 (handlers 가 DUAL job 무시, recovery 스캔이 DUAL 제외) | `backend/cases/{pipeline,recovery,handlers}.py`, `llm/` |
+| 57 | 2026-12-21 | T3-12 1단계 | 중간 | A 연결 확인 때 B 를 알아볼 표시(별칭 등) — 지금은 '참여자가 있다'만 보여 확인이 형식적이다. 공통 별칭/프로필 모듈 연동 필요 | `backend/cases/dual.py` |
+| 58 | 2026-12-21 | T3-12 1단계 | 중간 | B 의 DUAL 사연 목록(`GET /cases/dual` 류)과 A 계정 삭제 뒤 B 의 '비교할 수 없어요' 표시 — 지금은 redeem 응답의 case_id 를 앱이 기억해야 하고, A 삭제 시 B 는 404 | `backend/cases/dual.py`, 앱 |
+| 59 | 2026-12-21 | T3-12 1단계 | 중간 | B 진술에서 위험이 규칙에 걸리면 비교만 종료하고 운영자 알림(SELF_HARM job)은 만들지 않는다 — B 위험 정책(알림·개인 안내 보관) 확정 필요 | `backend/cases/dual.py` |
+| 60 | 2026-12-21 | T3-12 1단계 | 낮음 | 초대 만료는 읽을 때 계산(쓰기 없음)이라 DB 의 `dual_ended_at` 은 만료로는 안 찍힌다. 만료 사연 정리 스윕·초대/시도 기록 housekeeping(`case_invite_attempt` 1일, 만료 초대) 미구현 | `sql/30_impl3.sql` run_cases_housekeeping |
+| 61 | 2026-12-21 | T3-12 1단계 | 낮음 | 앱 화면(작성·코드 입력·대기·철회)·커플 링크/공유/질문(T3-12 나머지)·A 본인 진술만 삭제하는 철회(지금 A 철회는 비교 종료, 진술 삭제는 사연 삭제) | `app/src/screens/cases/` |
 
 ## 완료
 
@@ -71,3 +77,7 @@
 | 35 | 2026-12-21 | 코칭 복구 정리 | (잔여분) `_QUIET` 재등록 반복 상한을 DB 실행 횟수로 통일·테스트. claim 획득 실패(원장 장애)는 새 job 을 만들지 않고 같은 job 의 core 재시도로(한도 우회 차단), VERDICT 분석 대기는 claim 전에 걸러 횟수를 쓰지 않음, 일반 재시도의 토큰 해제·재등록 한 트랜잭션, cases 작업 등록 길 하나(`cases/jobq.py`, core.jobs.enqueue + 모드별 eager, 지연 job 은 eager 제외), run() 이 트랜잭션 밖 호출 시 스스로 트랜잭션을 연다 |
 | 31 | 2026-12-21 | 고아 사연 복구 | 잔여 고아 사연(진행 중인데 job 이 없음: 충돌 DONE 뒤 원래 실행 사망·job FAILED·행 유실) 보조 복구 `cases/recovery.py` + `recover_case_jobs`(--dry-run·--limit 50·--grace-seconds 120, 5분 cron). 같은 단계 실행 잠금 아래 재판단 후 job 하나만 등록, 횟수 소진은 최종 실패 기록, 오래된 RUNNING 은 경고 수만. 제외: 답변 대기·안전 전환·동의 철회·옛 완료·불확실 기록·NULL 코칭·DEFERRED |
 | 44 | 2026-12-21 | 고아 사연 복구 | 새 모델로 재구성: 오래된 RUNNING(10분 초과) 은 스윕이 고치지 않고 core 가 다시 집는다(test_old_running_job_is_left_to_core_and_reclaimed_once), 2배 초과는 경고 수, 살아 있는 실행(실행 잠금)은 claim 이 10분 넘어도 건너뜀 |
+| 31 | 2026-12-21 | 복구 스윕 검수 수정 | 스캔이 제외 대상에 막혀 뒤쪽 고아가 누락되던 문제: `(updated_at, id)` 커서(`case_recovery_cursor`, U9)로 실행마다 이어 훑고 끝에서 순환 |
+| 31 | 2026-12-21 | 복구 스윕 검수 수정 | 3회 한도가 공통 정리로 초기화되던 문제: `case_step_claim.recovery_count`(U9)에 영속, job INSERT 와 같은 트랜잭션. 끝난 사연 재검사 읽기 경로(`ensure_safety_check`)는 첫 요청 허용 뒤 같은 한도 |
+| 31 | 2026-12-21 | 복구 스윕 검수 수정 | 안전 미확인 사연에서 낡은 단계·순번·캐릭터 job 이 SAFETY 복구를 막던 문제: 워커와 같은 `is_current()` 통과 시에만 덮는 job 으로 인정 |
+| 31 | 2026-12-21 | 복구 스윕 검수 수정 | 스윕은 `JOBS_EAGER` 모드와 무관하게 등록만(`jobq.enqueue(eager=False)`), 명령 안내문 수정 |

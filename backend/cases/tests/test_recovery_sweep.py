@@ -281,6 +281,7 @@ def test_unconfirmed_case_with_pending_next_step_job_is_covered(user, settings):
     """확인 전 사연의 INTAKE job 이 있으면 그 job 이 SAFETY 를 먼저 넣는다: 스윕이 SAFETY 를 하나 더 넣지 않는다."""
     settings.JOBS_EAGER = "off"
     c = mk(user, "RECEIVED", safety_ver=0)
+    q("DELETE FROM case_extraction WHERE case_id=%s", [c.id])  # 추출이 아직 없다: INTAKE 가 지금 해야 할 일이다
     pipeline.enqueue_step(c.id, pipeline.INTAKE, gen=0)
     assert recovery.classify(c.id, 0).category == R.SKIP_ACTIVE_JOB
 
@@ -535,7 +536,8 @@ def test_repeated_ledger_failures_stop_at_needs_operator_not_exhausted(api, user
     assert rep.counts == {R.NEEDS_OPERATOR: 1} and rep.ids[R.NEEDS_OPERATOR] == [cid]
     assert q("SELECT count(*) FROM job")[0][0] == total and active_jobs(cid) == []  # 더는 등록하지 않는다
     assert q("SELECT status, fail_step, fail_code FROM relation_case WHERE id=%s", [cid])[0] == ("RECEIVED", None, None)  # EXHAUSTED 를 기록하지 않았다
-    assert claim_row(cid, "SAFETY", "1") is None and fg.counts[g.SAFETY_CHECK] == 0
+    assert claim_row(cid, "SAFETY", "1") == (0, False, None) and fg.counts[g.SAFETY_CHECK] == 0  # 실행은 한 번도 못 했다 (등록 횟수만 남았다)
+    assert pipeline.recovery_count(cid, 0, "SAFETY", "1") == R.MAX_SWEEP_ENQUEUES
     assert sweep(settings).counts == {R.NEEDS_OPERATOR: 1}  # 다음 스윕도 같다 (조용히 멈추지 않고 계속 보고)
     assert recovery.sweep(grace_seconds=0, dry_run=True).counts == {R.NEEDS_OPERATOR: 1}
     out = io.StringIO()
@@ -549,7 +551,174 @@ def test_sweep_enqueue_cap_is_per_logical_step(user, settings):
     c = mk(user, "READY")
     for n in range(R.MAX_SWEEP_ENQUEUES):
         pipeline.enqueue_step(c.id, pipeline.ANALYZE, gen=0, sweep=n + 1)
+        assert pipeline.take_recovery_slot(c.id, 0, pipeline.ANALYZE, "0")
     q("UPDATE job SET status='FAILED' WHERE (payload->>'case_id')=%s", [str(c.id)])
     assert recovery.classify(c.id, 0).category == R.NEEDS_OPERATOR
     q("UPDATE relation_case SET run_gen = 1 WHERE id=%s", [c.id])  # 새 세대(사용자 재시도)는 처음부터
     assert recovery.classify(c.id, 0).category == R.RECOVER
+
+
+# ---------------------------------------------------------------- 후속 수정 (Astra 검수)
+def _excluded_waiters(user, n):
+    """답변 대기 사연 n 건 (스윕 제외 대상). 질문이 이미 나가 있고 답이 없다."""
+    ids = []
+    for _ in range(n):
+        c = mk(user, "QUESTIONING")
+        q("INSERT INTO case_turn (case_id, seq, topic, question) VALUES (%s, 1, 'PRIOR_AGREEMENT', '무엇이 있었나요?')", [c.id])
+        ids.append(c.id)
+    return ids
+
+
+def test_scan_cursor_reaches_orphan_behind_excluded_cases_and_wraps(user, settings, monkeypatch):
+    """상한만큼 제외 대상이 앞을 채워도 실행을 거듭하면 뒤쪽 고아 사연에 닿는다. 끝에 닿으면 처음으로 돌아간다."""
+    monkeypatch.setattr(R, "SCAN_CAP", 2)
+    waiters = _excluded_waiters(user, 2)
+    orphan = mk(user, "READY")  # 가장 늦게 만든 고아 사연: 이어 훑지 않으면 영영 상한 밖
+    r1 = sweep(settings)
+    assert r1.counts == {R.SKIP_ANSWER_WAITING: 2} and active_jobs(orphan.id) == []
+    assert q("SELECT after_id FROM case_recovery_cursor WHERE id = 1")[0][0] == waiters[-1]
+    r2 = sweep(settings)  # 다음 실행은 이어서
+    assert r2.counts == {R.ENQUEUED: 1} and r2.ids[R.ENQUEUED] == [orphan.id]
+    assert len(active_jobs(orphan.id)) == 1
+    assert q("SELECT count(*) FROM case_recovery_cursor")[0][0] == 0  # 끝까지 훑었다: 처음으로 돌아간다
+    assert sweep(settings).counts == {R.SKIP_ANSWER_WAITING: 2}  # 돌아와 앞쪽부터 다시 훑는다
+
+
+def test_scan_cursor_wrap_restarts_from_front(user, settings, monkeypatch):
+    monkeypatch.setattr(R, "SCAN_CAP", 2)
+    _excluded_waiters(user, 2)
+    mk(user, "READY")
+    sweep(settings)
+    sweep(settings)  # 끝에 닿아 커서가 비었다
+    assert sweep(settings).counts == {R.SKIP_ANSWER_WAITING: 2}  # 처음부터 다시
+
+
+def test_scan_cursor_stops_at_limit_and_continues_next_run(user, settings):
+    """limit 로 멈추면 살펴본 곳까지만 지나간다: 다음 실행이 나머지에서 이어간다."""
+    cs = [mk(user, "READY") for _ in range(3)]
+    r1 = sweep(settings, limit=1)
+    assert r1.counts == {R.ENQUEUED: 1} and r1.ids[R.ENQUEUED] == [cs[0].id]
+    r2 = sweep(settings, limit=1)
+    assert r2.ids[R.ENQUEUED] == [cs[1].id]
+    r3 = sweep(settings, limit=5)
+    assert r3.ids[R.ENQUEUED] == [cs[2].id]
+
+
+def test_dry_run_does_not_move_cursor(user, settings, monkeypatch):
+    monkeypatch.setattr(R, "SCAN_CAP", 2)
+    _excluded_waiters(user, 2)
+    mk(user, "READY")
+    recovery.sweep(grace_seconds=0, dry_run=True)
+    assert q("SELECT count(*) FROM case_recovery_cursor")[0][0] == 0
+
+
+def test_recovery_cap_survives_job_history_cleanup(user, settings):
+    """job 행(공통 정리가 DONE 7일·FAILED 30일 뒤 지운다)이 사라져도 등록 한도는 유지된다: 다시 자동 등록하지 않는다."""
+    c = mk(user, "READY")
+    for n in range(R.MAX_SWEEP_ENQUEUES):
+        assert sweep(settings).counts == {R.ENQUEUED: 1}, n
+        lose_jobs(c.id)  # 이력 삭제 (처리·실패 여부와 무관)
+    assert pipeline.recovery_count(c.id, 0, pipeline.ANALYZE, "0") == R.MAX_SWEEP_ENQUEUES
+    rep = sweep(settings)
+    assert rep.counts == {R.NEEDS_OPERATOR: 1} and q("SELECT count(*) FROM job WHERE (payload->>'case_id')=%s", [str(c.id)])[0][0] == 0
+    assert claim_row(c.id, pipeline.ANALYZE) == (0, False, None)  # 실행 횟수는 따로다
+
+
+def test_recovery_count_is_incremented_with_the_job_insert_atomically(user, settings, monkeypatch):
+    """job 등록이 실패해 롤백되면 횟수도 오르지 않는다 (같은 트랜잭션)."""
+    c = mk(user, "READY")
+
+    def boom(*a, **k):
+        raise RuntimeError("enqueue failed")
+
+    monkeypatch.setattr(pipeline, "enqueue_step", boom)
+    plan = recovery.classify(c.id, 0)
+    with pytest.raises(RuntimeError):
+        recovery._apply(plan, 0)
+    assert pipeline.recovery_count(c.id, 0, pipeline.ANALYZE, "0") == 0
+
+
+def test_completed_recheck_read_path_first_request_allowed_then_capped(api, user, fg, settings):
+    """끝난 사연의 재검사: 첫 요청은 허용, 요청 이력이 생긴 뒤의 자동 재등록(결과 읽기)은 같은 한도를 따른다."""
+    cid = completed(api, user, fg, settings)
+    need_recheck(cid, with_request=False)
+    made = 0
+    for _ in range(12):  # 같은 결과를 계속 읽는다 (job 은 처리되지 않고 사라진다)
+        before = q("SELECT count(*) FROM job WHERE kind='CASE_LLM' AND (payload->>'case_id')=%s AND payload->>'step'='SAFETY'", [str(cid)])[0][0]
+        pipeline.ensure_safety_check(cid)
+        made += q("SELECT count(*) FROM job WHERE kind='CASE_LLM' AND (payload->>'case_id')=%s AND payload->>'step'='SAFETY'", [str(cid)])[0][0] - before
+        lose_jobs(cid)
+    assert made == 1 + R.MAX_SWEEP_ENQUEUES  # 첫 요청 + 자동 재등록 한도
+    assert pipeline.recovery_count(cid, 0, "SAFETY", "2") == R.MAX_SWEEP_ENQUEUES
+    assert sweep(settings).counts == {R.NEEDS_OPERATOR: 1}  # 스윕도 같은 한도를 본다
+    pipeline.ensure_safety_check(cid)
+    assert q("SELECT count(*) FROM job WHERE (payload->>'case_id')=%s", [str(cid)])[0][0] == 0
+
+
+def test_read_path_and_sweep_share_one_cap(api, user, fg, settings):
+    cid = completed(api, user, fg, settings)
+    need_recheck(cid, with_request=True)  # 요청 이력 있음 (DONE 행)
+    lose_jobs(cid)
+    pipeline.ensure_safety_check(cid)  # 이력은 사라졌지만 claim 행이 없다 → 'job 이력 없음' = 첫 요청으로 본다
+    assert len(active_jobs(cid, "SAFETY")) == 1
+    for _ in range(R.MAX_SWEEP_ENQUEUES):
+        lose_jobs(cid)
+        assert sweep(settings).counts == {R.ENQUEUED: 1}
+    lose_jobs(cid)
+    assert sweep(settings).counts == {R.NEEDS_OPERATOR: 1}
+    pipeline.ensure_safety_check(cid)
+    assert active_jobs(cid) == []
+
+
+def test_unconfirmed_stale_gated_job_does_not_cover_safety(user, settings):
+    """같은 gen 이어도 지금 실행할 수 없는(워커의 is_current 에서 탈락할) 단계 job 은 SAFETY 복구를 막지 않는다."""
+    settings.JOBS_EAGER = "off"
+    c = mk(user, "READY", safety_ver=0)  # 안전 확인 전 + READY
+    pipeline.enqueue_step(c.id, pipeline.QUESTION, gen=0, seq=1)  # READY 인데 QUESTION job: 워커가 버릴 낡은 job
+    assert recovery.classify(c.id, 0).category == R.RECOVER
+    assert sweep(settings).counts == {R.ENQUEUED: 1}
+    assert len(active_jobs(c.id, "SAFETY")) == 1
+
+
+def test_unconfirmed_current_gated_job_still_left_to_core(user, settings):
+    settings.JOBS_EAGER = "off"
+    c = mk(user, "READY", safety_ver=0)
+    pipeline.enqueue_step(c.id, pipeline.ANALYZE, gen=0)  # 지금 단계와 맞는 job 은 실행될 때 SAFETY 를 먼저 넣는다
+    assert recovery.classify(c.id, 0).category == R.SKIP_ACTIVE_JOB
+
+
+def test_unconfirmed_stale_seq_and_persona_do_not_cover(user, settings):
+    settings.JOBS_EAGER = "off"
+    c = mk(user, "QUESTIONING", safety_ver=0)
+    pipeline.enqueue_step(c.id, pipeline.QUESTION, gen=0, seq=1)  # 다음 순번은 1: 지금 맞다
+    assert recovery.classify(c.id, 0).category == R.SKIP_ACTIVE_JOB
+    q("DELETE FROM job WHERE (payload->>'case_id')=%s", [str(c.id)])
+    pipeline.enqueue_step(c.id, pipeline.QUESTION, gen=0, seq=4)  # 순번이 어긋난 낡은 job
+    assert recovery.classify(c.id, 0).category == R.RECOVER
+    a = mk(user, "ANALYZING")
+    q("UPDATE relation_case SET input_ver = 2 WHERE id=%s", [a.id])  # 분석 중에 새 글이 들어와 안전 확인 전이 됐다 (DB 는 ANALYZING 으로 올라갈 때 확인을 요구한다)
+    pipeline.enqueue_step(a.id, pipeline.PERSONA, gen=0, persona="NO_SUCH_PERSONA")
+    assert recovery.classify(a.id, 0).category == R.RECOVER
+
+
+@pytest.mark.parametrize("mode", ["now", "commit", "off"])
+def test_sweep_only_enqueues_in_every_eager_mode_then_worker_processes_once(api, user, fg, settings, mode):
+    cid = fresh_case(api, user, fg, settings)
+    lose_jobs(cid)
+    settings.JOBS_EAGER = mode
+    rep = recovery.sweep(grace_seconds=0)
+    assert rep.counts == {R.ENQUEUED: 1}
+    assert fg.counts[g.SAFETY_CHECK] == 0  # 스윕 중 모델 호출 0회
+    (job_id, st, attempts), = active_jobs(cid, "SAFETY")
+    assert st == "PENDING" and attempts == 0
+    settings.JOBS_EAGER = "off"
+    assert core_jobs.run_once().job_id == job_id
+    assert fg.counts[g.SAFETY_CHECK] == 1  # 워커가 정확히 한 번 처리
+    assert q("SELECT safety_ver FROM relation_case WHERE id=%s", [cid])[0][0] == 1
+
+
+def test_command_notes_enqueue_only_in_eager_modes(user, settings):
+    settings.JOBS_EAGER = "now"
+    out, err = io.StringIO(), io.StringIO()
+    call_command("recover_case_jobs", "--dry-run", "--grace-seconds", "0", stdout=out, stderr=err)
+    assert "등록만" in err.getvalue()

@@ -26,7 +26,7 @@ def _q(sql, params=None):
 
 def _own(user_id, case_id: int) -> RelationCase:
     c = RelationCase.objects.filter(id=case_id, author_id=user_id).first()
-    if c is None:
+    if c is None or c.mode != "SOLO":  # 양측 진술(DUAL) 사연은 SOLO 질문·결과·코칭·공개 경로에서 없는 사연처럼 (전용 /dual API 만 쓴다)
         raise _not_found()
     return c
 

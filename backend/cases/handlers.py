@@ -46,7 +46,10 @@ def _case_llm(payload: dict) -> None:
     사연이 없거나 안전 전환됐거나 동의가 없으면 조용히 끝낸다. 모델 호출 실패는 pipeline 이 정리하고(재시도 job / FAILED) 정상 종료한다.
     call_llm() 은 DB 쓰기보다 먼저 부른다 (llm/ledger.py 의 교착 방지 규칙) — 단계마다 지킨다."""
     from cases import pipeline
+    from cases.dual import is_dual_case
 
+    if is_dual_case(payload.get("case_id")):  # 양측 진술(DUAL)은 이 단계에서 모델로 보내지 않는다 (안전 검사·비교는 다음 단계). 어떤 경로로 job 이 와도 아무것도 안 한다
+        return None
     return pipeline.run(payload)
 
 

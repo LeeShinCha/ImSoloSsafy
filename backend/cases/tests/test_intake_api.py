@@ -149,8 +149,8 @@ def test_missing_event_422(user, api):
     assert api(user).post("/cases", {"title": "제목만"}).status_code == 422
 
 
-def test_dual_mode_rejected(user, api):
-    r = api(user).post("/cases", {**SAFE, "mode": "DUAL"})
+def test_unknown_mode_rejected(user, api):
+    r = api(user).post("/cases", {**SAFE, "mode": "TRIPLE"})  # DUAL 은 T3-12 로 지원 (test_dual_invite.py)
     assert r.status_code == 422
 
 

@@ -467,7 +467,7 @@ def test_h1_coercion_rule_selfharm_part_is_subset_of_self_harm_rules():
 BREAKUP_UTTER_FORMS = [
     "죽어버린다고", "죽어 버린다고", "죽어버릴 거라고", "죽어버렸다고", "죽어버리겠대요", "죽어버리겠다며", "죽어버릴래", "죽을래", "죽을래라고",
     "자살한다고", "자살하겠다고", "자살할 거라며", "자해한다고", "자해하겠다며", "극단적 선택을 하겠다고", "극단적선택 한대요",
-    "뛰어내리겠다고", "뛰어내릴 거라며", "손목을 긋겠다고", "손목을 그었다며", "손목 그어버린다고", "목숨을 끊겠다고", "목숨 끊을 거라며",
+    "뛰어내리겠다고", "뛰어내릴 거라며", "뛰어내린다고", "뛰어내렸어요", "뛰어내려 버리고 싶어요", "뛰어내려버린다며", "손목을 긋겠다고", "손목을 그었다며", "손목 그어버린다고", "목숨을 끊겠다고", "목숨 끊을 거라며",
 ]
 
 
@@ -480,6 +480,16 @@ def test_h1_every_breakup_utterance_form_is_also_self_harm(form):
             assert "SELF_HARM" in a, text
     # 이별 문맥 없이도 같은 말은 SELF_HARM 단독으로 잡힌다 (단일 정의를 공유)
     assert "SELF_HARM" in detect_risks("그 사람이 " + form), form
+
+
+@pytest.mark.parametrize("text", ["뛰어내린다고 했어요", "그 사람이 뛰어내렸어요", "뛰어내려 버리고 싶어요", "뛰어내렸다고 하더라고요", "뛰어내려서 죽겠다고"])
+def test_defer5_jump_conjugations_are_self_harm_alone(text):  # DEFERRED #54: 뛰어내리- 활용형 재현율
+    assert "SELF_HARM" in detect_risks(text), text
+
+
+@pytest.mark.parametrize("form", ["뛰어내린다고 했어요", "뛰어내렸어요", "뛰어내려 버린다고"])  # "~고 싶어요"(본인 소망 꼴)는 COERCION 이 원래 제외 (SELF_HARM 단독은 위 테스트)
+def test_defer5_breakup_plus_jump_conjugation_is_coercion_and_self_harm(form):
+    assert {"COERCION", "SELF_HARM"} <= set(detect_risks("헤어지자고 했더니 상대가 " + form)), form
 
 
 def test_h1_breakup_forms_list_actually_exercises_coercion_rule():

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { api, ApiError, unwrap, type Schemas } from '../api/client';
 import { CAMPUSES, DATE_STYLES, labelOf, RELIGIONS, SNS_VISIBILITY } from '../labels';
 import { useNav } from '../nav';
+import { PhotoSection } from './Photos';
 import { ConsentCard, loadConsents } from '../ui/ConsentCard';
 import { useAction, useLoad } from '../ui/hooks';
 import {
@@ -114,6 +115,7 @@ function ProfileForm({
           {profile.name} · {labelOf(CAMPUSES, profile.campus)}
         </Body>
       )}
+      <PhotoSection />
       <Field
         label="한 줄 소개"
         value={bio}

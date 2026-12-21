@@ -397,7 +397,9 @@ test('이상형은 상관없음을 빼고 보낸다', async () => {
   server['PUT /me/preferences'] = () => ({ body: [] });
   await open();
   await press('내 정보');
-  await press('이상형');
+  await press('이상형, 만나고 싶은 사람 포함');
+  expect(screen()).toContain('같은 반 사람은 서로 안 보이게 하기'); // 첫 탭은 만나고 싶은 사람
+  await press('원하는 특성');
   await press('흡연 비흡연: 선호');
   await press('흡연 흡연: 제외');
   await press('흡연 가끔: 상관없음');
@@ -409,6 +411,25 @@ test('이상형은 상관없음을 빼고 보낸다', async () => {
       { factor: 'SMOKING', value_code: 'YES', level: 'EXCLUDE' },
     ],
   });
+  expect(last('PUT', '/me/match-settings')).toBeUndefined(); // 바꾸지 않은 탭은 보내지 않는다
+});
+
+test('이상형: 만나고 싶은 사람과 원하는 특성을 저장 한 번으로 함께 보낸다', async () => {
+  server['GET /me/sanctions'] = () => ({ body: [] });
+  server['GET /me/match-settings'] = () => ({ body: SETTINGS });
+  server['GET /traits'] = () => ({ body: [] });
+  server['GET /me/preferences'] = () => ({ body: [] });
+  server['PUT /me/match-settings'] = () => ({ body: SETTINGS });
+  await open();
+  await press('내 정보');
+  expect(screen()).toMatch(/프로필.*내 특성.*이상형.*이상형 TOP 5.*양보할 수 없는 가치관/); // 메뉴 순서
+  expect(find('사진', 'onPress')).toHaveLength(0); // 사진은 프로필 안으로
+  expect(find('만나고 싶은 사람', 'onPress')).toHaveLength(0); // 이상형 안의 탭으로
+  await press('이상형, 만나고 싶은 사람 포함');
+  await press('남성');
+  await press('저장');
+  expect(last('PUT', '/me/match-settings')?.body.want_genders).toEqual(['FEMALE', 'MALE']);
+  expect(last('PUT', '/me/preferences')).toBeUndefined();
 });
 
 test('사진은 동의한 뒤에만 고를 수 있다', async () => {
@@ -423,10 +444,12 @@ test('사진은 동의한 뒤에만 고를 수 있다', async () => {
     agreed = true;
     return { body: [] };
   };
+  server['GET /me/profile'] = () => ({ status: 404, body: { code: 'PROFILE_NOT_FOUND', message: '' } });
+  server['GET /interests'] = () => ({ body: [] });
   (launchImageLibrary as jest.Mock).mockResolvedValue({ didCancel: true });
   await open();
   await press('내 정보');
-  await press('사진');
+  await press('프로필, 사진 포함'); // 사진은 프로필 화면 안에서 올린다
   expect(find('사진 고르기', 'onPress')).toHaveLength(0);
   await press('동의하고 계속');
   await press('사진 고르기');
@@ -610,39 +633,15 @@ describe('선택 기능', () => {
     expect(screen()).toContain('편의점 간식이라도');
   });
 
-  test('짝사랑: 추천 카드에서 고르고 목록에서 취소한다', async () => {
-    let items: object[] = [];
+  test('짝사랑 고르기는 없다: 추천과 매칭 화면에 버튼이 없다', async () => {
     server['GET /recommendations'] = () => ({ body: feed([CARD]) });
     server['GET /matches'] = () => ({ body: [] });
-    server['POST /crushes'] = () => {
-      items = [{ id: 3, target_id: PERSON.user_id, name: PERSON.name, created_at: '2026-12-13T00:00:00Z' }];
-      return { body: { matched: false, selection_id: 3 } };
-    };
-    server['GET /crushes'] = () => ({
-      body: {
-        items,
-        slots_total: 3,
-        slots_used: 1,
-        cooldown_until: items.length ? [] : ['2026-12-20T03:00:00Z'],
-      },
-    });
-    server['DELETE /crushes/3'] = () => {
-      items = [];
-      return { body: { slot_available_at: '2026-12-20T03:00:00Z' } };
-    };
     await open();
     await press('추천');
-    await press('짝사랑으로 고르기');
-    expect(last('POST', '/crushes')).toBeUndefined(); // 한 번 더 묻는다
-    await press('고르기');
-    expect(last('POST', '/crushes')?.body).toEqual({ target_id: PERSON.user_id });
-    expect(screen()).toContain('상대도 나를 고르면');
+    expect(screen()).not.toContain('짝사랑');
+    expect(screen()).toContain('관심 보내기');
     await press('매칭');
-    await press('짝사랑');
-    await press('김가상님 취소');
-    await press('취소하기');
-    expect(screen()).toContain('아직 고른 사람이 없어요');
-    expect(screen()).toContain('12월 20일부터');
+    expect(screen()).not.toContain('짝사랑');
   });
 
   test('궁합 리포트: AI 설명이 준비 전이어도 공통점과 유형 궁합이 보인다', async () => {

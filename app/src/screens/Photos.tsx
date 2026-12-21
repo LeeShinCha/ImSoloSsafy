@@ -6,7 +6,7 @@ import { api, photoSource, unwrap, uploadPhoto } from '../api/client';
 import { useNav } from '../nav';
 import { ConsentCard, loadConsents } from '../ui/ConsentCard';
 import { useAction, useLoad } from '../ui/hooks';
-import { Body, Button, Card, ErrorText, Hint, Loading, Row, Screen } from '../ui/kit';
+import { Body, Button, Card, ErrorText, Group, Hint, Loading, Row, Screen } from '../ui/kit';
 
 const REVIEW: Record<string, string> = {
   PENDING: '운영자 확인 중이에요. 승인되면 다른 사람에게 보여요.',
@@ -19,8 +19,8 @@ const load = async () => {
   return { photos, agreed: consents.has('PHOTO_PROCESSING') };
 };
 
-export function Photos() {
-  const nav = useNav();
+/** 사진 올리기·대표 정하기·삭제. 프로필 화면 안에 들어간다 (사진 메뉴를 따로 두지 않음). */
+export function PhotoSection() {
   const { data, error, reload, setData } = useLoad(load);
   const action = useAction();
   const [uploading, setUploading] = useState(false);
@@ -58,18 +58,7 @@ export function Photos() {
     });
 
   return (
-    <Screen
-      title="사진"
-      onBack={nav.back}
-      footer={
-        data.agreed && (
-          <>
-            <ErrorText>{action.error}</ErrorText>
-            <Button label={uploading ? '올리는 중…' : '사진 고르기'} disabled={action.busy} onPress={add} />
-          </>
-        )
-      }
-    >
+    <Group label="사진" hint="대표 사진 1장은 꼭 필요하고, 5장까지 더 올릴 수 있어요. 사진 속 위치 정보는 자동으로 지워요.">
       {!data.agreed && (
         <ConsentCard
           kind="PHOTO_PROCESSING"
@@ -77,7 +66,6 @@ export function Photos() {
           onAgreed={reload}
         />
       )}
-      <Hint>얼굴이 나온 본인 사진을 올려 주세요. 사진 속 위치 정보는 자동으로 지워요.</Hint>
       {data.photos.length === 0 && <Body>아직 올린 사진이 없어요.</Body>}
       {data.photos.map((p, i) => (
         <Card key={p.id}>
@@ -122,6 +110,25 @@ export function Photos() {
           </Row>
         </Card>
       ))}
+      {data.agreed && (
+        <Button
+          label={uploading ? '올리는 중…' : '사진 고르기'}
+          tone="plain"
+          disabled={action.busy}
+          onPress={add}
+        />
+      )}
+      <ErrorText>{action.error}</ErrorText>
+    </Group>
+  );
+}
+
+/** 예전 사진 화면 (공용 App.tsx가 아직 이 경로를 갖고 있어 남겨 둔다). 메뉴에서는 열지 않는다. */
+export function Photos() {
+  const nav = useNav();
+  return (
+    <Screen title="사진" onBack={nav.back}>
+      <PhotoSection />
       <View />
     </Screen>
   );

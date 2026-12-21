@@ -17,7 +17,6 @@ import {
   Screen,
   Title,
 } from '../ui/kit';
-import { CrushButton } from '../ui/CrushButton';
 import { Person } from '../ui/Person';
 import { ReportBlock } from '../ui/ReportBlock';
 
@@ -37,6 +36,7 @@ export function Matches() {
   return (
     <Screen title="매칭">
       {data.length === 0 && <Body>아직 매칭이 없어요. 서로 관심을 보내면 여기에 보여요.</Body>}
+      {data.length > 0 && <Hint>이름을 누르면 상대 프로필과 연락 수단을 볼 수 있어요.</Hint>}
       {data.map(m => (
         <LinkRow
           key={m.match_id}
@@ -46,7 +46,6 @@ export function Matches() {
         />
       ))}
       <Button label="내가 보낸 관심" tone="plain" onPress={() => nav.push({ name: 'sentLikes' })} />
-      <Button label="짝사랑" tone="plain" onPress={() => nav.push({ name: 'crushes' })} />
     </Screen>
   );
 }
@@ -78,7 +77,6 @@ export function SentLikes() {
             disabled={action.busy}
             onPress={() => withdraw(l.user_id)}
           />
-          <CrushButton userId={l.user_id} name={l.name} />
         </Card>
       ))}
     </Screen>

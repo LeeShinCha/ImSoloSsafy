@@ -15,7 +15,7 @@ export type Route =
   | { name: 'profile' }
   | { name: 'photos' }
   | { name: 'traits' }
-  | { name: 'preferences' }
+  | { name: 'preferences'; tab?: 'who' | 'traits' }
   | { name: 'dealbreakers' }
   | { name: 'match'; matchId: number }
   | { name: 'sentLikes' }

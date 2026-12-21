@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { api, ApiError, unwrap, type Schemas } from '../api/client';
 import { DISCLAIMER } from '../content/loveTypes';
 import { useNav, type Route } from '../nav';
-import { CrushButton } from '../ui/CrushButton';
 import { useAction, useLoad } from '../ui/hooks';
 import { Body, Button, Card, ErrorText, Hint, Loading, Row, Screen, Title } from '../ui/kit';
 import { Person } from '../ui/Person';
@@ -23,7 +22,7 @@ const EMPTY: Record<string, { title: string; text: string; action?: [string, Rou
   PAUSED: {
     title: '잠시 쉬는 중이에요',
     text: '다시 시작하면 추천을 받을 수 있어요.',
-    action: ['설정 열기', { name: 'matchSettings' }],
+    action: ['설정 열기', { name: 'preferences', tab: 'who' }],
   },
   NOT_READY: {
     title: '확인할 것이 남아 있어요',
@@ -34,7 +33,7 @@ const EMPTY: Record<string, { title: string; text: string; action?: [string, Rou
   NO_CANDIDATES: {
     title: '조건에 맞는 사람이 아직 없어요',
     text: '이상형의 ‘제외’나 나이·캠퍼스 조건을 줄이면 더 많은 사람을 만날 수 있어요.',
-    action: ['조건 보기', { name: 'matchSettings' }],
+    action: ['조건 보기', { name: 'preferences', tab: 'who' }],
   },
   ALL_SEEN: { title: '오늘 추천을 모두 봤어요', text: '새로운 사람이 참여하면 여기에 보여 드릴게요.' },
 };
@@ -141,7 +140,6 @@ export function FeedScreen() {
         </Card>
       )}
       <Hint>관심은 상대에게 알리지 않아요. 서로 관심을 보내면 매칭돼요. 넘긴 사람은 다시 나오지 않아요.</Hint>
-      <CrushButton key={`c-${card.user_id}`} userId={card.user_id} name={card.name} />
       <ReportBlock key={`r-${card.user_id}`} userId={card.user_id} onBlocked={() => action.run(advance)} />
     </Screen>
   );

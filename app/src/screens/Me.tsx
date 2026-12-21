@@ -74,11 +74,10 @@ export function Me({ onSignedOut }: { onSignedOut: () => void }) {
       {data.settings.mode !== 'MATCHING' && (
         <Button label="매칭 참여하기" onPress={() => nav.push({ name: 'join' })} />
       )}
-      <LinkRow label="프로필" onPress={() => nav.push({ name: 'profile' })} />
-      <LinkRow label="사진" onPress={() => nav.push({ name: 'photos' })} />
+      <Hint>매칭: {status}</Hint>
+      <LinkRow label="프로필" value="사진 포함" onPress={() => nav.push({ name: 'profile' })} />
       <LinkRow label="내 특성" onPress={() => nav.push({ name: 'traits' })} />
-      <LinkRow label="만나고 싶은 사람" value={status} onPress={() => nav.push({ name: 'matchSettings' })} />
-      <LinkRow label="이상형" onPress={() => nav.push({ name: 'preferences' })} />
+      <LinkRow label="이상형" value="만나고 싶은 사람 포함" onPress={() => nav.push({ name: 'preferences' })} />
       <LinkRow label="이상형 TOP 5" onPress={() => nav.push({ name: 'priorities' })} />
       <LinkRow label="양보할 수 없는 가치관" onPress={() => nav.push({ name: 'dealbreakers' })} />
       {data.consents

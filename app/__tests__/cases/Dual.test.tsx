@@ -89,6 +89,7 @@ const SAFETY = { guidance: '본인 안전 안내', contacts: [{ name: '상담', 
 test('사연 작성: 둘이 모드는 mode=DUAL 로 만들고 초대 화면으로 간다', async () => {
   const bodies: any[] = [];
   serve((m, p, body) => {
+    if (p === '/cases/config') return [200, { dual_enabled: true }];
     if (p === '/cases/consents' && m === 'GET') return [200, [cstate(true)]];
     if (p === '/cases') { bodies.push(body); return [201, { id: 5, status: 'RECEIVED', mode: 'DUAL', title: 't', created_at: '', disclaimer: '' }]; }
     if (p === '/cases/5/dual') return [200, status()];
@@ -411,6 +412,7 @@ test('목록: 둘이 사연은 DUAL 진행 화면으로 가고 혼자 분석 화
 
 test('목록: 참여 중인 비교는 제목 없이 공통 상태만 보이고 진행 화면으로 간다 (없으면 숨김)', async () => {
   serve((m, p) => {
+    if (p === '/cases/config') return [200, { dual_enabled: true }];
     if (p === '/cases') return [200, []];
     if (p === '/cases/participating') return [200, [{ case_id: 4, created_at: '2026-12-01T00:00:00Z', state: 'CHECKING' }]];
     if (p === '/cases/consents') return [200, []];
@@ -425,6 +427,18 @@ test('목록: 참여 중인 비교는 제목 없이 공통 상태만 보이고 �
   serve((m, p) => (p === '/cases/participating' ? [200, []] : [200, []]));
   const empty = await render(stack('CaseHome'));
   expect(has(empty, 'participating')).toBe(false);
+});
+
+test('공개 스위치: 꺼져 있거나 읽지 못하면 혼자/둘이 선택·초대 코드 입력이 숨겨지고, 켜져 있으면 보인다', async () => {
+  const run = async (cfg: () => [number, unknown]) => {
+    serve((m, p) => (p === '/cases/config' ? cfg() : p === '/cases/consents' ? [200, [cstate(true)]] : [200, []]));
+    const w = await render(stack('CaseWrite'));
+    const h = await render(stack('CaseHome'));
+    return [has(w, 'mode-dual'), has(w, 'mode-choice'), has(h, 'case-join')];
+  };
+  expect(await run(() => [200, { dual_enabled: false }])).toEqual([false, false, false]);
+  expect(await run(() => [500, { code: 'X', message: 'x' }])).toEqual([false, false, false]); // 오류면 기본 숨김
+  expect(await run(() => [200, { dual_enabled: true }])).toEqual([true, true, true]);
 });
 
 describe('폴링 (가짜 타이머)', () => {
@@ -451,6 +465,37 @@ describe('폴링 (가짜 타이머)', () => {
     expect(count(calls)).toBe(4);
     await tick(120000);
     expect(count(calls)).toBe(4); // COMPARED 는 끝난 상태: 더 읽지 않는다
+  });
+
+  test('일시적 오류(네트워크·503) 뒤에도 다음 간격으로 다시 읽어 COMPARED 까지 간다. 접근 거부(404)면 멈춘다', async () => {
+    let step = 0;
+    const calls: string[] = [];
+    globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      step += 1;
+      if (step === 2) throw new TypeError('Network request failed');
+      if (step === 3) return json(503, { code: 'SERVER_ERROR', message: 'x' });
+      return json(200, step < 4 ? status({ state: 'CHECKING', checking: 'SAFETY' }) : status({ state: 'COMPARED' }, { can_view_compare: true }));
+    }) as jest.Mock;
+    await render(stack('CaseDualStatus', { caseId: 1 }));
+    expect(calls).toHaveLength(1);
+    await tick(5100); // 네트워크 오류
+    expect(calls).toHaveLength(2);
+    await tick(7600); // 503
+    expect(calls).toHaveLength(3);
+    await tick(11400); // 성공: COMPARED
+    expect(calls).toHaveLength(4);
+    await tick(120000);
+    expect(calls).toHaveLength(4); // 끝난 상태에서는 멈춘다
+  });
+
+  test('폴링 중 404 면 멈춘다', async () => {
+    let n = 0;
+    globalThis.fetch = jest.fn(async () => { n += 1; return n === 1 ? json(200, status({ state: 'CHECKING', checking: 'SAFETY' })) : json(404, { code: 'CONTENT_NOT_FOUND', message: 'x' }); }) as jest.Mock;
+    await render(stack('CaseDualStatus', { caseId: 1 }));
+    await tick(5100);
+    await tick(120000);
+    expect(n).toBe(2);
   });
 
   test('간격은 30초를 넘지 않는다', async () => {

@@ -6,6 +6,7 @@ import { useNav } from '../../community/Stack';
 import { Button, Card, Empty, ErrorText, Loading, s } from '../../community/ui/kit';
 import { useLoad } from '../../community/ui/useLoad';
 import { NoticeText, useConsents } from './Consent';
+import { useDualEnabled } from './dualShared';
 import { listStatusLabel, participatingLabel, routeFor } from './labels';
 
 /** 동의 관리: 두 동의의 상태·고지문·철회. 동의 자체는 사연을 쓰거나 공개 신청할 때 고지문을 읽고 직접 한다. */
@@ -40,12 +41,13 @@ export function CaseHome() {
   const { data, error, loading, reload } = useLoad(() => casesApi.list(), []);
   const part = useLoad(() => casesApi.participating(), []);
   const [manage, setManage] = useState(false);
+  const dualEnabled = useDualEnabled();
   return (
     <ScrollView contentContainerStyle={s.pad}>
       <Text style={s.h1}>내 사연</Text>
       <Text style={s.sub}>AI가 네 가지 관점으로 관계를 살펴 줘요. 실명 대신 A/B로 써 주세요.</Text>
       <Button title="새 사연 쓰기" testID="case-new" onPress={() => nav.push('CaseWrite')} />
-      <Button title="초대 코드 입력" kind="ghost" testID="case-join" onPress={() => nav.push('CaseJoin')} />
+      {dualEnabled ? <Button title="초대 코드 입력" kind="ghost" testID="case-join" onPress={() => nav.push('CaseJoin')} /> : null}
       <ErrorText message={error} />
       {loading && !data ? <Loading /> : null}
       {data && data.length === 0 ? <Empty text="아직 쓴 사연이 없어요." /> : null}

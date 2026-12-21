@@ -71,6 +71,15 @@ class CaseConsentOut(Schema):
     agreed_at: datetime | None = None
 
 
+class CaseConfigOut(Schema):
+    dual_enabled: bool  # 둘이 함께(DUAL) 기능 공개 여부. 꺼져 있으면 앱은 혼자/둘이 선택·초대 코드 입력을 숨긴다
+
+
+@router.get("/cases/config", response=CaseConfigOut)
+def case_config(request):
+    return {"dual_enabled": dual.enabled()}
+
+
 @router.get("/cases/consents", response=list[CaseConsentOut])
 def my_consents(request):
     return services.get_consents(request.auth.id)

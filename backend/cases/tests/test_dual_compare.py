@@ -680,3 +680,22 @@ def test_participating_requires_login_and_solo_cases_excluded(client, a, b, api)
     r = api(b).post("/cases", {"title": "t", "event": "e"})
     assert api(b).get("/cases/participating").json() == []
     assert r.status_code in (201, 403, 422)
+
+
+def test_participating_skips_case_deleted_after_id_query(a, b, api, fg, monkeypatch):
+    """목록 id 조회 뒤에 A 가 사연을 지우면 그 항목만 빠지고 나머지는 200 으로 나온다 (500 아님)."""
+    from cases import dual
+
+    keep, _ = joined(api, a, b)
+    gone, _ = joined(api, a, b)
+    real = dual._case
+
+    def racing(case_id, lock=False):
+        if case_id == gone:  # id 조회 이후 이 사연이 지워진 상황
+            q("DELETE FROM relation_case WHERE id=%s", [gone])
+        return real(case_id, lock)
+
+    monkeypatch.setattr(dual, "_case", racing)
+    r = api(b).get("/cases/participating")
+    assert r.status_code == 200
+    assert [x["case_id"] for x in r.json()] == [keep]

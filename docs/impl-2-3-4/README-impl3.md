@@ -142,6 +142,14 @@ cd backend
   공개 AI 결과는 투표한 사람에게만, 한계 문구는 서버 고정. 투표 결과는 정수 비율만·5표 단위 스냅샷(마감되면 전체). 비식별 규칙(날짜·장소·반·캠퍼스): 모델 요약은 가리고 작성자 글은 422.
   U4 잔존 탐지의 NAME 은 전송을 막지 않고 [이름] 으로 가림(흔한 낱말 제외).
 
+### DUAL 공개 스위치 (`CASES_DUAL_ENABLED`)
+
+- 합쳐도 사용자에게 DUAL(둘이 함께)이 열리지 않도록 서버 스위치를 둔다. **기본 꺼짐.** `django.conf.settings.CASES_DUAL_ENABLED` 가 정의돼 있으면 그 값, 없으면 환경변수 `CASES_DUAL_ENABLED`(`1/true/yes/on` 이 켬)를 읽는다.
+- 꺼짐일 때 막는 것(403 `DUAL_DISABLED`): `POST /cases`(mode=DUAL), `POST /cases/{id}/invite`, `POST /cases/invites/redeem`, `POST /cases/{id}/statement`. 이미 있는 DUAL 사연의 조회·철회·종료·혼자 시작·삭제는 그대로 되어 사용자가 나갈 수 있다.
+- `GET /cases/config` → `{dual_enabled}` (로그인 필요). 앱은 이 값이 true 일 때만 혼자/둘이 선택과 "초대 코드 입력"을 보여 주고, 읽지 못하면 숨긴다. (참여 중인 비교 목록은 기존 참여가 있으면 그대로 보인다.)
+- **켜는 조건**: DEFERRED #59(B 위험 알림 정책)·#65(운영 모델 평가)·#66(연결 확인값 키 순환 절차)·#67(DUAL 비용 검증)이 정리된 뒤에만 켠다.
+- 테스트: `cases/tests/conftest.py` 가 `test_dual_*` 모듈에서만 스위치를 켠다. 꺼짐 동작은 `test_dual_switch.py`.
+
 ### 앱·동의 (U8) 정해 둔 것
 
 - 앱은 `impl-3/app` (impl-2-4/app 구조 복제). 합칠 때 `src/screens/cases/`, `src/api/cases.ts`, `src/ui/{poll,Disclaimer,...}` 와 errors 문구를 옮긴다. 체크리스트는 `impl-3/app/README.md`.

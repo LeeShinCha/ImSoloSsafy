@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
 from datetime import timedelta
@@ -59,6 +60,20 @@ def _invalid() -> ApiError:
 
 def _ended() -> ApiError:
     return ApiError("DUAL_ENDED", ENDED_MESSAGE, status=409)
+
+
+def enabled() -> bool:
+    """DUAL(양측 진술) 공개 스위치. settings.CASES_DUAL_ENABLED 가 있으면 그 값, 없으면 환경변수 CASES_DUAL_ENABLED. 기본 꺼짐.
+    꺼져 있으면 새 DUAL 사연·초대·참여·진술 제출만 막는다. 이미 있는 DUAL 사연의 조회·철회·종료·혼자 시작은 계속 된다."""
+    v = getattr(settings, "CASES_DUAL_ENABLED", None)
+    if v is None:
+        v = os.environ.get("CASES_DUAL_ENABLED", "")
+    return v is True or str(v).strip().lower() in ("1", "true", "yes", "on")
+
+
+def require_enabled() -> None:
+    if not enabled():
+        raise ApiError("DUAL_DISABLED", "지금은 둘이 함께 쓰는 기능을 쓸 수 없어요", status=403)
 
 
 def _q(sql: str, params=None) -> list[tuple]:
@@ -302,6 +317,7 @@ def register_author(case_id: int, user_id) -> None:
 
 # ---------------------------------------------------------------- 초대
 def issue_invite(user_id, case_id: int) -> dict:
+    require_enabled()
     _attempt(user_id, "ISSUE", ISSUE_LIMIT)
     code = _new_code()
     with db_errors(), transaction.atomic():
@@ -329,6 +345,7 @@ def revoke_invite(user_id, case_id: int) -> None:
 
 
 def redeem(user_id, raw_code: str) -> dict:
+    require_enabled()
     _attempt(user_id, "REDEEM", REDEEM_LIMIT)
     code = normalize_code(raw_code)
     if code is None:
@@ -499,6 +516,7 @@ def renew_link(user_id, case_id: int) -> dict:
 
 # ---------------------------------------------------------------- B 의 진술
 def submit_statement(user_id, case_id: int, data: dict) -> dict:
+    require_enabled()
     from cases.services import _can_use
 
     c, me, parts = _context(user_id, case_id)  # 잠그기 전에 빠른 거절: 참여자가 아니면 404
@@ -561,7 +579,15 @@ def list_participating(user_id) -> list[dict]:
     settle_expired()
     rows = _q("""SELECT rc.id, rc.created_at FROM relation_case rc JOIN case_participant p ON p.case_id = rc.id
                   WHERE rc.mode = 'DUAL' AND p.side = 'B' AND p.user_id = %s ORDER BY rc.created_at DESC, rc.id DESC""", [str(user_id)])
-    return [{"case_id": cid, "created_at": created, "state": _state(_case(cid), _participants(cid), _live_invite(cid))} for cid, created in rows]
+    out = []
+    for cid, created in rows:
+        c, parts = _case(cid), None
+        if c is not None:
+            parts = _participants(cid)
+        if c is None or "B" not in parts or parts["B"]["user_id"] != str(user_id):
+            continue  # 목록을 만드는 사이 사연이 지워졌거나 내 참여가 없어졌다: 그 항목만 건너뛴다
+        out.append({"case_id": cid, "created_at": created, "state": _state(c, parts, _live_invite(cid))})
+    return out
 
 
 def get_status(user_id, case_id: int) -> dict:

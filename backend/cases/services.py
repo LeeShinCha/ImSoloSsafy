@@ -99,6 +99,10 @@ def submit_case(user_id, data: dict) -> dict:
     mode = data.get("mode", "SOLO")
     if mode not in ("SOLO", "DUAL"):
         raise ApiError("CASE_MODE_UNSUPPORTED", "지원하지 않는 사연 종류예요", status=422)
+    if mode == "DUAL":
+        from cases import dual
+
+        dual.require_enabled()  # 공개 스위치(CASES_DUAL_ENABLED)가 꺼져 있으면 새 DUAL 사연을 받지 않는다
     if not _can_use(user_id):
         raise ApiError("SANCTIONED", "사연 기능을 쓸 수 없는 상태예요", status=403, scope="CASE")
 

@@ -234,3 +234,25 @@ def test_verbs_and_adverbs_are_not_masked_as_names(text):
 def test_real_name_shapes_still_masked(text, expect):
     assert residual.mask_names(text)[0] == expect
     assert "NAME" in residual.signals(text)
+
+
+# ---------------------------------------------------------------- 최종 검수: 용언 어간+하 예외가 이름 보호를 약화하지 않는다
+@pytest.mark.parametrize("name", ["조정하", "유지하", "고민하", "조절하", "전화하", "소통하"])
+@pytest.mark.parametrize("josa", ["가", "에게", "한테", "랑", "이가"])
+def test_hada_stem_names_with_name_particles_are_masked(name, josa):
+    from cases.llm import send_boundary
+
+    text = f"{name}{josa} 늦었다"
+    assert residual.mask_names(text)[0] == "[이름] 늦었다"
+    assert "NAME" in residual.signals(text)
+    payload, _ = send_boundary.sanitize_payload({"story": text})
+    assert name not in payload["story"] and "[이름]" in payload["story"]
+    out, types = send_boundary._clean_text(text)  # 비교 출력(DUAL) 정리 경로
+    assert name not in out and "[이름]" in out
+
+
+def test_hada_stem_name_before_predicate_is_masked_but_verb_before_noun_kept():
+    assert residual.mask_names("조정하는 늦었다")[0] == "[이름] 늦었다"  # 서술어가 바로 오면 이름 주제 표지
+    assert residual.mask_names("조정하는 늦었어요")[0] == "[이름] 늦었어요"
+    for ok in ("조정하는 사람이 있었나요", "고려하는 일이 있었나요", "유지하는 건 힘들었다"):
+        assert residual.mask_names(ok)[0] == ("[이름] 건 힘들었다" if ok.startswith("유지") else ok), ok

@@ -115,6 +115,8 @@ export const isAgreed = (list: ConsentState[] | null | undefined, kind: ConsentK
 
 export const casesApi = {
   list: () => call<CaseSummary[]>('GET', '/cases'),
+  /** 둘이 함께(DUAL) 기능 공개 여부. 꺼져 있거나 읽지 못하면 앱은 혼자/둘이 선택·초대 코드 입력을 숨긴다. */
+  config: () => call<{ dual_enabled: boolean }>('GET', '/cases/config'),
   /** 내가 참여자(B)인 둘이 사연: 제목·작성자 없이 id·시각·공통 상태만. */
   participating: () => call<{ case_id: number; created_at: string; state: DualState | string }[]>('GET', '/cases/participating'),
   create: (b: CaseInput) => post<CaseDetail>('/cases', b),

@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Share, Text } from 'react-native';
 
-import { dualApi, DualStatus } from '../../api/cases';
+import { casesApi, dualApi, DualStatus } from '../../api/cases';
 import { ApiError } from '../../api/client';
 import { Button, Card, s } from '../../community/ui/kit';
 import { errMsg } from '../../community/ui/useLoad';
@@ -35,6 +35,7 @@ export function useGuardedLoad<T>(caseId: number, fetcher: (id: number) => Promi
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const seq = useRef(0);
+  const [tick, setTick] = useState(0);
   const alive = useRef(true);
   const idRef = useRef(caseId);
   idRef.current = caseId;
@@ -53,6 +54,7 @@ export function useGuardedLoad<T>(caseId: number, fetcher: (id: number) => Promi
     } catch (e) {
       if (alive.current && mine === seq.current && idRef.current === id) {
         if (isDenied(e)) setData(null);
+        else if (silent && !isEnded(e)) setTick(n => n + 1); // 일시적 실패(네트워크·5xx): 다음 간격으로 다시 예약한다. 접근 거부·종료에서만 멈춘다
         setError(dualMsg(e));
       }
     } finally {
@@ -65,7 +67,6 @@ export function useGuardedLoad<T>(caseId: number, fetcher: (id: number) => Promi
 
   // 기다리는 상태에서만 5초부터 늘려 가며(최대 30초) 다시 읽는다. 화면이 내려가면(언마운트) 멈추고, 앱이 백그라운드면 건너뛴다.
   // 끝난 상태(shouldPoll 거짓)·접근 거부(data 비움)에서는 멈춘다. 응답은 위의 요청 번호 검사를 그대로 거친다.
-  const [tick, setTick] = useState(0);
   const attempt = useRef(0);
   const lastKey = useRef<string>('');
   useEffect(() => {
@@ -82,6 +83,17 @@ export function useGuardedLoad<T>(caseId: number, fetcher: (id: number) => Promi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, tick]);
   return { data, error, setError, loading, reload, clear, put };
+}
+
+/** 서버의 DUAL 공개 스위치. 한 번만 읽고, 꺼짐·오류·로딩 중에는 숨긴다 (기본 false). */
+export function useDualEnabled(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    casesApi.config().then(c => { if (alive) setOn(c?.dual_enabled === true); }).catch(() => { if (alive) setOn(false); });
+    return () => { alive = false; };
+  }, []);
+  return on;
 }
 
 /** 상대나 안전 확인을 기다리는 상태 (사용자가 할 일이 없는 때). COMPARED·HELD·ENDED 는 끝난 상태라 읽지 않는다. */

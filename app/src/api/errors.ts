@@ -132,6 +132,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   DUAL_LINK_EXPIRED: '연결 확인값을 더 쓸 수 없어요. 상대가 새 값을 받아야 해요.',
   DUAL_LINK_NOT_EXPIRED: '지금 확인값이 아직 유효해요.',
   DUAL_LINK_RENEW_LIMIT: '확인값을 더 받을 수 없어요. 이 비교는 끝내고 처음부터 다시 시작해 주세요.',
+  DUAL_DISABLED: '지금은 둘이 함께 쓰는 기능을 쓸 수 없어요.',
   DUAL_ENDED: '비교할 수 없어요.',
   DUAL_PARTNER_JOINED: '이미 상대가 참여해서 초대 코드를 만들 수 없어요.',
   DUAL_PARTNER_NOT_JOINED: '아직 확인할 상대가 없어요.',

@@ -669,6 +669,19 @@
         "title": "CardOut",
         "type": "object"
       },
+      "CaseConfigOut": {
+        "properties": {
+          "dual_enabled": {
+            "title": "Dual Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dual_enabled"
+        ],
+        "title": "CaseConfigOut",
+        "type": "object"
+      },
       "CaseConsentIn": {
         "properties": {
           "kind": {
@@ -8799,6 +8812,33 @@
           }
         ],
         "summary": "Create Case",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/cases/config": {
+      "get": {
+        "operationId": "cases_api_case_config",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseConfigOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Case Config",
         "tags": [
           "cases"
         ]

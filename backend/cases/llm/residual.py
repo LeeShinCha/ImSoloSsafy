@@ -55,11 +55,27 @@ _HADA_ENDS = set("하히해")
 _EXACT_COMMON_WORDS = frozenset("오히려 기억나 소리치 신경쓰 서운해 서운하 한심해".split())
 
 
+_PREDICATE_END = set("다요까죠네")
+
+
+def _verb_context(m: re.Match) -> bool:
+    """용언 어간 + '는' 꼴인지: 조사가 정확히 '는' 이고, 바로 뒤 낱말이 서술어(…다/요/까/죠/네)로 끝나지 않을 때만 용언으로 본다.
+    '가·이가·한테·랑·에게' 처럼 이름 조사가 붙은 꼴과, '~하는' 뒤에 서술어가 바로 오는 꼴('조정하는 늦었다')은 이름으로 보호한다 (모호하면 이름)."""
+    if m.group(0)[len(m.group("word")):] != "는":
+        return False
+    if m.group("y") != "하" or m.group("word") in _EXACT_COMMON_WORDS:
+        return True  # 부사·활용꼴(정확히는·오히려는·서운해는 …)은 이름 글자로 쓰이지 않는다
+    nxt = m.string[m.end():].lstrip(" ").split(" ", 1)[0].rstrip(".,!?~…")
+    return not (nxt and nxt[-1] in _PREDICATE_END)
+
+
 def _is_common(m: re.Match) -> bool:
     w = m.group("word")
-    if w in COMMON_WORDS or w[:2] in COMMON_WORDS or m.group("y") in _NOT_NAME_END or w in _EXACT_COMMON_WORDS:
+    if w in COMMON_WORDS or w[:2] in COMMON_WORDS or m.group("y") in _NOT_NAME_END:
         return True
-    return w[:2] in _HADA_STEMS and m.group("y") in _HADA_ENDS
+    if w in _EXACT_COMMON_WORDS or (w[:2] in _HADA_STEMS and m.group("y") in _HADA_ENDS):
+        return _verb_context(m)
+    return False
 
 
 def mask_names(text: str, placeholder: str = "[이름]") -> tuple[str, int]:

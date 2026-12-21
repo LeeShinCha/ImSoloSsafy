@@ -423,6 +423,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cases/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Case Config */
+        get: operations["cases_api_case_config"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cases/consents": {
         parameters: {
             query?: never;
@@ -2601,6 +2618,11 @@ export interface components {
              * @description 가치관 일치율 %. 공통 응답이 10개 미만이면 null
              */
             value_match_rate: number | null;
+        };
+        /** CaseConfigOut */
+        CaseConfigOut: {
+            /** Dual Enabled */
+            dual_enabled: boolean;
         };
         /** CaseConsentIn */
         CaseConsentIn: {
@@ -5745,6 +5767,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CaseOut"];
+                };
+            };
+        };
+    };
+    cases_api_case_config: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseConfigOut"];
                 };
             };
         };

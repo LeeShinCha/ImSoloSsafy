@@ -270,7 +270,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 밸런스 게임 (매칭 점수에 쓰지 않음) */
+        /** 밸런스 게임 */
         get: operations["assessments_api_balance_games"];
         put?: never;
         post?: never;
@@ -716,41 +716,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/crushes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 내 짝사랑 지정 목록 (본인만) */
-        get: operations["crush_api_list_crushes"];
-        put?: never;
-        /** 짝사랑 지정 (서로 지정했을 때만 알림) */
-        post: operations["crush_api_select_crush"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/crushes/{selection_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** 짝사랑 취소 (7일 쿨다운) */
-        delete: operations["crush_api_cancel_crush"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/daily-question": {
         parameters: {
             query?: never;
@@ -777,7 +742,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 오늘의 질문 답하기 */
+        /** 오늘의 질문 답하기 (한 번만, 이미 답했으면 409 ALREADY_ANSWERED) */
         post: operations["assessments_api_answer_daily"];
         delete?: never;
         options?: never;
@@ -1644,9 +1609,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 내 우선순위 TOP5 */
+        /** 내 이상형 우선순위 */
         get: operations["preferences_api_get_priorities"];
-        /** TOP5 정하기 (1위 2배 ~ 5위 1배 가중치) */
+        /** 이상형 우선순위 정하기 (1위 2배 ~ 4위 1.25배 가중치) */
         put: operations["preferences_api_put_priorities"];
         post?: never;
         delete?: never;
@@ -2377,14 +2342,6 @@ export interface components {
             /** Name */
             name: string;
         };
-        /** CancelOut */
-        CancelOut: {
-            /**
-             * Slot Available At
-             * Format: date-time
-             */
-            slot_available_at: string;
-        };
         /** CardActivity */
         CardActivity: {
             /** Code */
@@ -2411,6 +2368,13 @@ export interface components {
             height_cm: number | null;
             /** Interests */
             interests: string[];
+            /**
+             * Love Character
+             * @description 연애 캐릭터 코드 M01~F10. 테스트를 안 했으면 null
+             */
+            love_character?: string | null;
+            /** Love Character Name */
+            love_character_name?: string | null;
             /** Love Language Label */
             love_language_label: string | null;
             /** Love Language Type */
@@ -2703,38 +2667,6 @@ export interface components {
             contact_note: string | null;
             /** Real Name */
             real_name: string | null;
-        };
-        /** CrushIn */
-        CrushIn: {
-            /**
-             * Target Id
-             * Format: uuid
-             */
-            target_id: string;
-        };
-        /** CrushItemOut */
-        CrushItemOut: {
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Id */
-            id: number;
-            /** Name */
-            name: string;
-            /**
-             * Target Id
-             * Format: uuid
-             */
-            target_id: string;
-        };
-        /** CrushResultOut */
-        CrushResultOut: {
-            /** Matched */
-            matched: boolean;
-            /** Selection Id */
-            selection_id: number | null;
         };
         /** DailyQuestionOut */
         DailyQuestionOut: {
@@ -3119,6 +3051,13 @@ export interface components {
         /** LoveLanguageOut */
         LoveLanguageOut: {
             /**
+             * Character
+             * @description 연애 캐릭터 코드 M01~M10·F01~F10. 받고 싶은 방식(RECEIVE)에만 있다. 상위 2개 축 × 성별
+             */
+            character?: string | null;
+            /** Character Name */
+            character_name?: string | null;
+            /**
              * Participants Today
              * @description 오늘 참여 인원. 10명 미만이면 null
              */
@@ -3155,6 +3094,13 @@ export interface components {
         };
         /** LoveLanguageResultOut */
         LoveLanguageResultOut: {
+            /**
+             * Character
+             * @description 연애 캐릭터 코드 M01~M10·F01~F10. 받고 싶은 방식(RECEIVE)에만 있다. 상위 2개 축 × 성별
+             */
+            character?: string | null;
+            /** Character Name */
+            character_name?: string | null;
             /** Perspective */
             perspective: string;
             /** Primary Label */
@@ -3381,17 +3327,6 @@ export interface components {
             status: string;
             /** Version */
             version: number;
-        };
-        /** MyCrushesOut */
-        MyCrushesOut: {
-            /** Cooldown Until */
-            cooldown_until: string[];
-            /** Items */
-            items: components["schemas"]["CrushItemOut"][];
-            /** Slots Total */
-            slots_total: number;
-            /** Slots Used */
-            slots_used: number;
         };
         /** MyFriendProfileOut */
         MyFriendProfileOut: {
@@ -3625,6 +3560,11 @@ export interface components {
             };
             /** Min Sample */
             min_sample: number;
+            /**
+             * My Character Combo
+             * @description 내 캐릭터 조합 번호 1~10 (남·여 캐릭터가 같은 조합을 공유). 테스트 전이면 null
+             */
+            my_character_combo?: number | null;
             /** My Type */
             my_type: string | null;
             /**
@@ -3639,6 +3579,11 @@ export interface components {
              * @description 테스트에 한 번이라도 참여한 사람 수. 표본이 적으면(기본 10명 미만) null
              */
             participants_total: number | null;
+            /**
+             * Same Character Ratio
+             * @description 나와 캐릭터 조합이 같은 사람 비율(%). 표본이 적으면(기본 10명 미만) null
+             */
+            same_character_ratio?: number | null;
             /**
              * Same Type Ratio
              * @description 나와 대표 유형이 같은 사람 비율(%). 표본이 적으면(기본 10명 미만) null
@@ -3671,6 +3616,8 @@ export interface components {
         };
         /** PartnerOut */
         PartnerOut: {
+            /** Love Character */
+            love_character?: string | null;
             /** Love Language Type */
             love_language_type: string | null;
             /** Name */
@@ -3703,6 +3650,13 @@ export interface components {
             height_cm: number | null;
             /** Interests */
             interests: string[];
+            /**
+             * Love Character
+             * @description 연애 캐릭터 코드 M01~F10. 테스트를 안 했으면 null
+             */
+            love_character?: string | null;
+            /** Love Character Name */
+            love_character_name?: string | null;
             /** Love Language Label */
             love_language_label: string | null;
             /** Love Language Type */
@@ -3938,7 +3892,7 @@ export interface components {
         PrioritiesIO: {
             /**
              * Factors
-             * @description 1위부터 순서대로 5개 (VALUES, IDEAL, LOVE_LANGUAGE, LIFESTYLE, INTERESTS). 빈 목록이면 기본
+             * @description 1위부터 순서대로 4개 (INTERESTS, LIFESTYLE, IDEAL, VALUES). 빈 목록이면 기본
              */
             factors: string[];
         };
@@ -3979,7 +3933,7 @@ export interface components {
              * @default MATCHED_ONLY
              * @enum {string}
              */
-            sns_visibility: "HIDDEN" | "MATCHED_ONLY" | "RECOMMENDED";
+            sns_visibility: "HIDDEN" | "MATCHED_ONLY" | "RECOMMENDED" | "CARD_ONLY";
         };
         /** PublicCaseItemOut */
         PublicCaseItemOut: {
@@ -5929,99 +5883,6 @@ export interface operations {
             };
         };
     };
-    crush_api_list_crushes: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MyCrushesOut"];
-                };
-            };
-        };
-    };
-    crush_api_select_crush: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CrushIn"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CrushResultOut"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
-    crush_api_cancel_crush: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                selection_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CancelOut"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-        };
-    };
     assessments_api_get_daily: {
         parameters: {
             query?: never;
@@ -6075,6 +5936,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

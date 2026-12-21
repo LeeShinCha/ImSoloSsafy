@@ -36,6 +36,7 @@
 | ASSESSMENT_UNAVAILABLE | 409 | 문항이 아직 없음 | T-10 |
 | LOVE_RECEIVE_REQUIRED | 409 | 사랑의 언어: 받고 싶은 방식(RECEIVE) 없이 표현하는 방식(GIVE)을 냄 | T1-06 |
 | QUESTION_NOT_FOUND | 404 | 오늘의 질문이 없거나 오늘 문항이 아님 (미래 문항 포함), 없는 밸런스 게임 문항 | T-11, T1-13 |
+| ALREADY_ANSWERED | 409 | 오늘의 질문에 이미 답함 (한 번만 답할 수 있음, 2026-12-21) | Q22 |
 | DUPLICATE_FACTOR | 400 | 이상형 TOP5에 같은 항목이 두 번 | T-12 |
 | INVALID_CURSOR | 422 | 추천 목록 cursor가 올바르지 않음 | T-15 |
 | ALREADY_REACTED | 409 | 이미 좋아요·패스했거나 매칭됐던(해제 포함) 사람 | T-16 |
@@ -44,12 +45,9 @@
 | WRITE_TOO_FAST | 429 | 도배 제한: 글 10분 5개·하루 30개, 댓글 1분 10개·하루 300개, 친구 채팅 1분 30개 (`limit`, `window_seconds`) | 탐지 보강 |
 | DUPLICATE_CONTENT | 409 | 같은 제목·본문 글을 1시간 안에 다시, 같은 댓글을 10분 안에 3번째 | 탐지 보강 |
 | LIKE_LIMIT | 429 | 하루 좋아요 한도(DAILY_LIKE_LIMIT, 기본 30) 초과 | T-16 |
-| CRUSH_LIMIT | 409 | 짝사랑 3자리(활성 + 7일 쿨다운) 모두 사용 중 | T-17 |
 | MATCHING_NOT_READY | 409 | 매칭 참여 조건 부족. `missing[]`: ADULT·DATING_ADULT_CONSENT·WANT_GENDERS·PROFILE·PRIMARY_PHOTO·PHOTO_REVIEW·TRAIT_<요인>·INTERESTS·LOVE_LANGUAGE | T1-04 |
 | DEALBREAKER_LIMIT | 409 | 절대 양보 불가 가치관 문항 5개 초과 | T1-07 |
 | DEALBREAKER_NOT_ANSWERED | 422 | 절대 양보 불가: 답하지 않았거나 꺼진 가치관 문항 | T1-07 |
-| CRUSH_DUPLICATE | 409 | 이미 지정한 사람 | T-17 |
-| CRUSH_NOT_FOUND | 404 | 취소할 지정이 없음 | T-17 |
 | TEXT_REJECTED | 422 | 금칙어 포함 (어떤 단어인지 알려 주지 않음) | T-18 |
 | MATCH_NOT_FOUND | 404 | 매치가 없거나 당사자가 아니거나 ENDED | T-22 |
 | INVALID_BATCH | 422 | AI 결과 JSON 형식 오류 (관리자용) | T-21 |

@@ -44,6 +44,7 @@ def load_world() -> World:
     rows = accounts.matching_rows()
     interests, traits = profiles.matching_inputs()
     vecs = assessments.vectors()
+    choices = assessments.choice_answers()
     prefs = preferences.matching_inputs()
     lifestyle = {f.code for f in profiles.trait_catalog().values() if f.is_lifestyle}
     vis = safety.VisibilitySnapshot({uid: r[2] for uid, r in rows.items()}, prefs.settings)
@@ -71,6 +72,7 @@ def load_world() -> World:
             age_max=wish.age_max,
             excludes=frozenset((f, v) for f, d in levels.items() for v, lv in d.items() if lv == "EXCLUDE"),
             value_dealbreakers=frozenset(prefs.dealbreakers.get(uid, ())),
+            choices=choices.get(uid, {}),
         )
     return World(people, vis, assessments.value_weights(), assessments.value_categories())
 
@@ -334,9 +336,3 @@ class MatchService:
     @staticmethod
     def unshare_contact(match_id: int, user_id: UUID) -> None:
         MatchContact.objects.filter(match_id=match_id, user_id=user_id).delete()
-
-
-def on_mutual_crush(x: UUID, y: UUID) -> None:
-    """crush가 서로 지정을 확인하면 부른다 (core.hooks MUTUAL_CRUSH)."""
-    pair_lock(x, y)
-    create_match(x, y, MatchPair.Source.CRUSH)

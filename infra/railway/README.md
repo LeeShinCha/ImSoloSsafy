@@ -17,7 +17,7 @@ cron 서비스는 작업을 큐에 넣고 바로 끝난다. 실제 처리는 wor
 
 ## 변수 (Railway Variables, 저장소에는 넣지 않음)
 
-`backend/.env.example`의 키를 모두 넣는다. `DATABASE_URL`은 `${{Postgres.DATABASE_URL}}` 참조를 쓴다. staging과 production은 `DJANGO_SECRET_KEY`, `JWT_SIGNING_KEY`, `CRUSH_HMAC_KEY`, `CRUSH_ENC_KEY`를 서로 다른 값으로 둔다.
+`backend/.env.example`의 키를 모두 넣는다. `DATABASE_URL`은 `${{Postgres.DATABASE_URL}}` 참조를 쓴다. staging과 production은 `DJANGO_SECRET_KEY`, `JWT_SIGNING_KEY`를 서로 다른 값으로 둔다.
 
 | 키 | 값 |
 | --- | --- |

@@ -7,7 +7,7 @@ from uuid import UUID
 from django.utils import timezone
 
 from assessments import selectors as assessments
-from assessments.constants import LOVE_TYPE_LABELS
+from assessments.constants import CHARACTER_COMBOS, LOVE_AXES, LOVE_TYPE_LABELS, character_combo
 from core.config import get_config
 from stats.models import ActiveSession, AssessmentStat, MetricDaily
 
@@ -86,6 +86,9 @@ def overview(user_id: UUID) -> dict[str, Any]:
     everyone = distribution["ALL"]
     genders = _stat(f"LL_TYPE_GENDER:{my_type}") if my_type else None
     total = _stat("PARTICIPANTS")
+    combo = character_combo(dict(zip(LOVE_AXES, mine.vector(), strict=True))) if mine else None
+    combos = _stat("CHAR_COMBO_DISTRIBUTION")
+    combo_ratios = _percent(combos.payload, [str(i) for i in range(1, len(CHARACTER_COMBOS) + 1)]) if combos else None
     return {
         "participants_total": total.n if total else None,
         "active_now": {kind: active_now(kind) for kind in ("LOVE_LANGUAGE", "VALUE", "DAILY")},
@@ -93,5 +96,7 @@ def overview(user_id: UUID) -> dict[str, Any]:
         "my_type": my_type,
         "same_type_ratio": everyone[my_type] if everyone and my_type else None,
         "my_type_genders": _gender_split(genders),
+        "my_character_combo": combo,
+        "same_character_ratio": combo_ratios[str(combo)] if combo_ratios and combo else None,
         "min_sample": int(get_config("STATS_MIN_SAMPLE")),
     }

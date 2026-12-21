@@ -45,6 +45,8 @@ class PersonOut(Schema):
     hashtags: list[str]
     love_language_type: str | None
     love_language_label: str | None
+    love_character: str | None = Field(None, description="연애 캐릭터 코드 M01~F10. 테스트를 안 했으면 null")
+    love_character_name: str | None = None
     interests: list[str]
     campus: str | None = Field(description="상대가 캠퍼스를 숨겼으면 null")
 
@@ -77,6 +79,7 @@ class PartnerOut(Schema):
     user_id: UUID
     name: str
     love_language_type: str | None
+    love_character: str | None = None
 
 
 class MatchOut(Schema):

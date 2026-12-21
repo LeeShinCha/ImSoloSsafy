@@ -1,0 +1,8 @@
+{
+  "name": "iamsolossafy-web",
+  "private": true,
+  "type": "module",
+  "description": "구현점 1 웹 화면. app/의 문구·캐릭터 자료를 그대로 가져다 묶는다.",
+  "scripts": { "build": "node build.mjs" },
+  "devDependencies": { "esbuild": "^0.25.0" }
+}

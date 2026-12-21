@@ -2,9 +2,10 @@ import { useState } from 'react';
 
 import { api, ApiError, unwrap, type Schemas } from '../api/client';
 import { tokens } from '../api/tokens';
+import { privacyBlocks } from '../content/privacy';
 import { CAMPUSES, GENDERS } from '../labels';
 import { useAction } from '../ui/hooks';
-import { Body, Button, Check, Choice, ErrorText, Field, Group, Hint, Screen } from '../ui/kit';
+import { Body, Button, Card, Check, Choice, ErrorText, Field, Group, Hint, Screen, Title } from '../ui/kit';
 
 type Step = 'email' | 'code' | 'signup';
 type Campus = Schemas['SignupIn']['campus'];
@@ -109,6 +110,7 @@ function Signup({
   const [birthYear, setBirthYear] = useState('');
   const [terms, setTerms] = useState(false);
   const [privacy, setPrivacy] = useState(false);
+  const [showPrivacy, setShowPrivacy] = useState(false);
   const [policy, setPolicy] = useState(false);
 
   const filled =
@@ -180,10 +182,31 @@ function Signup({
       <Group label="필수 동의">
         <Check label="이용약관에 동의해요" value={terms} onChange={setTerms} />
         <Check label="개인정보 처리방침에 동의해요" value={privacy} onChange={setPrivacy} />
+        <Button
+          label={showPrivacy ? '개인정보 처리방침 닫기' : '개인정보 처리방침 보기'}
+          tone="plain"
+          onPress={() => setShowPrivacy(!showPrivacy)}
+        />
+        {showPrivacy && <PrivacyText />}
         <Check label="커뮤니티 운영정책에 동의해요" value={policy} onChange={setPolicy} />
       </Group>
       <Hint>연애 매칭은 선택이에요. 가입해도 바로 추천에 나오지 않아요.</Hint>
       <ErrorText>{error}</ErrorText>
     </Screen>
+  );
+}
+
+/** 개인정보 처리방침 전문 (app/src/content/privacy.ts = docs/policies/privacy-policy.md). */
+export function PrivacyText() {
+  return (
+    <Card>
+      {privacyBlocks().map((b, i) =>
+        b.kind === 'h1' || b.kind === 'h2' ? (
+          <Title key={i}>{b.text}</Title>
+        ) : (
+          <Body key={i}>{b.kind === 'li' || b.kind === 'row' ? `· ${b.text}` : b.text}</Body>
+        ),
+      )}
+    </Card>
   );
 }

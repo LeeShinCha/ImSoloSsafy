@@ -7,7 +7,10 @@ from django.utils import timezone
 from core.db import DbNow
 
 RELIGIONS = ("NONE", "CHRISTIAN", "CATHOLIC", "BUDDHIST", "OTHER")
-SNS_VISIBILITIES = ("HIDDEN", "MATCHED_ONLY", "RECOMMENDED")
+# SNS를 보여 줄 사람 (2026-12-21: 화면에서 '매칭된 사람'·'내가 추천 항목에 뜬 사람'을 함께 고를 수 있다)
+# HIDDEN = 아무도, MATCHED_ONLY = 매칭된 사람만, CARD_ONLY = 나를 추천으로 받은 사람만, RECOMMENDED = 둘 다
+SNS_VISIBILITIES = ("HIDDEN", "MATCHED_ONLY", "RECOMMENDED", "CARD_ONLY")
+SNS_ON_CARD = ("RECOMMENDED", "CARD_ONLY")  # 추천 카드에 보이는 값 (SNS 계정이 있어야 한다)
 DATE_STYLES = ("CAFE", "WALK", "MOVIE", "SHOW", "SPORTS", "HOME", "GAME", "TRAVEL", "STUDY")
 MAX_HASHTAGS = 5
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
@@ -39,7 +42,7 @@ class Profile(models.Model):
             ),
             models.CheckConstraint(condition=Q(hashtags__len__lte=MAX_HASHTAGS), name="profile_hashtags_check"),
             models.CheckConstraint(
-                condition=Q(sns_handle__isnull=False) | ~Q(sns_visibility="RECOMMENDED"),
+                condition=Q(sns_handle__isnull=False) | ~Q(sns_visibility__in=SNS_ON_CARD),
                 name="profile_sns_handle_check",
             ),
         ]

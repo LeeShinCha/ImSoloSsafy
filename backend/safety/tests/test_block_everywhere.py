@@ -8,8 +8,6 @@ from decimal import Decimal
 import pytest
 from django.db import connection
 
-from crush.models import CrushSelection
-from crush.services import CrushService
 from matching.models import MatchCandidate, MatchPair, Reaction
 from safety import selectors
 from safety.services import SafetyService
@@ -25,7 +23,6 @@ def test_block_is_immediate_in_every_feature() -> None:
     for x, y in ((a, b), (b, a)):
         Reaction.objects.create(from_user=x, to_user=y, kind="LIKE")
         MatchCandidate.objects.create(user=x, candidate=y, score=Decimal("0.5"))
-        CrushService.select(x.id, y.id)
 
     SafetyService.block(a.id, b.id)
 
@@ -36,5 +33,5 @@ def test_block_is_immediate_in_every_feature() -> None:
         with connection.cursor() as cursor:
             cursor.execute("SELECT is_blocked_between(%s, %s)", [x.id, y.id])
             assert cursor.fetchone()[0] is True
-    assert not MatchCandidate.objects.exists() and not CrushSelection.objects.exists()
+    assert not MatchCandidate.objects.exists()
     assert not Reaction.objects.exists()

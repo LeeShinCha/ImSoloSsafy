@@ -19,6 +19,7 @@ from profiles.models import (
     DATE_STYLES,
     MAX_HASHTAGS,
     RELIGIONS,
+    SNS_ON_CARD,
     SNS_VISIBILITIES,
     Interest,
     Profile,
@@ -73,7 +74,7 @@ class ProfileService:
         sns = (data.sns_handle or "").strip() or None
         if data.sns_visibility not in SNS_VISIBILITIES or (sns is not None and len(sns) > 60):
             raise _bad("SNS 값이 올바르지 않습니다")
-        if sns is None and data.sns_visibility == "RECOMMENDED":
+        if sns is None and data.sns_visibility in SNS_ON_CARD:
             raise _bad("공개할 SNS 계정을 적어 주세요")
         styles = list(dict.fromkeys(data.date_styles))
         if set(styles) - set(DATE_STYLES):

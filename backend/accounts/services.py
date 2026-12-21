@@ -295,7 +295,7 @@ class ConsentService:
 def withdraw(user_id: UUID, sanctioned: bool = False) -> None:
     """탈퇴 = 물리 삭제 (ADR-010, seq-09). 아래는 한 트랜잭션이다.
 
-    1. USER_WITHDRAWING 이벤트: 다른 모듈이 FK로 이어지지 않은 데이터를 지운다 (crush: 나를 지정한 행)
+    1. USER_WITHDRAWING 이벤트: 다른 모듈이 FK로 이어지지 않은 데이터를 지운다
     2. withdrawn_email(email_hash) 기록 (이미 제재로 있으면 sanctioned 유지)
     3. app_user 삭제 → CASCADE, report는 SET NULL + 트리거로 원문 삭제, otp_code는 트리거로 삭제
     4. 본인이 입력한 신원 정보(member_identity)도 지운다 (C-01: 명단이 아니라 개인 입력값)

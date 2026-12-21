@@ -31,14 +31,19 @@ export function Daily() {
       {q ? (
         <ChoiceCard
           question={q}
+          once
           submit={choice =>
-            unwrap(api.POST('/api/v1/daily-question/answer', { body: { question_id: q.id, choice } }))
+            unwrap(
+              api.POST('/api/v1/daily-question/answer', {
+                body: { question_id: q.id, choice },
+              }),
+            )
           }
         />
       ) : (
         <Body>오늘의 질문이 아직 없어요.</Body>
       )}
-      <Hint>질문은 매일 바뀌어요. 내 답은 다른 사람에게 보이지 않고 추천에도 쓰지 않아요.</Hint>
+      <Hint>질문은 매일 바뀌고, 하루에 한 번만 답할 수 있어요. 내 답은 다른 사람에게 보이지 않아요.</Hint>
     </Screen>
   );
 }
@@ -52,16 +57,18 @@ export function Balance() {
   }
   return (
     <Screen title="밸런스 게임" onBack={nav.back}>
-      <Hint>
-        둘 중 하나만 골라요. 다시 골라도 돼요. 내 답은 다른 사람에게 보이지 않고 추천에도 쓰지 않아요.
-      </Hint>
+      <Hint>둘 중 하나만 골라요. 다시 골라도 돼요. 내 답은 다른 사람에게 보이지 않아요.</Hint>
       {data.length === 0 && <Body>아직 문항이 없어요.</Body>}
       {data.map(q => (
         <ChoiceCard
           key={q.id}
           question={q}
           submit={choice =>
-            unwrap(api.POST('/api/v1/balance-games/answer', { body: { question_id: q.id, choice } }))
+            unwrap(
+              api.POST('/api/v1/balance-games/answer', {
+                body: { question_id: q.id, choice },
+              }),
+            )
           }
         />
       ))}

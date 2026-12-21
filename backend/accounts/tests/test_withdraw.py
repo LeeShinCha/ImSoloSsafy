@@ -11,8 +11,6 @@ from django.test import Client
 
 from accounts.models import AppUser, OtpCode, RefreshToken, WithdrawnEmail
 from accounts.services import email_hash, withdraw
-from crush.crypto import pair_hmac
-from crush.models import CrushSelection, CrushSlotCooldown
 from iamsolossafy.pii import PII_MODELS
 from matching.models import MatchCandidate, MatchPair, Reaction
 from notifications.models import DeviceToken, Notification
@@ -49,9 +47,6 @@ def fill_everything(x: AppUser, other: AppUser) -> None:
     )
     DeviceToken.objects.create(user=x, token="fcm-token")
     Notification.objects.create(user=x, kind="MATCHED")
-    CrushSelection.objects.create(from_user=x, pair_hmac=pair_hmac(x.id, other.id), target_enc=b"x")
-    CrushSelection.objects.create(from_user=other, pair_hmac=pair_hmac(other.id, x.id), target_enc=b"x")
-    CrushSlotCooldown.objects.create(user=x, available_at="2099-01-01T00:00Z")
     OtpCode.objects.create(email_hash=email_hash(x.email), code_hash="c" * 64, expires_at="2099-01-01T00:00Z")
 
 
@@ -75,7 +70,6 @@ def test_withdraw_leaves_no_rows_in_any_pii_model() -> None:
 
     leftover = {k: v for k, v in rows_for(x.id).items() if v}
     assert leftover == {}
-    assert not CrushSelection.objects.filter(pair_hmac=pair_hmac(other.id, x.id)).exists()  # 나를 지정한 짝사랑
     assert not OtpCode.objects.filter(email_hash=email_hash(x.email)).exists()
     report = Report.objects.get()
     assert report.detail is None and report.status == "DISMISSED" and report.reason == "ABUSE"

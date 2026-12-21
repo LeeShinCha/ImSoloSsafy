@@ -20,21 +20,16 @@ BEGIN
   RAISE NOTICE 'ok 1: self-target CHECKs';
 END $$;
 
--- 2) 짝사랑 최대 3명 (활성 지정 + 남은 쿨다운). u7: 지정 1 + 쿨다운 1 → 1자리 남음
+-- 2) 짝사랑 제거 (2026-12-21): 테이블이 없어야 한다
 DO $$
-DECLARE a UUID := '00000000-0000-4000-8000-000000000007';
 BEGIN
-  INSERT INTO crush_selection (from_user, pair_hmac, target_enc)
-  VALUES (a, seed_hmac(a, '00000000-0000-4000-8000-000000000001'), seed_enc('00000000-0000-4000-8000-000000000001'));
-  BEGIN
-    INSERT INTO crush_selection (from_user, pair_hmac, target_enc)
-    VALUES (a, seed_hmac(a, '00000000-0000-4000-8000-000000000004'), seed_enc('00000000-0000-4000-8000-000000000004'));
-    RAISE EXCEPTION 'FAIL: 4th crush slot allowed';
-  EXCEPTION WHEN check_violation THEN NULL; END;
-  RAISE NOTICE 'ok 2: crush limit 3';
+  IF to_regclass('crush_selection') IS NOT NULL OR to_regclass('crush_slot_cooldown') IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL: crush tables still exist';
+  END IF;
+  RAISE NOTICE 'ok 2: crush removed';
 END $$;
 
--- 3) 탈퇴: u6 (신고 대상, OTP 보유, 짝사랑 대상 2건, 본인 지정 1건)
+-- 3) 탈퇴: u6 (신고 대상, OTP 보유)
 --    앱의 AuthService.withdraw()가 하는 순서를 SQL로 흉내 낸다 (seq-09).
 DO $$
 DECLARE
@@ -43,9 +38,6 @@ DECLARE
   n INT;
 BEGIN
   SELECT email INTO x_email FROM app_user WHERE id = x;
-  -- (a) CrushService.purge_targeting(x): 모든 사용자 u에 대해 HMAC(u:x) 계산 후 삭제
-  DELETE FROM crush_selection
-   WHERE pair_hmac IN (SELECT seed_hmac(u.id, x) FROM app_user u WHERE u.id <> x);
   -- (b) 재가입 제한 해시 기록
   INSERT INTO withdrawn_email (email_hash, sanctioned)
   VALUES (email_digest(x_email), FALSE) ON CONFLICT DO NOTHING;
@@ -59,9 +51,6 @@ BEGIN
                                        AND target_user_id IS NULL AND status = 'DISMISSED' AND reason = 'ABUSE';
   IF n <> 1 THEN RAISE EXCEPTION 'FAIL: report detail not scrubbed'; END IF;
 
-  SELECT count(*) INTO n FROM crush_selection WHERE target_enc = seed_enc(x) OR from_user = x;
-  IF n <> 0 THEN RAISE EXCEPTION 'FAIL: crush rows about withdrawn user remain (%)', n; END IF;
-
   SELECT (SELECT count(*) FROM profile WHERE user_id = x) + (SELECT count(*) FROM block WHERE blocked_id = x)
        + (SELECT count(*) FROM reaction WHERE to_user = x) + (SELECT count(*) FROM match_candidate WHERE candidate_id = x)
        + (SELECT count(*) FROM device_token WHERE user_id = x) + (SELECT count(*) FROM refresh_token WHERE user_id = x)
@@ -74,12 +63,7 @@ BEGIN
   SELECT count(*) INTO n FROM report WHERE id = 3 AND detail IS NOT NULL;
   IF n <> 1 THEN RAISE EXCEPTION 'FAIL: unrelated report scrubbed'; END IF;
 
-  -- u4는 탈퇴자 대상 자리를 돌려받아 다시 3명까지 지정 가능 (쿨다운 없음)
-  INSERT INTO crush_selection (from_user, pair_hmac, target_enc) VALUES
-    ('00000000-0000-4000-8000-000000000004', seed_hmac('00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000002'), seed_enc('00000000-0000-4000-8000-000000000002')),
-    ('00000000-0000-4000-8000-000000000004', seed_hmac('00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000005'), seed_enc('00000000-0000-4000-8000-000000000005')),
-    ('00000000-0000-4000-8000-000000000004', seed_hmac('00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000007'), seed_enc('00000000-0000-4000-8000-000000000007'));
-  RAISE NOTICE 'ok 3: withdrawal leaves no report text, OTP, or crush slot';
+  RAISE NOTICE 'ok 3: withdrawal leaves no report text or OTP';
 END $$;
 
 -- 4) 신고자가 탈퇴해도 원문 삭제 (u3 → u4 신고, 처리 완료)
@@ -100,10 +84,6 @@ BEGIN
   UPDATE report SET handled_at = now() - INTERVAL '31 days' WHERE id = 3;
   PERFORM run_common_housekeeping();
   PERFORM run_dating_housekeeping();
-  SELECT count(*) INTO n FROM crush_slot_cooldown WHERE available_at <= now();
-  IF n <> 0 THEN RAISE EXCEPTION 'FAIL: expired cooldown remains'; END IF;
-  SELECT count(*) INTO n FROM crush_slot_cooldown WHERE user_id = '00000000-0000-4000-8000-000000000007';
-  IF n <> 1 THEN RAISE EXCEPTION 'FAIL: active cooldown removed'; END IF;
   SELECT count(*) INTO n FROM active_session;
   IF n <> 1 THEN RAISE EXCEPTION 'FAIL: stale session kept or active one removed (%)', n; END IF;
   SELECT count(*) INTO n FROM job WHERE status IN ('DONE','FAILED') AND created_at < now() - INTERVAL '7 days';

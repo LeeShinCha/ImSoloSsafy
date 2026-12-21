@@ -109,7 +109,8 @@ def test_daily_question_changes_at_seoul_midnight(settings: Any) -> None:
         assert c.get("/api/v1/daily-question").status_code == 404
 
 
-def test_daily_answer_last_wins_and_only_today() -> None:
+def test_daily_answer_once_and_only_today() -> None:
+    """2026-12-21: 오늘의 질문은 한 번 답하면 바꿀 수 없다. 답하면 추천 다시 계산을 요청한다(같은 답 보너스)."""
     make_questions()
     today = timezone.localdate()
     q = _daily(today)
@@ -118,15 +119,16 @@ def test_daily_answer_last_wins_and_only_today() -> None:
     c = client_for(user)
     r1 = c.post("/api/v1/daily-question/answer", {"question_id": q.id, "choice": 0}, content_type="application/json")
     assert r1.json()["participants_today"] == 1
+    assert RecomputeRequest.objects.filter(user_id=user.id).exists()
     r2 = c.post("/api/v1/daily-question/answer", {"question_id": q.id, "choice": 1}, content_type="application/json")
-    assert r2.json()["choice_counts"] == {"1": 1}
-    assert ChoiceAnswer.objects.get(user_id=user.id).choice == 1
+    assert r2.status_code == 409 and r2.json()["code"] == "ALREADY_ANSWERED"
+    assert ChoiceAnswer.objects.get(user_id=user.id).choice == 0
     assert MetricDaily.objects.get(metric="PARTICIPANTS:DAILY").value == 1
     bad = c.post(
         "/api/v1/daily-question/answer", {"question_id": future.id, "choice": 0}, content_type="application/json"
     )
     assert bad.status_code == 404
-    assert c.get("/api/v1/daily-question").json()["my_choice"] == 1
+    assert c.get("/api/v1/daily-question").json()["my_choice"] == 0
 
 
 # ---------- T1-05 문항 버전 ----------
@@ -155,6 +157,34 @@ def test_seed_migration_replaces_values_with_v3_originals() -> None:
     old = Question.objects.get(id=legacy[0].id)
     assert (old.code, old.version, old.is_active) == ("V01", 1, False)
     assert Question.objects.get(id=love.id).code == "L01"
+
+
+def test_value_wording_migration_makes_new_versions() -> None:
+    """0007: 문구를 바꾼 4문항은 같은 code의 새 version이 되고, 옛 version 답은 비교에서 빠진다."""
+    from django.apps import apps
+
+    from preferences.models import ValueDealbreaker
+
+    v3 = importlib.import_module("assessments.migrations.0003_question_code_version")
+    v4 = importlib.import_module("assessments.migrations.0007_value_questions_v4")
+    make_questions(love=0, values=0)
+    v3.forwards(apps, None)
+    user = make_member(love=False)
+    old = Question.objects.get(code="V11", is_active=True)
+    ValueAnswer.objects.create(user_id=user.id, question=old, is_ok=True)
+    ValueDealbreaker.objects.create(user_id=user.id, question=old)
+    v4.forward(apps, None)
+    v4.forward(apps, None)  # 두 번 돌려도 같다
+
+    active = {q.code: q for q in Question.objects.filter(kind="VALUE", is_active=True)}
+    assert len(active) == 20
+    assert active["V11"].body == "데이트 비용을 더치페이나 데이트 통장으로 나누는 것"
+    assert active["V05"].body == "애인 폰에 내가 애칭 없이 그냥 이름으로 저장돼 있는 것"
+    assert active["V08"].body == "싸우고 나서 그날 안에 꼭 풀어야 하는 것"
+    assert active["V14"].body == "애인이 부모님한테 나를 꼭 소개하고 싶어 하는 것"
+    assert active["V11"].version == old.version + 1 and active["V11"].category == "MONEY"
+    assert not ValueDealbreaker.objects.filter(user_id=user.id).exists()
+    assert ValueAnswer.objects.filter(user_id=user.id, question=old).exists()  # 옛 답은 남지만 꺼진 문항이라 비교 안 함
 
 
 def test_question_api_shows_code_version_category() -> None:
@@ -351,6 +381,6 @@ def test_balance_result_hidden_until_answered_and_enough_people() -> None:
     assert (unanswered["my_choice"], unanswered["choice_counts"]) == (None, None)  # 고르기 전에는 결과를 안 보여 준다
     assert answer(a, 1).json()["choice_counts"] == {"1": 2}  # 다시 고르면 마지막 답만
     assert MetricDaily.objects.get(metric="PARTICIPANTS:BALANCE").value == 2
-    assert RecomputeRequest.objects.count() == 0  # 매칭에 쓰지 않는다
+    assert RecomputeRequest.objects.count() == 2  # 같은 답 보너스 때문에 다시 계산한다 (화면에는 알리지 않음)
     assert answer(a, 2).status_code == 422
     assert answer(a, 0, _daily(timezone.localdate()).id).json()["code"] == "QUESTION_NOT_FOUND"

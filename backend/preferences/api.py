@@ -6,7 +6,7 @@ from ninja import Router, Schema
 from pydantic import Field
 
 from preferences import selectors
-from preferences.models import AGE_MAX, AGE_MIN, MAX_VALUE_DEALBREAKERS, PRIORITY_FACTORS
+from preferences.models import AGE_MAX, AGE_MIN, MAX_VALUE_DEALBREAKERS, RANKABLE_FACTORS
 from preferences.services import MatchSettingsInput, MatchSettingsService, PreferenceInput, PreferenceService
 
 router = Router(tags=["preferences"])
@@ -109,14 +109,16 @@ def put_preferences(request: HttpRequest, data: PreferencesIn) -> list[dict[str,
     return selectors.my_preferences(user_id)
 
 
-# ---------------------------------------------------------------- TOP5 (P1)
+# ---------------------------------------------------------------- 이상형 우선순위 (P1, 예전 TOP5)
 
 
 class PrioritiesIO(Schema):
-    factors: list[str] = Field(description=f"1위부터 순서대로 5개 ({', '.join(PRIORITY_FACTORS)}). 빈 목록이면 기본")
+    factors: list[str] = Field(
+        description=f"1위부터 순서대로 {len(RANKABLE_FACTORS)}개 ({', '.join(RANKABLE_FACTORS)}). 빈 목록이면 기본"
+    )
 
 
-@router.get("/me/priorities", response=PrioritiesIO, summary="내 우선순위 TOP5")
+@router.get("/me/priorities", response=PrioritiesIO, summary="내 이상형 우선순위")
 def get_priorities(request: HttpRequest) -> dict[str, Any]:
     return {"factors": selectors.my_priorities(request.auth.id)}  # type: ignore[attr-defined]
 
@@ -124,7 +126,7 @@ def get_priorities(request: HttpRequest) -> dict[str, Any]:
 @router.put(
     "/me/priorities",
     response={200: PrioritiesIO, 400: ErrorOut, 422: ErrorOut},
-    summary="TOP5 정하기 (1위 2배 ~ 5위 1배 가중치)",
+    summary="이상형 우선순위 정하기 (1위 2배 ~ 4위 1.25배 가중치)",
 )
 def put_priorities(request: HttpRequest, data: PrioritiesIO) -> dict[str, Any]:
     user_id = request.auth.id  # type: ignore[attr-defined]

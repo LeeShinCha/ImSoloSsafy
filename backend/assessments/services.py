@@ -121,16 +121,18 @@ class AssessmentService:
 
     @staticmethod
     def answer_daily(user_id: UUID, question_id: int, choice: int) -> Question:
-        """오늘(Asia/Seoul) 문항에만 답할 수 있다. 다시 답하면 마지막 답만 남는다. 점수에는 쓰지 않는다."""
+        """오늘(Asia/Seoul) 문항에만, 한 번만 답할 수 있다 (2026-12-21: 답을 바꿀 수 없음)."""
         question = selectors.daily_question()
         if question is None or question.id != question_id:
             raise NotFound("QUESTION_NOT_FOUND", "오늘의 질문이 아닙니다")
+        if ChoiceAnswer.objects.filter(user_id=user_id, question_id=question.id).exists():
+            raise ApiError("ALREADY_ANSWERED", "오늘의 질문에는 이미 답했어요", status=409)
         AssessmentService._answer_choice(user_id, question, choice)
         return question
 
     @staticmethod
     def answer_balance(user_id: UUID, question_id: int, choice: int) -> Question:
-        """밸런스 게임. 언제든 다시 고를 수 있고 마지막 답만 남는다. 점수에는 쓰지 않는다."""
+        """밸런스 게임. 언제든 다시 고를 수 있고 마지막 답만 남는다."""
         question = Question.objects.filter(id=question_id, kind=Question.Kind.BALANCE, is_active=True).first()
         if question is None:
             raise NotFound("QUESTION_NOT_FOUND", "문항을 찾을 수 없습니다")
@@ -152,3 +154,4 @@ class AssessmentService:
                 user_id=user_id, question_id=question.id, defaults={"choice": choice, "answered_at": timezone.now()}
             )
             emit("PARTICIPATED", question.kind, last is None or timezone.localdate(last) != _today())
+            emit("RECOMPUTE_NEEDED", user_id)  # 같은 답 보너스 (화면에는 알리지 않는다)

@@ -30,8 +30,6 @@ PII_MODELS: list[tuple[str, tuple[str, ...], str]] = [
     ("matching.MatchPair", ("user_a", "user_b"), "DELETE"),
     ("matching.MatchContact", ("user",), "DELETE"),
     ("matching.RecommendationExposure", ("viewer", "candidate"), "DELETE"),
-    ("crush.CrushSelection", ("from_user",), "DELETE"),  # 나를 지정한 행은 CrushService.purge_targeting
-    ("crush.CrushSlotCooldown", ("user",), "DELETE"),
     ("safety.Block", ("blocker", "blocked"), "DELETE"),
     ("safety.Report", ("reporter", "target_user"), "ANONYMIZE"),
     ("safety.Sanction", ("user",), "DELETE"),

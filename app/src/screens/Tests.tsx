@@ -1,4 +1,5 @@
 import { api, unwrap } from '../api/client';
+import { withIeyo } from '../content/characters';
 import { LOVE_TYPES } from '../content/loveTypes';
 import { useNav } from '../nav';
 import { useLoad } from '../ui/hooks';
@@ -37,6 +38,7 @@ export function Tests() {
             <Body>
               나는 {receive.primary_types.map(t => LOVE_TYPES[t]?.label ?? t).join(', ')} 유형이에요.
             </Body>
+            {receive.character_name && <Body>연애 캐릭터는 {withIeyo(receive.character_name)}.</Body>}
             <Button label="결과 보기" onPress={() => nav.push({ name: 'loveResult' })} />
             <Button
               label="다시 하기"
@@ -76,8 +78,11 @@ export function Tests() {
         )}
         {active.VALUE != null && <Hint>지금 {active.VALUE}명이 하고 있어요</Hint>}
       </Card>
-      <LinkRow label="오늘의 질문" onPress={() => nav.push({ name: 'daily' })} />
-      <LinkRow label="밸런스 게임" onPress={() => nav.push({ name: 'balance' })} />
+      <LinkRow
+        label="연애 캐릭터 도감"
+        value="20종"
+        onPress={() => nav.push({ name: 'loveResult', view: 'book' })}
+      />
       <LinkRow label="나의 연애 사용설명서" onPress={() => nav.push({ name: 'manual' })} />
       {data.stats.participants_total != null && (
         <Hint>지금까지 {data.stats.participants_total}명이 참여했어요.</Hint>

@@ -120,6 +120,23 @@ def test_card_shows_sns_only_when_opened_for_recommendation() -> None:
     assert selectors.cards([user.id])[user.id]["sns_handle"] == "@me"
 
 
+def test_sns_visibility_combinations() -> None:
+    """2026-12-21: '내가 추천 항목에 뜬 사람'과 '매칭된 사람'을 따로 또는 함께 고른다."""
+    user = make_user()
+    expected = {  # 값: (추천 카드, 매칭 상대)
+        "HIDDEN": (None, None),
+        "MATCHED_ONLY": (None, "@me"),
+        "CARD_ONLY": ("@me", None),
+        "RECOMMENDED": ("@me", "@me"),
+    }
+    for value, (on_card, on_match) in expected.items():
+        assert put(client_for(user), {"sns_handle": "@me", "sns_visibility": value}).status_code == 200
+        assert selectors.cards([user.id])[user.id]["sns_handle"] == on_card
+        assert selectors.cards([user.id], matched=True)[user.id]["sns_handle"] == on_match
+    no_handle = put(client_for(make_user()), {"sns_visibility": "CARD_ONLY"})
+    assert no_handle.status_code == 422  # 추천 카드에 보이려면 계정이 있어야 한다
+
+
 def test_text_hook_can_reject_hashtag() -> None:
     def no_bad_words(text: str) -> None:
         if "나쁜말" in text:

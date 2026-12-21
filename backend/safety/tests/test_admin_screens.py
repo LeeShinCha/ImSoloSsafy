@@ -2,7 +2,6 @@
 
 import pytest
 from django.conf import settings
-from django.contrib import admin
 from django.test import Client, RequestFactory
 
 from core.models import AuditLog, StaffUser
@@ -19,13 +18,6 @@ def staff() -> Client:
     c = Client()
     c.force_login(user)
     return c
-
-
-def test_no_admin_for_crush() -> None:
-    from crush.models import CrushSelection, CrushSlotCooldown
-
-    assert CrushSelection not in admin.site._registry
-    assert CrushSlotCooldown not in admin.site._registry
 
 
 def test_otp_admin_site_rejects_password_only_staff() -> None:

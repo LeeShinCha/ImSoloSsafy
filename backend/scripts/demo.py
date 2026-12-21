@@ -8,7 +8,9 @@
 import argparse
 import io
 import json
+import mimetypes
 import os
+import re
 import subprocess
 import sys
 import webbrowser
@@ -25,6 +27,8 @@ from psycopg import sql
 
 BACKEND = Path(__file__).resolve().parents[1]
 WEB = BACKEND.parent / "app" / "demo" / "dist"
+SITE = BACKEND.parent / "web" / "dist"  # 구현점 1 웹 화면 (/web/)
+ASSET_NAME = re.compile(r"[A-Za-z0-9_-]+\.(?:png|jpe?g|webp|gif)")
 PHOTOS = BACKEND / ".photos" / "demo"
 DEMO_DB = "solossafy_demo"
 LOCAL = {"localhost", "127.0.0.1", "::1"}
@@ -138,7 +142,7 @@ def pair_up(a: Any, b: Any) -> None:
     ProfileInterest.objects.filter(user_id=b.id).delete()
     ids = ProfileInterest.objects.filter(user_id=a.id).values_list("interest_id", flat=True)
     ProfileInterest.objects.bulk_create([ProfileInterest(user_id=b.id, interest_id=i) for i in list(ids)])
-    IdealPreference.objects.filter(user_id__in=[a.id, b.id]).update(level="PREFER")
+    IdealPreference.objects.filter(user_id__in=[a.id, b.id]).delete()  # 원하는 특성은 직접 골라 보게 비워 둔다
 
 
 def demo_app(django_app: Start, port: int) -> Start:
@@ -161,6 +165,23 @@ def demo_app(django_app: Start, port: int) -> Start:
         if path in files and method == "GET":
             name, kind = files[path]
             return send("200 OK", kind, (WEB / name).read_bytes())
+        if path in ("/web", "/web/", "/web/app.js", "/web/app.css") and method == "GET":  # 구현점 1 웹 화면
+            if path == "/web":
+                start("302 Found", [("Location", "/web/")])
+                return [b""]
+            name = "index.html" if path == "/web/" else path.removeprefix("/web/")
+            kind = {"index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8"}.get(
+                name, "text/css; charset=utf-8"
+            )
+            return send("200 OK", kind, (SITE / name).read_bytes())
+        if path.startswith(("/assets/", "/web/assets/")) and method == "GET":  # 묶을 때 나온 그림 (캐릭터·배경 등)
+            root = SITE if path.startswith("/web/") else WEB
+            name = path.removeprefix("/web").removeprefix("/assets/")
+            asset = root / "assets" / name
+            if not ASSET_NAME.fullmatch(name) or not asset.is_file():
+                return send("404 Not Found", "text/plain", b"")
+            kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            return send("200 OK", kind, asset.read_bytes())
         if not path.startswith("/demo/"):
             return django_app(env, start)  # type: ignore[no-any-return]
         try:
@@ -228,9 +249,11 @@ def main() -> None:
     server.set_app(demo_app(get_wsgi_application(), args.port))
     worker = subprocess.Popen([sys.executable, "manage.py", "run_worker"])
     address = f"http://127.0.0.1:{args.port}/"
-    print(f"준비 끝! {address}\n끝내려면 이 창을 닫거나 Ctrl+C를 누르세요.", flush=True)
+    site = f"{address}web/"
+    print(f"준비 끝! 웹 화면: {site}", flush=True)
+    print(f"앱 화면(휴대폰 모양): {address}\n끝내려면 이 창을 닫거나 Ctrl+C를 누르세요.", flush=True)
     if not args.no_browser:
-        webbrowser.open(address)
+        webbrowser.open(site if (SITE / "index.html").is_file() else address)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

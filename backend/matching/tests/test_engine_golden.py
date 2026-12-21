@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from matching import engine
-from preferences.models import PRIORITY_FACTORS
+from preferences.models import PRIORITY_FACTORS, RANKABLE_FACTORS
 
 GOLDEN = Path(__file__).parent / "golden"
 PAIRS = json.loads((GOLDEN / "pairs.json").read_text(encoding="utf-8"))
@@ -71,8 +71,39 @@ def test_reciprocal_zero_side() -> None:
 def test_factor_names_match_priorities() -> None:
     assert engine.FACTORS == PRIORITY_FACTORS == tuple(engine.BASE_WEIGHTS)
     assert sum(engine.BASE_WEIGHTS.values()) == 100
-    ranked = engine.personal_weights(["INTERESTS", "LIFESTYLE", "LOVE_LANGUAGE", "IDEAL", "VALUES"])
-    assert ranked == {"INTERESTS": 10, "LIFESTYLE": 17.5, "LOVE_LANGUAGE": 30, "IDEAL": 31.25, "VALUES": 40}
+    assert set(engine.RANKABLE) == set(RANKABLE_FACTORS) and "LOVE_LANGUAGE" not in RANKABLE_FACTORS
+    ranked = engine.personal_weights(["INTERESTS", "LIFESTYLE", "IDEAL", "VALUES"])
+    assert ranked == {"INTERESTS": 10, "LIFESTYLE": 17.5, "LOVE_LANGUAGE": 20, "IDEAL": 37.5, "VALUES": 50}
+    # 예전에 저장한 사랑의 언어 순위는 무시한다 (1배)
+    assert engine.personal_weights(["LOVE_LANGUAGE", "VALUES"])["LOVE_LANGUAGE"] == 20
+
+
+def test_same_choice_bonus() -> None:
+    """오늘의 질문·밸런스 게임에서 같은 답이 하나 늘 때마다 0.01씩, 최대 10개까지 올린다 (화면에는 알리지 않음)."""
+    a, b = person("a", {}), person("b", {"values": {str(q): q > 2 for q in range(1, 11)}})
+    base = engine.score_pair(a, b).score
+    same = {q: 1 for q in range(100, 103)}
+    with_three = engine.score_pair(
+        engine.Person(**{**a.__dict__, "choices": same}), engine.Person(**{**b.__dict__, "choices": same})
+    )
+    assert with_three.score == round(base + 0.03, 4)
+    assert (with_three.score_ab, with_three.score_ba) == (
+        engine.score_pair(a, b).score_ab,
+        engine.score_pair(a, b).score_ba,
+    )
+    many = {q: 0 for q in range(200, 230)}
+    capped = engine.score_pair(
+        engine.Person(**{**a.__dict__, "choices": many}), engine.Person(**{**b.__dict__, "choices": many})
+    )
+    assert capped.score == round(base + 0.10, 4)
+    differ = engine.score_pair(
+        engine.Person(**{**a.__dict__, "choices": {1: 0}}), engine.Person(**{**b.__dict__, "choices": {1: 1}})
+    )
+    assert differ.score == base  # 다른 답은 깎지 않는다
+    full = engine.score_pair(
+        engine.Person(**{**a.__dict__, "choices": same}), engine.Person(**{**a.__dict__, "id": "c", "choices": same})
+    )
+    assert full.score == 1  # 상한 1
 
 
 def fake_pool(n: int, seed: int = 7) -> list[engine.Person]:

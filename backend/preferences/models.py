@@ -6,7 +6,10 @@ from django.utils import timezone
 from core.db import DbNow
 
 # 추천 평가 항목 5개 (설계 v3): 가치관·이상형·사랑의 언어·생활 방식·취미
-PRIORITY_FACTORS = ("VALUES", "IDEAL", "LOVE_LANGUAGE", "LIFESTYLE", "INTERESTS")
+PRIORITY_FACTORS = ("VALUES", "IDEAL", "LOVE_LANGUAGE", "LIFESTYLE", "INTERESTS")  # DB CHECK 허용값 (예전 행 호환)
+# 이상형 우선순위로 고를 수 있는 4개 (2026-12-21, Q22): 취미·생활 방식·이상형·가치관(20문답).
+# 사랑의 언어는 고르지 않는다 (점수에는 기본 가중치로 남는다)
+RANKABLE_FACTORS = ("INTERESTS", "LIFESTYLE", "IDEAL", "VALUES")
 PREFERENCE_LEVELS = ("PREFER", "OK", "NEUTRAL", "DISLIKE", "EXCLUDE")
 AGE_MIN, AGE_MAX = 19, 60
 
@@ -67,7 +70,7 @@ class MatchSettings(models.Model):
 
 
 class IdealPriority(models.Model):
-    """이상형 우선순위 TOP 5 → 개인별 가중치."""
+    """이상형 우선순위 (예전 TOP 5) → 개인별 가중치. 지금은 RANKABLE_FACTORS 4개만 1~4위로 저장한다."""
 
     pk = models.CompositePrimaryKey("user_id", "rank")
     user = models.ForeignKey("accounts.AppUser", on_delete=models.CASCADE, related_name="+", db_index=False)

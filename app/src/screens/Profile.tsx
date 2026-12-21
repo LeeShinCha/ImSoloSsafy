@@ -1,8 +1,17 @@
 import { useState } from 'react';
 
 import { api, ApiError, unwrap, type Schemas } from '../api/client';
-import { CAMPUSES, DATE_STYLES, labelOf, RELIGIONS, SNS_VISIBILITY } from '../labels';
+import {
+  CAMPUSES,
+  DATE_STYLES,
+  labelOf,
+  RELIGIONS,
+  SNS_AUDIENCES,
+  snsAudiences,
+  snsVisibility,
+} from '../labels';
 import { useNav } from '../nav';
+import { PhotoSection } from './Photos';
 import { ConsentCard, loadConsents } from '../ui/ConsentCard';
 import { useAction, useLoad } from '../ui/hooks';
 import {
@@ -70,7 +79,7 @@ function ProfileForm({
   const [religion, setReligion] = useState<string | null>(profile?.religion ?? null);
   const [canReligion, setCanReligion] = useState(religionAgreed);
   const [sns, setSns] = useState(profile?.sns_handle ?? '');
-  const [snsVisibility, setSnsVisibility] = useState(profile?.sns_visibility ?? 'MATCHED_ONLY');
+  const [snsWho, setSnsWho] = useState<string[]>(snsAudiences(profile?.sns_visibility));
   const [dateStyles, setDateStyles] = useState<string[]>(profile?.date_styles ?? []);
   const [tags, setTags] = useState((profile?.hashtags ?? []).join(' '));
 
@@ -86,7 +95,7 @@ function ProfileForm({
             religion: (canReligion ? religion : null) as ProfileIn['religion'],
             height_cm: height ? Number(height) : null,
             sns_handle: sns.trim() || null,
-            sns_visibility: snsVisibility as ProfileIn['sns_visibility'],
+            sns_visibility: snsVisibility(snsWho) as ProfileIn['sns_visibility'],
             date_styles: dateStyles,
             hashtags: tags
               .split(/[\s,]+/)
@@ -114,6 +123,7 @@ function ProfileForm({
           {profile.name} · {labelOf(CAMPUSES, profile.campus)}
         </Body>
       )}
+      <PhotoSection />
       <Field
         label="한 줄 소개"
         value={bio}
@@ -182,11 +192,14 @@ function ProfileForm({
         autoCapitalize="none"
         maxLength={60}
       />
-      <Group label="SNS를 보여 줄 사람">
-        <Choice
-          options={SNS_VISIBILITY as readonly (readonly [string, string])[]}
-          value={snsVisibility}
-          onChange={v => v && setSnsVisibility(v)}
+      <Group
+        label="SNS를 보여 줄 사람"
+        hint="둘 다 고를 수 있어요. 아무것도 안 고르면 아무에게도 보이지 않아요."
+      >
+        <MultiChoice
+          options={SNS_AUDIENCES as readonly (readonly [string, string])[]}
+          value={snsWho}
+          onChange={setSnsWho}
         />
       </Group>
       <Check label="추천 카드에서 내 캠퍼스 숨기기" value={hideCampus} onChange={setHideCampus} />

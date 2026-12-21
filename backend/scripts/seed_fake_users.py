@@ -25,7 +25,7 @@ from accounts.models import SIGNUP_CONSENTS, AppUser, Consent, MemberIdentity  #
 from assessments.constants import LOVE_AXES, primary_love_types  # noqa: E402
 from assessments.models import LoveLanguageResult, Question, ValueAnswer  # noqa: E402
 from core.auth import issue_access_token  # noqa: E402
-from preferences.models import PRIORITY_FACTORS, IdealPreference, IdealPriority, MatchSettings  # noqa: E402
+from preferences.models import RANKABLE_FACTORS, IdealPreference, IdealPriority, MatchSettings  # noqa: E402
 from profiles.models import Interest, Profile, ProfileInterest, ProfilePhoto, SelfTrait, TraitFactor  # noqa: E402
 
 CAMPUSES = ["SEOUL", "DAEJEON", "GUMI", "GWANGJU", "BUSAN"]
@@ -121,7 +121,7 @@ def main() -> None:
             [
                 IdealPriority(user=u, rank=i + 1, factor=f)
                 for u in users
-                for i, f in enumerate(rnd.sample(list(PRIORITY_FACTORS), 5))
+                for i, f in enumerate(rnd.sample(list(RANKABLE_FACTORS), len(RANKABLE_FACTORS)))
             ]
         )
         IdealPreference.objects.bulk_create(

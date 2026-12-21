@@ -90,6 +90,11 @@ def segments_of(user_ids: list[UUID]) -> dict[UUID, tuple[str, ...]]:
     return {uid: (f"GENDER:{g}", f"CAMPUS:{c}") for uid, g, c in rows}
 
 
+def genders(user_ids: list[UUID]) -> dict[UUID, str]:
+    """{사용자: 성별}. 연애 캐릭터(남·여 버전) 표시용."""
+    return dict(AppUser.objects.filter(id__in=user_ids).values_list("id", "gender"))
+
+
 def birth_years(user_ids: list[UUID] | None = None) -> dict[UUID, int]:
     qs = AppUser.objects.all() if user_ids is None else AppUser.objects.filter(id__in=user_ids)
     return dict(qs.values_list("id", "birth_year"))

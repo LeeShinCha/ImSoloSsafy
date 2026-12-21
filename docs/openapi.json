@@ -443,20 +443,6 @@
         "title": "BoardOut",
         "type": "object"
       },
-      "CancelOut": {
-        "properties": {
-          "slot_available_at": {
-            "format": "date-time",
-            "title": "Slot Available At",
-            "type": "string"
-          }
-        },
-        "required": [
-          "slot_available_at"
-        ],
-        "title": "CancelOut",
-        "type": "object"
-      },
       "CardActivity": {
         "properties": {
           "code": {
@@ -535,6 +521,29 @@
             },
             "title": "Interests",
             "type": "array"
+          },
+          "love_character": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "연애 캐릭터 코드 M01~F10. 테스트를 안 했으면 null",
+            "title": "Love Character"
+          },
+          "love_character_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Love Character Name"
           },
           "love_language_label": {
             "anyOf": [
@@ -1477,75 +1486,6 @@
           "contact_note"
         ],
         "title": "ContactOut",
-        "type": "object"
-      },
-      "CrushIn": {
-        "properties": {
-          "target_id": {
-            "format": "uuid",
-            "title": "Target Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "target_id"
-        ],
-        "title": "CrushIn",
-        "type": "object"
-      },
-      "CrushItemOut": {
-        "properties": {
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "target_id": {
-            "format": "uuid",
-            "title": "Target Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "target_id",
-          "name",
-          "created_at"
-        ],
-        "title": "CrushItemOut",
-        "type": "object"
-      },
-      "CrushResultOut": {
-        "properties": {
-          "matched": {
-            "title": "Matched",
-            "type": "boolean"
-          },
-          "selection_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Selection Id"
-          }
-        },
-        "required": [
-          "matched",
-          "selection_id"
-        ],
-        "title": "CrushResultOut",
         "type": "object"
       },
       "DailyQuestionOut": {
@@ -2744,6 +2684,29 @@
       },
       "LoveLanguageOut": {
         "properties": {
+          "character": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "연애 캐릭터 코드 M01~M10·F01~F10. 받고 싶은 방식(RECEIVE)에만 있다. 상위 2개 축 × 성별",
+            "title": "Character"
+          },
+          "character_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Character Name"
+          },
           "participants_today": {
             "anyOf": [
               {
@@ -2820,6 +2783,29 @@
       },
       "LoveLanguageResultOut": {
         "properties": {
+          "character": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "연애 캐릭터 코드 M01~M10·F01~F10. 받고 싶은 방식(RECEIVE)에만 있다. 상위 2개 축 × 성별",
+            "title": "Character"
+          },
+          "character_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Character Name"
+          },
           "perspective": {
             "title": "Perspective",
             "type": "string"
@@ -3382,41 +3368,6 @@
           "moderation"
         ],
         "title": "MyCommentOut",
-        "type": "object"
-      },
-      "MyCrushesOut": {
-        "properties": {
-          "cooldown_until": {
-            "items": {
-              "format": "date-time",
-              "type": "string"
-            },
-            "title": "Cooldown Until",
-            "type": "array"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/CrushItemOut"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "slots_total": {
-            "title": "Slots Total",
-            "type": "integer"
-          },
-          "slots_used": {
-            "title": "Slots Used",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "items",
-          "slots_total",
-          "slots_used",
-          "cooldown_until"
-        ],
-        "title": "MyCrushesOut",
         "type": "object"
       },
       "MyFriendProfileOut": {
@@ -4117,6 +4068,18 @@
             "title": "Min Sample",
             "type": "integer"
           },
+          "my_character_combo": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "내 캐릭터 조합 번호 1~10 (남·여 캐릭터가 같은 조합을 공유). 테스트 전이면 null",
+            "title": "My Character Combo"
+          },
           "my_type": {
             "anyOf": [
               {
@@ -4154,6 +4117,18 @@
             ],
             "description": "테스트에 한 번이라도 참여한 사람 수. 표본이 적으면(기본 10명 미만) null",
             "title": "Participants Total"
+          },
+          "same_character_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "나와 캐릭터 조합이 같은 사람 비율(%). 표본이 적으면(기본 10명 미만) null",
+            "title": "Same Character Ratio"
           },
           "same_type_ratio": {
             "anyOf": [
@@ -4250,6 +4225,17 @@
       },
       "PartnerOut": {
         "properties": {
+          "love_character": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Love Character"
+          },
           "love_language_type": {
             "anyOf": [
               {
@@ -4340,6 +4326,29 @@
             },
             "title": "Interests",
             "type": "array"
+          },
+          "love_character": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "연애 캐릭터 코드 M01~F10. 테스트를 안 했으면 null",
+            "title": "Love Character"
+          },
+          "love_character_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Love Character Name"
           },
           "love_language_label": {
             "anyOf": [
@@ -5033,7 +5042,7 @@
       "PrioritiesIO": {
         "properties": {
           "factors": {
-            "description": "1위부터 순서대로 5개 (VALUES, IDEAL, LOVE_LANGUAGE, LIFESTYLE, INTERESTS). 빈 목록이면 기본",
+            "description": "1위부터 순서대로 4개 (INTERESTS, LIFESTYLE, IDEAL, VALUES). 빈 목록이면 기본",
             "items": {
               "type": "string"
             },
@@ -5148,7 +5157,8 @@
             "enum": [
               "HIDDEN",
               "MATCHED_ONLY",
-              "RECOMMENDED"
+              "RECOMMENDED",
+              "CARD_ONLY"
             ],
             "title": "Sns Visibility",
             "type": "string"
@@ -7911,7 +7921,7 @@
             "UserAuth": []
           }
         ],
-        "summary": "밸런스 게임 (매칭 점수에 쓰지 않음)",
+        "summary": "밸런스 게임",
         "tags": [
           "assessments"
         ]
@@ -9096,135 +9106,6 @@
         ]
       }
     },
-    "/api/v1/crushes": {
-      "get": {
-        "operationId": "crush_api_list_crushes",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MyCrushesOut"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "UserAuth": []
-          }
-        ],
-        "summary": "내 짝사랑 지정 목록 (본인만)",
-        "tags": [
-          "crush"
-        ]
-      },
-      "post": {
-        "operationId": "crush_api_select_crush",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CrushIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CrushResultOut"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "Conflict"
-          }
-        },
-        "security": [
-          {
-            "UserAuth": []
-          }
-        ],
-        "summary": "짝사랑 지정 (서로 지정했을 때만 알림)",
-        "tags": [
-          "crush"
-        ]
-      }
-    },
-    "/api/v1/crushes/{selection_id}": {
-      "delete": {
-        "operationId": "crush_api_cancel_crush",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "selection_id",
-            "required": true,
-            "schema": {
-              "title": "Selection Id",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CancelOut"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorOut"
-                }
-              }
-            },
-            "description": "Not Found"
-          }
-        },
-        "security": [
-          {
-            "UserAuth": []
-          }
-        ],
-        "summary": "짝사랑 취소 (7일 쿨다운)",
-        "tags": [
-          "crush"
-        ]
-      }
-    },
     "/api/v1/daily-question": {
       "get": {
         "operationId": "assessments_api_get_daily",
@@ -9297,6 +9178,16 @@
             },
             "description": "Not Found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9313,7 +9204,7 @@
             "UserAuth": []
           }
         ],
-        "summary": "오늘의 질문 답하기",
+        "summary": "오늘의 질문 답하기 (한 번만, 이미 답했으면 409 ALREADY_ANSWERED)",
         "tags": [
           "assessments"
         ]
@@ -12109,7 +12000,7 @@
             "UserAuth": []
           }
         ],
-        "summary": "내 우선순위 TOP5",
+        "summary": "내 이상형 우선순위",
         "tags": [
           "preferences"
         ]
@@ -12164,7 +12055,7 @@
             "UserAuth": []
           }
         ],
-        "summary": "TOP5 정하기 (1위 2배 ~ 5위 1배 가중치)",
+        "summary": "이상형 우선순위 정하기 (1위 2배 ~ 4위 1.25배 가중치)",
         "tags": [
           "preferences"
         ]

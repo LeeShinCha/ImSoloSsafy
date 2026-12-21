@@ -142,7 +142,7 @@ class ValueChangeDay(models.Model):
 
 
 class ChoiceAnswer(models.Model):
-    """오늘의 질문·밸런스 게임 답. 매칭 점수에는 쓰지 않는다."""
+    """오늘의 질문·밸런스 게임 답. 화면에는 알리지 않지만 같은 답이 많을수록 추천 점수를 조금 올린다 (Q22)."""
 
     pk = models.CompositePrimaryKey("user_id", "question_id")
     user = models.ForeignKey("accounts.AppUser", on_delete=models.CASCADE, related_name="+", db_index=False)

@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 
 import { photoSource, type Schemas } from '../api/client';
+import { characterTags } from '../content/characters';
 import { LOVE_TYPES } from '../content/loveTypes';
+import { CharacterChip } from './CharacterCard';
 import { CAMPUSES, DATE_STYLES, labelOf, RELIGIONS } from '../labels';
 import { Body, Card, Hint, Title } from './kit';
 import { color } from './theme';
@@ -26,6 +28,12 @@ export function Person({ person }: { person: Schemas['PersonOut'] }) {
       {person.bio && <Body>{person.bio}</Body>}
       {facts.length > 0 && <Body>{facts.join(' · ')}</Body>}
       {love && <Body>사랑의 언어: {love.label}</Body>}
+      {person.love_character && (
+        <View style={styles.character}>
+          <CharacterChip code={person.love_character} />
+          <Hint>{characterTags(person.love_character)}</Hint>
+        </View>
+      )}
       {person.interests.length > 0 && <Body>취미: {person.interests.join(', ')}</Body>}
       {person.date_styles.length > 0 && (
         <Body>좋아하는 데이트: {person.date_styles.map(s => labelOf(DATE_STYLES, s)).join(', ')}</Body>
@@ -62,6 +70,7 @@ function PhotoPager({ name, photos }: { name: string; photos: Schemas['PersonOut
 }
 
 const styles = StyleSheet.create({
+  character: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   photo: { width: '100%', aspectRatio: 1, borderRadius: 12, backgroundColor: color.line },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, paddingTop: 8 },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: color.line },

@@ -3,19 +3,24 @@
 #69 공개 사연 submit·withdraw: _own 뒤 사연이 지워져도 500 이 아니라 submit 404 / withdraw 요약 없는 성공.
 #70 낡은 글 버전 결과 폐기(_stale) 뒤 재등록도 _requeue_latest 로 (commit 모드는 커밋 뒤 실행, now·off 는 등록만).
 """
+import threading
+import time
+
 import pytest
-from django.db import transaction
+from django.db import connections, transaction
 
 from cases import pipeline, public, recovery
 from cases.llm import gateway as g
 from cases.tests._llm_util import q
-from cases.tests._ownership_util import hold_lock
+from cases.tests._ownership_util import hold_lock, raw_conn
 from cases.tests.test_dual_invite import a, b, c  # noqa: F401
 from cases.tests.test_hardening_b import _new_version_confirmed, pending
 from cases.tests.test_pipeline import approved, intake, question, submit  # noqa: F401
 from cases.tests.test_pr13_send_boundary import delete_case, live_case  # noqa: F401  (live_case 는 fixture)
 from cases.tests.test_public import fg, user  # noqa: F401  (fg·user 는 fixture)
+from cases.tests.test_public import pending as pending_post
 from cases.tests.test_step_ownership import DBS
+from common.models import AppUser
 
 
 # ================================================================ #69
@@ -130,3 +135,177 @@ def test_worker_backoff_while_lock_held_then_sweep_recovers(user, api, fg):
         held.close()  # 원래 실행이 끝났다 (잠금 해제)
     rep = recovery.sweep(grace_seconds=0)
     assert rep.counts.get(recovery.ENQUEUED, 0) == 1 and len(pending(cid, "QUESTION")) == 1
+
+
+# ================================================================ #70 (실제 커밋 + core.jobs.run_once)
+@pytest.mark.django_db(transaction=True, databases=DBS)
+def test_stale_requeue_through_real_commit_and_core_run_once_stores_result_exactly_once(user, api, fg, settings):
+    """JOBS_EAGER=off 로 실제 커밋한 뒤 운영 워커 경로(core.jobs.run_once)로 돈다: 낡은 결과는 폐기·재등록 → 다음 job 이 한 번만 저장한다."""
+    from core import jobs as core_jobs
+
+    settings.JOBS_EAGER = "off"
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"])).push(
+        g.QUESTION, lambda _c: (_new_version_confirmed(q("SELECT max(id) FROM relation_case")[0][0]), question("CONTEXT", "v1 입력으로 만든 질문"))[1])
+    cid = submit(api, user)
+    outcomes = []
+    for _ in range(10):  # 안전 검사 → 접수 → 질문 (낡은 결과 → 폐기·재등록) 까지 실제 워커 경로로
+        q("UPDATE job SET run_after = now() WHERE status='PENDING'")
+        outcomes.append(core_jobs.run_once())
+        if fg.counts[g.QUESTION] == 1 and pending(cid, "QUESTION"):
+            break
+    assert all(o is not None and o.status == "DONE" for o in outcomes)
+    assert q("SELECT count(*) FROM case_turn WHERE case_id=%s", [cid])[0][0] == 0  # 낡은 결과는 저장되지 않았다
+    assert len(pending(cid, "QUESTION")) == 1
+    fg.push(g.QUESTION, question("CONTEXT", "v2 입력으로 만든 질문"))
+    for _ in range(10):
+        q("UPDATE job SET run_after = now() WHERE status='PENDING'")
+        if core_jobs.run_once() is None:
+            break
+    assert q("SELECT question FROM case_turn WHERE case_id=%s", [cid]) == [("v2 입력으로 만든 질문",)]  # 정확히 한 번
+    assert pending(cid, "QUESTION") == []
+
+
+# ================================================================ PR14 잠금 순서: 부모 사연 → 공개 사연
+def _lock_waiters(n: int, timeout: float = 10.0) -> bool:
+    """잠금(Lock) 대기 중인 연결이 n 개 이상일 때까지 기다린다."""
+    mon = raw_conn()
+    mon.autocommit = True
+    try:
+        end = time.time() + timeout
+        while time.time() < end:
+            cur = mon.cursor()
+            cur.execute("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+            if cur.fetchone()[0] >= n:
+                return True
+            time.sleep(0.05)
+        return False
+    finally:
+        mon.close()
+
+
+def _in_thread(out, key, fn):
+    def run():
+        try:
+            out[key] = ("ok", fn())
+        except Exception as e:  # noqa: BLE001
+            out[key] = ("err", e)
+        finally:
+            connections.close_all()
+
+    t = threading.Thread(target=run)
+    t.start()
+    return t
+
+
+def _hold_parent(cid):
+    holder = raw_conn()
+    holder.cursor().execute("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [cid])
+    return holder
+
+
+def _release(holder):
+    holder.rollback()
+    holder.close()
+
+
+def _moderator(make_user):
+    m = make_user()
+    q("UPDATE app_user SET role='MODERATOR' WHERE id=%s", [m.id])
+    return AppUser.objects.get(id=m.id)
+
+
+def _race(cid, first, second):
+    """A 가 부모 사연 잠금을 쥔 동안 first 를 시작하고, 잠금 대기가 확인되면 second 를 시작한다. 둘 다 대기하면 A 를 놓는다."""
+    out = {}
+    holder = _hold_parent(cid)
+    threads = []
+    try:
+        threads.append(_in_thread(out, "first", first))
+        assert _lock_waiters(1)
+        threads.append(_in_thread(out, "second", second))
+        assert _lock_waiters(2)
+    finally:
+        _release(holder)
+    for t in threads:
+        t.join(30)
+        assert not t.is_alive()
+    return out
+
+
+@pytest.mark.django_db(transaction=True, databases=DBS)
+@pytest.mark.parametrize("decision", ["APPROVE", "REJECT"])
+def test_withdraw_then_operator_review_on_pending_serialize_without_deadlock(user, make_user, api, fg, decision):
+    """철회가 먼저 부모 잠금을 기다리고 검수가 뒤따른다 (옛 순서: 철회=부모→공개, 검수=공개→부모 → 교착)."""
+    mod = _moderator(make_user)
+    cid, pc = pending_post(api, user, fg)
+    ver = q("SELECT content_version FROM public_case WHERE id=%s", [pc])[0][0]
+    out = _race(cid, lambda: public.withdraw(user.id, pc), lambda: public.review(mod, pc, decision, ver))
+    assert out["first"][0] == "ok", out["first"]
+    kind, val = out["second"]
+    assert kind == "err" and getattr(val, "code", None) == "CASE_BAD_TRANSITION", out["second"]  # 철회가 먼저 끝났다: 검수 대기가 아니다
+    assert q("SELECT status FROM public_case WHERE id=%s", [pc])[0][0] == "WITHDRAWN"
+
+
+@pytest.mark.django_db(transaction=True, databases=DBS)
+@pytest.mark.parametrize("decision", ["APPROVE", "REJECT"])
+def test_operator_review_then_withdraw_on_pending_serialize_without_deadlock(user, make_user, api, fg, decision):
+    mod = _moderator(make_user)
+    cid, pc = pending_post(api, user, fg)
+    ver = q("SELECT content_version FROM public_case WHERE id=%s", [pc])[0][0]
+    out = _race(cid, lambda: public.review(mod, pc, decision, ver), lambda: public.withdraw(user.id, pc))
+    assert out["first"][0] == "ok", out["first"]
+    assert out["second"][0] == "ok", out["second"]
+    assert q("SELECT status FROM public_case WHERE id=%s", [pc])[0][0] == "WITHDRAWN"  # 검수 뒤 철회가 마지막
+
+
+@pytest.mark.django_db(transaction=True, databases=DBS)
+def test_report_hide_vs_withdraw_on_published_serialize_without_deadlock(user, make_user, api, fg, live_case):
+    cid, pc = live_case
+    reporter = make_user()
+    target = public.report_resolver(str(reporter.id), str(pc))
+    assert target is not None and target.hide is not None
+
+    def hide():
+        with transaction.atomic():
+            target.hide()
+
+    out = _race(cid, lambda: public.withdraw(user.id, pc), hide)
+    assert out["first"][0] == "ok", out["first"]
+    assert out["second"][0] == "ok", out["second"]
+    assert q("SELECT status FROM public_case WHERE id=%s", [pc])[0][0] == "WITHDRAWN"
+
+
+@pytest.mark.django_db(transaction=True, databases=DBS)
+def test_sweep_skips_locked_parent_and_cleans_later(user, api, fg, live_case):
+    cid, pc = live_case
+    q("UPDATE consent SET withdrawn_at=now() WHERE user_id=%s AND kind='CASE_PUBLIC'", [user.id])
+    holder = _hold_parent(cid)  # 다른 트랜잭션(작성자 철회 등)이 부모 사연을 쥐고 있다
+    out = {}
+    try:
+        t = _in_thread(out, "sweep", public._sweep)
+        t.join(5)
+        assert not t.is_alive() and out["sweep"][0] == "ok", out  # 기다리지 않고 건너뛴다
+        assert q("SELECT status FROM public_case WHERE id=%s", [pc])[0][0] == "PUBLISHED"
+    finally:
+        _release(holder)
+    public._sweep()
+    assert q("SELECT status FROM public_case WHERE id=%s", [pc])[0][0] == "WITHDRAWN"
+
+
+@pytest.mark.django_db(transaction=True, databases=DBS)
+def test_sweep_vs_withdraw_on_published_no_deadlock(user, api, fg, live_case):
+    cid, pc = live_case
+    q("UPDATE consent SET withdrawn_at=now() WHERE user_id=%s AND kind='CASE_PUBLIC'", [user.id])
+    out = {}
+    holder = _hold_parent(cid)
+    try:
+        t1 = _in_thread(out, "withdraw", lambda: public.withdraw(user.id, pc))
+        assert _lock_waiters(1)
+        t2 = _in_thread(out, "sweep", public._sweep)
+        t2.join(5)
+        assert not t2.is_alive() and out["sweep"][0] == "ok", out
+    finally:
+        _release(holder)
+    t1.join(30)
+    assert out["withdraw"][0] == "ok", out
+    assert q("SELECT status FROM public_case WHERE id=%s", [pc])[0][0] == "WITHDRAWN"

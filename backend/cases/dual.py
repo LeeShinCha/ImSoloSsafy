@@ -184,7 +184,17 @@ def _state(c: dict, parts: dict, invite: dict | None) -> str:
     if b["status"] != "SUBMITTED":
         return "CONFIRMED"
     # 양쪽 제출·연결 확인이 끝났다: 참여자별 안전 검사 → 비교 (사연 상태로 가른다. 어느 쪽이 어디까지 갔는지는 공통 상태에 싣지 않는다)
-    return {"COMPLETED": "COMPARED", "DEFERRED": "HELD"}.get(c["status"], "CHECKING")
+    shown = {"COMPLETED": "COMPARED", "DEFERRED": "HELD"}.get(c["status"])
+    if shown is None:
+        return "CHECKING"
+    # 읽는 순간에도 전송·저장과 같은 자격(양쪽 현재 동의 버전·차단·제재·미종료·연결 확인)과 결과의 현재 (gen, input_ver) 를 한 문장으로 다시 본다.
+    # 잃었으면 결과를 보여 주지 않고 사유 없는 종료로 본다 (두 사람 모두 같다)
+    return shown if _visible(c["id"]) else "ENDED"
+
+
+def _visible(case_id: int) -> bool:
+    """case_dual_visible(): 저장된 비교 결과를 지금 보여 줘도 되는가 (읽기 시점 재확인)."""
+    return bool(_q("SELECT case_dual_visible(%s, %s)", [case_id, consent_notice.current_version("CASE_AI_PROCESSING")])[0][0])
 
 
 def link_key_version() -> int:

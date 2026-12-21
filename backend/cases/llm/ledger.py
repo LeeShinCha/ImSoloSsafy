@@ -60,10 +60,12 @@ def _dual_cv() -> str:
     return cn.current_version("CASE_AI_PROCESSING")
 
 
-def reserve(case_id: int, estimate: int, dual_ver: int | None = None) -> None:
+def reserve(case_id: int, estimate: int, dual_ver: int | None = None, compare: bool = False) -> None:
     """estimate=0 이면 예산에 더하지 않는다 (예산 밖 목적: gateway.UNBUDGETED. 사연·동의·안전 전환 확인은 똑같이 한다).
     dual_ver: 양측 진술(DUAL) 사연의 입력 버전. DUAL 사연은 이 값이 있어야 하고(SOLO 는 없어야 한다), 같은 조건부 UPDATE 안에서
     시도 상한(DUAL_ATTEMPT_CAP)과 case_dual_sendable()(양쪽 현재 동의·제재·차단·미종료·연결 확인·입력 버전)을 함께 확인한다.
+    compare=True(COMPARE 호출)면 사연이 READY 이고 같은 (run_gen, dual_ver) 에서 양쪽 안전 검사가 모두 SAFE 인 것도 같은 문장에서 요구한다 (case_dual_compare_ready).
+    상한은 목적 구분 없는 게이트웨이 예약 총 10번이다 (COMPARE 만으로도 단계 재시도+스키마 재시도로 5번까지 갈 수 있다). SDK 내부 HTTP 재시도는 세지 못한다.
     재시도·재확인 시도마다 처음부터 다시 본다 (호출 전 마지막 문)."""
     with _Txn() as cur:
         cur.execute(
@@ -72,15 +74,15 @@ def reserve(case_id: int, estimate: int, dual_ver: int | None = None) -> None:
                 WHERE id = %s AND status <> 'SAFETY_REDIRECT'
                   AND tokens_used + %s <= token_budget
                   AND (mode = 'DUAL') = (%s::int IS NOT NULL)
-                  AND (mode <> 'DUAL' OR (dual_calls < %s AND case_dual_sendable(id, %s, %s)))
+                  AND (mode <> 'DUAL' OR (dual_calls < %s AND case_dual_sendable(id, %s, %s) AND (NOT %s OR case_dual_compare_ready(id, %s))))
                   AND {CONSENT}""".replace("{CONSENT}", cn.live_consent_sql("CASE_AI_PROCESSING", "author_id")),
-            [estimate, case_id, estimate, dual_ver, DUAL_ATTEMPT_CAP, dual_ver, _dual_cv()],
+            [estimate, case_id, estimate, dual_ver, DUAL_ATTEMPT_CAP, dual_ver, _dual_cv(), compare, dual_ver or 0],
         )
         if cur.rowcount == 1:
             return
         cur.execute(
-            "SELECT status, " + cn.live_consent_sql("CASE_AI_PROCESSING", "author_id") + ", mode, dual_calls, case_dual_sendable(id, %s, %s) "
-            "FROM relation_case WHERE id = %s", [dual_ver or 0, _dual_cv(), case_id]
+            "SELECT status, " + cn.live_consent_sql("CASE_AI_PROCESSING", "author_id") + ", mode, dual_calls, case_dual_sendable(id, %s, %s), case_dual_compare_ready(id, %s) "
+            "FROM relation_case WHERE id = %s", [dual_ver or 0, _dual_cv(), dual_ver or 0, case_id]
         )
         row = cur.fetchone()
     if row is None:
@@ -92,7 +94,7 @@ def reserve(case_id: int, estimate: int, dual_ver: int | None = None) -> None:
     if (row[2] == "DUAL") != (dual_ver is not None):
         raise g.LLMBlocked("CASE_MODE_UNSUPPORTED")
     if row[2] == "DUAL":
-        if not row[4]:
+        if not row[4] or (compare and not row[5]):
             raise g.LLMBlocked("DUAL_NOT_SENDABLE")  # 철회·종료·차단·제재·동의(버전)·입력 버전 변경 중 어느 것이든 같은 코드 (사유는 밖으로 나가지 않는다)
         if row[3] >= DUAL_ATTEMPT_CAP:
             raise ApiError("CASE_BUDGET_EXCEEDED", "이 사연에 쓸 수 있는 AI 사용량을 다 썼어요")

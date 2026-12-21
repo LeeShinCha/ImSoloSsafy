@@ -134,13 +134,14 @@ def dual_worst_estimates() -> dict[str, int]:
     return dict(_DUAL_WORST)
 
 
-# DUAL 한 사연의 시도 상한(ledger.DUAL_ATTEMPT_CAP = 10) 중 안전 검사에 쓸 수 있는 최대와 비교에 쓸 수 있는 최대 (예약 합의 최악을 이 둘로 묶는다)
+# DUAL 한 사연의 시도 상한(ledger.DUAL_ATTEMPT_CAP = 10) 중 안전 검사에 쓸 수 있는 최대와 비교에 쓸 수 있는 최대 (예약 합 추정을 이 둘로 가정한다)
 DUAL_SAFETY_ATTEMPTS, DUAL_COMPARE_ATTEMPTS = 6, 4
 
 
 def dual_token_budget() -> int:
-    """DUAL 사연의 token_budget: 최악의 예약 합 = 안전 검사 시도 6 × 최대 추정 + 비교 시도 4 × 최대 추정 (+15% 여유: 마스킹이 글자를 늘리는 경우).
-    예약은 tokens_used + 추정 ≤ 예산일 때만 되므로, 시도 상한(10)과 이 예산 중 먼저 닿는 쪽이 호출을 막는다. 실제 사용량은 정산이 줄인다."""
+    """DUAL 사연의 token_budget: 안전 6회·비교 4회 기준 예약 추정 = 안전 검사 시도 6 × 최대 추정 + 비교 시도 4 × 최대 추정 (+15% 여유: 마스킹이 글자를 늘리는 경우).
+    예약은 tokens_used + 추정 ≤ 예산일 때만 되므로, 시도 상한(10)과 이 예산 중 먼저 닿는 쪽이 호출을 막는다. 실제 사용량은 정산이 줄인다.
+    시도 상한 10 은 목적 구분 없는 게이트웨이 예약 총합이다(COMPARE 만으로도 단계·스키마 재시도로 5번까지 갈 수 있다). SDK 내부 HTTP 재시도는 세지 못하고, 글자 수 기반 추정은 실제 사용량과 다를 수 있다 (출시 전 실측: DEFERRED #67)."""
     w = dual_worst_estimates()
     return math.ceil((DUAL_SAFETY_ATTEMPTS * w[g.SAFETY_CHECK] + DUAL_COMPARE_ATTEMPTS * w[g.COMPARE]) * 1.15)
 
@@ -225,7 +226,7 @@ def call_llm(
     """외부(또는 가짜) LLM 호출. 오류는 LLMBlocked / LLMError(코드만) / ApiError(CASE_BUDGET_EXCEEDED).
     gateway·max_tokens 는 테스트용 주입 지점이다.
     dual_ver: 양측 진술(DUAL) 호출의 입력 버전. COMPARE 와 참여자별 안전 검사(extra={"side": "A"|"B"})는 반드시 주고, 그 밖의 호출은 주지 않는다.
-    DUAL 호출은 모든 시도(스키마 재시도 포함) 직전에 ledger.reserve 가 양쪽 현재 동의·제재·차단·미종료·연결 확인·입력 버전과 시도 상한을 한 문장으로 확인하고,
+    DUAL 호출은 모든 시도(스키마 재시도 포함) 직전에 ledger.reserve 가 양쪽 현재 동의·제재·차단·미종료·연결 확인·입력 버전과 시도 상한(COMPARE 는 READY·양쪽 SAFE 도)을 한 문장으로 확인하고,
     호출 뒤 ledger.settle 이 다시 확인해 어긋났으면 결과를 버린다 (LLMBlocked DUAL_NOT_SENDABLE). 저장 직전의 부모 행 잠금 재확인은 호출자(dual_pipeline)가 한다."""
     is_dual = purpose == g.COMPARE or bool((extra or {}).get("side"))
     if is_dual != (dual_ver is not None):
@@ -245,7 +246,7 @@ def call_llm(
             log.warning("llm send boundary re-masked purpose=%s case=%s types=%s", purpose, case_id, ",".join(masked))
         est = estimate_tokens(spec.system, payload, max_tokens)
         budgeted = purpose not in g.UNBUDGETED or is_dual  # DUAL 은 안전 검사 둘과 비교를 한 예산(+시도 상한)에 센다
-        ledger.reserve(case_id, est if budgeted else 0, dual_ver)  # 매 시도마다 사연·동의·예산(DUAL 은 양쪽 조건·시도 상한)을 다시 본다
+        ledger.reserve(case_id, est if budgeted else 0, dual_ver, compare=purpose == g.COMPARE)  # 매 시도마다 사연·동의·예산(DUAL 은 양쪽 조건·시도 상한)을 다시 본다
         in_strings = list(residual.strings_of(payload))
         try:
             res = clean_output(gateway.run(purpose, case_id, spec.system, payload, spec.schema, max_tokens), in_strings)

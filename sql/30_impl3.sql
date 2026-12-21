@@ -1072,6 +1072,28 @@ CREATE FUNCTION case_dual_sendable(p_case BIGINT, p_ver INT, p_consent_ver TEXT)
   )
 $$;
 
+-- 읽는 순간의 조건: 전송·저장과 같은 조건(case_dual_sendable, 현재 입력 버전 기준) + 저장된 결과가 현재 (gen, input_ver) 의 것.
+-- 하나라도 어긋나면 비교 결과(문장)는 두 사람 누구에게도 보여 주지 않는다 (사유 없는 종료 상태).
+CREATE FUNCTION case_dual_visible(p_case BIGINT, p_consent_ver TEXT) RETURNS BOOLEAN
+  LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM relation_case c
+      JOIN case_comparison m ON m.case_id = c.id AND m.gen = c.run_gen AND m.input_ver = c.input_ver
+     WHERE c.id = p_case AND case_dual_sendable(c.id, c.input_ver, p_consent_ver)
+  )
+$$;
+
+-- 비교(COMPARE) 호출 직전 조건: 사연이 READY 이고 같은 (run_gen, p_ver) 에서 양쪽 모델 안전 검사가 모두 SAFE
+CREATE FUNCTION case_dual_compare_ready(p_case BIGINT, p_ver INT) RETURNS BOOLEAN
+  LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM relation_case c
+     WHERE c.id = p_case AND c.mode = 'DUAL' AND c.status = 'READY' AND c.input_ver = p_ver
+       AND (SELECT count(*) FROM case_side_safety s WHERE s.case_id = c.id AND s.result = 'SAFE'
+                   AND s.gen = c.run_gen AND s.input_ver = p_ver) = 2
+  )
+$$;
+
 -- 비교 결과는 비교가 살아 있고(미종료·안전 전환 아님) 같은 (gen, input_ver) 에서 양쪽이 안전으로 확인됐을 때만 저장할 수 있다
 CREATE FUNCTION case_comparison_guard() RETURNS trigger
   LANGUAGE plpgsql AS $$

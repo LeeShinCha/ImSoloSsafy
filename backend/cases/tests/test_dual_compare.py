@@ -62,6 +62,17 @@ def drain():
     return n
 
 
+def make_compare_ready(cid, a_safe=True, b_safe=True, gen_off=0, ver_off=0):
+    """직접 COMPARE 를 부르는 테스트의 선행조건: 사연 READY + 참여자별 안전 기록 (gen_off/ver_off 로 낡은 기록을 흉내 낸다)."""
+    ver = input_ver(cid)
+    gen = q("SELECT run_gen FROM relation_case WHERE id=%s", [cid])[0][0]
+    for side, ok in (("A", a_safe), ("B", b_safe)):
+        if ok:
+            q("INSERT INTO case_side_safety (case_id, side, gen, input_ver, result) VALUES (%s,%s,%s,%s,'SAFE')", [cid, side, gen - gen_off, ver - ver_off])
+    q("UPDATE relation_case SET safety_ver = input_ver WHERE id=%s", [cid])
+    q("UPDATE relation_case SET status = 'READY' WHERE id=%s", [cid])
+
+
 def active_comparison(cid):
     return q("SELECT result FROM case_comparison WHERE case_id=%s", [cid])
 
@@ -405,6 +416,7 @@ def test_budget_worst_case_reservation_is_bounded_by_budget(a, b, api, fg):
     b_submit(api, b, cid)  # 확인 전이라 job 은 아직 없다
     q("UPDATE case_participant SET link_confirmed_at = now(), confirm_digest = NULL WHERE case_id=%s AND side='A'", [cid])
     ver = input_ver(cid)
+    make_compare_ready(cid)  # COMPARE 예약은 READY·양쪽 SAFE 가 선행조건이다
     n = 0
     while True:  # 모든 시도가 시간 초과 = 사용량을 모르는 실패라 예약이 그대로 남는다. 상한까지 안전 검사/비교를 번갈아 부른다
         purpose = g.COMPARE if n % 5 == 4 else g.SAFETY_CHECK
@@ -422,7 +434,7 @@ def test_budget_worst_case_reservation_is_bounded_by_budget(a, b, api, fg):
         assert n <= 20
     used = q("SELECT tokens_used FROM relation_case WHERE id=%s", [cid])[0][0]
     assert used <= budget and n <= ledger.DUAL_ATTEMPT_CAP and sum(fg.counts.values()) == n
-    assert 6 * est[g.SAFETY_CHECK] + 4 * est[g.COMPARE] <= budget  # 정상 최악 조합(안전 6 + 비교 4 시도)은 예산 안. 비교만 10번이면 예산이 먼저 끊는다 (reserve 가 막음)
+    assert 6 * est[g.SAFETY_CHECK] + 4 * est[g.COMPARE] <= budget  # 안전 6회·비교 4회 기준 예약 추정은 예산 안. 비교만 10번이면 예산이 먼저 끊는다 (reserve 가 막음)
 
 
 def test_dual_and_solo_cannot_cross(a, b, api, fg):
@@ -511,3 +523,89 @@ def test_migration_0009_reverse_refused_with_dual_data_and_roundtrip_without(a, 
     finally:
         MigrationExecutor(connection).migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
     assert q("SELECT count(*) FROM information_schema.tables WHERE table_name IN ('case_comparison','case_side_safety')")[0][0] == 2
+
+
+# ---------------------------------------------------------------- COMPARE 예약 선행조건 (READY + 같은 gen/ver 양쪽 SAFE)
+def prepared_unsent(api, a, b):
+    cid, _ = joined(api, a, b)
+    b_submit(api, b, cid)
+    q("UPDATE case_participant SET link_confirmed_at = now(), confirm_digest = NULL WHERE case_id=%s AND side='B'", [cid])
+    return cid
+
+
+@pytest.mark.parametrize("kw", [{"a_safe": True, "b_safe": False}, {"a_safe": False, "b_safe": True}, {"ver_off": 1}, {"gen_off": 1}])
+def test_compare_reservation_requires_both_safe_for_same_gen_and_ver(a, b, api, fg, kw):
+    cid = prepared_unsent(api, a, b)
+    if "gen_off" in kw:
+        q("UPDATE relation_case SET run_gen = run_gen + 1 WHERE id=%s", [cid])  # 안전 기록이 옛 gen 의 것
+        kw = {"gen_off": 0}
+        q("INSERT INTO case_side_safety (case_id, side, gen, input_ver, result) VALUES (%s,'A',0,%s,'SAFE'),(%s,'B',0,%s,'SAFE')", [cid, input_ver(cid), cid, input_ver(cid)])
+        q("UPDATE relation_case SET safety_ver = input_ver WHERE id=%s", [cid])
+        q("UPDATE relation_case SET status = 'READY' WHERE id=%s", [cid])
+    else:
+        make_compare_ready(cid, **kw)
+    before = q("SELECT tokens_used, dual_calls FROM relation_case WHERE id=%s", [cid])[0]
+    with pytest.raises(g.LLMBlocked) as e:
+        call_llm(g.COMPARE, cid, "DUAL_COMPARE", dual_ver=input_ver(cid))
+    assert e.value.code == "DUAL_NOT_SENDABLE" and fg.counts[g.COMPARE] == 0
+    assert q("SELECT tokens_used, dual_calls FROM relation_case WHERE id=%s", [cid])[0] == before  # 예약도 없다
+
+
+def test_compare_reservation_requires_ready_status(a, b, api, fg):
+    cid = prepared_unsent(api, a, b)
+    make_compare_ready(cid)
+    q("UPDATE relation_case SET status = 'FAILED' WHERE id=%s", [cid])  # READY 가 아니다
+    with pytest.raises(g.LLMBlocked):
+        call_llm(g.COMPARE, cid, "DUAL_COMPARE", dual_ver=input_ver(cid))
+    assert fg.counts[g.COMPARE] == 0 and q("SELECT dual_calls FROM relation_case WHERE id=%s", [cid])[0][0] == 0
+
+
+# ---------------------------------------------------------------- 읽기 시점 재확인: 완료 뒤 자격을 잃으면 결과 문장을 보여 주지 않는다
+def _no_text(api, a, b, cid):
+    for u in (a, b):
+        cp = compare_of(api, u, cid)
+        assert cp["state"] == "ENDED" and cp["comparison"] is None and cp["message"] == "비교할 수 없어요"
+        s = json.dumps(cp, ensure_ascii=False)
+        assert "limits" not in s or cp["comparison"] is None
+        d = dstat(api, u, cid)
+        assert d["state"] == "ENDED" and not d["me"]["can_view_compare"]
+
+
+def compared(api, a, b, fg):
+    cid, _ = joined(api, a, b)
+    go(api, a, b, cid)
+    assert compare_of(api, a, cid)["state"] == "COMPARED" and compare_of(api, b, cid)["comparison"]
+    return cid
+
+
+@pytest.mark.parametrize("direction", ["a_blocks_b", "b_blocks_a"])
+def test_block_after_compared_hides_comparison_from_both(a, b, api, fg, direction):
+    cid = compared(api, a, b, fg)
+    x, y = (a, b) if direction == "a_blocks_b" else (b, a)
+    q("INSERT INTO block (blocker_id, blocked_id) VALUES (%s, %s)", [x.id, y.id])
+    _no_text(api, a, b, cid)
+
+
+def test_sanction_after_compared_hides_comparison(a, b, api, fg):
+    cid = compared(api, a, b, fg)
+    q("UPDATE app_user SET status = 'SUSPENDED' WHERE id = %s", [b.id])
+    cp = compare_of(api, a, cid)  # 제재받은 B 본인은 계정 단계에서 403 이라 A 쪽 응답을 본다
+    assert cp["state"] == "ENDED" and cp["comparison"] is None and not dstat(api, a, cid)["me"]["can_view_compare"]
+    assert api(b).get(f"/cases/{cid}/compare").status_code == 403
+
+
+@pytest.mark.parametrize("who", ["a", "b"])
+def test_consent_version_change_after_compared_hides_comparison(a, b, api, fg, monkeypatch, who):
+    from cases import consent_notice
+
+    cid = compared(api, a, b, fg)
+    monkeypatch.setattr(consent_notice, "current_version", lambda *_a, **_k: "v2")
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'v2') ON CONFLICT DO NOTHING", [(a if who == "a" else b).id])
+    _no_text(api, a, b, cid)  # 한쪽만 새 버전에 재동의: 둘 다 못 본다
+
+
+def test_stale_result_gen_or_ver_is_not_shown(a, b, api, fg):
+    cid = compared(api, a, b, fg)
+    q("UPDATE relation_case SET input_ver = input_ver + 1 WHERE id=%s", [cid])  # 결과가 옛 입력 버전의 것
+    for u in (a, b):
+        assert compare_of(api, u, cid)["comparison"] is None

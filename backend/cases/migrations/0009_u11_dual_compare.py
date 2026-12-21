@@ -27,6 +27,8 @@ def _reverse_sql() -> str:
     return transition + "\n" + dual_end + """
 DROP TRIGGER IF EXISTS case_comparison_guard_trg ON case_comparison;
 DROP FUNCTION IF EXISTS case_comparison_guard();
+DROP FUNCTION IF EXISTS case_dual_visible(BIGINT, TEXT);
+DROP FUNCTION IF EXISTS case_dual_compare_ready(BIGINT, INT);
 DROP FUNCTION IF EXISTS case_dual_sendable(BIGINT, INT, TEXT);
 DROP TABLE IF EXISTS case_comparison;
 DROP TABLE IF EXISTS case_side_safety;

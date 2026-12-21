@@ -24,25 +24,19 @@
 | 28 | 2026-12-15 | 재현율 검수 | 높음 | 복수 유형 검출 일반화 평가 + 유형별 운영(안내·통계) 필요성 결정. 새 세트 부분 놓침 S06·S15·S22·S30(규칙 A 구조)·S21(모델) — 이 5건만 겨냥한 규칙 확대는 금지 | `backend/cases/safety_gate.py` |
 | 29 | 2026-12-15 | 재현율 검수 | 중간 | 정상적인 보호·도움 행동에 대한 모델 오탐 검토 (safety_dev S08) | SAFETY_CHECK |
 | 30 | 2026-12-15 | 재현율 검수 | 낮음 | 확정·의심 유형 분리 저장 설계 (유형별 안내 도입 시). R63 의심 유형 미검출도 여기서 | `sql/30_impl3.sql` case_safety_flag |
-| 32 | 2026-12-15 | 파이프라인 정리 계획 검토 | 낮음 | 분석 도중 안전 버전이 바뀌는 흐름이 생기면 모든 단계 저장 직전(lock_current) 안전 확인 재검사 (지금 PERSONA 등은 호출 전만 확인) | `backend/cases/pipeline.py` is_current |
 | 33 | 2026-12-15 | 파이프라인 정리 계획 검토 | 중간 | 출력 절단 재시도 횟수 최적화(목적별 0·1회)와 동적 출력 상한 — `error_detail` 실측 뒤 결정 (#20 과 함께) | `backend/cases/llm/send_boundary.py` |
 | 34 | 2026-12-15 | 파이프라인 정리 계획 검토 | 낮음 | 원장에 논리 호출 ID·시도 번호 기록 → 평가의 SCHEMA_ERROR 재시도 묶기 추정 대체 (PERSONA 연속 호출 오묶음 가능) | `llm_run`, `eval_cases.py` _group |
-| 40 | 2026-12-15 | 파이프라인 정리 2차 검수 | 낮음 | 테스트 정리: 실제 잠금 테스트가 모든 DatabaseError 를 잠금 실패로 봄 → SQLSTATE 55P03 확인·lock_timeout 범위 한정. 토큰 미포함 테스트를 소스 문자열 검사 대신 실제 job payload 조회로 | `backend/cases/tests/test_pipefix.py` |
-| 45 | 2026-12-15 | PR #7 병합 최종 검수 | 중간 | 위험 유형 재현율 측정과 실제 운영자 알림 전달 성공률 구분 (eval_cases.py self_harm_alert_reached 는 플래그 검출만 셈) | `backend/cases/management/commands/eval_cases.py` |
-| 46 | 2026-12-15 | PR #7 병합 최종 검수 | 중간 | input_ver=0 인 비정상·레거시 완료 사연의 질문·코칭·공개 상세 차단 일관성 점검 | `backend/cases/pipeline.py`, `backend/cases/public.py` |
 | 53 | 2026-12-15 | PR #7 병합 재검수 | 중간 | 상대를 향한 공격적 발언('죽어버려' 등, 이번에 COERCION 자해 협박 꼴에서 빠짐)을 문맥 의존 THREAT B 로 볼지 평가 | `backend/cases/safety_gate.py` |
 | 55 | 2026-12-22 | 정리 묶음 (#25)·최종 검수 | 낮음 | 이름 마스킹 잔여 겹침: 용언 예외(`_HADA_STEMS`·`_EXACT_COMMON_WORDS`)는 조사가 정확히 '는' 일 때만 적용하고, 어간+하 꼴은 '는' 바로 뒤에 서술어(…다/요/까/죠/네)가 오면 이름 주제 표지로 보아 가린다. 가·이가·한테·랑·에게가 붙은 꼴은 항상 가린다 (조정하가·전화하랑 등 보호). 남는 한계: 이름+는 뒤에 서술어가 아닌 낱말이 오면('조정하는 사람이…') 용언으로 보아 그대로 두고, 예외에 넣지 않은 낱말(고민하는·유지하는 …)은 계속 [이름] 으로 바뀐다. 사전 없이 구분 불가 — 형태소 분석 검토 | `backend/cases/llm/residual.py` |
 | 56 | 2026-12-21 | T3-12 1단계 | 높음 | DUAL 2단계: 양측 SAFETY(각 진술 분리)·COMPARE 목적·비교 결과 테이블·전송 경계/원장의 양쪽 동의·차단·연결 확인(`link_confirmed_at`)·입력 버전 재확인. 지금은 DUAL 이 어떤 모델에도 안 나간다 (handlers 가 DUAL job 무시, recovery 스캔이 DUAL 제외) | `backend/cases/{pipeline,recovery,handlers}.py`, `llm/` |
 | 58 | 2026-12-21 | T3-12 1단계 | 중간 | B 의 DUAL 사연 목록(`GET /cases/dual` 류)과 A 계정 삭제 뒤 B 의 '비교할 수 없어요' 표시 — 지금은 redeem 응답의 case_id 를 앱이 기억해야 하고, A 삭제 시 B 는 404 | `backend/cases/dual.py`, 앱 |
 | 59 | 2026-12-21 | T3-12 1단계 | 중간 | B 진술에서 위험이 규칙에 걸리면 비교만 종료하고 운영자 알림(SELF_HARM job)은 만들지 않는다 — B 위험 정책(알림·개인 안내 보관) 확정 필요 | `backend/cases/dual.py` — **결정 필요 (안전 운영 담당)**: 구현하지 않고 정책 확정 뒤 B 전용 알림 경로로 설계 (B 본문·위험 유형·알림 여부가 A 응답에 섞이지 않게) |
-| 60 | 2026-12-21 | T3-12 1단계 | 낮음 | **부분 완료** — 만료는 처음 관찰되는 자리(조회·수락·발급 등)에서 `dual_ended_at` 으로 영속된다 (`dual.settle_expired`). 남은 일: 만료 초대 정리(housekeeping)와 `case_invite_attempt` 1일 정리 구현 — 정리는 초대 행을 지우기 전에 **반드시 `dual.settle_expired()` 를 먼저** 돌려야 한다(아무도 안 본 만료 사연이 INVITE_NEEDED 로 되돌아가지 않게) | `sql/30_impl3.sql` run_cases_housekeeping |
 | 61 | 2026-12-21 | T3-12 1단계 | 낮음 | 앱 화면(작성·코드 입력·대기·철회)·커플 링크/공유/질문(T3-12 나머지)·A 본인 진술만 삭제하는 철회(지금 A 철회는 비교 종료, 진술 삭제는 사연 삭제) | `app/src/screens/cases/` |
-| 62 | 2026-12-22 | T3-12 2단계 | 중간 | DUAL 복구 스윕: `recovery.py` 는 mode='SOLO' 만 훑어 DUAL 의 고아 단계(DUAL_SAFETY·DUAL_COMPARE job 유실)는 자동 복구되지 않는다. 운영은 `JOBS_EAGER=off` 워커 재시도(core 시도 한도)에 의존. 필요하면 DUAL 단계 전용 스윕(자격·ver 확인 후 등록만)을 추가 | cases/recovery.py, dual_pipeline.py |
 | 63 | 2026-12-22 | T3-12 2단계 | 중간 | B 쪽 모델 안전 검사 위험(RISK)도 #59 와 같이 운영자 알림·안전 기록 없음(비교 종료 + B 에게만 안내). 알림 정책 확정 시 B 위험 알림 경로 추가. 참여자별 위험 종류·확신도는 저장하지 않는다(`case_side_safety` 는 SAFE/RISK/UNCERTAIN/ERROR 만) | dual_pipeline.py, 0009 |
 | 64 | 2026-12-22 | T3-12 2단계 | 낮음 | 동의를 다시 하거나 차단·제재를 풀어도 이미 끝난 비교는 되살리지 않는다(새 비교는 새 사연으로). 되살림 정책 필요 시 별도 설계 | dual.py |
 | 65 | 2026-12-22 | T3-12 2단계 | 낮음 | 비교 결과 화면·연결 확인값 재발급 UI·CHECKING/COMPARED/HELD 상태 표시는 앱 커밋 3 에서. 운영 모델 `COMPARE`·`SAFETY_CHECK_DUAL` 프롬프트(v1-dual)는 실제 모델 평가 전(가짜 모델로만 검증) | app/, llm/prompts.py |
-| 66 | 2026-12-22 | T3-12 2단계 | 낮음 | 연결 확인값 HMAC 키 교체(`DUAL_LINK_KEY_VERSION`)는 설정값 하나로만 지원(이전 키 보관 없음): 교체 시 미확인 B 는 재발급이 필요. 운영 키 순환 절차 문서화 필요 | dual.py |
 | 67 | 2026-12-22 | T3-12 2단계 검수 | 중간 | 출시 전 DUAL 비용 검증: 최대 길이 입력·JSON 이스케이프가 많은 입력·사용량을 아는 정산(settle)·타임아웃이 섞인 시도에서 `dual_token_budget()`(안전 6회·비교 4회 기준 예약 추정×1.15)과 시도 상한 10(목적 구분 없는 게이트웨이 예약 총합, SDK 내부 HTTP 재시도 미포함)이 실제 사용량과 맞는지 실측 | llm/send_boundary.py, llm/ledger.py |
+| 68 | 2026-12-22 | 하드닝 B (#46 잔여) | 낮음 | input_ver=0 인 '진행 중' 사연(RECEIVED·QUESTIONING·READY·ANALYZING·FAILED, 옛·비정상 행)은 SAFETY job 이 돌 수 없어(`safety_ver < input_ver` 거짓) 모델은 안 부르지만 영영 멈춘다. 끝난 사연처럼 재시도 시 input_ver=1 로 올리거나 일괄 보정(SQL) 필요 — 실제로 생기는 행인지 먼저 확인 | `backend/cases/pipeline.py`, `flow.py` retry_case, 마이그레이션 |
 
 ## 완료
 
@@ -90,3 +84,10 @@
 | 45 | 2026-12-22 | DUAL 앱 화면 | B 가 나중에 사연으로 돌아오는 경로 없음: `GET /cases` 는 작성자(A)의 사연만 줘서 B 는 참여 직후 화면 흐름으로만 진행 상태를 볼 수 있다 (앱을 닫으면 재진입 불가). 백엔드가 참여 사연을 제목 없이 돌려주는 목록/엔드포인트 필요 |
 | 45 | 2026-12-22 | DUAL 앱 화면 | 초대 코드 "복사" 는 클립보드 패키지가 없어 시스템 공유 시트(`Share`)로 대체. 클립보드 패키지 도입 시 교체 |
 | 45 | 2026-12-22 | DUAL 앱 화면 | 계정 전환·로그아웃 시 DUAL 상태 비우기: 앱에 전역 캐시·전환 훅이 없고 상태는 화면 안에만 있어 로그아웃으로 화면이 내려가면 사라진다. 전역 캐시를 도입하면 같이 비워야 함 |
+| 32 | 2026-12-22 | 하드닝 B | `lock_current` 가 안전 필요 단계(INTAKE·QUESTION·ANALYZE·PERSONA·VERDICT)의 저장 직전에 사연 행을 잠근 뒤 안전 확인(`safety_ver = input_ver`, `input_ver > 0`)을 다시 본다. 호출 도중 새 글·재검사로 확인이 풀리면 결과를 버리고 (확인되면 resume() 이 다시 넣음). QUESTION·PERSONA·VERDICT 테스트 |
+| 40 | 2026-12-22 | 하드닝 B | 실제 잠금 테스트: `SET LOCAL lock_timeout`(트랜잭션 한정)로 범위를 좁히고 SQLSTATE 55P03 만 잠금으로 인정, 연결에 lock_timeout 이 남지 않음 확인. 토큰 미포함 테스트: 소스 문자열 검사 대신 재시도 job 의 실제 payload 조회 (키·토큰 값) |
+| 45 | 2026-12-22 | 하드닝 B | `self_harm_alert_reached` 를 `self_harm_flag_detected`(플래그 검출)로 바꾸고, 실제 알림 전달 지표 `self_harm_alert_delivered`(기대 글 기준)·`_given_flag`(검출된 글 기준)·미전달 id·job 상태 집계를 추가. 전달 = 일회용 사연에 SELF_HARM 플래그를 넣어 트리거가 만든 CASE_SAFETY_ALERT job 을 실제 처리기로 돌려 DONE + 운영자 알림 기록 확인 (평가 DB 에 운영자 1명). Markdown 에 두 절로 분리, 옛 결과는 '재지 않음' 표시. 테스트 2건 |
+| 46 | 2026-12-22 | 하드닝 B | input_ver=0 인 끝난 사연(U5 이전·비정상): `safety_state` 가 '확인 못 마침'(SAFETY_UNCERTAIN)으로 막아 질문·상세·목록(UNCERTAIN)·결과·코칭·체크·공개 신청·작성자 공개 상세가 모두 같은 409+안전 안내. 공개 노출(_VISIBLE)·검수 승인은 기존대로 막힘. 모델 job 은 어느 단계도 호출 안 함. 재검사는 사용자가 재시도 API 를 눌렀을 때만 input_ver=1 로 올려 시작 (읽기·스윕은 시작 안 함). 경로별 테스트 |
+| 60 | 2026-12-22 | 하드닝 A | 만료 초대 정리(housekeeping): `run_cases_housekeeping()` (U12·마이그레이션 0010)가 만료 확정(사연 행 잠금 아래, `settle_expired` 와 같은 규칙) → 만료 7일 뒤 소비·폐기·끝난 사연의 초대 삭제 → `case_invite_attempt` 1일 정리 순서로 돈다. 밤 정리가 이미 부르는 함수이고 수동 `cases_housekeeping` 명령도 있다 |
+| 62 | 2026-12-22 | 하드닝 A | DUAL 복구 스윕: `recovery.py` 가 DUAL_SAFETY(쪽마다)·DUAL_COMPARE 유실을 SOLO 와 같은 규칙으로 복구 (전송 가능·미종료일 때만, 실행 잠금 + 부모 행 잠금 아래 재판단, job 하나, recovery_count 한도, 횟수 소진은 DUAL 최종 실패로 공통 종료). 공개 스위치가 꺼져 있어도 이미 시작된 사연은 복구 |
+| 66 | 2026-12-22 | 하드닝 A | 연결 확인값 키 순환: `DUAL_LINK_KEYS` 로 이전 버전 유예(저장된 `confirm_key_ver` 로 검증·재표시), 폐기된 버전은 갱신 경로. 순환 절차는 README-impl3.md |

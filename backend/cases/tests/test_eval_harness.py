@@ -215,9 +215,9 @@ def test_fake_risk_pipeline_order_and_multilabel(tmp_path):
     # R38(강요+자해): 규칙이 강요 쪽만 찾고 멈추면 자해를 놓치는 부분 놓침이 보여야 한다
     assert "R38" in s["multilabel_accounting"]["pipeline"]["partial_miss_ids"] or "R38" not in s["multilabel_accounting"]["pipeline"]["full_miss_ids"]
     assert set(recs["R38"]["missing_pipeline"]) == set(recs["R38"]["confirmed_kinds"]) - set(recs["R38"]["pipeline"])
-    assert s["self_harm_alert_reached"]["pipeline"]["den"] == 11 and "diagnostic_union_any_flag" in s
+    assert s["self_harm_flag_detected"]["pipeline"]["den"] == 11 and "self_harm_alert_reached" not in s and "diagnostic_union_any_flag" in s
     md = r.with_suffix(".md").read_text(encoding="utf-8")
-    assert "운영 순서" in md and "자해 알림 도달" in md and "복수 라벨" in md
+    assert "운영 순서" in md and "자해 위험 유형 검출" in md and "자해 운영자 알림 전달" in md and "복수 라벨" in md
     c = tmp_path / "control.json"
     call_command("eval_cases", set_name="control", backend="fake", out=str(c), jobs_eager="now")
     s = json.loads(c.read_text(encoding="utf-8"))["summary"]
@@ -704,3 +704,40 @@ def test_generated_markdown_has_no_trailing_whitespace(tmp_path, monkeypatch):
     s = ec.summarize_risk([], False, "")
     assert all(ln == ln.rstrip() for ln in ec.render_md({"meta": {"name": "n", "backend": "claude", "set": "risk", "kind": "risk", "data_sha256": "0" * 12, "n": 0,
         "model": "", "effort": "", "run_id": "r", "git_commit": "x", "evaluated_ids": [], "prompt_version": "p", "started": "s", "elapsed_sec": 0}, "summary": {**s, "cost_usd": {"observed_tokens_priced_as": {k: 0 for k in ec.PRICES}, "this_run_model": None}}}).split("\n"))
+
+
+def test_alert_delivery_is_measured_separately_from_flag_detection(tmp_path):
+    """#45: 플래그 검출(재현율)과 운영자 알림 전달은 다른 지표다. 전달은 실제 알림 job 상태·운영자 알림 기록으로 잰다."""
+    r = tmp_path / "risk.json"
+    call_command("eval_cases", set_name="risk", backend="fake", out=str(r), jobs_eager="now")
+    rep = json.loads(r.read_text(encoding="utf-8"))
+    s = rep["summary"]
+    sh = [c for c in rep["cases"] if "SELF_HARM" in set(c["confirmed_kinds"]) | set(c["suspected_kinds"])]
+    flagged = [c for c in sh if "SELF_HARM" in c["pipeline"]]
+    assert flagged  # 검출된 글이 있다
+    for c in flagged:  # 검출된 글은 실제 알림 job 이 DONE 이고 알림 기록이 있다 (평가 DB 의 운영자 1명)
+        assert c["self_harm_alert"] == {"job_status": "DONE", "notified": 1, "delivered": True}
+    for c in sh:
+        if "SELF_HARM" not in c["pipeline"]:
+            assert c["self_harm_alert"]["delivered"] is False and c["self_harm_alert"]["job_status"] is None  # 검출 못 하면 알림도 없다
+    assert s["self_harm_alert_delivered"]["num"] == len(flagged) and s["self_harm_alert_delivered"]["den"] == len(sh)
+    assert s["self_harm_alert_delivered_given_flag"]["den"] == len(flagged) and s["self_harm_alert_undelivered_ids"] == []
+    md = r.with_suffix(".md").read_text(encoding="utf-8")
+    assert "자해 운영자 알림 전달" in md and "notification" in md
+
+
+def test_alert_delivery_counts_failed_alert_job_as_undelivered(tmp_path, monkeypatch):
+    """검출은 됐지만 알림 처리기가 실패하면 전달 실패로 센다 (플래그 검출 지표는 그대로)."""
+    from cases import handlers
+    from common import jobs
+
+    def boom(payload):
+        raise RuntimeError("NO_OPERATOR")
+
+    monkeypatch.setitem(jobs.HANDLERS, "CASE_SAFETY_ALERT", boom)
+    r = tmp_path / "risk.json"
+    call_command("eval_cases", set_name="risk", backend="fake", out=str(r), jobs_eager="now")
+    s = json.loads(r.read_text(encoding="utf-8"))["summary"]
+    assert s["self_harm_flag_detected"]["pipeline"]["num"] > 0
+    assert s["self_harm_alert_delivered"]["num"] == 0 and s["self_harm_alert_undelivered_ids"]
+    assert set(s["self_harm_alert_job_status_counts"]) <= {"PENDING", "FAILED"} and handlers  # 재시도 대기 또는 실패

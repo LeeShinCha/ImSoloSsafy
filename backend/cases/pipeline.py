@@ -17,7 +17,7 @@ job payload: {"case_id", "step", "gen"(재시도 세대), "seq"(QUESTION: 이 �
      이전 실행이 죽은 것이므로 시간과 무관하게 인계한다 (core 가 RUNNING job 을 다시 집은 경우 포함). 일시 오류 재시도는 토큰만 비우고 횟수는 유지한다.
      횟수를 다 쓰면 모델을 부르지 않고 실패로 닫는다 (일반 단계 FAILED · 코칭 coaching_state=FAILED · 끝난 사연의 SAFETY 재검사는 SAFETY_CHECK_ERROR 기록).
   3) 호출 뒤 저장 직전에 사연 행을 잠그고(FOR UPDATE) is_current 를 다시 본 뒤, 그 단계 claim 행도 잠그고 내 토큰이 그대로인지 본다 (lock_current).
-     어긋났으면 결과도 실패도 쓰지 않는다 (호출 중에는 잠금을 쥐지 않는다). 토큰은 결과와 같은 업무 트랜잭션에서 비운다.
+     어긋났으면 결과도 실패도 쓰지 않는다 (호출 중에는 잠금을 쥐지 않는다). 안전 검사가 필요한 단계(GATED_STEPS)는 안전 확인(safety_ver = input_ver > 0)도 이때 다시 본다 (#32). 토큰은 결과와 같은 업무 트랜잭션에서 비운다.
      교착 규칙: 업무 연결이 claim 행을 잠근 동안에는 원장 연결로 같은 행을 고치지 않는다.
   4) FAILED 전이도 is_current 일 때만 한다: 다른 job 이 이미 성공시킨 단계의 중복 job 이 실패해도 건강한 사연을 FAILED 로 만들지 않는다.
 
@@ -28,7 +28,8 @@ job payload: {"case_id", "step", "gen"(재시도 세대), "seq"(QUESTION: 이 �
   모델이 위험을 하나라도 말하면 종류마다 case_safety_flag(LLM) → 트리거가 SAFETY_REDIRECT·정리·(자해면) 운영자 알림 job. 없으면 safety_ver = input_ver.
   fail closed: INTAKE·QUESTION·ANALYZE·PERSONA·VERDICT 는 safety_ver = input_ver 가 아니면 모델을 부르지 않고 SAFETY job 을 먼저 넣고 끝낸다
   (검사가 끝나면 상태에 맞는 다음 단계를 resume() 이 다시 넣는다). 점수 단계는 DB 트리거도 막는다 (0004).
-  '확인됨' = input_ver > 0 and safety_ver = input_ver (0 = 0 은 확인 아님). 끝난(COMPLETED·DEFERRED) 사연도 SAFETY 로 재검사할 수 있다 (상태 불변, 위험이면 리다이렉트).
+  '확인됨' = input_ver > 0 and safety_ver = input_ver (0 = 0 은 확인 아님). input_ver = 0 인 끝난 사연(U5 이전·비정상)은 SAFETY 가 돌 수 없어 safety_state 가 '확인 못 마침'(SAFETY_UNCERTAIN)으로 막고,
+  사용자가 재시도 API 를 눌렀을 때만 input_ver = 1 로 올려 재검사한다 (#46). 끝난(COMPLETED·DEFERRED) 사연도 SAFETY 로 재검사할 수 있다 (상태 불변, 위험이면 리다이렉트).
   검사 자체가 실패(거절·타임아웃 3회·전송 차단·예산 초과)하면 사연은 FAILED(fail_step=SAFETY). 재시도 API 로만 다시 돈다. 검사 없이 점수를 내는 길은 없다.
   확신도 (S3): 위험 없음이라도 확신 < 0.8 이면 한 번 더 묻는다. 재확인이 위험을 말하면 안전 전환, 확신 있게 위험 없음이면 통과.
   재확인도 확신이 낮으면 B 힌트가 있을 때 힌트를 위험(RULE 플래그)으로, 없을 때는 위험 종류 없이 FAILED(fail_step=SAFETY, fail_code=SAFETY_UNCERTAIN):
@@ -215,6 +216,11 @@ def _active_safety_job(case_id: int, gen: int, ver: int) -> bool:
                    [str(case_id), str(gen), str(ver), age_limited, _job_lock_sec()]))
 
 
+def is_legacy_unchecked(c: dict) -> bool:
+    """끝난(COMPLETED·DEFERRED) 사연인데 input_ver = 0: 안전 검사가 한 번도 확인한 적 없는 옛·비정상 행 (#46). 읽기·스윕은 이것을 검사하지 않는다."""
+    return c["status"] in ("COMPLETED", "DEFERRED") and c["input_ver"] <= 0
+
+
 def safety_state(case_id: int) -> dict:
     """안전 상태를 한 번 읽어 돌려준다 (호출자는 이 값 하나로만 가른다: 다시 읽다가 기록이 지워지는 경쟁이 없다).
     blocked: {"code","step"} — 안전 확인을 못 마쳐 멈춘 기록이 있고 아직 확인 전 (FAILED·COMPLETED·DEFERRED)
@@ -225,6 +231,10 @@ def safety_state(case_id: int) -> dict:
     st, iv, sv, fs, fc = rows[0]
     confirmed = iv > 0 and sv == iv
     blocked = {"code": fc, "step": fs} if fc in BLOCK_CODES and not confirmed and st in ("FAILED", "COMPLETED", "DEFERRED") else None
+    if blocked is None and is_legacy_unchecked({"status": st, "input_ver": iv, "safety_ver": sv}):
+        # U5 이전·비정상 완료 사연 (input_ver=0): 안전 검사를 받은 적이 없고 SAFETY 단계도 돌 수 없다 (safety_ver < input_ver 가 거짓).
+        # 기록(fail_code)이 없어도 '확인 못 마침'으로 막는다: 질문·결과·코칭·공개 모두 같은 응답. 다시 확인은 사용자가 재시도 API 를 눌러야만 시작한다 (flow.retry_case)
+        blocked = {"code": UNCERTAIN_CODE, "step": SAFETY}
     return {"status": st, "blocked": blocked, "rechecking": st in ("COMPLETED", "DEFERRED") and iv > 0 and sv < iv and blocked is None}
 
 
@@ -337,6 +347,8 @@ def lock_current(case_id: int, step: str, payload: dict, token: str | None = Non
     _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [case_id])
     if not is_current(case_id, step, payload):
         return False
+    if step in GATED_STEPS and not is_confirmed(case_row(case_id) or {"input_ver": 0, "safety_ver": 0}):
+        return False  # #32: 호출 도중 새 글이 들어오거나 재검사가 시작돼 안전 확인이 풀렸다 (잠근 뒤 본 값). 결과를 버린다 (확인되면 resume() 이 다시 넣는다)
     if token is None:
         return True
     return bool(_q("""SELECT 1 FROM case_step_claim WHERE case_id = %s AND gen = %s AND step = %s AND claim_token = %s::uuid FOR UPDATE""",

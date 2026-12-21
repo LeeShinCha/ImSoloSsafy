@@ -184,7 +184,8 @@ def retry_case(user_id, case_id: int) -> dict:
             if st["blocked"]:
                 # 끝난 사연의 재검사가 불확실·오류였다: 상태는 그대로. 기록을 지우고 세대를 올려 그 세대의 SAFETY job 을 하나만 넣는다
                 # (사용자가 직접 누른 동작. 이전 세대 job 이 늦게 끝나도 is_current(gen)가 걸러 현재 상태를 못 바꾼다)
-                _q("UPDATE relation_case SET run_gen = run_gen + 1, fail_step = NULL, fail_code = NULL WHERE id = %s", [case_id])
+                # input_ver = 0 인 옛·비정상 사연(#46)은 SAFETY 가 돌 수 없다(safety_ver < input_ver 가 거짓): 사용자가 눌렀을 때만 1 로 올려 검사 대상으로 만든다
+                _q("UPDATE relation_case SET run_gen = run_gen + 1, fail_step = NULL, fail_code = NULL, input_ver = GREATEST(input_ver, 1) WHERE id = %s", [case_id])
                 ensure_registered()
                 pipeline.ensure_safety_check(case_id)
                 return {"status": pipeline.case_status(case_id), "safety_check": "RUNNING"}

@@ -135,6 +135,12 @@ def main_love_types() -> dict[UUID, str]:
     return {uid: types[0] for uid, types in rows}
 
 
+def main_love_scores() -> dict[UUID, dict[str, int]]:
+    """통계 집계용 {사용자: 받고 싶은 방식 점수} (캐릭터 조합 분포)."""
+    rows = LoveLanguageResult.objects.filter(perspective="RECEIVE").values_list("user_id", *LOVE_AXES)
+    return {row[0]: dict(zip(LOVE_AXES, row[1:], strict=True)) for row in rows}
+
+
 def completed_users() -> "set[UUID]":
     """사랑의 언어(받고 싶은 방식)와 가치관을 모두 한 사람."""
     loved = set(LoveLanguageResult.objects.filter(perspective="RECEIVE").values_list("user_id", flat=True))

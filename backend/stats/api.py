@@ -45,6 +45,10 @@ class OverviewOut(Schema):
     my_type_genders: dict[str, float] | None = Field(
         description="나와 같은 유형의 성별 분포(%). 성별 중 한쪽이라도 기준 인원(기본 10명) 미만이면 null"
     )
+    my_character_combo: int | None = Field(
+        None, description="내 캐릭터 조합 번호 1~10 (남·여 캐릭터가 같은 조합을 공유). 테스트 전이면 null"
+    )
+    same_character_ratio: float | None = Field(None, description=f"나와 캐릭터 조합이 같은 사람 비율(%). {HIDDEN}")
     min_sample: int
 
 

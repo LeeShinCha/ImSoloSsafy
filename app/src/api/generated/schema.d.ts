@@ -2411,6 +2411,13 @@ export interface components {
             height_cm: number | null;
             /** Interests */
             interests: string[];
+            /**
+             * Love Character
+             * @description 연애 캐릭터 코드 M01~F10. 테스트를 안 했으면 null
+             */
+            love_character?: string | null;
+            /** Love Character Name */
+            love_character_name?: string | null;
             /** Love Language Label */
             love_language_label: string | null;
             /** Love Language Type */
@@ -3119,6 +3126,13 @@ export interface components {
         /** LoveLanguageOut */
         LoveLanguageOut: {
             /**
+             * Character
+             * @description 연애 캐릭터 코드 M01~M10·F01~F10. 받고 싶은 방식(RECEIVE)에만 있다. 상위 2개 축 × 성별
+             */
+            character?: string | null;
+            /** Character Name */
+            character_name?: string | null;
+            /**
              * Participants Today
              * @description 오늘 참여 인원. 10명 미만이면 null
              */
@@ -3155,6 +3169,13 @@ export interface components {
         };
         /** LoveLanguageResultOut */
         LoveLanguageResultOut: {
+            /**
+             * Character
+             * @description 연애 캐릭터 코드 M01~M10·F01~F10. 받고 싶은 방식(RECEIVE)에만 있다. 상위 2개 축 × 성별
+             */
+            character?: string | null;
+            /** Character Name */
+            character_name?: string | null;
             /** Perspective */
             perspective: string;
             /** Primary Label */
@@ -3625,6 +3646,11 @@ export interface components {
             };
             /** Min Sample */
             min_sample: number;
+            /**
+             * My Character Combo
+             * @description 내 캐릭터 조합 번호 1~10 (남·여 캐릭터가 같은 조합을 공유). 테스트 전이면 null
+             */
+            my_character_combo?: number | null;
             /** My Type */
             my_type: string | null;
             /**
@@ -3639,6 +3665,11 @@ export interface components {
              * @description 테스트에 한 번이라도 참여한 사람 수. 표본이 적으면(기본 10명 미만) null
              */
             participants_total: number | null;
+            /**
+             * Same Character Ratio
+             * @description 나와 캐릭터 조합이 같은 사람 비율(%). 표본이 적으면(기본 10명 미만) null
+             */
+            same_character_ratio?: number | null;
             /**
              * Same Type Ratio
              * @description 나와 대표 유형이 같은 사람 비율(%). 표본이 적으면(기본 10명 미만) null
@@ -3671,6 +3702,8 @@ export interface components {
         };
         /** PartnerOut */
         PartnerOut: {
+            /** Love Character */
+            love_character?: string | null;
             /** Love Language Type */
             love_language_type: string | null;
             /** Name */
@@ -3703,6 +3736,13 @@ export interface components {
             height_cm: number | null;
             /** Interests */
             interests: string[];
+            /**
+             * Love Character
+             * @description 연애 캐릭터 코드 M01~F10. 테스트를 안 했으면 null
+             */
+            love_character?: string | null;
+            /** Love Character Name */
+            love_character_name?: string | null;
             /** Love Language Label */
             love_language_label: string | null;
             /** Love Language Type */

@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from accounts import selectors as accounts
 from assessments import selectors as assessments
-from assessments.constants import LOVE_TYPE_LABELS
+from assessments.constants import CHARACTER_NAMES, LOVE_AXES, LOVE_TYPE_LABELS, character_code
 from core.errors import ApiError, NotFound
 from matching.models import (
     MatchCandidate,
@@ -148,11 +148,23 @@ def _reason_texts(reasons: list[dict[str, Any]], names: dict[int, str]) -> list[
     return out
 
 
+def _characters(ids: list[UUID], types: dict[UUID, Any]) -> dict[UUID, str | None]:
+    """연애 캐릭터 코드 (받고 싶은 방식 점수 × 성별). 테스트를 안 했으면 None."""
+    genders = accounts.genders(ids)
+    out: dict[UUID, str | None] = {}
+    for uid in ids:
+        vec = types.get(uid)
+        love = vec.love if vec is not None else None
+        out[uid] = character_code(dict(zip(LOVE_AXES, love, strict=True)), genders.get(uid, "")) if love else None
+    return out
+
+
 def _people(viewer_id: UUID, ids: list[UUID], matched: bool = False) -> dict[UUID, dict[str, Any]]:
     """카드에 쓰는 사람 정보 (실명·나이·캠퍼스·공개 프로필·승인된 사진·사랑의 언어 유형)."""
     cards = profiles.cards(ids, matched=matched)
     types = assessments.vectors(ids)
     names, ages, campuses = accounts.real_names(ids), accounts.ages(ids), accounts.campuses_of(ids)
+    characters = _characters(ids, types)
     out = {}
     for cid in ids:
         card = cards.get(cid)
@@ -168,6 +180,8 @@ def _people(viewer_id: UUID, ids: list[UUID], matched: bool = False) -> dict[UUI
             "photos": profiles.photo_urls(viewer_id, cid),
             "love_language_type": love_type,
             "love_language_label": LOVE_TYPE_LABELS.get(love_type or ""),
+            "love_character": characters.get(cid),
+            "love_character_name": CHARACTER_NAMES.get(characters.get(cid) or ""),
         }
     return out
 
@@ -196,6 +210,7 @@ def my_matches(user_id: UUID) -> list[dict[str, Any]]:
     partners = [p.user_b_id if p.user_a_id == user_id else p.user_a_id for p in pairs]
     names = accounts.real_names(partners)
     types = assessments.vectors(partners)
+    characters = _characters(partners, types)
     return [
         {
             "match_id": p.id,
@@ -205,6 +220,7 @@ def my_matches(user_id: UUID) -> list[dict[str, Any]]:
                 "user_id": pid,
                 "name": names.get(pid, ""),
                 "love_language_type": types[pid].love_type if pid in types else None,
+                "love_character": characters.get(pid),
             },
         }
         for p, pid in zip(pairs, partners, strict=True)

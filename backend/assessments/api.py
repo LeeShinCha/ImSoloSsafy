@@ -7,7 +7,15 @@ from ninja import Router, Schema
 from pydantic import Field
 
 from assessments import selectors
-from assessments.constants import LOVE_AXES, LOVE_TYPE_LABELS, VALUE_TYPES, love_ratios, value_type
+from assessments.constants import (
+    CHARACTER_NAMES,
+    LOVE_AXES,
+    LOVE_TYPE_LABELS,
+    VALUE_TYPES,
+    character_code,
+    love_ratios,
+    value_type,
+)
 from assessments.models import LoveLanguageResult, Question
 from assessments.services import AssessmentService
 from core.errors import ApiError, NotFound
@@ -57,6 +65,10 @@ class LoveLanguageResultOut(Schema):
     scores: dict[str, int]
     ratios: dict[str, float] = Field(description="5유형 비율(%)")
     question_version: int
+    character: str | None = Field(
+        None, description="연애 캐릭터 코드 M01~M10·F01~F10. 받고 싶은 방식(RECEIVE)에만 있다. 상위 2개 축 × 성별"
+    )
+    character_name: str | None = None
 
 
 class LoveLanguageOut(LoveLanguageResultOut):
@@ -108,8 +120,9 @@ class ChoiceIn(Schema):
     choice: int = Field(ge=0)
 
 
-def _love(result: LoveLanguageResult) -> dict[str, object]:
+def _love(result: LoveLanguageResult, gender: str) -> dict[str, object]:
     scores = dict(zip(LOVE_AXES, result.vector(), strict=True))
+    character = character_code(scores, gender) if result.perspective == "RECEIVE" else None
     return {
         "perspective": result.perspective,
         "primary_type": result.primary_types[0],
@@ -119,6 +132,8 @@ def _love(result: LoveLanguageResult) -> dict[str, object]:
         "scores": scores,
         "ratios": love_ratios(scores),
         "question_version": result.question_version,
+        "character": character,
+        "character_name": CHARACTER_NAMES.get(character or ""),
     }
 
 
@@ -157,7 +172,8 @@ def submit_love(request: HttpRequest, data: LoveLanguageIn) -> dict[str, object]
         answers,
         data.perspective,
     )
-    return {**_love(result), "participants_today": participants_today("LOVE_LANGUAGE")}
+    gender = request.auth.gender  # type: ignore[attr-defined]
+    return {**_love(result, gender), "participants_today": participants_today("LOVE_LANGUAGE")}
 
 
 @router.get(
@@ -167,7 +183,8 @@ def submit_love(request: HttpRequest, data: LoveLanguageIn) -> dict[str, object]
 )
 def my_love(request: HttpRequest) -> list[dict[str, object]]:
     results = selectors.love_results(request.auth.id)  # type: ignore[attr-defined]
-    return [_love(results[p]) for p in ("RECEIVE", "GIVE") if p in results]
+    gender = request.auth.gender  # type: ignore[attr-defined]
+    return [_love(results[p], gender) for p in ("RECEIVE", "GIVE") if p in results]
 
 
 @router.get("/assessments/values/questions", response=list[QuestionOut], summary="가치관 문항 (괜찮다 / 안 괜찮다)")

@@ -246,6 +246,43 @@ test('사랑의 언어: 답을 골라야 넘어가고 결과에 공동 대표 �
   expect(Object.keys(beats[0].body).sort()).toEqual(['session', 'test_kind']);
 });
 
+test('연애 캐릭터: 결과에 내 캐릭터가 보이고 도감에서 20종과 잘 맞는 캐릭터로 이동한다', async () => {
+  server['GET /assessments/love-language/me'] = () => ({
+    body: [
+      {
+        perspective: 'RECEIVE',
+        primary_type: 'WORDS',
+        primary_label: '인정하는 말',
+        primary_types: ['WORDS'],
+        primary_labels: ['인정하는 말'],
+        scores: {},
+        ratios: { words: 60, quality_time: 40, gifts: 0, service: 0, touch: 0 },
+        question_version: 1,
+        character: 'M01',
+        character_name: '리디 재질 집착광공',
+      },
+    ],
+  });
+  server['GET /stats/overview'] = () => ({ body: { ...STATS, same_character_ratio: 12.5 } });
+  await open();
+  expect(screen()).toContain('연애 캐릭터는 리디 재질 집착광공이에요');
+  await press('결과 보기');
+  expect(screen()).toContain('나의 연애 캐릭터');
+  expect(screen()).toContain('#말 #시간');
+  expect(screen()).toContain('같은 캐릭터 조합(남·여 합산)은 12.5%');
+  await press('데이트 브이로그 감독'); // 잘 맞는 캐릭터
+  expect(screen()).toContain('길모퉁이 빛 한 줄기');
+  await press('뒤로');
+  await press('연애 캐릭터 도감, 20종');
+  const cells = tree.root.findAll(n => n.props.accessibilityRole === 'button' && typeof n.props.onPress === 'function');
+  expect(new Set(cells.map(n => n.props.accessibilityLabel).filter(l => l !== '뒤로')).size).toBe(20);
+  await press('여자 캐릭터');
+  expect(screen()).not.toContain('그냥 돼공');
+  await press('커플티 우연 호소인');
+  expect(screen()).toContain('#스킨십 #선물');
+  expect(screen()).toContain('연애 성공률이 아닙니다');
+});
+
 test('표현하는 방식: 같은 문항을 주는 입장으로 묻는다', async () => {
   server['GET /assessments/love-language/me'] = () => ({
     body: [{ perspective: 'RECEIVE', primary_types: ['WORDS'], ratios: { words: 100 } }],

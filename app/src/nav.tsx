@@ -8,6 +8,8 @@ export type Route =
   | { name: 'tabs' }
   | { name: 'loveTest'; perspective: Perspective }
   | { name: 'loveResult' }
+  | { name: 'characters' }
+  | { name: 'character'; code: string }
   | { name: 'valueTest' }
   | { name: 'valueStats' }
   | { name: 'join' }

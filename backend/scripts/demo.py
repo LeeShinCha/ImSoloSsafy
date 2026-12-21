@@ -8,7 +8,9 @@
 import argparse
 import io
 import json
+import mimetypes
 import os
+import re
 import subprocess
 import sys
 import webbrowser
@@ -25,6 +27,7 @@ from psycopg import sql
 
 BACKEND = Path(__file__).resolve().parents[1]
 WEB = BACKEND.parent / "app" / "demo" / "dist"
+ASSET_NAME = re.compile(r"[A-Za-z0-9_-]+\.(?:png|jpe?g|webp|gif)")
 PHOTOS = BACKEND / ".photos" / "demo"
 DEMO_DB = "solossafy_demo"
 LOCAL = {"localhost", "127.0.0.1", "::1"}
@@ -161,6 +164,13 @@ def demo_app(django_app: Start, port: int) -> Start:
         if path in files and method == "GET":
             name, kind = files[path]
             return send("200 OK", kind, (WEB / name).read_bytes())
+        if path.startswith("/assets/") and method == "GET":  # 묶을 때 나온 그림 (캐릭터·기본 게시글 이미지)
+            name = path.removeprefix("/assets/")
+            asset = WEB / "assets" / name
+            if not ASSET_NAME.fullmatch(name) or not asset.is_file():
+                return send("404 Not Found", "text/plain", b"")
+            kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            return send("200 OK", kind, asset.read_bytes())
         if not path.startswith("/demo/"):
             return django_app(env, start)  # type: ignore[no-any-return]
         try:

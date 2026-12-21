@@ -536,6 +536,29 @@
             "title": "Interests",
             "type": "array"
           },
+          "love_character": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "연애 캐릭터 코드 M01~F10. 테스트를 안 했으면 null",
+            "title": "Love Character"
+          },
+          "love_character_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Love Character Name"
+          },
           "love_language_label": {
             "anyOf": [
               {
@@ -2744,6 +2767,29 @@
       },
       "LoveLanguageOut": {
         "properties": {
+          "character": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "연애 캐릭터 코드 M01~M10·F01~F10. 받고 싶은 방식(RECEIVE)에만 있다. 상위 2개 축 × 성별",
+            "title": "Character"
+          },
+          "character_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Character Name"
+          },
           "participants_today": {
             "anyOf": [
               {
@@ -2820,6 +2866,29 @@
       },
       "LoveLanguageResultOut": {
         "properties": {
+          "character": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "연애 캐릭터 코드 M01~M10·F01~F10. 받고 싶은 방식(RECEIVE)에만 있다. 상위 2개 축 × 성별",
+            "title": "Character"
+          },
+          "character_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Character Name"
+          },
           "perspective": {
             "title": "Perspective",
             "type": "string"
@@ -4117,6 +4186,18 @@
             "title": "Min Sample",
             "type": "integer"
           },
+          "my_character_combo": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "내 캐릭터 조합 번호 1~10 (남·여 캐릭터가 같은 조합을 공유). 테스트 전이면 null",
+            "title": "My Character Combo"
+          },
           "my_type": {
             "anyOf": [
               {
@@ -4154,6 +4235,18 @@
             ],
             "description": "테스트에 한 번이라도 참여한 사람 수. 표본이 적으면(기본 10명 미만) null",
             "title": "Participants Total"
+          },
+          "same_character_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "나와 캐릭터 조합이 같은 사람 비율(%). 표본이 적으면(기본 10명 미만) null",
+            "title": "Same Character Ratio"
           },
           "same_type_ratio": {
             "anyOf": [
@@ -4250,6 +4343,17 @@
       },
       "PartnerOut": {
         "properties": {
+          "love_character": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Love Character"
+          },
           "love_language_type": {
             "anyOf": [
               {
@@ -4340,6 +4444,29 @@
             },
             "title": "Interests",
             "type": "array"
+          },
+          "love_character": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "연애 캐릭터 코드 M01~F10. 테스트를 안 했으면 null",
+            "title": "Love Character"
+          },
+          "love_character_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Love Character Name"
           },
           "love_language_label": {
             "anyOf": [

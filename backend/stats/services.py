@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from accounts import selectors as accounts
 from assessments import selectors as assessments
+from assessments.constants import character_combo
 from core.errors import ApiError
 from stats.models import TEST_KINDS, ActiveSession, AssessmentStat, MetricDaily
 
@@ -49,6 +50,7 @@ class StatsService:
         """
         answers = assessments.value_answer_rows(assessments.value_question_ids())
         loves = assessments.main_love_types()
+        love_scores = assessments.main_love_scores()
         segments_of = accounts.segments_of(list({r[0] for r in answers} | set(loves)))
         counts: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
         totals: Counter[tuple[str, str]] = Counter()
@@ -67,6 +69,9 @@ class StatsService:
                 add("LL_DISTRIBUTION", segment, love_type)
             gender = next((x.partition(":")[2] for x in segments if x.startswith("GENDER:")), None)
             add(f"LL_TYPE_GENDER:{love_type}", "ALL", gender)
+        for scores in love_scores.values():
+            # 캐릭터는 남·여 버전이 같은 조합을 공유하므로 조합 번호(1~10)로 센다
+            add("CHAR_COMBO_DISTRIBUTION", "ALL", str(character_combo(scores)))
         totals[("PARTICIPANTS", "ALL")] = len({r[0] for r in answers} | set(loves))
 
         now = timezone.now()

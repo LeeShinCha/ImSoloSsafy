@@ -2,8 +2,9 @@ import { api, unwrap, type Schemas } from '../api/client';
 import { DISCLAIMER, LOVE_TYPES } from '../content/loveTypes';
 import { GENDERS } from '../labels';
 import { useNav } from '../nav';
+import { CharacterCard } from '../ui/CharacterCard';
 import { useLoad } from '../ui/hooks';
-import { Bar, Body, Button, Card, Hint, Loading, Screen, Title } from '../ui/kit';
+import { Bar, Body, Button, Card, Hint, LinkRow, Loading, Screen, Title } from '../ui/kit';
 
 const load = async () => {
   const [results, stats] = await Promise.all([
@@ -74,6 +75,17 @@ export function LoveResult() {
   const others = Object.entries(LOVE_TYPES).filter(([type]) => !main.primary_types.includes(type));
   return (
     <Screen title="테스트 결과" onBack={nav.back}>
+      {main.character && (
+        <CharacterCard
+          code={main.character}
+          heading="나의 연애 캐릭터"
+          onOpen={code => nav.push({ name: 'character', code })}
+        />
+      )}
+      {stats.same_character_ratio != null && (
+        <Hint>나와 같은 캐릭터 조합(남·여 합산)은 {stats.same_character_ratio}%예요.</Hint>
+      )}
+      <LinkRow label="연애 캐릭터 도감" value="20종" onPress={() => nav.push({ name: 'characters' })} />
       {main.primary_types.map(type => {
         const info = LOVE_TYPES[type];
         return (

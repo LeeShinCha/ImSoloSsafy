@@ -48,6 +48,64 @@ def love_ratios(scores: dict[str, int]) -> dict[str, float]:
     return {axis: round(scores.get(axis, 0) * 100 / total, 1) if total else 0.0 for axis in LOVE_AXES}
 
 
+# 연애 캐릭터 20종 (2026-12-21). 받고 싶은 방식 점수의 상위 2개 축 조합(10가지) × 성별(남·여).
+# 대표 유형(primary_types)·매칭 점수와 별개로 결과·도감·카드에 보여 주는 표시용이다.
+# 조합 번호 순서는 웹 시안(ssafy-romance-atelier)의 캐릭터 번호와 같다. 코드: M01~M10, F01~F10.
+CHARACTER_COMBOS: tuple[tuple[str, str], ...] = (
+    ("words", "quality_time"),  # 1
+    ("gifts", "service"),  # 2
+    ("words", "service"),  # 3
+    ("words", "touch"),  # 4
+    ("quality_time", "touch"),  # 5
+    ("words", "gifts"),  # 6
+    ("touch", "service"),  # 7
+    ("quality_time", "gifts"),  # 8
+    ("quality_time", "service"),  # 9
+    ("touch", "gifts"),  # 10
+)
+CHARACTER_NAMES: dict[str, str] = {
+    "M01": "리디 재질 집착광공",
+    "M02": "그냥 돼공",
+    "M03": "첫사랑 기억조작남",
+    "M04": "직진 골든리트리버",
+    "M05": "냉미남 호소인",
+    "M06": "기념일 풀매수남",
+    "M07": "연애 A/S 센터장",
+    "M08": "데이트코스 엑셀파일 정리남",
+    "M09": "퇴근길 픽업 자원봉사자",
+    "M10": "커플템 빌드업남",
+    "F01": "읽씹 감지 얀데레",
+    "F02": "하버드 쩝쩝박사",
+    "F03": "무자각 다정 여주",
+    "F04": "칭스 수집녀",
+    "F05": "도도한 척 냐냐냥",
+    "F06": "꽃다발 언박싱 장인",
+    "F07": "연애 만능템 보부상",
+    "F08": "데이트 브이로그 감독",
+    "F09": "막차 동행 호소인",
+    "F10": "커플티 우연 호소인",
+}
+GENDER_PREFIX: dict[str, str] = {"MALE": "M", "FEMALE": "F"}
+
+
+def top_two_axes(scores: dict[str, int]) -> tuple[str, str]:
+    """점수 상위 2개 축. 같은 점수면 LOVE_AXES 순서(말 → 시간 → 선물 → 봉사 → 스킨십)로 앞선 축."""
+    ranked = sorted(LOVE_AXES, key=lambda axis: (-scores.get(axis, 0), LOVE_AXES.index(axis)))
+    return ranked[0], ranked[1]
+
+
+def character_combo(scores: dict[str, int]) -> int:
+    """캐릭터 조합 번호 1~10."""
+    pair = set(top_two_axes(scores))
+    return next(i for i, combo in enumerate(CHARACTER_COMBOS, start=1) if set(combo) == pair)
+
+
+def character_code(scores: dict[str, int], gender: str) -> str | None:
+    """받고 싶은 방식 점수와 가입 때 고른 성별로 캐릭터 코드(M01~F10). 성별을 모르면 None."""
+    prefix = GENDER_PREFIX.get(gender)
+    return f"{prefix}{character_combo(scores):02d}" if prefix else None
+
+
 def value_type(ok_count: int, total: int) -> str | None:
     if total < VALUE_TYPE_MIN_ANSWERS:
         return None

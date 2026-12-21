@@ -9,6 +9,23 @@ export default {
   esbuild: { jsx: 'automatic' },
   plugins: [
     {
+      // 앱 코드의 require('그림')은 Metro만 처리한다. 브라우저용으로 묶을 때는 import로 바꿔 dist/assets로 내보낸다.
+      name: 'demo-require-assets',
+      enforce: 'pre',
+      transform(code, id) {
+        if (!id.includes('/app/src/') && !id.endsWith('/app/App.tsx')) {
+          return null;
+        }
+        const imports = [];
+        const out = code.replace(/require\((['"])([^'"]+\.(?:png|jpe?g|webp|gif))\1\)/g, (_, quote, file) => {
+          const name = `__demoAsset${imports.length}`;
+          imports.push(`import ${name} from ${quote}${file}${quote};`);
+          return name;
+        });
+        return imports.length ? `${imports.join('\n')}\n${out}` : null;
+      },
+    },
+    {
       name: 'demo-api-origin',
       enforce: 'pre',
       resolveId: (id, from) => (/^\.\.?\/config$/.test(id) && from?.includes('/app/src/') ? stub('config.js') : null),

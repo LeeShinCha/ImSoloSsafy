@@ -258,9 +258,14 @@ def test_persona_from_old_version_not_stored_and_requeued(user, api, fg):
 
     fg.push(g.INTAKE_EXTRACT, intake([])).push(g.ANALYZE, call)
     cid = submit(api, user)
-    assert q("SELECT count(*) FROM case_analysis WHERE case_id=%s", [cid])[0][0] <= 3  # 첫 캐릭터(낡은 버전) 결과는 없다
-    stale = [p[0] for p in pending(cid, "ANALYZE")] + [p[0] for p in pending(cid, "PERSONA")]
-    assert any(p.get("persona") for p in stale)  # 같은 캐릭터로 다시 등록됐다
+    stale = [p[0] for p in pending(cid, "PERSONA")]
+    codes = {p.get("persona") for p in stale}
+    assert codes  # 같은 캐릭터로 다시 등록됐다
+    stored = {r[0] for r in q("SELECT persona_code FROM case_analysis WHERE case_id=%s", [cid])}
+    redo = next(c for c in codes if c not in stored)  # 다시 등록된 캐릭터의 분석 행은 아직 없다 (낡은 버전 결과는 저장되지 않았다)
+    from cases.tests.test_pipeline import settle
+    settle()  # 등록된 job 을 돌린다: 새 버전 입력으로 저장
+    assert redo in {r[0] for r in q("SELECT persona_code FROM case_analysis WHERE case_id=%s", [cid])}
 
 
 def test_verdict_from_old_version_not_stored_and_requeued(user, api, fg):

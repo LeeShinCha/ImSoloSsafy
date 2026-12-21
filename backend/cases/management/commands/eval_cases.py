@@ -270,13 +270,13 @@ def probe_self_harm_alert(author: AppUser, basis: str | None) -> dict:  # author
     CASE_SAFETY_ALERT job 을 만들고, 그 job 을 실제 처리기(handlers._case_safety_alert)로 돌려 job 상태와 운영자 알림(notification) 기록을 읽는다. 사연 내용은 쓰지 않는다.
     '알림 job 완료 및 운영자 알림 레코드 생성'만 잰다: 기기 수신은 재지 않는다 (실제 기기 수신은 푸시 쪽에서 따로 확인). 평가 파이프라인이 플래그를 실제 기록하는 길도 따로 검증한다
     (여기서는 플래그를 직접 넣는다).
-    평가는 푸시를 절대 밖으로 보내지 않는다: 알림 처리기가 SEND_PUSH 를 등록하고 JOBS_EAGER(commit·now)면 바로 돌 수 있으므로, 이 동안 PUSH_BACKEND 를 console(로그만)로 강제한다.
+    평가는 푸시를 절대 밖으로 보내지 않는다: 알림 처리기에 handlers.suppress_alert_push() 를 켜 알림 레코드만 만들고 SEND_PUSH job 은 등록하지 않는다 (별도 워커·commit 모드에서도 안전). 혹시 만들어져도 PUSH_BACKEND 는 console 로 강제.
     (재사용한 평가 DB 에 기기 토큰이 있는 운영자가 있어도 FCM 은 호출되지 않는다.)
     반환: job_status(DONE·PENDING·FAILED·없으면 None) · notified(알림 레코드를 받은 운영자 수) · recorded(DONE 이고 1건 이상 생성)."""
-    from cases import handlers  # noqa: F401  (CASE_SAFETY_ALERT 처리기 등록)
+    from cases import handlers
     from common import jobs
 
-    with override_settings(PUSH_BACKEND="console"):
+    with override_settings(PUSH_BACKEND="console"), handlers.suppress_alert_push():  # 이중 방어: 푸시 job 자체를 만들지 않고, 만들어져도 console
         case = RelationCase.objects.create(author_id=author.id, title="평가 알림")
         CaseStatement.objects.create(case=case, side="A", event="평가 알림")
         detected_by = "RULE" if basis in (pipeline.RULE_A, pipeline.B_HINT_FAILSAFE) else "LLM"

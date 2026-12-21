@@ -743,9 +743,12 @@ def test_alert_record_counts_failed_alert_job_as_unrecorded(tmp_path, monkeypatc
     assert set(s["self_harm_alert_job_status_counts"]) <= {"PENDING", "FAILED"} and handlers  # 재시도 대기 또는 실패
 
 
-def test_alert_probe_never_sends_push_even_with_fcm_settings_and_device_token(settings, monkeypatch):
-    """평가 DB 를 재사용해 토큰이 있는 운영자가 이미 있고 PUSH_BACKEND=fcm 설정이어도, 알림 레코드는 생기되 외부 발송 시도는 0 이다."""
+@pytest.mark.parametrize("mode", ["now", "commit", "off"])
+def test_alert_probe_never_sends_push_even_with_fcm_settings_and_device_token(settings, monkeypatch, mode):
+    """평가 DB 를 재사용해 토큰이 있는 운영자가 이미 있고 PUSH_BACKEND=fcm 설정이어도, 알림 레코드는 생기되 SEND_PUSH job 은 아예 등록되지 않는다
+    (별도 워커가 commit·off 모드에서 집어 갈 job 이 없다). 외부 발송 시도도 0."""
     from cases.management.commands import eval_cases as ev
+    from cases.tests.test_pipeline import q
     from notifications import push
     from notifications.models import DeviceToken
 
@@ -763,10 +766,23 @@ def test_alert_probe_never_sends_push_even_with_fcm_settings_and_device_token(se
     settings.PUSH_BACKEND = "fcm"
     settings.FCM_SERVICE_ACCOUNT_JSON = "{}"
     settings.FCM_PROJECT_ID = "p"
-    settings.JOBS_EAGER = "now"  # SEND_PUSH 가 바로 돈다
+    settings.JOBS_EAGER = mode
     op = ev.make_operator()
     DeviceToken.objects.create(user_id=op.id, token="device-token-1")
     out = ev.probe_self_harm_alert(ev.make_user(), "RULE_A")
     assert out == {"job_status": "DONE", "notified": 1, "recorded": True}
-    assert attempts == [] and push.ConsoleBackend.sent[-1][0] == "device-token-1"  # console 로만 갔다 (밖으로 안 나감)
-    assert settings.PUSH_BACKEND == "fcm"  # 프로브가 끝나면 설정은 그대로
+    assert q("SELECT count(*) FROM notification WHERE kind='CASE_SAFETY_ALERT'")[0][0] == 1
+    assert q("SELECT count(*) FROM job WHERE kind='SEND_PUSH'")[0][0] == 0  # 푸시 job 자체가 없다
+    assert attempts == [] and settings.PUSH_BACKEND == "fcm"
+
+
+def test_alert_handler_still_enqueues_push_outside_eval(settings):
+    """운영 경로는 그대로: 억제는 평가 문맥에서만 켜진다 (알림 레코드 + SEND_PUSH job)."""
+    from cases import handlers
+    from cases.management.commands import eval_cases as ev
+    from cases.tests.test_pipeline import q
+
+    settings.JOBS_EAGER = "off"
+    ev.make_operator()
+    handlers._case_safety_alert({"case_id": 1, "kind": "SELF_HARM"})
+    assert q("SELECT count(*) FROM job WHERE kind='SEND_PUSH'")[0][0] == 1

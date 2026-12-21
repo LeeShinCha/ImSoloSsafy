@@ -2,6 +2,8 @@
 payload 규약: {"case_id": int, "step": "INTAKE" | "QUESTION" | "ANALYZE" | "PERSONA" | "VERDICT" | "COACHING", ...}
 """
 
+import contextlib
+import contextvars
 import functools
 
 from cases.llm.gateway import LLMError
@@ -65,6 +67,27 @@ def ensure_registered() -> None:
     HANDLERS.setdefault("CASE_LLM", _wrap(_case_llm))
 
 
+# 평가(eval_cases)만 켠다: 알림 레코드는 만들되 SEND_PUSH job 은 등록하지 않는다 (별도 워커·commit 모드에서도 외부 발송이 생길 수 없게).
+_push_suppressed: contextvars.ContextVar[bool] = contextvars.ContextVar("cases_alert_push_suppressed", default=False)
+
+
+@contextlib.contextmanager
+def suppress_alert_push():
+    tok = _push_suppressed.set(True)
+    try:
+        yield
+    finally:
+        _push_suppressed.reset(tok)
+
+
+def _record_only(user_id, kind: str, ref_type: str, ref_id) -> None:
+    """common.notify.notify 와 같은 notification 행, 푸시 job 없이."""
+    from django.db import connection
+
+    with connection.cursor() as cur:
+        cur.execute("INSERT INTO notification (user_id, kind, ref_type, ref_id) VALUES (%s, %s, %s, %s)", [str(user_id), kind, ref_type, str(ref_id)])
+
+
 @case_job("CASE_SAFETY_ALERT")
 def _case_safety_alert(payload: dict) -> None:
     """DB 트리거가 사연당 첫 SELF_HARM 플래그에서 넣는 job. 활성 MODERATOR/ADMIN 모두에게 알린다.
@@ -75,4 +98,7 @@ def _case_safety_alert(payload: dict) -> None:
     if not ops:
         raise RuntimeError("NO_OPERATOR")  # 메시지에 사연 내용 없음
     for uid in ops:
-        notify(uid, "CASE_SAFETY_ALERT", f"CASE_{kind}", case_id)
+        if _push_suppressed.get():
+            _record_only(uid, "CASE_SAFETY_ALERT", f"CASE_{kind}", case_id)  # 평가 전용: 알림 레코드만, 푸시 job 은 만들지 않는다
+        else:
+            notify(uid, "CASE_SAFETY_ALERT", f"CASE_{kind}", case_id)

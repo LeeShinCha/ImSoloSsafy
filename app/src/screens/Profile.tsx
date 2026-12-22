@@ -46,13 +46,17 @@ const load = async () => {
   return { profile, interests, consents };
 };
 
-export function Profile() {
+type ProfileProps = { onPrepared?: () => Promise<void>; onCancel?: () => void };
+
+export function Profile({ onPrepared, onCancel }: ProfileProps) {
   const { data, error, reload } = useLoad(load);
   if (!data) {
     return <Loading error={error} onRetry={reload} />;
   }
   return (
     <ProfileForm
+      onPrepared={onPrepared}
+      onCancel={onCancel}
       profile={data.profile}
       interests={data.interests}
       religionAgreed={data.consents.has('SENSITIVE_RELIGION')}
@@ -61,10 +65,12 @@ export function Profile() {
 }
 
 function ProfileForm({
+  onPrepared,
+  onCancel,
   profile,
   interests,
   religionAgreed,
-}: {
+}: ProfileProps & {
   profile: MyProfile | null;
   interests: Interest[];
   religionAgreed: boolean;
@@ -104,20 +110,22 @@ function ProfileForm({
           },
         }),
       );
-      nav.back();
+      if (onPrepared) await onPrepared();
+      else nav.back();
     });
 
   return (
     <Screen
-      title="프로필"
-      onBack={nav.back}
+      title={onPrepared ? '블라인드 소개팅 프로필' : '프로필'}
+      onBack={onCancel ?? nav.back}
       footer={
         <>
           <ErrorText>{error}</ErrorText>
-          <Button label="저장" disabled={busy} onPress={save} />
+          <Button label={onPrepared ? "솔로로 저장하고 계속" : "저장"} disabled={busy} onPress={save} />
         </>
       }
     >
+      {onPrepared && <Hint>솔로 회원만 참여할 수 있어요. 저장하면 연애 상태가 솔로로 설정돼요. 소개팅 대화에서는 프로필과 사진을 숨겨요.</Hint>}
       {profile && (
         <Body>
           {profile.name} · {labelOf(CAMPUSES, profile.campus)}

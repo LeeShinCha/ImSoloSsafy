@@ -297,6 +297,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/blind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current */
+        get: operations["friends_blind_current"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/blind/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join */
+        post: operations["friends_blind_join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/blind/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Leave */
+        post: operations["friends_blind_leave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/blind/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send */
+        post: operations["friends_blind_send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/blind/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Prepare */
+        post: operations["friends_blind_prepare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/blind/select": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Select Partner */
+        post: operations["friends_blind_select_partner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/blocks": {
         parameters: {
             query?: never;
@@ -343,6 +445,24 @@ export interface paths {
         put?: never;
         /** Appeal */
         post: operations["board_api_appeal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/board/daily-balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daily Game */
+        get: operations["board_api_daily_game"];
+        put?: never;
+        /** Daily Vote */
+        post: operations["board_api_daily_vote"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2104,6 +2224,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/relationship": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My Status */
+        get: operations["friends_blind_my_status"];
+        put?: never;
+        /** Choose Status */
+        post: operations["friends_blind_choose_status"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/sanctions": {
         parameters: {
             query?: never;
@@ -3336,6 +3474,27 @@ export interface components {
             /** Limits */
             limits: string;
         };
+        /** DailyPollOut */
+        DailyPollOut: {
+            /** Closed */
+            closed: boolean;
+            /**
+             * Closes At
+             * Format: date-time
+             */
+            closes_at: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** My Vote */
+            my_vote: number | null;
+            /** Options */
+            options: components["schemas"]["PollOptionOut"][];
+            /** Total */
+            total: number | null;
+        };
         /** DailyQuestionOut */
         DailyQuestionOut: {
             /** Body */
@@ -3360,6 +3519,16 @@ export interface components {
             participants_today: number | null;
             /** Publish Date */
             publish_date: string;
+        };
+        /** DailyVoteIn */
+        DailyVoteIn: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Option */
+            option: number;
         };
         /** DealbreakersIO */
         DealbreakersIO: {
@@ -3788,6 +3957,17 @@ export interface components {
              * Format: date-time
              */
             expires_at: string;
+        };
+        /** Line */
+        Line: {
+            /** Alias */
+            alias: string;
+            /** Body */
+            body: string;
+            /** Id */
+            id: number;
+            /** Mine */
+            mine: boolean;
         };
         /** LoveAnswerIn */
         LoveAnswerIn: {
@@ -4864,6 +5044,14 @@ export interface components {
             /** Request Sent */
             request_sent: number | null;
         };
+        /** Relationship */
+        Relationship: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "SOLO" | "COUPLE" | "LATER";
+        };
         /** RelaxOut */
         RelaxOut: {
             /** Remove */
@@ -5033,6 +5221,39 @@ export interface components {
             /** State */
             state: string;
         };
+        /** Room */
+        Room: {
+            /**
+             * Alias
+             * @default
+             */
+            alias: string;
+            /** Candidates */
+            candidates?: string[];
+            /** Id */
+            id?: string | null;
+            /**
+             * Men
+             * @default 0
+             */
+            men: number;
+            /** Messages */
+            messages?: components["schemas"]["Line"][];
+            /** Partner */
+            partner?: string | null;
+            /** Selected */
+            selected?: string | null;
+            /**
+             * State
+             * @default idle
+             */
+            state: string;
+            /**
+             * Women
+             * @default 0
+             */
+            women: number;
+        };
         /** SafetyOut */
         SafetyOut: {
             /** Contacts */
@@ -5099,6 +5320,26 @@ export interface components {
             section: string;
             /** Title */
             title: string;
+        };
+        /** Selection */
+        Selection: {
+            /** Alias */
+            alias: string;
+            /**
+             * Room
+             * Format: uuid
+             */
+            room: string;
+        };
+        /** Send */
+        Send: {
+            /** Body */
+            body: string;
+            /**
+             * Room
+             * Format: uuid
+             */
+            room: string;
         };
         /** SentLikeOut */
         SentLikeOut: {
@@ -5965,6 +6206,134 @@ export interface operations {
             };
         };
     };
+    friends_blind_current: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Room"];
+                };
+            };
+        };
+    };
+    friends_blind_join: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Room"];
+                };
+            };
+        };
+    };
+    friends_blind_leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Room"];
+                };
+            };
+        };
+    };
+    friends_blind_send: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Send"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Room"];
+                };
+            };
+        };
+    };
+    friends_blind_prepare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Room"];
+                };
+            };
+        };
+    };
+    friends_blind_select_partner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Selection"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Room"];
+                };
+            };
+        };
+    };
     safety_api_list_blocks: {
         parameters: {
             query?: never;
@@ -6065,6 +6434,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BoardAppealOut"];
+                };
+            };
+        };
+    };
+    board_api_daily_game: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyPollOut"];
+                };
+            };
+        };
+    };
+    board_api_daily_vote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DailyVoteIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyPollOut"];
                 };
             };
         };
@@ -9186,6 +9599,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    friends_blind_my_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Relationship"];
+                };
+            };
+        };
+    };
+    friends_blind_choose_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Relationship"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Relationship"];
                 };
             };
         };

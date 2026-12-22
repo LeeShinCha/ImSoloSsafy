@@ -6,10 +6,11 @@ from datetime import datetime
 
 from ninja import Field, Router, Schema, Status
 
-from friends import services
+from friends import blind, services
 from friends.models import Activity, ActivityTag, FriendProfile
 
 router = Router(tags=["friends"])
+router.add_router("", blind.router)
 
 
 # ---------- 스키마 ----------

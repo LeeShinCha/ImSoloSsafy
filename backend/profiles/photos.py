@@ -13,7 +13,7 @@ from uuid import UUID
 
 from django.conf import settings
 from django.core import signing
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageDraw, ImageOps, UnidentifiedImageError
 
 from core.errors import ApiError
 from profiles.models import MAX_PHOTO_BYTES
@@ -153,6 +153,18 @@ def store() -> Store:
         return LocalStore(Path(settings.PHOTO_LOCAL_DIR))
     # 운영에서 로컬 폴더에 저장하면 배포할 때마다 사진이 사라진다
     raise RuntimeError("PHOTO_BUCKET 설정이 없습니다")
+
+
+@lru_cache(maxsize=2)
+def default_portrait(index: int) -> tuple[bytes, bytes]:
+    """기본 아바타는 개인 사진 파일을 복제하지 않고 공유한다."""
+    image = Image.new("RGB", (640, 640), ("#7aa6d8", "#d89a7a")[index])
+    draw = ImageDraw.Draw(image)
+    draw.ellipse((216, 144, 424, 352), fill="white")
+    draw.ellipse((120, 400, 520, 800), fill="white")
+    output = io.BytesIO()
+    image.save(output, "PNG")
+    return process(output.getvalue())
 
 
 def new_key() -> str:

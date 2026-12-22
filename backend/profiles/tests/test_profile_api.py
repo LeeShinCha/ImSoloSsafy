@@ -53,6 +53,12 @@ def test_create_and_update_profile(interests: list[Interest]) -> None:
     }
     response = put(client, body)
     assert response.status_code == 200, response.content
+    photos = response.json()["photos"]
+    assert [p["is_primary"] for p in photos] == [True, False]
+    assert all(p["review_status"] == "APPROVED" for p in photos)
+    images = [client.get(p["url"]) for p in photos]
+    assert all(image.status_code == 200 and image["Content-Type"] == "image/jpeg" for image in images)
+    assert images[0].content != images[1].content
     assert response.json() == {
         "name": user.identity.real_name,
         "campus": "SEOUL",
@@ -66,9 +72,10 @@ def test_create_and_update_profile(interests: list[Interest]) -> None:
         "sns_visibility": "RECOMMENDED",
         "date_styles": ["CAFE", "WALK"],
         "hashtags": ["등산", "커피"],
-        "photos": [],
+        "photos": photos,
     }
-    put(client, {**body, "interest_ids": [interests[2].id]})
+    saved = put(client, {**body, "interest_ids": [interests[2].id]}).json()
+    assert [p["id"] for p in saved["photos"]] == [p["id"] for p in photos]
     assert list(ProfileInterest.objects.filter(user_id=user.id).values_list("interest_id", flat=True)) == [
         interests[2].id
     ]
@@ -76,7 +83,9 @@ def test_create_and_update_profile(interests: list[Interest]) -> None:
 
 def test_response_never_contains_email_or_class() -> None:
     user = make_user(class_group="77")
-    text = put(client_for(user), {"bio": "안녕하세요"}).content.decode()
+    body = put(client_for(user), {"bio": "안녕하세요"}).json()
+    assert all(set(photo) == {"id", "url", "thumb_url", "is_primary", "review_status"} for photo in body.pop("photos"))
+    text = str(body)
     assert user.email not in text and "class_group" not in text and "email" not in text and "77" not in text
 
 

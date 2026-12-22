@@ -9,6 +9,8 @@ import { Button, Card, Chip, Empty, ErrorText, Loading, s } from '../../communit
 import { PostImage } from '../../community/ui/PostImage';
 import { act, useLoad } from '../../community/ui/useLoad';
 
+import { DailyBalance } from './Poll';
+
 export function ago(iso: string) {
   const m = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
   if (m < 1) return '방금';
@@ -74,9 +76,9 @@ export function BoardHome() {
         contentContainerStyle={s.pad}
         onRefresh={() => reset(list.reload)}
         refreshing={false}
-        ListHeaderComponent={<><ErrorText message={list.error ?? err} />{list.loading && <Loading />}</>}
+        ListHeaderComponent={<>{!query && (!board || board === 'BALANCE') && <DailyBalance />}<ErrorText message={list.error ?? err} />{list.loading && <Loading />}</>}
         renderItem={({ item }) => <PostRow p={item} onPress={() => nav.push('PostDetail', { id: item.id })} />}
-        ListEmptyComponent={list.loading ? undefined : <Empty text={query ? '검색 결과가 없어요' : '아직 글이 없어요'} />}
+        ListEmptyComponent={list.loading || (!query && board === 'BALANCE') ? undefined : <Empty text={query ? '검색 결과가 없어요' : '아직 글이 없어요'} />}
         onEndReached={() => {
           if (sort === 'new' && !done && posts.length >= 20) {
             act(async () => {

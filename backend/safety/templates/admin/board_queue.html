@@ -1,0 +1,29 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div class="module">
+<h2>처리 전 신고</h2>
+{% for item in reports %}
+<form method="post">{% csrf_token %}
+<input type="hidden" name="item" value="{{ item.pk }}">
+<h3><a href="{% url 'admin:safety_report_change' item.pk %}">신고 #{{ item.pk }}</a>　{{ item.target_type }}　{{ item.reason }}　{{ item.severity }}</h3>
+<blockquote>{{ item.evidence|default:"원문 보관 기간이 지났습니다."|linebreaksbr }}</blockquote>
+<p>{{ item.detail|default:"추가 설명 없음" }}</p>
+{% if perms.safety.change_report %}
+<div class="submit-row"><button name="action" value="warn" class="button">작성자 경고</button>
+<button name="action" value="dismiss" class="button">신고 기각</button></div>
+{% endif %}</form>
+{% empty %}<p>대기 중인 게시글·댓글 신고가 없습니다.</p>{% endfor %}
+<h2>게시판 검수 이의제기</h2>
+{% for case,result,original in appeals %}
+<form method="post">{% csrf_token %}
+<input type="hidden" name="item" value="{{ case.pk }}">
+<h3><a href="{% url 'admin:safety_appeal_change' case.pk %}">이의 #{{ case.pk }}</a>　{{ result.content_type }}　{{ result.reason_codes|join:", " }}　{{ result.model_name|default:"규칙 검사" }}</h3>
+<blockquote>{{ original|default:"해당 버전의 텍스트가 없습니다."|linebreaksbr }}</blockquote>
+<p>{{ case.body }}</p>
+{% if perms.safety.change_appeal %}
+<div class="submit-row"><button name="action" value="accept" class="button">이의 인용</button>
+<button name="action" value="reject" class="button">기각 및 기존 판정 유지</button></div>
+{% endif %}</form>
+{% empty %}<p>대기 중인 검수 이의제기가 없습니다.</p>{% endfor %}
+</div>
+{% endblock %}

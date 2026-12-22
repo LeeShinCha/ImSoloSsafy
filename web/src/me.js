@@ -120,6 +120,7 @@ const STEPS = {
   WANT_GENDERS: ['만나고 싶은 사람 정하기', '#me/ideal'],
   PROFILE: ['프로필 만들기', '#me/profile'],
   INTERESTS: ['취미 고르기', '#me/profile'],
+  SECOND_PHOTO: ['승인된 사진이 두 장 필요해요', '#me/profile'],
   PRIMARY_PHOTO: ['사진 올리기', '#me/profile'],
   PHOTO_REVIEW: ['사진 확인', null, '운영자가 사진을 확인하고 있어요. 승인되면 참여할 수 있어요.'],
   LOVE_LANGUAGE: ['사랑의 언어 테스트', '#love-test/RECEIVE'],
@@ -180,7 +181,7 @@ async function photoSection(root) {
   const box = root.querySelector('#photos');
   const [photos, consents] = await Promise.all([api.get('/me/photos'), api.get('/me/consents')]);
   const agreed = agreedSet(consents).has('PHOTO_PROCESSING');
-  box.innerHTML = `<h3>사진</h3><small>대표 사진 1장은 꼭 필요하고, 5장까지 더 올릴 수 있어요. 사진 속 위치 정보는 자동으로 지워요. 사진은 고르는 즉시 저장돼요.</small>
+  box.innerHTML = `<h3>사진</h3><small>사진은 2~6장 등록해 주세요. 추천에는 대표 사진만, 매칭 후에는 승인된 사진 전체가 보여요. 사진 속 위치 정보는 자동으로 지워요. 사진은 고르는 즉시 저장돼요.</small>
     ${agreed ? '' : '<p>사진은 운영자가 확인한 뒤 공개돼요. 사진을 저장하고 확인하는 데 동의해 주세요.</p><button type="button" id="photoConsent" class="primary">동의하고 계속</button>'}
     <div class="photo-grid">${photos
       .map(

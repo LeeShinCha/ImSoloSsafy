@@ -20,6 +20,7 @@ import { CaseSafety } from '../screens/cases/CaseSafety';
 import { CaseWrite } from '../screens/cases/CaseWrite';
 import { PublicDetail } from '../screens/cases/PublicDetail';
 import { PublicFeed } from '../screens/cases/PublicFeed';
+import { Blind } from '../screens/friends/Blind';
 import { Chat } from '../screens/friends/Chat';
 import { FriendDetail } from '../screens/friends/FriendDetail';
 import { FriendHome } from '../screens/friends/FriendHome';
@@ -32,6 +33,7 @@ import { Chip, s } from './ui/kit';
 
 const SCREENS = {
   // 구현점 2 — 친구
+  Blind: () => <Blind />,
   FriendHome: () => <FriendHome />,
   FriendProfileEdit: () => <FriendProfileEdit />,
   FriendDetail: ({ params }: { params: any }) => <FriendDetail params={params} />,
@@ -63,6 +65,7 @@ const SCREENS = {
 };
 
 const TITLES: Record<string, string> = {
+  Blind: '5대5 블라인드',
   FriendProfileEdit: '내 친구 프로필', FriendDetail: '친구 프로필', Chat: '대화', IntroWrite: '친구 소개 쓰기', IntroManage: '내 친구 소개',
   GatheringDetail: '지금 친구 구함', GatheringCreate: '모집 글 쓰기', PostDetail: '게시글', PostWrite: '글쓰기', MyBoard: '내 활동',
   CaseWrite: '사연 쓰기', CaseQuestions: '추가 질문', CaseSafety: '안전 안내', CaseResult: '분석 결과',

@@ -71,7 +71,7 @@ export function PhotoSection() {
   return (
     <Group
       label="사진"
-      hint="대표 사진 1장은 꼭 필요하고, 5장까지 더 올릴 수 있어요. 사진 속 위치 정보는 자동으로 지워요."
+      hint="기본 사진 포함 최대 6장까지 등록할 수 있어요. 추천에는 대표 사진만, 매칭 후에는 승인된 사진 전체가 보여요. 사진 속 위치 정보는 자동으로 지워요."
     >
       {!data.agreed && (
         <ConsentCard
@@ -80,7 +80,7 @@ export function PhotoSection() {
           onAgreed={reload}
         />
       )}
-      {data.photos.length === 0 && <Body>아직 올린 사진이 없어요.</Body>}
+      {data.photos.length === 0 && <Body>새 프로필을 저장하면 기본 아바타 두 장이 자동 등록돼요.</Body>}
       {data.photos.map((p, i) => (
         <Card key={p.id}>
           <Image

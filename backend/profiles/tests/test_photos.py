@@ -110,6 +110,12 @@ def test_visible_only_after_approval_and_never_after_block() -> None:
     assert selectors.photo_urls(viewer.id, owner.id) == []
 
     PhotoService.review(mine["id"], True, None)
+    assert "SECOND_PHOTO" in selectors.missing_for_matching(owner.id)
+    extra = upload(owner, image("PNG")).json()[1]
+    PhotoService.review(extra["id"], True, None)
+    assert not selectors.missing_for_matching(owner.id)
+    assert len(selectors.photo_urls(viewer.id, owner.id)) == 1
+    assert Client().get(photos.photo_links(viewer.id, extra["id"])["url"]).status_code == 403
     r = Client().get(selectors.photo_urls(viewer.id, owner.id)[0]["url"])
     assert r.status_code == 200 and r["Content-Type"] == "image/jpeg"
 
@@ -164,6 +170,7 @@ def test_critical_photo_report_hides_until_dismissed() -> None:
     owner, viewer = member(), make_member(campus="GUMI")
     pid = upload(owner, image()).json()[0]["id"]
     PhotoService.review(pid, True, None)
+    PhotoService.review(upload(owner, image()).json()[1]["id"], True, None)
     report = ReportService.report(viewer.id, str(pid), "THREAT_HARASSMENT", None, "PHOTO")
     assert ProfilePhoto.objects.get(id=pid).review_status == "PENDING"
     ReportService.dismiss(report.id, None)

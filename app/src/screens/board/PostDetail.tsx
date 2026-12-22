@@ -13,23 +13,7 @@ import { PostImage } from '../../community/ui/PostImage';
 import { imageNotice, moderationNotice } from './PostWrite';
 import { confirmPrecheck } from './precheck';
 
-function Poll({ post, onChange }: { post: S['PostDetail']; onChange: (p: S['PollOut']) => void }) {
-  const poll = post.poll!;
-  const [err, setErr] = useState<string | null>(null);
-  const canVote = poll.my_vote == null && !poll.closed;
-  return (
-    <Card testID="poll">
-      <Text style={s.sub}>{poll.closed ? '투표 마감' : `${new Date(poll.closes_at).toLocaleString('ko-KR')} 마감`}</Text>
-      {poll.options.map(o => (
-        <Button key={o.idx} kind={poll.my_vote === o.idx ? 'primary' : 'ghost'} disabled={!canVote} testID={`vote-${o.idx}`}
-          title={o.votes == null ? o.label : `${o.label} · ${o.votes}표 (${poll.total ? Math.round((o.votes / poll.total) * 100) : 0}%)`}
-          onPress={() => act(async () => onChange(await boardApi.vote(post.id, o.idx)), setErr)} />
-      ))}
-      {canVote ? <Text style={s.sub}>투표하면 결과를 볼 수 있어요</Text> : null}
-      <ErrorText message={err} />
-    </Card>
-  );
-}
+import { Poll } from './Poll';
 
 export function PostDetail({ params }: { params: { id: number } }) {
   const nav = useNav();
@@ -78,7 +62,7 @@ export function PostDetail({ params }: { params: { id: number } }) {
         ) : null}
         <Text style={s.body}>{p.body}</Text>
         {p.moderation && p.status !== 'PUBLISHED' ? <Text style={s.sub}>{moderationNotice(p.status, p.moderation)}</Text> : null}
-        {p.poll ? <Poll post={p} onChange={poll => setData({ ...p, poll })} /> : null}
+        {p.poll ? <Poll poll={p.poll} submit={async idx => setData({ ...p, poll: await boardApi.vote(p.id, idx) })} /> : null}
         <View style={s.row}>
           <Chip label={`공감 ${p.like_count}`} selected={p.liked} testID="like"
             onPress={() => act(async () => {

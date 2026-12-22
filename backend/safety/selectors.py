@@ -112,6 +112,10 @@ def blocked_by(viewer_id: UUID) -> list[UUID]:
     return list(rows.values_list("blocked_id", flat=True))
 
 
+def has_block_within(users: set[UUID]) -> bool:
+    return Block.objects.filter(blocker_id__in=users, blocked_id__in=users).exists()
+
+
 def block_pairs() -> set[frozenset[UUID]]:
     """차단이 있는 두 사람 (방향 무관). 재계산 때 한 번 읽어 메모리에서 판단한다."""
     return {frozenset(p) for p in Block.objects.values_list("blocker_id", "blocked_id").iterator(chunk_size=5000)}

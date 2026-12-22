@@ -1,12 +1,12 @@
 from dataclasses import dataclass, fields
 from uuid import UUID
 
-from django.db.models import Q, QuerySet
+from django.db.models import Count, Q, QuerySet
 
 from accounts import selectors as accounts
 from core.hooks import can_view_profile
 from profiles.models import Interest, Profile, ProfileInterest, ProfilePhoto, SelfTrait, TraitFactor
-from profiles.photos import photo_links, read_token, store, thumb_key
+from profiles.photos import default_portrait, photo_links, read_token, store, thumb_key
 
 
 def get_profile(user_id: UUID) -> Profile | None:
@@ -68,6 +68,8 @@ def missing_for_matching(user_id: UUID) -> list[str]:
         out.append("PRIMARY_PHOTO")
     elif photo.review_status == "PENDING":
         out.append("PHOTO_REVIEW")
+    elif ProfilePhoto.objects.filter(user_id=user_id, review_status="APPROVED").count() < 2:
+        out.append("SECOND_PHOTO")
     have = my_traits(user_id)
     out += [f"TRAIT_{f.code}" for f in trait_catalog().values() if f.is_required and f.code not in have]
     if not ProfileInterest.objects.filter(user_id=user_id).exists():
@@ -77,9 +79,12 @@ def missing_for_matching(user_id: UUID) -> list[str]:
 
 def complete_profile_ids() -> "QuerySet[Profile, UUID]":
     """missing_for_matching이 비어 있는 사람들."""
-    qs = Profile.objects.filter(
-        user_id__in=ProfilePhoto.objects.filter(is_primary=True, review_status="APPROVED").values("user_id")
-    ).filter(user_id__in=ProfileInterest.objects.values("user_id"))
+    approved = ProfilePhoto.objects.filter(review_status="APPROVED").values("user_id").annotate(n=Count("id"))
+    qs = (
+        Profile.objects.filter(user_id__in=approved.filter(n__gte=2).values("user_id"))
+        .filter(user_id__in=ProfilePhoto.objects.filter(is_primary=True, review_status="APPROVED").values("user_id"))
+        .filter(user_id__in=ProfileInterest.objects.values("user_id"))
+    )
     for code in TraitFactor.objects.filter(is_required=True).values_list("code", flat=True):
         qs = qs.filter(user_id__in=SelfTrait.objects.filter(factor=code).values("user_id"))
     return qs.values_list("user_id", flat=True)
@@ -144,9 +149,17 @@ def my_photos(user_id: UUID) -> list[dict[str, object]]:
     ]
 
 
+def _matched(viewer_id: UUID, owner_id: UUID) -> bool:
+    from matching.selectors import are_matched
+
+    return are_matched(viewer_id, owner_id)
+
+
 def photo_urls(viewer_id: UUID, owner_id: UUID) -> list[dict[str, object]]:
     """승인된 사진의 서명 주소 (대표 먼저). 노출 검사를 통과한 상대에게만 부른다."""
     rows = ProfilePhoto.objects.filter(user_id=owner_id, review_status="APPROVED").order_by("-is_primary", "sort_order")
+    if viewer_id != owner_id and not _matched(viewer_id, owner_id):
+        rows = rows.filter(is_primary=True)
     return [{**photo_links(viewer_id, p.id), "is_primary": p.is_primary} for p in rows]
 
 
@@ -160,7 +173,11 @@ def open_photo(token: str) -> bytes | None:
     if photo is None or not accounts.is_active_user(viewer_id):
         return None
     if photo.user_id != viewer_id and not (
-        photo.review_status == "APPROVED" and can_view_profile(viewer_id, photo.user_id)
+        photo.review_status == "APPROVED"
+        and can_view_profile(viewer_id, photo.user_id)
+        and (photo.is_primary or _matched(viewer_id, photo.user_id))
     ):
         return None
+    if photo.storage_key.startswith("avatar/"):
+        return default_portrait(int(photo.storage_key.split("/")[1]))[int(thumb)]
     return store().get(thumb_key(photo.storage_key) if thumb else photo.storage_key)

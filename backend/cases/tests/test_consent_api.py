@@ -26,7 +26,11 @@ def test_state_and_grant_idempotent(plain, api):
     txt = str(n["notice"])
     assert "Anthropic, PBC" in txt and "국외 이전" in txt and "이전 국가: 미국" in txt and "HTTPS" in txt
     assert "<확정 필요>" not in txt and "30일" in txt and "2년" in txt and "학습에 쓰지 않" in txt  # 확정된 사실만
-    assert n["current_version"] == "v1-20261222" and not consent_notice.is_draft()
+    assert n["current_version"] == consent_notice.current_version("CASE_AI_PROCESSING") == "v2-20261222" and not consent_notice.is_draft()
+    nt = n["notice"]
+    assert "운영자" in nt["safety_alert"] and "번호와 위험 종류만" in nt["safety_alert"] and "내용은 전달하지 않" in nt["safety_alert"]
+    assert "30일" in nt["participation_record"] and "내용 없이" in nt["participation_record"]
+    assert "7년" in nt["retention"] and "2년" in nt["retention"]
     for _ in range(2):
         r = api(plain).post("/cases/consents", {"kind": "CASE_AI_PROCESSING", "version": V})
         assert r.status_code == 200 and r.json()["agreed"] and r.json()["agreed_version"] == V and r.json()["agreed_at"]
@@ -180,8 +184,9 @@ def test_final_notice_has_no_placeholders_and_real_backend_not_blocked_by_notice
     """확정된 고지문(v1-20261222): 자리표시자가 없고 초안 차단(NOTICE_NOT_FINAL)이 걸리지 않는다."""
     import re
 
+    assert consent_notice.current_version("CASE_PUBLIC") == "v1-20261222" and consent_notice.current_version("CASE_AI_PROCESSING") == "v2-20261222"
     for k in consent_notice.KINDS:
-        assert consent_notice.current_version(k) == "v1-20261222" and not consent_notice.is_draft(k)
+        assert not consent_notice.is_draft(k)
         assert re.match(r"^[A-Za-z0-9._-]{1,20}$", consent_notice.current_version(k))
     blob = str(consent_notice.NOTICE) + str(consent_notice.COUPLE_NOTICE)
     assert "<확정 필요>" not in blob and "확정 후 안내" not in blob and "<" not in blob

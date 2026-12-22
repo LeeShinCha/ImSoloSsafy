@@ -1947,8 +1947,7 @@
       "CoupleShareApproveIn": {
         "properties": {
           "approval_version": {
-            "maxLength": 64,
-            "minLength": 1,
+            "pattern": "^[0-9a-f]{64}$",
             "title": "Approval Version",
             "type": "string"
           }

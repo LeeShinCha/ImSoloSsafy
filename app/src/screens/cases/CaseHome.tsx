@@ -4,7 +4,7 @@ import { ScrollView, Text, View } from 'react-native';
 import { casesApi } from '../../api/cases';
 import { useNav } from '../../community/Stack';
 import { Button, Card, Empty, ErrorText, Loading, s } from '../../community/ui/kit';
-import { useLoad } from '../../community/ui/useLoad';
+import { errMsg, useLoad } from '../../community/ui/useLoad';
 import { getFeatureName } from './branding';
 import { NoticeText, useConsents } from './Consent';
 import { CoupleHome } from './CoupleHome';
@@ -43,6 +43,8 @@ export function CaseHome() {
   const nav = useNav();
   const { data, error, loading, reload } = useLoad(() => casesApi.list(), []);
   const part = useLoad(() => casesApi.participating(), []);
+  const ended = useLoad(() => casesApi.participatingEnded(), []);
+  const [dismissError, setDismissError] = useState<string | null>(null);
   const [manage, setManage] = useState(false);
   const dualEnabled = useDualEnabled();
   const coupleEnabled = useCoupleEnabled();
@@ -79,7 +81,28 @@ export function CaseHome() {
           ))}
         </View>
       ) : null}
-      <Button title="새로고침" kind="ghost" testID="case-reload" onPress={() => { reload(); part.reload(); }} />
+      {ended.data && ended.data.length > 0 ? (
+        <View style={{ gap: 8 }} testID="participating-ended">
+          <Text style={s.h2}>끝난 참여</Text>
+          <ErrorText message={dismissError} />
+          {ended.data.map(e => (
+            <Card key={e.id} testID={`ended-${e.id}`}>
+              <Text style={s.body}>사연이 지워져 더는 비교할 수 없어요.</Text>
+              <Text style={s.sub}>{e.ended_at.slice(0, 10)} 종료 · 30일 뒤 자동으로 사라져요</Text>
+              <Button title="치우기" kind="ghost" testID={`ended-dismiss-${e.id}`} onPress={async () => {
+                try {
+                  setDismissError(null);
+                  await casesApi.dismissEnded(e.id);
+                } catch (err) {
+                  setDismissError(errMsg(err));
+                }
+                ended.reload();
+              }} />
+            </Card>
+          ))}
+        </View>
+      ) : null}
+      <Button title="새로고침" kind="ghost" testID="case-reload" onPress={() => { reload(); part.reload(); ended.reload(); }} />
       <Button title={manage ? '동의 관리 닫기' : '동의 관리'} kind="ghost" testID="consent-manage" onPress={() => setManage(v => !v)} />
       {manage ? <ConsentManager /> : null}
     </ScrollView>

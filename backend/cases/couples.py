@@ -10,7 +10,7 @@
     DB 에는 검증값만 있다. 코드·계정 id·제목은 URL·로그·알림에 넣지 않는다. 코드는 발급·수락 응답 본문에서 한 번만 보인다.
   - 계정당 진행 중(PENDING·ACTIVE) 연결은 하나 (DB: couple_member PK). 초대 발급은 이미 연결이 있으면 일반 오류(COUPLE_UNAVAILABLE).
   - 수락이 안 되는 모든 경우(없음·만료·재사용·취소·자기 초대·차단·제재·어느 쪽이든 진행 중 연결 있음)는 같은 응답(COUPLE_INVITE_INVALID).
-  - 잠금 순서: 쌍 잠금(core.locks.pair_lock) → 계정 행(정렬, 필요할 때만, KEY SHARE) → couple_link 행 → (다음 단계) 원본 사연 → 공유·답변 행.
+  - 잠금 순서: 쌍 잠금(core.locks.pair_lock) → 계정 행(정렬, 필요할 때만, KEY SHARE. 초대 발급만 같은 계정의 동시 발급을 줄 세우려고 NO KEY UPDATE) → couple_link 행 → (다음 단계) 원본 사연 → 공유·답변 행.
     초대 소비는 연결이 아직 없으므로 쌍·계정을 확인한 뒤 초대 행을 잠그고 만료·소비를 다시 본다. 계정 삭제가 사용자 행을 먼저 잠그고 FK 연쇄 삭제를 하므로,
     링크·초대 행을 쥔 채 사용자 행 잠금을 기다리지 않게 계정 행은 항상 그 앞에서 잡는다.
   - 모델·작업 큐를 부르지 않는다 (job 등록 없음).
@@ -26,7 +26,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, IntegrityError, transaction
 from django.utils import timezone
 
 from cases import consent_notice, dual
@@ -178,11 +178,18 @@ def issue_invite(user_id, notice_version: str | None) -> dict:
     expires = timezone.now() + timedelta(hours=INVITE_TTL_HOURS)
     with db_errors(), transaction.atomic():
         # 계정 행을 먼저 (정렬 대상은 본인 하나): 탈퇴가 사용자 행을 쥐고 초대 행을 지우는 동안 초대 행을 쥔 채 사용자 행을 기다리지 않게
-        if not _q("SELECT 1 FROM app_user WHERE id = %s FOR KEY SHARE", [str(user_id)]):
+        # 배타적(NO KEY UPDATE) 로 잡아 같은 계정의 동시 발급을 줄 세운다 (KEY SHARE 끼리는 서로 막지 않아 둘 다 INSERT 까지 가 고유 제약에 부딪혔다). 다른 경로의 KEY SHARE·FK 확인과는 충돌하지 않는다
+        if not _q("SELECT 1 FROM app_user WHERE id = %s FOR NO KEY UPDATE", [str(user_id)]):
+            raise _unavailable()
+        if _busy(user_id):  # 잠금 아래에서 다시 확인 (앞의 확인은 빠른 거절일 뿐이다)
             raise _unavailable()
         _q("DELETE FROM couple_invite WHERE inviter_id = %s AND consumed_at IS NULL", [str(user_id)])  # 재발급: 이전 코드 무효
-        row = _q("""INSERT INTO couple_invite (inviter_id, token_digest, key_ver, notice_ver, expires_at)
-                    VALUES (%s, %s, %s, %s, %s) RETURNING id""", [str(user_id), invite_digest(code, ver), ver, ver_notice, expires])
+        try:
+            with transaction.atomic():
+                row = _q("""INSERT INTO couple_invite (inviter_id, token_digest, key_ver, notice_ver, expires_at)
+                            VALUES (%s, %s, %s, %s, %s) RETURNING id""", [str(user_id), invite_digest(code, ver), ver, ver_notice, expires])
+        except IntegrityError:  # couple_invite_live_uq 등 고유 제약 충돌: 서버 오류가 아니라 같은 일반 오류로
+            raise _unavailable() from None
     return {"invite_id": row[0][0], "code": format_invite(code), "expires_at": expires}  # 원문 코드는 이 응답에만 있다
 
 

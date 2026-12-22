@@ -209,6 +209,10 @@ def check(out: VerdictOut, src: dict[str, str]) -> Checked:
     deferred = {**base, "result": "DEFERRED", "responsibility_a": None, "responsibility_b": None, "trash_a": None, "trash_b": None, "areas": []}
     if not scored:
         return Checked(row={**deferred, "grounds": grounds, "limits": out.limits}, needs_retry=False, downgraded=False)
+    # 안전 단서 보류는 어떤 교정 분기(BAD_QUOTE 등)보다 먼저 적용한다: 교정 호출로 안전 신호가 사라진 응답이 점수·이별 카드가 되지 않게
+    safety = any(a.area == "SAFETY_SIGNAL" and a.assessable for a in out.areas)
+    if safety:  # 안전 단서가 있으면 점수는 안전 절차에 맡긴다 (교정 호출 없이 보류)
+        return Checked(row={**deferred, "grounds": grounds, "limits": SAFETY_DEFERRED + out.limits}, needs_retry=False, downgraded=True)
     # 모델이 낸 근거 번호는 '모델이 낸 grounds 목록' 기준이다. 걸러진(저장하지 않는) STATED 가 있으면 번호가 어긋나므로 bad 일 때는 번호 검증을 하지 않고 교정한다.
     if bad:
         return Checked(row={**deferred, "grounds": grounds, "limits": INSUFFICIENT + out.limits}, needs_retry=True, downgraded=True, reasons=("BAD_QUOTE",))
@@ -231,9 +235,6 @@ def check(out: VerdictOut, src: dict[str, str]) -> Checked:
         reasons.append("PARTY_GROUNDS")
     if not (pa[1] and pb[1]):
         reasons.append("BEHAVIOR_GROUNDS")
-    safety = any(a.area == "SAFETY_SIGNAL" and a.assessable for a in out.areas)
-    if safety:  # 안전 단서가 있으면 점수는 안전 절차에 맡긴다 (교정 호출 없이 보류)
-        return Checked(row={**deferred, "grounds": grounds, "limits": SAFETY_DEFERRED + out.limits}, needs_retry=False, downgraded=True)
     split = None if reasons else responsibility_split(out.party_a.contribution, out.party_b.contribution)
     if not reasons and split is None:  # 양쪽 기여 0: 비율을 만들 수 없다 (0 을 임의로 나누지 않는다). 교정으로 해결되는 문제가 아니다
         return Checked(row={**deferred, "grounds": grounds, "limits": INSUFFICIENT + out.limits}, needs_retry=False, downgraded=True)

@@ -662,6 +662,46 @@ def test_concurrent_withdraw_and_issue_does_not_deadlock(make_user, api):
     assert one("SELECT count(*) FROM couple_invite") == 0
 
 
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_invite_issues_by_one_account_never_500_and_leave_one_live_invite(make_user, api):
+    """같은 계정의 동시 발급: 계정 행 배타 잠금으로 줄을 세워 모두 정상(마지막 코드만 유효), 고유 제약 위반 500 이 없다."""
+    a = make_user()
+    barrier = threading.Barrier(4)
+    results = {}
+
+    def run(i):
+        try:
+            barrier.wait()
+            results[i] = api(a).post("/couples/invites", {"notice_version": V}).status_code
+        except Exception as e:  # noqa: BLE001
+            results[i] = repr(e)
+        finally:
+            connection.close()
+
+    ts = [threading.Thread(target=run, args=(i,)) for i in range(4)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert all(v == 201 for v in results.values()), results
+    assert one("SELECT count(*) FROM couple_invite WHERE inviter_id = %s AND consumed_at IS NULL", [str(a.id)]) == 1
+
+
+def test_issue_maps_live_unique_violation_to_the_general_error(make_user, api, monkeypatch):
+    from django.db import IntegrityError
+
+    a = make_user()
+    real_q = couples._q
+
+    def boom(sql, params=None):
+        if sql.lstrip().startswith("INSERT INTO couple_invite"):
+            raise IntegrityError('duplicate key value violates unique constraint "couple_invite_live_uq"')
+        return real_q(sql, params)
+
+    monkeypatch.setattr(couples, "_q", boom)
+    r = api(a).post("/couples/invites", {"notice_version": V})
+    assert r.status_code == 409 and r.json()["code"] == "COUPLE_UNAVAILABLE", r.content
+    assert one("SELECT count(*) FROM couple_invite") == 0
+
+
 # ---------------------------------------------------------------- 경쟁
 @pytest.mark.django_db(transaction=True)
 def test_two_concurrent_redeems_of_the_same_code_make_exactly_one_link(make_user, api):
@@ -766,3 +806,35 @@ def test_migration_0011_reverse_refused_with_data_and_roundtrips_without(a, api)
         MigrationExecutor(connection).migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
     assert one("SELECT count(*) FROM information_schema.tables WHERE table_name IN ('couple_invite','couple_member')") == 2
     assert one("SELECT count(*) FROM pg_trigger WHERE tgname = 'ab_couple_link_status_trg'") == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_migration_0011_upgrade_closes_legacy_live_links_without_consent_and_dedupes_accounts(make_user):
+    """0010 DB 의 동의 기록 없는 진행 중 연결(중복 계정 포함)은 업그레이드가 ENDED 로 닫는다: 배포는 성공하고, 공유·질문은 쓸 수 없고, couple_member 는 비어 있다."""
+    u1, u2, u3, u4 = make_user(), make_user(), make_user(), make_user()
+    MigrationExecutor(connection).migrate([("cases", "0010_u12_housekeeping")])
+    try:
+        ids = []
+        for x, y, st in ((u1, u2, "ACTIVE"), (u1, u3, "PENDING"), (u4, u2, "PENDING")):  # u1·u2 는 둘 이상의 진행 중 연결에 걸려 있다
+            ids.append(q("INSERT INTO couple_link (user_a, user_b, status) VALUES (%s, %s, %s) RETURNING id", [str(x.id), str(y.id), st])[0][0])
+        q("INSERT INTO couple_link (user_a, user_b, status) VALUES (%s, %s, 'ENDED')", [str(u3.id), str(u4.id)])
+    finally:
+        MigrationExecutor(connection).migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
+    assert q("SELECT id, status, ended_at IS NOT NULL FROM couple_link WHERE id = ANY(%s) ORDER BY id", [ids]) == [(i, "ENDED", True) for i in ids]
+    assert one("SELECT count(*) FROM couple_member") == 0
+    assert one("SELECT count(*) FROM couple_link WHERE status IN ('PENDING','ACTIVE')") == 0
+
+
+def test_migration_0011_reverse_guard_refuses_with_b_self_harm_record(a, api, make_user):
+
+    mig = import_module("cases.migrations.0011_u13_couple")
+    mig.refuse_if_couple_data(None, None)  # 아무 데이터도 없으면 통과
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', %s)", [str(a.id), consent_notice.current_version("CASE_AI_PROCESSING")])
+    cid = one("INSERT INTO relation_case (author_id, mode, title) VALUES (%s, 'DUAL', 't') RETURNING id", [str(a.id)])
+    b = make_user()
+    q("INSERT INTO case_participant (case_id, side, user_id, status) VALUES (%s, 'A', %s, 'JOINED'), (%s, 'B', %s, 'JOINED')", [cid, str(a.id), cid, str(b.id)])
+    q("INSERT INTO case_side_safety (case_id, side, gen, input_ver, result, self_harm) VALUES (%s, 'B', 0, 1, 'RISK', FALSE)", [cid])
+    mig.refuse_if_couple_data(None, None)  # 자해가 아닌 기록은 되돌리기를 막지 않는다
+    q("UPDATE case_side_safety SET self_harm = TRUE WHERE case_id = %s", [cid])
+    with pytest.raises(IrreversibleError):
+        mig.refuse_if_couple_data(None, None)

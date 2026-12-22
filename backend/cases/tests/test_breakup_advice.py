@@ -175,7 +175,8 @@ def test_card_is_absent_from_public_and_vote_outputs():
 
 # ---------------------------------------------------------------- 문구·프롬프트
 def test_message_is_fixed_text_and_prompts_keep_the_ban():
-    assert MSG.startswith("작성자님의 이야기만 놓고 보면, 같은 문제가 반복되고 있고 상대의 행동이 꽤 무겁게 보여요.")
+    assert MSG.startswith("작성자님의 이야기만 놓고 보면, 상대의 행동이 꽤 무겁게 보여요.")
+    assert "반복" not in MSG  # 확인하지 않은 반복을 사실처럼 말하지 않는다 (기본점 90 · 반복 미확인에서도 같은 문구)
     assert MSG.endswith("믿을 만한 사람이나 상담 기관과 먼저 이야기해 보세요.")
     assert "결정은 오롯이 작성자님의 몫이에요." in MSG
     assert "'헤어져야 한다' 같은 이별 지시" in prompts._BANNED  # 모델은 이별을 지시하지 않는다
@@ -192,3 +193,10 @@ def test_card_does_not_come_from_model_output(author, api):
     body = {**SAMPLES[g.ANALYZE], "advice": "헤어지는 것까지 생각해 보세요"}
     q("INSERT INTO case_analysis (case_id, persona_code, body) VALUES (%s, 'REALITY', %s)", [cid, json.dumps(body, ensure_ascii=False)])
     assert result(api, author, cid)["breakup_advice"] is None
+
+
+def test_author_result_with_breakup_card_is_no_store(author, api):
+    r = api(author).get(f"/cases/{case(author)}/result")
+    assert r.status_code == 200 and r.json()["breakup_advice"] is not None
+    assert r["Cache-Control"] == "no-store"
+    assert api(author).get(f"/cases/{case(author, resp_b=10, trash_b=10)}/result")["Cache-Control"] == "no-store"  # 카드가 없어도 같다

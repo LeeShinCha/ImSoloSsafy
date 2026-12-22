@@ -100,6 +100,7 @@ export type ConsentKind = 'CASE_AI_PROCESSING' | 'CASE_PUBLIC';
 export type ConsentNotice = {
   title: string; purpose: string; items: string[]; masking: string; recipient: string; country: string;
   transfer_time_method: string; period: string; retention: string; refusal: string; withdrawal: string;
+  safety_alert?: string; participation_record?: string; // AI 처리 고지에만 있다 (자해 신호 운영자 전달 · 참여자 종료 기록)
 };
 export type ConsentState = {
   kind: ConsentKind; current_version: string; notice: ConsentNotice;
@@ -121,6 +122,9 @@ export const casesApi = {
   config: () => call<{ dual_enabled: boolean; couple_enabled?: boolean; feature_name?: string }>('GET', '/cases/config'),
   /** 내가 참여자(B)인 둘이 사연: 제목·작성자 없이 id·시각·공통 상태만. */
   participating: () => call<{ case_id: number; created_at: string; state: DualState | string }[]>('GET', '/cases/participating'),
+  /** 사연이 지워져 끝난 내 참여 기록(30일 뒤 사라짐): 불투명한 기록 id·시각만, 사연 번호·상대 정보 없음. */
+  participatingEnded: () => call<{ id: string; state: string; ended_at: string }[]>('GET', '/cases/participating/ended'),
+  dismissEnded: (id: string) => call<void>('DELETE', `/cases/participating/ended/${encodeURIComponent(id)}`),
   create: (b: CaseInput) => post<CaseDetail>('/cases', b),
   get: (id: number) => call<CaseDetail>('GET', `/cases/${id}`),
   remove: (id: number) => call<void>('DELETE', `/cases/${id}`),

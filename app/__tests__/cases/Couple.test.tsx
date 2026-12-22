@@ -2,7 +2,7 @@
  * 커플 연결(시시비비) 화면 테스트
  * @format
  */
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 
 import { tokens } from '../../src/api/tokens';
@@ -431,4 +431,104 @@ test('식별 정보가 담긴 답(COUPLE_ANSWER_IDENTIFIABLE)은 개인정보를
   expect(texts(tree)).toContain('개인정보는 빼고');
   expect(has(tree, 'cq-input-Q1')).toBe(true);
   expect(tree.root.findByProps({ testID: 'cq-input-Q1' }).props.value).toBe('010-1234-5678');
+});
+
+
+test('새로고침: 연결 상태와 질문을 서버에서 다시 읽고, 상대가 뒤늦게 답한 내용이 같은 탭에서 보인다', async () => {
+  let revealed = false;
+  const calls = serve(base({
+    'GET /couples': [200, [link()]], 'GET /couples/7': [200, link()], 'GET /couples/7/shares': [200, []],
+  }));
+  const inner = (globalThis.fetch as jest.Mock).getMockImplementation()!;
+  globalThis.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const req = input instanceof Request ? input : new Request(String(input), init);
+    if (new URL(req.url).pathname.endsWith('/couples/7/answers')) {
+      calls.push({ m: 'GET', p: '/couples/7/answers', body: undefined });
+      const qs = QS.map(q => (q.code === 'Q2' && revealed ? { ...q, state: 'REVEALED', partner_answer: '늦게 온 상대 답' } : q));
+      return json(200, { notice: '둘 다 답해야 보여요', questions: qs });
+    }
+    return inner(input, init);
+  }) as jest.Mock;
+  const tree = await render(home());
+  await press(tree, 'couple-entry');
+  await press(tree, 'couple-7');
+  await press(tree, 'couple-tab-questions');
+  expect(has(tree, 'cq-partner-Q2')).toBe(false);
+  const linkReads = sent(calls, 'GET /couples/7').length;
+  revealed = true;
+  await press(tree, 'couple-refresh');
+  expect(sent(calls, 'GET /couples/7').length).toBe(linkReads + 1);
+  expect(tree.root.findByProps({ testID: 'cq-partner-Q2' }).props.children).toBe('늦게 온 상대 답');
+});
+
+/** AppState 'change' 리스너를 붙잡아 직접 쏜다. */
+function captureAppState() {
+  const handlers: ((s: string) => void)[] = [];
+  jest.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, h: any) => { handlers.push(h); return { remove: () => {} }; }) as any);
+  return (st: string) => handlers.forEach(h => h(st));
+}
+
+test('앱 복귀: 최신 연결 상태를 먼저 확인하고, 아직 연결 중일 때만 상대 콘텐츠를 다시 보여 준다', async () => {
+  const fire = captureAppState();
+  let state = 'ACTIVE';
+  const order: string[] = [];
+  serve((m, p, b) => {
+    const k = `${m} ${p}`;
+    if (k === 'GET /couples/7') { order.push('link'); return [200, link({ state })]; }
+    if (k === 'GET /couples/7/answers') { order.push('answers'); return [200, { notice: '둘 다 답해야 보여요', questions: QS }]; }
+    return base({ 'GET /couples': [200, [link()]], 'GET /couples/7/shares': [200, []] })(m, p, b);
+  });
+  const tree = await render(home());
+  await press(tree, 'couple-entry');
+  await press(tree, 'couple-7');
+  await press(tree, 'couple-tab-questions');
+  expect(has(tree, 'cq-partner-Q3')).toBe(true);
+  await act(async () => { fire('background'); });
+  expect(has(tree, 'cq-partner-Q3')).toBe(false);  // 백그라운드에서는 상대 콘텐츠를 지운다
+  order.length = 0;
+  await act(async () => { fire('active'); });
+  await act(async () => {});
+  expect(order[0]).toBe('link');  // 연결 상태를 먼저 읽는다
+  expect(has(tree, 'cq-partner-Q3')).toBe(true);  // 아직 ACTIVE 면 다시 보인다
+  // 그사이 상대가 연결을 끊었다면 복귀해도 상대 콘텐츠는 보이지 않는다
+  await act(async () => { fire('background'); });
+  state = 'ENDED';
+  order.length = 0;
+  await act(async () => { fire('active'); });
+  await act(async () => {});
+  expect(order).toEqual(['link']);
+  expect(has(tree, 'cq-partner-Q3')).toBe(false);
+  expect(has(tree, 'couple-closed')).toBe(true);
+});
+
+test('끝난 참여: B 가 종료된 참여를 사연 번호·상대 정보 없이 보고 치울 수 있다', async () => {
+  let items = [{ id: 'rec-uuid-1', state: 'ENDED', ended_at: '2026-12-20T03:00:00Z' }];
+  const calls = serve((m, p, b) => {
+    if (m === 'GET' && p === '/cases/participating/ended') return [200, items];
+    if (m === 'DELETE' && p === '/cases/participating/ended/rec-uuid-1') { items = []; return [204, null]; }
+    return base()(m, p, b);
+  });
+  const tree = await render(home());
+  expect(has(tree, 'participating-ended')).toBe(true);
+  const t = texts(tree);
+  expect(t).toContain('끝난 참여');
+  expect(t).toContain('2026-12-20 종료');
+  expect(t).not.toMatch(/사연 \d|case|작성자|상대의/);
+  expect(has(tree, 'ended-rec-uuid-1')).toBe(true);
+  await press(tree, 'ended-dismiss-rec-uuid-1');
+  expect(sent(calls, 'DELETE /cases/participating/ended/rec-uuid-1')).toHaveLength(1);
+  expect(has(tree, 'participating-ended')).toBe(false);
+});
+
+test('AI 처리 고지: 운영자 전달과 종료 참여 기록 안내가 고지문에 보인다', async () => {
+  const notice = {
+    title: 'AI 분석 동의', purpose: 'p', items: ['i'], masking: 'm', recipient: 'r', country: 'c', transfer_time_method: 't', period: 'pe', retention: 're', refusal: 'rf', withdrawal: 'w',
+    safety_alert: '번호와 위험 종류만 서비스 운영자에게 전달돼요', participation_record: '30일 동안 최소 기록만 남아요',
+  };
+  serve(base({ 'GET /cases/consents': [200, [{ kind: 'CASE_AI_PROCESSING', current_version: 'v2-20261222', notice, agreed: false, agreed_version: null, agreed_at: null }]] }));
+  const tree = await render(home());
+  await press(tree, 'consent-manage');
+  await press(tree, 'cm-notice-CASE_AI_PROCESSING');
+  expect(tree.root.findByProps({ testID: 'notice-safety-alert-CASE_AI_PROCESSING' }).props.children).toContain('운영자');
+  expect(tree.root.findByProps({ testID: 'notice-participation-CASE_AI_PROCESSING' }).props.children).toContain('30일');
 });

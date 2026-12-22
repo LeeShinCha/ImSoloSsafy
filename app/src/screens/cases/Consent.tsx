@@ -13,6 +13,8 @@ export function NoticeText({ st }: { st: ConsentState }) {
       <Text style={s.body}>목적: {n.purpose}</Text>
       <Text style={s.body}>항목: {n.items.join(', ')}</Text>
       <Text style={s.body}>{n.masking}</Text>
+      {n.safety_alert ? <Text style={s.body} testID={`notice-safety-alert-${st.kind}`}>{n.safety_alert}</Text> : null}
+      {n.participation_record ? <Text style={s.body} testID={`notice-participation-${st.kind}`}>{n.participation_record}</Text> : null}
       <Text style={s.body}>받는 곳: {n.recipient}</Text>
       <Text style={s.body}>{n.country}</Text>
       <Text style={s.body}>{n.transfer_time_method}</Text>

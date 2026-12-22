@@ -2,16 +2,36 @@
 
 from __future__ import annotations
 
+import functools
 from datetime import datetime
 
-from django.http import HttpResponse
+from django.core.serializers.json import DjangoJSONEncoder
+from django.http import HttpResponse, JsonResponse
 from ninja import Field, Router, Schema, Status
 
 from cases import couple_items, couples, dual, flow, public, services
 from cases.branding import SERVICE_NAME
 from common import reports
+from core.errors import ApiError as CoreApiError
 
 router = Router(tags=["cases"])
+
+
+def _safety_errors_no_store(fn):
+    """안전 안내(extra.safety)가 실린 오류 응답에도 Cache-Control: no-store 를 붙인다 (오류는 전역 처리기가 만들므로 같은 본문 모양으로 여기서 만든다). 그 밖의 오류는 그대로 올린다."""
+
+    @functools.wraps(fn)
+    def wrapper(request, *args, **kwargs):
+        try:
+            return fn(request, *args, **kwargs)
+        except CoreApiError as e:
+            if "safety" not in e.extra:
+                raise
+            res = JsonResponse({"code": e.code, "message": e.message, **e.extra}, status=e.status, encoder=DjangoJSONEncoder, json_dumps_params={"ensure_ascii": False})
+            res["Cache-Control"] = "no-store"
+            return res
+
+    return wrapper
 
 
 class CaseIn(Schema):
@@ -103,7 +123,9 @@ def withdraw_consent(request, kind: str):
 
 
 @router.post("/cases", response={201: CaseOut})
-def create_case(request, body: CaseIn):
+@_safety_errors_no_store
+def create_case(request, response: HttpResponse, body: CaseIn):
+    _no_store(response)
     return Status(201, services.submit_case(request.auth.id, body.dict()))
 
 
@@ -224,7 +246,7 @@ class CoupleShareCreateIn(Schema):
 
 
 class CoupleShareApproveIn(Schema):
-    approval_version: str = Field(..., min_length=1, max_length=64)  # 미리보기에서 받은 값
+    approval_version: str = Field(..., pattern=r"^[0-9a-f]{64}$")  # 미리보기에서 받은 값: 소문자 16진수 64자리 (아니면 422, 상태는 바뀌지 않는다)
 
 
 class CoupleShareOut(Schema):
@@ -419,7 +441,9 @@ def my_cases(request):
 
 
 @router.get("/cases/{case_id}", response=CaseOut)
-def case_detail(request, case_id: int):
+@_safety_errors_no_store
+def case_detail(request, response: HttpResponse, case_id: int):
+    _no_store(response)
     return services.get_case(request.auth.id, case_id)
 
 
@@ -435,40 +459,53 @@ def revoke_invite(request, case_id: int):
 
 
 @router.post("/cases/{case_id}/statement", response=DualStatusOut)
-def submit_dual_statement(request, case_id: int, body: DualStatementIn):
+@_safety_errors_no_store
+def submit_dual_statement(request, response: HttpResponse, case_id: int, body: DualStatementIn):
+    _no_store(response)
     return dual.submit_statement(request.auth.id, case_id, body.dict())
 
 
 @router.get("/cases/{case_id}/dual", response=DualStatusOut)
-def dual_status(request, case_id: int):
+@_safety_errors_no_store
+def dual_status(request, response: HttpResponse, case_id: int):
+    _no_store(response)
     return dual.get_status(request.auth.id, case_id)
 
 
 @router.get("/cases/{case_id}/compare", response=CompareOut)
-def dual_compare(request, case_id: int):
+@_safety_errors_no_store
+def dual_compare(request, response: HttpResponse, case_id: int):
     """양측 진술 비교 결과 (A·B 모두, 참여가 확인된 참여자만). 진행 중·보류·종료는 공통 상태만 준다."""
+    _no_store(response)
     return dual.get_compare(request.auth.id, case_id)
 
 
 @router.post("/cases/{case_id}/dual/link/renew", response=DualStatusOut)
-def dual_renew_link(request, case_id: int):
+@_safety_errors_no_store
+def dual_renew_link(request, response: HttpResponse, case_id: int):
     """참여한 사람(B)이 연결 확인값을 새로 받는다 (만료·키 교체·오답 상한일 때만). 이전 값은 즉시 무효."""
+    _no_store(response)
     return dual.renew_link(request.auth.id, case_id)
 
 
 @router.post("/cases/{case_id}/dual/confirm", response=DualStatusOut)
-def dual_confirm(request, case_id: int, body: DualConfirmIn):
+@_safety_errors_no_store
+def dual_confirm(request, response: HttpResponse, case_id: int, body: DualConfirmIn):
     """초대한 사람(A)이 참여자를 확인한다: 참여한 사람이 받은 연결 확인값을 따로 전해 받아 입력한다 (틀리면 시도 횟수가 쌓인다)."""
+    _no_store(response)
     return dual.confirm(request.auth.id, case_id, body.code)
 
 
 @router.post("/cases/{case_id}/dual/withdraw", response=DualStatusOut)
-def dual_withdraw(request, case_id: int):
+@_safety_errors_no_store
+def dual_withdraw(request, response: HttpResponse, case_id: int):
     """비교를 끝낸다. 사연은 지워지지 않는다 (초대한 사람의 사연·진술은 그대로, 참여한 사람의 진술은 지워진다)."""
+    _no_store(response)
     return dual.withdraw(request.auth.id, case_id)
 
 
 @router.post("/cases/{case_id}/dual/solo", response={201: CaseOut})
+@_safety_errors_no_store
 def dual_start_solo(request, case_id: int):
     """비교가 끝난 뒤 새 혼자 사연을 시작한다. 내 진술만 복사되고 상대 진술은 복사되지 않는다. AI 처리 동의가 철회됐다면 다시 동의해야 시작된다."""
     return Status(201, dual.start_solo(request.auth.id, case_id))
@@ -581,36 +618,49 @@ class CoachingOut(Schema):
 
 
 @router.get("/cases/{case_id}/questions")
-def questions(request, case_id: int):
+@_safety_errors_no_store
+def questions(request, response: HttpResponse, case_id: int):
+    _no_store(response)
     return flow.list_questions(request.auth.id, case_id)
 
 
 @router.post("/cases/{case_id}/turns/{seq}")  # 설계서 경로
-def answer_turn(request, case_id: int, seq: int, body: AnswerIn):
+@_safety_errors_no_store
+def answer_turn(request, response: HttpResponse, case_id: int, seq: int, body: AnswerIn):
+    _no_store(response)
     return flow.answer_question(request.auth.id, case_id, seq, body.answer, body.unknown)
 
 
 @router.post("/cases/{case_id}/questions/{seq}/answer")  # 같은 처리기의 별칭
-def answer_question(request, case_id: int, seq: int, body: AnswerIn):
+@_safety_errors_no_store
+def answer_question(request, response: HttpResponse, case_id: int, seq: int, body: AnswerIn):
+    _no_store(response)
     return flow.answer_question(request.auth.id, case_id, seq, body.answer, body.unknown)
 
 
 @router.post("/cases/{case_id}/skip-questions")
-def skip_questions(request, case_id: int):
+@_safety_errors_no_store
+def skip_questions(request, response: HttpResponse, case_id: int):
+    _no_store(response)
     return flow.skip_questions(request.auth.id, case_id)
 
 
 @router.post("/cases/{case_id}/retry")
-def retry_case(request, case_id: int):
+@_safety_errors_no_store
+def retry_case(request, response: HttpResponse, case_id: int):
+    _no_store(response)
     return flow.retry_case(request.auth.id, case_id)
 
 
 @router.get("/cases/{case_id}/result", response=ResultOut)
-def case_result(request, case_id: int):
+@_safety_errors_no_store
+def case_result(request, response: HttpResponse, case_id: int):
+    _no_store(response)
     return flow.get_result(request.auth.id, case_id)
 
 
 @router.get("/cases/{case_id}/coaching", response=CoachingOut)
+@_safety_errors_no_store
 def case_coaching(request, case_id: int):
     return flow.get_coaching(request.auth.id, case_id)
 
@@ -751,21 +801,25 @@ class ReportBody(Schema):
 
 
 @router.post("/cases/{case_id}/publish", response={201: PublicCaseMineOut})
+@_safety_errors_no_store
 def publish_case(request, case_id: int):
     return Status(201, public.publish_case(request.auth.id, case_id))
 
 
 @router.get("/cases/{case_id}/public", response=PublicCaseMineOut)
+@_safety_errors_no_store
 def my_public_case(request, case_id: int):
     return public.get_mine_for_case(request.auth.id, case_id)
 
 
 @router.patch("/public-cases/{pc_id}", response=PublicCaseMineOut)
+@_safety_errors_no_store
 def edit_public_summary(request, pc_id: int, body: SummaryIn):
     return public.edit_summary(request.auth.id, pc_id, body.summary)
 
 
 @router.post("/public-cases/{pc_id}/submit", response=PublicCaseMineOut)
+@_safety_errors_no_store
 def submit_public_case(request, pc_id: int, body: SubmitIn):
     return public.submit(request.auth.id, pc_id, body.content_version)
 

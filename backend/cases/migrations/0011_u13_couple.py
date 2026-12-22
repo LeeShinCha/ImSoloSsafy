@@ -65,14 +65,16 @@ ALTER TABLE couple_link
 
 def refuse_if_couple_data(apps, schema_editor):
     """역방향 가드 (되돌리기 전에 가장 먼저 돈다): 이 단계로 만든 커플 데이터(초대, 동의 기록이 있는 연결, 종료된 B 참여 기록)가 있으면 거절한다.
-    되돌리면 동의 기록이 사라져 '동의 없는 활성 연결'이 남기 때문이다. 조용히 지우지 않는다."""
+    되돌리면 동의 기록이 사라져 '동의 없는 활성 연결'이 남기 때문이다. B 자해 기록(case_side_safety.self_harm)이 있으면 컬럼 삭제가 안전 기록을 잃게 하므로 이것도 거절한다. 조용히 지우지 않는다.
+    정방향: 0010 DB 에 있던 진행 중 커플 연결은 고지 동의 기록이 없으므로 U13 SQL 이 모두 ENDED 로 닫는다 (배포는 실패하지 않는다. 다시 쓰려면 새 초대·양쪽 동의)."""
     with connection.cursor() as cur:
         cur.execute("""SELECT (SELECT count(*) FROM couple_invite),
                               (SELECT count(*) FROM couple_link WHERE a_consented_at IS NOT NULL OR b_consented_at IS NOT NULL),
-                              (SELECT count(*) FROM case_participation_record WHERE case_id IS NULL)""")
-        invites, links, ended = cur.fetchone()
-    if invites or links or ended:
-        raise IrreversibleError(f"커플 연결 데이터가 있어 0011 을 되돌릴 수 없어요 (초대 {invites}, 연결 {links}, 종료된 참여 기록 {ended}). 먼저 삭제하거나 별도 보존 절차를 거치세요")
+                              (SELECT count(*) FROM case_participation_record WHERE case_id IS NULL),
+                              (SELECT count(*) FROM case_side_safety WHERE self_harm)""")
+        invites, links, ended, self_harm = cur.fetchone()
+    if invites or links or ended or self_harm:
+        raise IrreversibleError(f"커플·DUAL 데이터가 있어 0011 을 되돌릴 수 없어요 (초대 {invites}, 연결 {links}, 종료된 참여 기록 {ended}, B 자해 기록 {self_harm}). 먼저 삭제하거나 별도 보존 절차를 거치세요")
 
 
 class Migration(migrations.Migration):

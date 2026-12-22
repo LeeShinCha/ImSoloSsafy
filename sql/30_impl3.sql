@@ -1285,6 +1285,12 @@ END $$;
 CREATE TRIGGER ab_couple_link_status_trg BEFORE UPDATE OF status ON couple_link
   FOR EACH ROW EXECUTE FUNCTION couple_link_status_guard();
 
+-- 업그레이드: 이 단계 이전(0010)에 만들어진 진행 중(PENDING·ACTIVE) 연결에는 양쪽 고지 동의 기록이 없다. 동의 없는 연결로 공유·질문을 계속 쓰지 못하게
+-- 동의 기록이 하나라도 빠진 진행 중 연결은 모두 ENDED 로 닫는다 (배포를 실패시키지 않는다. 닫히면 자식(공유·답변)은 종료 트리거가 파기하고, 다시 쓰려면 새 초대·양쪽 고지 동의가 필요하다).
+-- 한 계정이 둘 이상의 진행 중 연결에 걸린 경우도 같은 UPDATE 로 모두 닫혀서 아래 couple_member 채우기가 충돌하지 않는다 (이 시점에는 모든 기존 행이 동의 기록이 없다).
+UPDATE couple_link SET status = 'ENDED', ended_at = COALESCE(ended_at, now())
+ WHERE status IN ('PENDING','ACTIVE') AND (a_consented_at IS NULL OR b_consented_at IS NULL);
+
 -- 계정당 진행 중 연결 1개 (한 사람이 user_a·user_b 양쪽 역할을 번갈아 맡아도 막는다). 같은 두 사람 중복 방지(couple_link_live_uq)와 별개로 둔다
 CREATE TABLE couple_member (
   user_id UUID   PRIMARY KEY REFERENCES app_user(id) ON DELETE CASCADE,
@@ -1293,7 +1299,7 @@ CREATE TABLE couple_member (
 CREATE INDEX couple_member_link_idx ON couple_member (link_id);
 INSERT INTO couple_member (user_id, link_id)
   SELECT m.u, l.id FROM couple_link l, LATERAL (VALUES (l.user_a), (l.user_b)) AS m(u)
-   WHERE l.status IN ('PENDING','ACTIVE') ON CONFLICT DO NOTHING;   -- 기존 행: 이미 한 계정에 둘 이상이면 먼저 만든 쪽만 남는다 (소급 거절하지 않는다)
+   WHERE l.status IN ('PENDING','ACTIVE') ON CONFLICT DO NOTHING;   -- 위에서 동의 없는 기존 연결을 모두 닫았으므로 보통 0행이다 (방어용: 남은 행이 있어 한 계정에 둘 이상이면 먼저 만든 쪽만)
 CREATE FUNCTION couple_member_add() RETURNS trigger
   LANGUAGE plpgsql AS $$
 BEGIN

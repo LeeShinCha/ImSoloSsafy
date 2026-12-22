@@ -33,6 +33,7 @@
 | 75 | 2026-12-22 | 사용자 결정 반영 | 낮음 | `eval_cases.py` 의 `TOKEN_BUDGET = 12000` 은 설계 메모 상수(실제 막는 값은 DB 설정)라 서비스 기본 70000 과 어긋남 — 다음에 이 파일을 고칠 때 70000 으로 맞추기 | `backend/cases/management/commands/eval_cases.py` |
 | 76 | 2026-12-22 | 사용자 결정 반영 | 낮음 | `test_llm.py`·`test_pipeline.py` 가 동의 행을 `'draft-1'` 로 하드코딩 → `tests/conftest.py` 의 `_legacy_draft_consent` 가 이 모듈들(과 이 파일의 fixture 를 가져다 쓰는 모듈)에서만 현재 버전을 draft-1 로 되돌려 둠. 두 파일이 `consent_notice.current_version()` 을 쓰도록 바뀌면 그 fixture 삭제 | `backend/cases/tests/` |
 | 77 | 2026-12-22 | 커플 ②③ | 낮음 | 공유는 `VERDICT`(판정 요약) 한 종류만: `ANALYSIS`·`COACHING` 공유와 연결당 공유 건수 상한은 후속. 스위치가 꺼지면 두 답이 모두 있어도 상대 답은 `WAITING` 으로 보인다(앱은 꺼짐 안내를 따로). 질문 4개 문구·공유 한계 문구(`couple_items.SHARE_LIMITS`)는 사용자 확정 대기 | `backend/cases/couple_items.py` |
+| 78 | 2026-12-22 | 커플 브랜치 Astra 검수 (팀 몫) | 높음 | **출시 전 팀 조율 필요**: 공용 `docs/policies/privacy-policy.md` 는 Anthropic 을 '보관하지 않는 조건'으로 안내하지만, AI 처리 고지 v2-20261222(`consent_notice.py`)는 제공자가 30일 보관하고 자동 안전 시스템 표시 시 최대 2년(분류 점수 최대 7년)까지 보관할 수 있다고 적는다. 두 문서가 충돌하므로 실제 사용자에게 기능을 열기 전에 팀이 공용 처리방침을 고지문에 맞춰야 한다 (이 브랜치는 공용 문서를 고치지 않았다). 같은 고지에 자해 신호의 운영자 전달·참여자(B) 종료 기록 30일이 새로 들어갔다 | `docs/policies/privacy-policy.md` (공용), `backend/cases/consent_notice.py` |
 
 ## 완료
 

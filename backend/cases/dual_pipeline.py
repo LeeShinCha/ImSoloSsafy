@@ -6,7 +6,8 @@
   → 비교를 저장하며 READY → ANALYZING → COMPLETED(비교 있음) | DEFERRED(보류). DB 트리거가 같은 입력 버전의 비교 행을 요구한다.
   위험·불확실·오류: 비교를 종료(dual_ended_at)하고 상대에게는 공통 종료 상태만 보인다. 본인에게만 안내한다 (case_side_safety).
     A 의 위험: 기존 안전 전환(case_safety_flag → SAFETY_REDIRECT)을 그대로 쓴다 — A 의 사연이라 A 본인에게만 보이고, B 는 DUAL 이 아닌 경로로 이 사연을 볼 수 없다.
-    B 의 위험: 사연 전체를 전환하지 않고 B 참여만 DECLINED 로 닫는다 (플래그·운영자 알림 없음: DEFERRED #59 — B 의 자해 위험 알림은 운영 결정 대기).
+    B 의 위험: 사연 전체를 전환하지 않고 B 참여만 DECLINED 로 닫는다 (case_safety_flag 없음). 자해면 운영자 알림 job 을 한 번 등록하고 알림 참조에 B 구분(`_B`)을 남긴다.
+    A 의 검사가 먼저 비교를 닫았어도(호출 중 정산 차단 LLMBlocked.late_risks · 저장 직전 STALE) 이미 나간 B 검사의 자해 신호는 조건(A 의 RISK/UNCERTAIN 기록, B 참여·동의·차단 그대로)을 다시 보고 한 번만 처리한다 (_late_b_self_harm).
 
 지키는 것 (DUAL 호출마다)
   - 호출 전(매 시도): ledger.reserve 가 양쪽 현재 동의·제재·차단·미종료·연결 확인·입력 버전·시도 상한을 한 문장으로 확인한다 (cases/llm/ledger.py).
@@ -114,6 +115,41 @@ def _end_if_ineligible(case_id: int, payload: dict) -> None:
 
 
 # ---------------------------------------------------------------- 단계: DUAL_SAFETY
+def _late_b_self_harm(case_id: int, payload: dict) -> bool:
+    """호출한 쪽이 사연 행을 잠근 상태. 동시에 도는 A 검사가 위험·불확실로 비교를 먼저 닫은 경우에만, 이미 마친 B 검사의 자해 결과를 기록하고 운영자 알림 job 을 한 번 등록한다.
+    조건: 같은 (gen, 입력 버전)에서 A 의 기록이 RISK/UNCERTAIN 이고(그래서 닫혔다), B 의 기록이 아직 없고, B 참여가 철회·거절·삭제되지 않았고, B·A 의 현재 동의·제재·차단이 그대로.
+    그 밖의 낡은 응답(철회·동의 철회·차단·구버전·다른 사유의 종료)은 그대로 버린다. 알림 재등록은 B 기록의 ON CONFLICT 로 막힌다."""
+    from cases.services import _can_use
+
+    c = _row(case_id)
+    gen, ver = payload["gen"], payload["ver"]
+    if c is None or c["mode"] != "DUAL" or c["run_gen"] != gen:
+        return False
+    sides = {r[0]: r[1:] for r in _q("SELECT side, result, gen, input_ver FROM case_side_safety WHERE case_id = %s", [case_id])}
+    a = sides.get("A")
+    if "B" in sides or a is None or a[0] not in ("RISK", "UNCERTAIN") or a[1] != gen or a[2] != ver:
+        return False
+    parts = {r[0]: (str(r[1]), r[2]) for r in _q("SELECT side, user_id, status FROM case_participant WHERE case_id = %s", [case_id])}
+    if "A" not in parts or "B" not in parts or parts["B"][1] != "SUBMITTED":
+        return False
+    ua, ub = parts["A"][0], parts["B"][0]
+    if (not _can_use(ub) or not consent_notice.has_current_consent(ub, "CASE_AI_PROCESSING")
+            or _q("SELECT is_blocked_between(%s::uuid, %s::uuid)", [ua, ub])[0][0]):
+        return False
+    dual.record_b_risk(case_id, gen, ver, ["SELF_HARM"])
+    log.warning("dual safety flagged (late) case=%s", case_id)
+    return True
+
+
+def _late_b_after_block(case_id: int, payload: dict, token) -> None:
+    """모델 호출이 정산 때 막힌 뒤(예외 경로): 사연 행·claim 을 잠그고 같은 확인으로 늦은 B 자해 신호를 처리한다. 쓰고 나서 예외를 던지지 않는다(세이브포인트 롤백 방지)."""
+    _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [case_id])
+    if token is not None and not _q("SELECT 1 FROM case_step_claim WHERE case_id = %s AND gen = %s AND step = %s AND claim_token = %s::uuid FOR UPDATE",
+                                    [case_id, payload.get("gen"), SAFETY, token]):
+        return
+    _late_b_self_harm(case_id, payload)
+
+
 def step_safety(case_id: int, payload: dict, token=None) -> None:
     side, ver, gen = payload["side"], payload["ver"], payload["gen"]
     hints = inputs.dual_rule_hints(case_id, side)  # 이 참여자의 글에서만
@@ -126,6 +162,9 @@ def step_safety(case_id: int, payload: dict, token=None) -> None:
             res2 = call_llm(g.SAFETY_CHECK, case_id, SAFETY, {"side": side}, dual_ver=ver)
             recheck = (list(res2.data.risks), res2.data.confidence)
     except g.LLMError as e:
+        if isinstance(e, g.LLMBlocked) and side == "B" and "SELF_HARM" in (e.late_risks or []):
+            _late_b_after_block(case_id, payload, token)  # 호출 중 A 의 검사가 비교를 닫았다: 결과는 버리되, 이미 나간 B 검사의 자해 신호만 조건을 다시 보고 처리한다
+            return
         tries = int(payload.get("try", 0)) + 1
         will_retry = e.code not in pipeline._NO_RETRY and not isinstance(e, g.LLMBlocked) and tries < pipeline.MAX_TRIES
         if not hints or isinstance(e, g.LLMBlocked) or e.code in pipeline._QUIET or will_retry:
@@ -137,6 +176,8 @@ def step_safety(case_id: int, payload: dict, token=None) -> None:
         _end(case_id)  # 자격이 사라졌다 (동의·차단·제재): 늦은 결과는 쓰지 않고 비교를 종료한다
         return
     if st != OK:
+        if st == STALE and side == "B" and "SELF_HARM" in (risks or []):
+            _late_b_self_harm(case_id, payload)  # A 의 검사가 먼저 비교를 닫았어도, 이미 나간 B 검사에서 확인한 자해 신호는 비교 폐기와 별도로 처리한다
         return
     if basis == pipeline.UNCERTAIN_BLOCKED:
         _record_side(case_id, side, gen, ver, "UNCERTAIN")

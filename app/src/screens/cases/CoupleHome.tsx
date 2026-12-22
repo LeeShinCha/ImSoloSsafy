@@ -36,25 +36,30 @@ function LinkView({ id, onBack, onGone, onDisabled }: { id: number; onBack: () =
     else if (isDisabled(e)) onDisabled();
   }, [gen, onGone, onDisabled]);
 
-  const load = useCallback(async () => {
+  /** 연결 상태를 서버에서 다시 읽는다. 이 읽기가 성공하고 아직 ACTIVE 일 때만 true (상대 콘텐츠를 보여도 되는 때). */
+  const load = useCallback(async (): Promise<boolean> => {
     const n = gen.start();
     try {
       const l = await coupleApi.get(id);
-      if (gen.ok(n)) { setLink(l); setError(null); }
+      if (gen.ok(n)) { setLink(l); setError(null); return l.state === 'ACTIVE'; }
     } catch (e) {
       if (gen.ok(n)) fail(e);
     }
+    return false;
   }, [gen, id, fail]);
   useEffect(() => { setLink(null); load(); }, [load]);
 
-  // 앱이 백그라운드로 가면 상대 콘텐츠를 지우고, 돌아오면 서버에서 다시 확인한다.
+  // 앱이 백그라운드로 가면 상대 콘텐츠를 지운다. 돌아오면 최신 연결 상태를 먼저 확인하고, 아직 연결 중일 때만 다시 보여 준다 (확인 전·확인 실패 때는 숨긴 채 둔다).
   useEffect(() => {
     const sub = AppState.addEventListener('change', st => {
-      if (st === 'active') { setHidden(false); setEpoch(n => n + 1); load(); }
-      else { setHidden(true); }
+      if (st === 'active') {
+        load().then(ok => { if (ok) { setEpoch(n => n + 1); setHidden(false); } });
+      } else { setHidden(true); }
     });
     return () => sub.remove();
   }, [load]);
+  // 새로고침: 연결 상태를 다시 읽고 공유·질문 탭을 새로 불러온다.
+  const refreshTab = () => { load().then(ok => { if (ok) { setEpoch(n => n + 1); setHidden(false); } }); };
 
   const confirm = () => run(async () => {
     if (!notice || !checked || !code.trim()) return;
@@ -111,11 +116,15 @@ function LinkView({ id, onBack, onGone, onDisabled }: { id: number; onBack: () =
         <Button title={link.my_role === 'B' ? '거절하기' : '취소하기'} kind="danger" testID="couple-decline" disabled={busy} onPress={askDecline} />
       ) : null}
 
+      {link?.state === 'ACTIVE' && hidden ? (
+        <Button title="새로고침" kind="ghost" testID="couple-refresh" onPress={refreshTab} />
+      ) : null}
       {link?.state === 'ACTIVE' && !hidden ? (
         <>
           <Card testID="couple-tabs">
             <Button title="공유" kind={tab === 'shares' ? 'primary' : 'ghost'} testID="couple-tab-shares" onPress={() => setTab('shares')} />
             <Button title="질문" kind={tab === 'questions' ? 'primary' : 'ghost'} testID="couple-tab-questions" onPress={() => setTab('questions')} />
+            <Button title="새로고침" kind="ghost" testID="couple-refresh" onPress={refreshTab} />
           </Card>
           {tab === 'shares' ? <CoupleShares key={`s${epoch}`} linkId={id} onGone={onGone} /> : <CoupleQuestions key={`q${epoch}`} linkId={id} onGone={onGone} />}
         </>

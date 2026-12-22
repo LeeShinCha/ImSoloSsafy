@@ -214,7 +214,7 @@ def approve_share(user_id, link_id: int, share_id: int, approval_version: str) -
         if src is None:
             raise _share_unavailable()
         areas, digest = src
-        if row["digest"] != digest or not hmac.compare_digest(digest, (approval_version or "").strip().lower()):
+        if row["digest"] != digest or not hmac.compare_digest(digest.encode("ascii"), str(approval_version or "").encode("utf-8")):
             raise ApiError("COUPLE_SHARE_STALE", "내용이 바뀌었어요. 미리보기를 다시 만들어 확인해 주세요", status=409)
         if row["status"] != "APPROVED":
             row["decided_at"] = _q("UPDATE couple_share SET status = 'APPROVED', decided_at = now() WHERE id = %s RETURNING decided_at", [share_id])[0][0]

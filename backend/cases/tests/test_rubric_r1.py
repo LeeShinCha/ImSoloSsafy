@@ -313,3 +313,31 @@ def test_coaching_prompt_rules():
     p = SPECS[g.COACHING].system
     for must in ("구체적인 행동이 진술", "빈 목록", "가장 구체적인 하나", "상대의 선택을 제한하는 행동", "반복적으로 확인하거나 접촉하는 행동", "정상적인 거리 두기", "안전 절차가 우선"):
         assert must in p, must
+
+
+def test_safety_signal_wins_over_bad_quote_with_no_correction():
+    """안전 단서 보류가 교정 분기(BAD_QUOTE)보다 먼저다: 교정 호출이 없고 점수도 없다."""
+    c = run(grounds=[gd("이 문장은 원문에 없는 지어낸 인용이에요"), gd(QB)], areas=areas({"ACTUAL_BEHAVIOR": [0], "COMMUNICATION": [1], "SAFETY_SIGNAL": [0]}))
+    assert c.row["result"] == "DEFERRED" and not c.needs_retry and c.reasons == () and "안전" in c.row["limits"]
+    assert all(c.row[k] is None for k in ("responsibility_a", "responsibility_b", "trash_a", "trash_b"))
+
+
+def test_safety_signal_with_bad_quote_in_pipeline_has_zero_correction_calls_and_no_card(user, api, fg):
+    bad = verdict(("S:event", "S:own_view"), quotes={"S:event": "원문에 없는 지어낸 인용 문장이에요"})
+    bad["areas"] = areas({"ACTUAL_BEHAVIOR": [0], "COMMUNICATION": [1], "SAFETY_SIGNAL": [0]})
+    bad["party_b"] = party(4, 90, (1,))
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, bad)  # 두 번째 응답(교정)이 있었다면 SCORED 가 될 수 있다
+    fg.push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    assert status(cid) == "DEFERRED" and fg.counts[g.VERDICT] == 1  # 교정 호출 0회
+    assert q("SELECT result, responsibility_b, trash_b FROM case_verdict WHERE case_id=%s", [cid]) == [("DEFERRED", None, None)]
+    assert api(user).get(f"/cases/{cid}/result").json()["breakup_advice"] is None
+
+
+def test_base_90_without_repetition_qualifies_and_card_text_never_claims_repetition():
+    from cases import advice
+
+    c = run(party_b=party(4, 90, (1,)), party_a=party(1, 20, (0,)))
+    assert c.row["result"] == "SCORED" and c.row["trash_b"] >= 75 and c.row["responsibility_b"] >= 70
+    assert advice.breakup_eligible(c.row["result"], c.row["rubric_version"], c.row["responsibility_b"], c.row["trash_b"])
+    assert "반복" not in advice.BREAKUP_MESSAGE

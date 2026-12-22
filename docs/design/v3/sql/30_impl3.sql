@@ -15,6 +15,8 @@
 --   * case_invite_attempt.kind 에 C_ISSUE · C_REDEEM · C_CONFIRM 추가 (DUAL 한도와 분리)
 --   * run_cases_housekeeping(): couple_link_expired(기한 지난 PENDING → ENDED) · couple_link_closed(닫힌 지 30일 지난 링크 삭제) · couple_invite(기한·사용 후 1일 지난 초대 삭제) 추가
 --   * case_side_safety.self_harm BOOLEAN NOT NULL DEFAULT FALSE (사용자 결정 2026-12-22): DUAL B 의 위험이 자해였는가 하나만 (다른 종류·원문 없음). 알림 job(CASE_SAFETY_ALERT)을 한 번만 만들기 위한 B 쪽 기록
+--   * [리뷰 반영 2026-12-22] 업그레이드 시 동의 기록이 없는 진행 중(PENDING·ACTIVE) 커플 연결은 U13 SQL 이 모두 ENDED 로 닫는다 (다시 쓰려면 새 초대·양쪽 동의). 0011 되돌리기는 case_side_safety.self_harm = TRUE 행이 있어도 거절한다
+--   * [리뷰 반영] 운영자 알림(CASE_SAFETY_ALERT) 처리기는 DUAL B 의 위험이면 notification.ref_type 을 CASE_SELF_HARM_B 로 남긴다 (A 는 CASE_SELF_HARM. 사연 번호·종류만, 내용 없음). couple_invite 는 계정 행 배타 잠금 아래에서 발급한다
 --   * service_config CASE_TOKEN_BUDGET 기본 12000 → 70000 (시드 + 기존 DB 는 12000 일 때만 갱신. 0011 되돌리기는 70000 일 때만 12000 복원)
 
 -- [2026-12-22 사용자 결정 · 주석만] 판정 캐릭터 표시 이름: REALITY=싸장훈, MIND=싸은영, RESPONSIBILITY=싸문철, COACH=싸형욱 (코드·프롬프트 역할은 그대로).

@@ -26,7 +26,7 @@ const analyses = [
   { persona_code: 'RESPONSIBILITY', display_name: '싸문철', body },
   { persona_code: 'COACH', display_name: '싸형욱', body },
 ];
-const MESSAGE = '작성자님의 이야기만 놓고 보면, 같은 문제가 반복되고 있고 상대의 행동이 꽤 무겁게 보여요.';
+const MESSAGE = '작성자님의 이야기만 놓고 보면, 상대의 행동이 꽤 무겁게 보여요.';
 const result = (extra: object = {}) => ({
   id: 1, status: 'COMPLETED', disclaimer: DISCLAIMER, analyses, coaching_status: null,
   verdict: { result: 'SCORED', responsibility_a: 20, responsibility_b: 80, trash_a: 10, limits: '한계', grounds: [], areas: [], rubric_version: 'r1' },

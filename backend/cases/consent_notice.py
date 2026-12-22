@@ -3,6 +3,7 @@
 - 버전이 "draft" 로 시작하면 고지 내용이 아직 확정되지 않은 것이다. 이 상태에서는 실제 외부 AI(LLM_BACKEND=claude)로 보내지 않는다
   (send_boundary: NOTICE_NOT_FINAL). 내부 평가에서 합성 데이터만 쓸 때에 한해 LLM_ALLOW_DRAFT_NOTICE=1 로 열 수 있다.
   2026-12-22 에 고지문을 확정해 두 버전 모두 "v1-20261222" 가 됐다 (초안 문턱 자체는 그대로 남아 있다: 다음에 문구를 고칠 때 draft-N 으로 시작해도 된다).
+  같은 날 검수 반영으로 AI 처리 고지(CASE_AI_PROCESSING)만 "v2-20261222" 로 올렸다: 자해 위험 신호의 운영자 전달, 참여자(B)의 종료 참여 기록 30일, 안전 분류 점수 최대 7년 보관을 더했다. 공개 고지·커플 고지는 문구가 그대로라 v1 이다.
 - 서비스 계층(접수·공개 신청·제출·LLM 전송 경계)은 '현재 버전의 살아 있는 동의'를 요구한다.
   DB 트리거(relation_case·public_case)와 공개 노출 조건(_VISIBLE)은 종류(kind)만 본다 (sql/ 은 이 모듈이 건드리지 않는다).
   그래서 고지문 버전을 올려도 이미 공개된 사연이 한꺼번에 내려가지는 않고, 새 접수·새 분석·새 공개 신청에서만 재동의를 요구한다.
@@ -21,7 +22,8 @@ from cases.branding import SERVICE_NAME
 KINDS = ("CASE_AI_PROCESSING", "CASE_PUBLIC")
 
 NOTICE_VERSION = "v1-20261222"
-CURRENT_VERSION = {"CASE_AI_PROCESSING": NOTICE_VERSION, "CASE_PUBLIC": NOTICE_VERSION}
+AI_NOTICE_VERSION = "v2-20261222"
+CURRENT_VERSION = {"CASE_AI_PROCESSING": AI_NOTICE_VERSION, "CASE_PUBLIC": NOTICE_VERSION}
 
 NOTICE = {
     "CASE_AI_PROCESSING": {
@@ -34,11 +36,13 @@ NOTICE = {
             f"'{SERVICE_NAME}'(둘이 함께 쓰기)에서는 내가 쓴 진술도 같은 방식으로 AI 분석에 쓰여요. 비교 단계에서는 두 사람의 진술이 함께 쓰여요",
         ],
         "masking": "이름·연락처 같은 개인정보는 서버가 먼저 가려서 보내지만, 완벽하지 않을 수 있어요.",
+        "safety_alert": "안전 확인: AI 분석에서 자해 위험 신호가 확인되면, 사연(또는 참여) 번호와 위험 종류만 서비스 운영자에게 전달돼요. 이야기 내용은 전달하지 않고 안전을 확인하는 데에만 써요. 둘이 함께 쓰기에서 참여자로 쓴 글에서 확인된 신호도 같고, 작성자에게는 알려지지 않아요.",
+        "participation_record": "둘이 함께 쓰기 참여 기록: 작성자가 이 사연을 삭제하면, 참여자인 나에게는 사연 내용 없이 '끝난 참여' 최소 기록(참여·종료 시각)만 30일 동안 남고 그 뒤 지워져요.",
         "recipient": "Anthropic, PBC (Claude API) — 처리 위탁·국외 이전",
         "country": "이전 국가: 미국",
         "transfer_time_method": "이전 시기·방법: AI 분석 단계가 실행될 때마다 암호화 통신(HTTPS)으로 보내요.",
         "period": "보유·이용 기간: 우리 서비스에는 사연을 내가 삭제할 때까지 보관해요. AI 호출 기록(호출 정보만)은 30일 뒤 지워지고, 보낸 글과 AI 응답의 원문은 로그로 남기지 않아요.",
-        "retention": "제공자 쪽 보관: 보낸 내용과 AI 응답은 받은·만든 날부터 30일 안에 자동으로 삭제돼요. 다만 자동 안전 시스템이 정책 위반으로 표시하면 최대 2년, 법령상 필요하면 그 기간만큼 보관될 수 있어요. 제공자는 명시적 허락 없이 이 내용을 모델 학습에 쓰지 않아요.",
+        "retention": "제공자 쪽 보관: 보낸 내용과 AI 응답은 받은·만든 날부터 30일 안에 자동으로 삭제돼요. 다만 자동 안전 시스템이 정책 위반으로 표시하면 최대 2년(안전 분류 점수는 최대 7년), 법령상 필요하면 그 기간만큼 보관될 수 있어요. 제공자는 명시적 허락 없이 이 내용을 모델 학습에 쓰지 않아요.",
         "refusal": "동의하지 않으면 AI 분석 기능을 쓸 수 없어요. 다른 기능은 그대로 쓸 수 있어요.",
         "withdrawal": "동의는 언제든 철회할 수 있어요. 철회하면 새 분석을 할 수 없어요.",
     },

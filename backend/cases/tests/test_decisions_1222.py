@@ -119,6 +119,107 @@ def test_b_self_harm_by_model_alerts_once(a, b, api, fg):  # noqa: F811
     assert dstat(api, b, cid)["safety"]
 
 
+def _operator(make_user):
+    mod = make_user()
+    q("UPDATE app_user SET role='MODERATOR' WHERE id=%s", [mod.id])
+    return mod
+
+
+def _ops_notes(mod):
+    return q("SELECT kind, ref_type, ref_id FROM notification WHERE user_id=%s ORDER BY id", [mod.id])
+
+
+def test_alert_handler_keeps_side_b_in_operator_reference_without_content(a, b, api, fg, make_user):  # noqa: F811
+    """실제 처리기 경로: B 의 알림은 ref_type 에 B 구분(`_B`)이 남고 A 의 알림과 구분된다. 내용·계정 id 는 없다."""
+    mod = _operator(make_user)
+    fg.push(g.SAFETY_CHECK, SAFE).push(g.SAFETY_CHECK, {"risks": ["SELF_HARM"], "confidence": 0.9})
+    cid, _ = joined(api, a, b)
+    go(api, a, b, cid)
+    from common import jobs
+
+    jobs.run_pending()
+    assert _ops_notes(mod) == [("CASE_SAFETY_ALERT", "CASE_SELF_HARM_B", str(cid))]
+    jobs.run_pending()
+    assert len(_ops_notes(mod)) == 1  # 다시 돌려도 늘지 않는다
+
+
+def test_a_alert_through_handler_keeps_plain_reference(a, api, make_user):
+    from cases import handlers
+
+    mod = _operator(make_user)
+    handlers._case_safety_alert({"case_id": 77, "kind": "SELF_HARM"})
+    assert _ops_notes(mod) == [("CASE_SAFETY_ALERT", "CASE_SELF_HARM", "77")]
+
+
+def _a_closes_first(fg, kind):
+    """B 의 모델 호출이 끝나기 전에 A 의 검사가 비교를 먼저 닫은 경우를 흉내 낸다 (같은 연결에서 B 호출 안에서 A 위험 기록 + 종료)."""
+    from cases import dual
+
+    def b_call(call):
+        q("DELETE FROM case_side_safety WHERE case_id=%s AND side='A'", [call.case_id])
+        q("INSERT INTO case_side_safety (case_id, side, gen, input_ver, result) SELECT id, 'A', run_gen, input_ver, %s FROM relation_case WHERE id=%s", [kind, call.case_id])
+        dual._end_now(call.case_id)
+        return {"risks": ["SELF_HARM"], "confidence": 0.9}
+
+    fg.push(g.SAFETY_CHECK, SAFE).push(g.SAFETY_CHECK, b_call)
+
+
+@pytest.mark.parametrize("settle_blocks", [True, False])  # True: 정산이 막는다(LLMBlocked) / False: 정산 뒤 저장 직전에 닫혔다(STALE)
+@pytest.mark.parametrize("kind", ["RISK", "UNCERTAIN"])
+def test_b_self_harm_alerts_once_even_when_a_closed_the_comparison_first(a, b, api, fg, make_user, kind, settle_blocks, monkeypatch):  # noqa: F811
+    from cases.llm import ledger
+
+    if not settle_blocks:
+        real = ledger.settle
+        monkeypatch.setattr(ledger, "settle", lambda *args, **kw: (real(*args, **kw), None)[1])
+    mod = _operator(make_user)
+    _a_closes_first(fg, kind)
+    cid, _ = joined(api, a, b)
+    go(api, a, b, cid)
+    assert fg.counts[g.COMPARE] == 0
+    assert q("SELECT side, result, self_harm FROM case_side_safety WHERE case_id=%s ORDER BY side", [cid]) == [("A", kind, False), ("B", "RISK", True)]
+    al = alerts()
+    assert len(al) == 1 and al[0][0] == {"case_id": cid, "kind": "SELF_HARM", "side": "B"}
+    from common import jobs
+
+    jobs.run_pending()
+    assert _ops_notes(mod) == [("CASE_SAFETY_ALERT", "CASE_SELF_HARM_B", str(cid))]
+    assert len(alerts()) == 1
+
+
+@pytest.mark.parametrize("settle_blocks", [True, False])
+@pytest.mark.parametrize("how", ["withdrawn", "revoked", "blocked", "outdated", "other_end"])
+def test_late_b_result_stays_blocked_unless_a_check_closed_it(a, b, api, fg, how, settle_blocks, monkeypatch):  # noqa: F811
+    """A 의 위험·불확실로 닫힌 경우만 예외다. 철회·동의 철회·차단·구버전·다른 사유 종료는 그대로 버린다."""
+    from cases import dual
+    from cases.llm import ledger
+
+    if not settle_blocks:
+        real = ledger.settle
+        monkeypatch.setattr(ledger, "settle", lambda *args, **kw: (real(*args, **kw), None)[1])
+
+    def b_call(call):
+        cid_ = call.case_id
+        if how == "withdrawn":
+            q("UPDATE case_participant SET status='WITHDRAWN' WHERE case_id=%s AND side='B'", [cid_])
+        elif how == "revoked":
+            q("UPDATE consent SET withdrawn_at = now() WHERE user_id=%s AND kind='CASE_AI_PROCESSING'", [str(b.id)])
+        elif how == "blocked":
+            q("INSERT INTO block (blocker_id, blocked_id) VALUES (%s, %s)", [str(a.id), str(b.id)])
+        q("DELETE FROM case_side_safety WHERE case_id=%s AND side='A'", [cid_])
+        if how != "other_end":  # other_end: A 의 위험 기록 없이 다른 사유로 닫힘
+            off = 5 if how == "outdated" else 0  # outdated: A 의 기록이 다른 입력 버전
+            q("INSERT INTO case_side_safety (case_id, side, gen, input_ver, result) SELECT id, 'A', run_gen, input_ver + %s, 'RISK' FROM relation_case WHERE id=%s", [off, cid_])
+        dual._end_now(cid_)
+        return {"risks": ["SELF_HARM"], "confidence": 0.9}
+
+    fg.push(g.SAFETY_CHECK, SAFE).push(g.SAFETY_CHECK, b_call)
+    cid, _ = joined(api, a, b)
+    go(api, a, b, cid)
+    assert alerts() == []
+    assert q("SELECT count(*) FROM case_side_safety WHERE case_id=%s AND side='B'", [cid])[0][0] == 0
+
+
 def test_b_other_risk_does_not_alert(a, b, api, fg):  # noqa: F811
     fg.push(g.SAFETY_CHECK, SAFE).push(g.SAFETY_CHECK, {"risks": ["VIOLENCE"], "confidence": 0.9})
     cid, _ = joined(api, a, b)
@@ -173,3 +274,32 @@ def test_u13_budget_update_only_raises_the_old_default():
         cur.execute(update)
         cur.execute("SELECT value #>> '{}' FROM service_config WHERE key = 'CASE_TOKEN_BUDGET'")
         assert cur.fetchone()[0] == "50000"
+
+
+# ---------------------------------------------------------------- Cache-Control: no-store (위험 번호·이별 카드·안전 안내가 담기는 응답)
+def test_author_result_dual_responses_and_safety_errors_are_no_store(solo, api, settings, a, b, fg):  # noqa: F811
+    settings.JOBS_EAGER = "off"
+    cid = api(solo).post("/cases", {"title": "t", "event": "그날 약속에 늦었어요.", "own_view": "화를 냈어요."})
+    assert cid.status_code == 201 and cid.headers["Cache-Control"] == "no-store"
+    cid = cid.json()["id"]
+    assert api(solo).get(f"/cases/{cid}").headers["Cache-Control"] == "no-store"
+    q("INSERT INTO case_safety_flag (case_id, kind, detected_by) VALUES (%s, 'SELF_HARM', 'RULE')", [cid])
+    for path in (f"/cases/{cid}", f"/cases/{cid}/result"):  # 안전 안내가 오류로 내려오는 경로도
+        r = api(solo).get(path)
+        assert r.headers["Cache-Control"] == "no-store", (path, r.status_code)
+    assert api(solo).get(f"/cases/{cid}/questions").headers["Cache-Control"] == "no-store"
+    err = api(solo).post(f"/cases/{cid}/skip-questions")
+    assert err.status_code == 409 and err.json()["code"] == "CASE_SAFETY_LOCKED" and "safety" in err.json()
+    assert err.headers["Cache-Control"] == "no-store"
+    # 안전과 무관한 오류에는 붙이지 않는다 (기존 동작 그대로)
+    other = api(solo).get("/cases/999999999")
+    assert other.status_code == 404 and "no-store" not in (other.headers.get("Cache-Control") or "")
+    # DUAL: 상태·비교·확인 응답
+    settings.JOBS_EAGER = "now"
+    d_cid, _ = joined(api, a, b)
+    for u in (a, b):
+        assert api(u).get(f"/cases/{d_cid}/dual").headers["Cache-Control"] == "no-store"
+    go(api, a, b, d_cid)
+    for u in (a, b):
+        assert api(u).get(f"/cases/{d_cid}/dual").headers["Cache-Control"] == "no-store"
+        assert api(u).get(f"/cases/{d_cid}/compare").headers["Cache-Control"] == "no-store"

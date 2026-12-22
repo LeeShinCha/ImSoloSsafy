@@ -749,3 +749,15 @@ def test_record_guards(a, b):
     with pytest.raises(DatabaseError):  # 살아 있는 기록을 다른 사연으로 옮기거나 종료 시각만 찍을 수 없다
         with transaction.atomic():
             q("UPDATE case_participation_record SET ended_at = now() WHERE id = %s", [rid])
+
+
+@pytest.mark.parametrize("bad", ["가" * 64, "é" * 64, "A" * 64, "0" * 63, "0" * 65, " " + "0" * 63, "g" * 64, "０" * 64, "0" * 64 + "\n"])
+def test_approval_version_must_be_64_lowercase_hex_and_bad_input_changes_nothing(a, b, api, bad):
+    lid = active(api, a, b)
+    cid = solo_case(a)
+    s = share(api, a, lid, cid)
+    r = approve(api, a, lid, s["share_id"], bad)
+    assert r.status_code == 422, (bad, r.status_code, r.content)  # 4xx — TypeError(500) 이 아니다
+    assert q("SELECT status, decided_at FROM couple_share WHERE id=%s", [s["share_id"]]) == [("PENDING", None)]
+    assert api(b).get(f"/couples/{lid}/shares").json() == []
+    assert approve(api, a, lid, s["share_id"], s["approval_version"]).status_code == 200  # 올바른 값은 그대로 승인된다

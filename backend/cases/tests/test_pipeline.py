@@ -10,6 +10,7 @@ import pytest
 from django.db import connection
 
 from cases import pipeline
+from cases.consent_notice import current_version
 from cases.llm import _get_gateway, _reset_fake
 from cases.llm import gateway as g
 from cases.llm.fake import SAMPLES
@@ -79,7 +80,7 @@ def fg():
 @pytest.fixture
 def user(make_user):
     u = make_user()
-    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'draft-1')", [u.id])
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', %s)", [u.id, current_version('CASE_AI_PROCESSING')])
     return u
 
 
@@ -493,7 +494,7 @@ def test_other_users_get_404_on_every_endpoint(user, make_user, api, fg, approve
     cid = submit(api, user)
     plan = q("SELECT id FROM coaching_plan WHERE case_id=%s", [cid])[0][0]
     other = make_user()
-    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'draft-1')", [other.id])
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', %s)", [other.id, current_version('CASE_AI_PROCESSING')])
     o = api(other)
     calls = [
         o.get(f"/cases/{cid}/questions"), o.post(f"/cases/{cid}/questions/1/answer", {"answer": "x", "unknown": False}),

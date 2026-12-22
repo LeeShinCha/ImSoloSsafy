@@ -26,6 +26,7 @@ from cases.tests._ownership_util import hold_lock, other_can_lock, raw_conn
 from cases.tests.test_pipefix import completed_pending, cstate, during_call, gen, plans  # noqa: F401
 from cases.tests.test_pipeline import approved, fg, intake, question, status, submit, user, verdict  # noqa: F401  (fg·user·approved 는 fixture)
 from cases.tests.test_pipeline import q as q_
+from cases.consent_notice import current_version
 from common.sqlfile import read_sql
 from core import jobs as core_jobs
 
@@ -650,7 +651,7 @@ def test_run_modes_off_commit_now_all_complete_a_case(api, make_user, fg, settin
         settings.JOBS_EAGER = mode
         fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
         user = make_user()  # 하루 접수 한도(사용자별)를 피한다
-        q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'draft-1')", [user.id])
+        q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', %s)", [user.id, current_version('CASE_AI_PROCESSING')])
         r = api(user).post("/cases", __import__("cases.tests.test_pipeline", fromlist=["STORY"]).STORY)
         assert r.status_code == 201, mode
         cid = r.json()["id"]

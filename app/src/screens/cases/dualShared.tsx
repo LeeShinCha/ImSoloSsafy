@@ -8,6 +8,7 @@ import { casesApi, dualApi, DualStatus } from '../../api/cases';
 import { ApiError } from '../../api/client';
 import { Button, Card, s } from '../../community/ui/kit';
 import { errMsg } from '../../community/ui/useLoad';
+import { rememberFeatureName } from './branding';
 
 /** 둘이 쓰는 화면에서만 다르게 보여 줄 문구 (나머지 DUAL·INVITE 코드는 src/api/errors.ts). */
 export const DUAL_MESSAGES: Record<string, string> = {
@@ -90,7 +91,7 @@ export function useDualEnabled(): boolean {
   const [on, setOn] = useState(false);
   useEffect(() => {
     let alive = true;
-    casesApi.config().then(c => { if (alive) setOn(c?.dual_enabled === true); }).catch(() => { if (alive) setOn(false); });
+    casesApi.config().then(c => { rememberFeatureName(c); if (alive) setOn(c?.dual_enabled === true); }).catch(() => { if (alive) setOn(false); });
     return () => { alive = false; };
   }, []);
   return on;

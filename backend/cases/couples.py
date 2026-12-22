@@ -4,7 +4,7 @@
 연결이 끝날 때의 파기(DB 트리거)까지다. DUAL(양측 진술)과는 별개의 기능이다: 커플 연결은 DUAL 참여 권한도, 기존 사연의 열람 권한도 주지 않는다.
 
 지키는 것
-  - 서버 스위치 CASES_COUPLE_ENABLED (기본 꺼짐). 꺼지면 초대 발급·수락·활성화(확인)만 막고, 조회·초대 취소·거절·해제는 계속 된다.
+  - 서버 스위치 CASES_COUPLE_ENABLED (기본 켜짐: 값이 없으면 켜지고 "0"·"false" 로 끈다). 꺼지면 초대 발급·수락·활성화(확인)만 막고, 조회·초대 취소·거절·해제는 계속 된다.
     값은 settings.CASES_COUPLE_ENABLED 가 있으면 그것, 없으면 같은 이름의 환경변수 (DUAL 과 같은 규칙. iamsolossafy/settings.py 는 건드리지 않는다).
   - 초대 코드·확인값은 DUAL 과 용도·키가 다르다 (SECRET_KEY 에서 'cases:couple-invite' / 'cases:couple-confirm' + 키 버전으로 파생한 HMAC).
     DB 에는 검증값만 있다. 코드·계정 id·제목은 URL·로그·알림에 넣지 않는다. 코드는 발급·수락 응답 본문에서 한 번만 보인다.
@@ -49,11 +49,8 @@ LIVE = ("PENDING", "ACTIVE")
 
 # ---------------------------------------------------------------- 스위치·고지
 def enabled() -> bool:
-    """커플 기능 공개 스위치. settings.CASES_COUPLE_ENABLED 가 있으면 그 값, 없으면 환경변수 CASES_COUPLE_ENABLED. 기본 꺼짐."""
-    v = dual._config("CASES_COUPLE_ENABLED")
-    if v is None:
-        v = ""
-    return v is True or str(v).strip().lower() in ("1", "true", "yes", "on")
+    """커플 기능 공개 스위치. settings.CASES_COUPLE_ENABLED 가 있으면 그 값, 없으면 환경변수 CASES_COUPLE_ENABLED. 둘 다 없으면 기본 켜짐 (사용자 결정 2026-12-22), "0"·"false" 면 꺼진다."""
+    return dual.flag_enabled("CASES_COUPLE_ENABLED")
 
 
 def require_enabled() -> None:

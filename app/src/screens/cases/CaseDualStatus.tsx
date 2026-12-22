@@ -5,6 +5,7 @@ import { dualApi } from '../../api/cases';
 import { useNav } from '../../community/Stack';
 import { Button, Card, ErrorText, Field, Loading, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
+import { getFeatureName } from './branding';
 import { dualMsg, isDenied, isEnded, LinkCodeCard, useDualStatus } from './dualShared';
 import { routeFor } from './labels';
 import { SafetyView } from './CaseSafety';
@@ -12,6 +13,7 @@ import { SafetyView } from './CaseSafety';
 /** 공통 진행 상태만 보여 준다. 상대의 진술·제출 여부·위험 유형·종료 사유·누가 멈췄는지는 보여 주지 않는다. */
 export function CaseDualStatus({ params }: { params: { caseId: number } }) {
   const nav = useNav();
+  const name = getFeatureName();
   const caseId = params.caseId;
   const { data, error, setError, loading, reload, clear, put } = useDualStatus(caseId);
   const [code, setCode] = useState('');
@@ -51,7 +53,7 @@ export function CaseDualStatus({ params }: { params: { caseId: number } }) {
   const isA = me?.side === 'A';
   return (
     <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
-      <Text style={s.h1}>둘이 쓰는 사연</Text>
+      <Text style={s.h1}>{name} · 둘이 쓰는 사연</Text>
       {loading && !data ? <Loading /> : null}
       <ErrorText message={error} />
       {st === 'ENDED' ? (

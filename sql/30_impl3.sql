@@ -18,7 +18,7 @@
 -- ========== 설정 기본값 ==========
 INSERT INTO service_config (key, value) VALUES
   ('CASE_DAILY_LIMIT',   '2'),       -- 하루 사연 접수 수 (Asia/Seoul 날짜 기준)
-  ('CASE_TOKEN_BUDGET',  '12000'),   -- 사연당 토큰 예산 (relation_case.token_budget 기본값은 서비스가 이 값으로 채운다)
+  ('CASE_TOKEN_BUDGET',  '70000'),   -- 사연당 토큰 예산 (relation_case.token_budget 기본값은 서비스가 이 값으로 채운다)
   ('CASE_MAX_QUESTIONS', '7'),       -- 추가 질문 상한 (DB CHECK 는 7 고정, 설정은 더 낮출 때만)
   ('CASE_VOTE_DAYS',     '7')        -- 공개 후 투표 기간 (vote_closes_at 을 비워 두고 공개하면 이 값으로 채운다)
 ON CONFLICT (key) DO NOTHING;
@@ -1390,3 +1390,10 @@ BEGIN
     SELECT id FROM couple_invite WHERE expires_at < p_now - INTERVAL '1 day' OR consumed_at < p_now - INTERVAL '1 day' FOR UPDATE SKIP LOCKED);
   GET DIAGNOSTICS n = ROW_COUNT; item := 'couple_invite'; affected := n; RETURN NEXT;
 END $$;
+
+-- 사용자 결정 2026-12-22 (#12): 사연당 토큰 예산 기본값 12000 → 70000. 기존 DB 는 옛 기본값 그대로일 때만 올린다 (운영자가 바꾼 값은 두고, 여러 번 실행해도 같다)
+UPDATE service_config SET value = '70000' WHERE key = 'CASE_TOKEN_BUDGET' AND value #>> '{}' = '12000';
+
+-- 사용자 결정 2026-12-22 (#59·#63): 양측 진술(DUAL)에서 B 의 위험이 자해(SELF_HARM)면 A 와 같이 운영자 알림 job 을 등록한다.
+-- B 쪽 기록(case_side_safety, 참여자 단위)에 '자해였는가' 하나만 남긴다 (다른 종류·원문 없음). 사연 전체(case_safety_flag)는 만들지 않는다 → A 에게는 아무것도 보이지 않는다.
+ALTER TABLE case_side_safety ADD COLUMN self_harm BOOLEAN NOT NULL DEFAULT FALSE;

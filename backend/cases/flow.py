@@ -39,7 +39,7 @@ def _writable(user_id, case_id: int) -> RelationCase:
 
 
 def _locked(c: RelationCase) -> ApiError:
-    return ApiError("CASE_SAFETY_LOCKED", "안전 안내로 전환된 사연이에요", status=409, safety=safety_payload())
+    return ApiError("CASE_SAFETY_LOCKED", "안전 안내로 전환된 사연이에요", status=409, safety=safety_payload(case_id=c.id))
 
 
 def _turn_out(t: dict) -> dict:
@@ -51,14 +51,14 @@ def _turn_out(t: dict) -> dict:
 def list_questions(user_id, case_id: int) -> dict:
     c = _own(user_id, case_id)
     if c.status == "SAFETY_REDIRECT":
-        return {"status": c.status, "safety": safety_payload(), "disclaimer": DISCLAIMER, "turns": []}
+        return {"status": c.status, "safety": safety_payload(case_id=c.id), "disclaimer": DISCLAIMER, "turns": []}
     if c.status in ("COMPLETED", "DEFERRED"):
         pipeline.ensure_safety_check(case_id)  # 확인 전인 옛 사연이면 재검사를 시작한다 (이미 도는 검사가 있거나 기록이 있으면 아무것도 안 한다)
     st = pipeline.safety_state(case_id)  # 검사(eager 모드면 여기서 끝난다) 뒤의 최신 상태를 한 번 읽고, 이 값으로만 가른다
     if st["status"] is None:
         raise _not_found()
     if st["status"] == "SAFETY_REDIRECT":  # 이 요청 도중 안전 전환됐다: 이전 질문·답은 내보내지 않는다 (정리 트리거가 case_turn 을 지우지 않는다)
-        return {"status": st["status"], "safety": safety_payload(), "disclaimer": DISCLAIMER, "turns": []}
+        return {"status": st["status"], "safety": safety_payload(case_id=case_id), "disclaimer": DISCLAIMER, "turns": []}
     if st["blocked"] or st["rechecking"]:
         # 안전 확인을 못 마쳤거나 재검사 중: 이전 질문·답은 내보내지 않는다. 사연 상세와 같은 failure.message·safety 만 준다
         out = {"status": st["status"], "turns": [], "pending_seq": None, "can_skip": False, "failure": None, "disclaimer": DISCLAIMER}
@@ -139,7 +139,7 @@ def answer_question(user_id, case_id: int, seq: int, answer: str | None, unknown
                 pipeline.enqueue_step(case_id, pipeline.QUESTION, seq=seq + 1)
     status = pipeline.case_status(case_id)
     if gate.risky:
-        return {"status": status, "safety": safety_payload(), "disclaimer": DISCLAIMER, "pii_masked": pii}
+        return {"status": status, "safety": safety_payload(case_id=case_id), "disclaimer": DISCLAIMER, "pii_masked": pii}
     t = next(t for t in pipeline.get_turns(case_id) if t["seq"] == seq)
     return {"status": status, "turn": _turn_out(t), "pii_masked": pii}
 
@@ -232,12 +232,12 @@ def get_result(user_id, case_id: int) -> dict:
     응답 모양은 api.py 의 ResultOut(허용 목록)이 한 번 더 걸러 준다."""
     c = _own(user_id, case_id)
     if c.status == "SAFETY_REDIRECT":  # 점수 없음: 안전 안내만
-        return {"id": c.id, "status": c.status, "safety": safety_payload(), "disclaimer": DISCLAIMER}
+        return {"id": c.id, "status": c.status, "safety": safety_payload(case_id=c.id), "disclaimer": DISCLAIMER}
     if c.status in ("COMPLETED", "DEFERRED") and not pipeline.safety_confirmed(case_id):
         pipeline.ensure_safety_check(case_id)  # 옛 사연 재검사 (eager 모드면 여기서 끝난다). 불확실로 멈춘 사연은 건너뛴다
         c = _own(user_id, case_id)
         if c.status == "SAFETY_REDIRECT":
-            return {"id": c.id, "status": c.status, "safety": safety_payload(), "disclaimer": DISCLAIMER}
+            return {"id": c.id, "status": c.status, "safety": safety_payload(case_id=c.id), "disclaimer": DISCLAIMER}
         err = pipeline.safety_block_error(case_id)  # 결과는 막은 채 이유·안내(기록) 또는 '확인 중' 표시를 준다
         if err is not None:
             raise err

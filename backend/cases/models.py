@@ -382,6 +382,7 @@ class CaseSideSafety(models.Model):  # U11: 참여자별 모델 안전 검사 �
     gen = models.IntegerField()
     input_ver = models.IntegerField()
     result = models.CharField(max_length=10)  # SAFE | RISK | UNCERTAIN | ERROR
+    self_harm = models.BooleanField(default=False)  # U13: 이 참여자의 위험이 자해(SELF_HARM)였는가. B 쪽 기록용 (다른 종류·원문은 두지 않는다)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

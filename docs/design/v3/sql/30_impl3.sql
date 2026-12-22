@@ -10,3 +10,5 @@
 --   * 자식 INSERT 가드 couple_child_guard (couple_share.owner_id · couple_answer.user_id): 부모 링크 FOR SHARE → ACTIVE·실제 구성원·차단 아님. 공유의 '원본 작성자' 검사는 다음 단계
 --   * case_invite_attempt.kind 에 C_ISSUE · C_REDEEM · C_CONFIRM 추가 (DUAL 한도와 분리)
 --   * run_cases_housekeeping(): couple_link_expired(기한 지난 PENDING → ENDED) · couple_link_closed(닫힌 지 30일 지난 링크 삭제) · couple_invite(기한·사용 후 1일 지난 초대 삭제) 추가
+--   * case_side_safety.self_harm BOOLEAN NOT NULL DEFAULT FALSE (사용자 결정 2026-12-22): DUAL B 의 위험이 자해였는가 하나만 (다른 종류·원문 없음). 알림 job(CASE_SAFETY_ALERT)을 한 번만 만들기 위한 B 쪽 기록
+--   * service_config CASE_TOKEN_BUDGET 기본 12000 → 70000 (시드 + 기존 DB 는 12000 일 때만 갱신. 0011 되돌리기는 70000 일 때만 12000 복원)

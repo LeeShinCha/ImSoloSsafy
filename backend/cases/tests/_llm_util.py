@@ -5,6 +5,7 @@ import json
 import pytest
 from django.db import connection
 
+from cases import consent_notice
 from cases.llm import gateway as g
 from cases.llm.fake import SAMPLES, FakeGateway
 from cases.models import CaseStatement, RelationCase
@@ -44,7 +45,7 @@ def used(case_id):
 @pytest.fixture
 def user(make_user):
     u = make_user()
-    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'draft-1')", [u.id])
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', %s)", [u.id, consent_notice.current_version("CASE_AI_PROCESSING")])
     return u
 
 

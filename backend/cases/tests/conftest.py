@@ -14,7 +14,7 @@ def _ledger_same_connection(settings):
 
 @pytest.fixture(autouse=True)
 def _dual_switch_on(request, settings):
-    """DUAL 공개 스위치(CASES_DUAL_ENABLED, 기본 꺼짐)는 DUAL 테스트 모듈에서만 켠다. 꺼짐 동작은 test_dual_switch.py 가 스위치를 직접 끄고 검증한다."""
+    """DUAL 공개 스위치(CASES_DUAL_ENABLED)는 기본 켜짐(2026-12-22)이지만, DUAL 테스트 모듈에서는 설정값으로 명시해 둔다. 기본값·꺼짐 동작은 test_dual_switch.py 가 검증한다."""
     name = request.module.__name__.rsplit(".", 1)[-1]
     if name.startswith("test_dual") and name != "test_dual_switch":
         settings.CASES_DUAL_ENABLED = True

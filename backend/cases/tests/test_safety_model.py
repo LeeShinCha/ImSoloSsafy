@@ -11,6 +11,7 @@ from cases import pipeline
 from cases.llm import _get_gateway, _reset_fake
 from cases.llm import gateway as g
 from cases.tests.test_pipeline import STORY, answer, intake, q, question, settle, status, submit, verdict
+from cases.consent_notice import current_version
 from common import jobs
 
 pytestmark = pytest.mark.django_db
@@ -26,7 +27,7 @@ def fg():
 @pytest.fixture
 def user(make_user):
     u = make_user()
-    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'draft-1')", [u.id])
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', %s)", [u.id, current_version('CASE_AI_PROCESSING')])
     return u
 
 

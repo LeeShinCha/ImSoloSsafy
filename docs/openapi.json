@@ -679,6 +679,11 @@
           "dual_enabled": {
             "title": "Dual Enabled",
             "type": "boolean"
+          },
+          "feature_name": {
+            "default": "시시비비",
+            "title": "Feature Name",
+            "type": "string"
           }
         },
         "required": [
@@ -6798,6 +6803,25 @@
           "guidance": {
             "title": "Guidance",
             "type": "string"
+          },
+          "risk_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Note"
+          },
+          "risk_numbers": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Risk Numbers",
+            "type": "array"
           }
         },
         "required": [

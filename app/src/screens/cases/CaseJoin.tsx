@@ -5,11 +5,13 @@ import { dualApi } from '../../api/cases';
 import { useNav } from '../../community/Stack';
 import { Button, Card, ErrorText, Field, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
+import { getFeatureName } from './branding';
 import { dualMsg, LinkCodeCard } from './dualShared';
 
 /** 초대 코드 입력. 성공하면 상대에게 알려 줄 연결 확인값을 보여 준다 (이 화면 상태로만 들고 있다). */
 export function CaseJoin() {
   const nav = useNav();
+  const name = getFeatureName();
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [joined, setJoined] = useState<{ caseId: number; link: string | null } | null>(null);
@@ -43,7 +45,7 @@ export function CaseJoin() {
 
   return (
     <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
-      <Text style={s.h1}>초대 코드 입력</Text>
+      <Text style={s.h1}>{name} · 초대 코드 입력</Text>
       {!joined ? (
         <>
           <Text style={s.sub}>받은 코드를 입력해 주세요. 코드를 입력해도 바로 분석이 시작되지는 않아요.</Text>

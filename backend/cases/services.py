@@ -61,7 +61,7 @@ def case_detail(c: RelationCase) -> dict:
     if c.status == "SAFETY_REDIRECT":  # 진술·관계 메모를 읽기 전에 분기한다
         return {
             "id": c.id, "status": c.status, "title": None, "created_at": c.created_at,
-            "safety": safety_payload(), "disclaimer": DISCLAIMER,
+            "safety": safety_payload(case_id=c.id), "disclaimer": DISCLAIMER,
         }
     if c.mode == "DUAL":  # 양측 진술 사연: 작성자 본인의 진술과 접수 상태만. 비교 진행·상대 정보는 /cases/{id}/dual 이 맡는다
         return {**case_summary(c), "mode": c.mode, "relationship_period": c.relationship_note, "question_count": 0, "updated_at": c.updated_at,
@@ -71,7 +71,7 @@ def case_detail(c: RelationCase) -> dict:
     safety = pipeline.safety_state(c.id)  # 본문을 읽기 전에 최신 상태를 한 번 읽고 이 값으로만 가른다
     if safety["status"] == "SAFETY_REDIRECT":  # 이 요청 도중 안전 전환됐다
         return {"id": c.id, "status": safety["status"], "title": None, "created_at": c.created_at,
-                "safety": safety_payload(), "disclaimer": DISCLAIMER}
+                "safety": safety_payload(case_id=c.id), "disclaimer": DISCLAIMER}
     if safety["blocked"]:
         # 안전 확인을 못 마침(끝난 사연의 재검사 포함): 위험 종류는 만들지 않고 안내만. 진술·관계 메모는 읽지도 않는다
         fl = safety["blocked"]
@@ -133,7 +133,7 @@ def submit_case(user_id, data: dict) -> dict:
             mode=mode,
             title=m["title"],
             relationship_note=m["relationship_period"],
-            token_budget=_dual_budget() if mode == "DUAL" else _config_int("CASE_TOKEN_BUDGET", 12000),  # DUAL: 안전 검사 둘 + 비교(재시도 포함)를 한 예산에 (send_boundary.dual_token_budget)
+            token_budget=_dual_budget() if mode == "DUAL" else _config_int("CASE_TOKEN_BUDGET", 70000),  # DUAL: 안전 검사 둘 + 비교(재시도 포함)를 한 예산에 (send_boundary.dual_token_budget)
             input_ver=1,  # U6: 접수한 글 = 첫 입력. 모델 안전 검사(SAFETY)가 확인하기 전에는 다음 단계로 못 간다
         )
         CaseStatement.objects.create(case=case, side="A", **{k: m[k] for k in STATEMENT_LIMITS})

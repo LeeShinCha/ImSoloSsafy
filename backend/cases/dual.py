@@ -64,12 +64,10 @@ def _ended() -> ApiError:
 
 
 def enabled() -> bool:
-    """DUAL(양측 진술) 공개 스위치. settings.CASES_DUAL_ENABLED 가 있으면 그 값, 없으면 환경변수 CASES_DUAL_ENABLED. 기본 꺼짐.
+    """DUAL(양측 진술) 공개 스위치. settings.CASES_DUAL_ENABLED 가 있으면 그 값, 없으면 환경변수 CASES_DUAL_ENABLED.
+    둘 다 없으면(또는 빈 값) 기본 켜짐 (사용자 결정 2026-12-22). "0"·"false" 같은 값이면 꺼진다.
     꺼져 있으면 새 DUAL 사연·초대·참여·진술 제출만 막는다. 이미 있는 DUAL 사연의 조회·철회·종료·혼자 시작은 계속 된다."""
-    v = getattr(settings, "CASES_DUAL_ENABLED", None)
-    if v is None:
-        v = os.environ.get("CASES_DUAL_ENABLED", "")
-    return v is True or str(v).strip().lower() in ("1", "true", "yes", "on")
+    return flag_enabled("CASES_DUAL_ENABLED")
 
 
 def require_enabled() -> None:
@@ -219,6 +217,14 @@ def _config(name: str):
     return os.environ.get(name) if v is None else v
 
 
+def flag_enabled(name: str, default: bool = True) -> bool:
+    """공개 스위치 읽기: 설정·환경변수 어디에도 값이 없으면(빈 문자열 포함) default, 값이 있으면 1/true/yes/on 만 켜짐."""
+    v = _config(name)
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return default
+    return v is True or str(v).strip().lower() in ("1", "true", "yes", "on")
+
+
 KEY_VER_MAX = 32767  # case_participant.confirm_key_ver 는 SMALLINT
 
 
@@ -292,12 +298,24 @@ def _link_code_for(me: dict, c: dict) -> str | None:
     return format_link(_link_value(c["id"], me["user_id"], me["issue"], me["key_ver"]))
 
 
+def record_b_risk(case_id: int, gen: int, ver: int, kinds) -> None:
+    """B 의 위험을 B 쪽 기록(case_side_safety, 참여자 단위)에만 남긴다. 종류는 '자해였는가' 하나만 (self_harm), 원문·다른 종류는 없다.
+    사연 전체는 안전 전환시키지 않으므로(A 에게 새지 않게) case_safety_flag 도 만들지 않는다.
+    자해(SELF_HARM)면 A 와 같은 운영자 알림 job(CASE_SAFETY_ALERT)을 하나만 등록한다: 기록이 처음 들어갈 때만 (규칙·모델 어느 경로든 한 번).
+    job 에는 사연 번호·종류·쪽만 (내용 없음). 처리는 워커가 한다 (잠금 안에서 모델·알림을 부르지 않는다)."""
+    self_harm = "SELF_HARM" in set(kinds or [])
+    rows = _q("""INSERT INTO case_side_safety (case_id, side, gen, input_ver, result, self_harm) VALUES (%s, 'B', %s, %s, 'RISK', %s)
+                 ON CONFLICT (case_id, side) DO NOTHING RETURNING 1""", [case_id, gen, ver, self_harm])
+    if rows and self_harm:
+        jobq.enqueue("CASE_SAFETY_ALERT", {"case_id": case_id, "kind": "SELF_HARM", "side": "B"}, eager=False)
+
+
 def _own_safety(c: dict, me: dict) -> dict | None:
     """본인 쪽 안전 검사가 위험·불확실이었을 때만 본인에게 안내를 준다 (상대 응답에는 어떤 형태로도 나가지 않는다).
     SAFE·ERROR(기술 오류)는 안내 없이 공통 종료 상태다."""
     rows = _q("SELECT result FROM case_side_safety WHERE case_id = %s AND side = %s", [c["id"], me["side"]])
     if rows and rows[0][0] == "RISK":
-        return safety_payload()
+        return safety_payload(case_id=c["id"] if me["side"] == "A" else None)  # 번호 안내는 A(작성자)에게만. B 의 위험 종류는 사연 전체 기록(case_safety_flag)에 남기지 않는다
     if rows and rows[0][0] == "UNCERTAIN":
         return safety_payload(uncertain=True)
     return None
@@ -333,7 +351,7 @@ def _status_out(user_id, c: dict, parts: dict, extra: dict | None = None) -> dic
         "partner": {"joined": (not ended) and b is not None, "submitted": (not ended) and b is not None and b["status"] == "SUBMITTED"}
         if is_a else {"joined": not ended, "submitted": (not ended) and parts["A"]["status"] == "SUBMITTED"},
         "invite_expires_at": invite["expires_at"] if is_a and state == "INVITED" else None,
-        "safety": (safety_payload() if is_a and c["status"] == "SAFETY_REDIRECT" else None) or _own_safety(c, me),  # 본인 입력의 위험일 때만 본인에게 (상대에게는 없다)
+        "safety": (safety_payload(case_id=c["id"]) if is_a and c["status"] == "SAFETY_REDIRECT" else None) or _own_safety(c, me),  # 본인 입력의 위험일 때만 본인에게 (상대에게는 없다)
     }
     if extra:
         out.update(extra)
@@ -599,8 +617,7 @@ def submit_statement(user_id, case_id: int, data: dict) -> dict:
             # B 의 위험은 B 에게만 안내한다: 사연 전체를 안전 전환시키지 않고(A 에게 위험 정보가 새지 않게) 비교만 종료한다.
             # 진술은 저장하지 않는다. A 와 이후 조회에는 공통 종료 상태만 보인다. B 본인의 이후 조회에도 안내가 남도록 내부 기록(종류 없음)을 둔다
             _q("UPDATE case_participant SET status = 'DECLINED' WHERE case_id = %s AND side = 'B'", [case_id])
-            _q("""INSERT INTO case_side_safety (case_id, side, gen, input_ver, result) VALUES (%s, 'B', %s, %s, 'RISK')
-                  ON CONFLICT (case_id, side) DO NOTHING""", [case_id, c["run_gen"], c["input_ver"]])
+            record_b_risk(case_id, c["run_gen"], c["input_ver"], gate.risk_kinds)
             _q("UPDATE relation_case SET dual_ended_at = now() WHERE id = %s", [case_id])
             out = _status_out(user_id, _case(case_id), _participants(case_id), {"safety": safety_payload()})
             out["pii_masked"] = gate.pii_types
@@ -699,7 +716,7 @@ def start_solo(user_id, case_id: int) -> dict:
     if me["side"] != "A":
         raise _not_found()
     if c["status"] == "SAFETY_REDIRECT":
-        raise ApiError("CASE_SAFETY_LOCKED", "안전 안내로 전환된 사연이에요", status=409, safety=safety_payload())
+        raise ApiError("CASE_SAFETY_LOCKED", "안전 안내로 전환된 사연이에요", status=409, safety=safety_payload(case_id=case_id))
     if not _is_ended(c, parts, _live_invite(case_id)):
         raise ApiError("DUAL_NOT_ENDED", "비교가 끝난 뒤에 혼자 분석할 수 있어요", status=409)
     st = _q("SELECT event, own_view, partner_view, background, question FROM case_statement WHERE case_id = %s AND side = 'A'", [case_id])

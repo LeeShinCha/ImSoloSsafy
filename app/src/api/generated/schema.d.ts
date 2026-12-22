@@ -2765,6 +2765,11 @@ export interface components {
             couple_enabled: boolean;
             /** Dual Enabled */
             dual_enabled: boolean;
+            /**
+             * Feature Name
+             * @default 시시비비
+             */
+            feature_name: string;
         };
         /** CaseConsentIn */
         CaseConsentIn: {
@@ -4808,6 +4813,13 @@ export interface components {
             }[];
             /** Guidance */
             guidance: string;
+            /** Risk Note */
+            risk_note?: string | null;
+            /**
+             * Risk Numbers
+             * @default []
+             */
+            risk_numbers: number[];
         };
         /** SanctionOut */
         SanctionOut: {

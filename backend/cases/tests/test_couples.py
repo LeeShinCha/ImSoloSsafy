@@ -97,7 +97,7 @@ def status(lid):
 
 
 def new_case(user):
-    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'draft-1') ON CONFLICT DO NOTHING", [user.id])
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', %s) ON CONFLICT DO NOTHING", [user.id, consent_notice.current_version("CASE_AI_PROCESSING")])
     return one("INSERT INTO relation_case (author_id, title, input_ver, safety_ver) VALUES (%s, '사연', 1, 1) RETURNING id", [user.id])
 
 

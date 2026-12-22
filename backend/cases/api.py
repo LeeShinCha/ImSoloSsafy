@@ -8,6 +8,7 @@ from django.http import HttpResponse
 from ninja import Field, Router, Schema, Status
 
 from cases import couples, dual, flow, public, services
+from cases.branding import SERVICE_NAME
 from common import reports
 
 router = Router(tags=["cases"])
@@ -27,6 +28,8 @@ class CaseIn(Schema):
 class SafetyOut(Schema):
     guidance: str
     contacts: list[dict]
+    risk_numbers: list[int] = []  # 위험 유형 2가지 이상일 때 작성자 본인에게만 (제 n번). 상대·공개 응답에는 항상 빈 목록
+    risk_note: str | None = None
 
 
 class StatementOut(Schema):
@@ -74,12 +77,13 @@ class CaseConsentOut(Schema):
 
 class CaseConfigOut(Schema):
     dual_enabled: bool  # 둘이 함께(DUAL) 기능 공개 여부. 꺼져 있으면 앱은 혼자/둘이 선택·초대 코드 입력을 숨긴다
-    couple_enabled: bool = False  # 커플 연결 기능 공개 여부 (CASES_COUPLE_ENABLED). 앱은 누락을 false 로 본다 (구버전 서버)
+    couple_enabled: bool = False  # 커플 연결 기능 공개 여부 (CASES_COUPLE_ENABLED, 기본 켜짐). 앱은 누락을 false 로 본다 (구버전 서버)
+    feature_name: str = SERVICE_NAME  # 비교·커플 기능의 서비스 이름 (branding.SERVICE_NAME). 앱은 누락을 '시시비비' 로 본다
 
 
 @router.get("/cases/config", response=CaseConfigOut)
 def case_config(request):
-    return {"dual_enabled": dual.enabled(), "couple_enabled": couples.enabled()}
+    return {"dual_enabled": dual.enabled(), "couple_enabled": couples.enabled(), "feature_name": SERVICE_NAME}
 
 
 @router.get("/cases/consents", response=list[CaseConsentOut])

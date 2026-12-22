@@ -139,7 +139,7 @@ def test_nineteen_tables():
 
 def test_config_defaults_seeded():
     keys = {k: json.loads(v) for k, v in q("SELECT key, value FROM service_config WHERE key LIKE 'CASE_%'")}
-    assert keys["CASE_DAILY_LIMIT"] == 2 and keys["CASE_TOKEN_BUDGET"] == 12000
+    assert keys["CASE_DAILY_LIMIT"] == 2 and keys["CASE_TOKEN_BUDGET"] == 70000
     assert keys["CASE_MAX_QUESTIONS"] == 7 and keys["CASE_VOTE_MIN_SAMPLE"] == 10
 
 

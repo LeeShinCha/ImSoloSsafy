@@ -22,6 +22,8 @@ def _reverse_sql() -> str:
     u12 = read_sql("30_impl3.sql").split(U12_MARK, 1)[1].split(U13_MARK, 1)[0]
     old = re.search(r"CREATE OR REPLACE FUNCTION run_cases_housekeeping\(.*?END \$\$;", u12, re.S).group(0)
     return old + """
+ALTER TABLE case_side_safety DROP COLUMN IF EXISTS self_harm;
+UPDATE service_config SET value = '12000' WHERE key = 'CASE_TOKEN_BUDGET' AND value #>> '{}' = '70000';
 DROP TRIGGER IF EXISTS couple_member_drop_trg ON couple_link;
 DROP TRIGGER IF EXISTS couple_member_add_trg ON couple_link;
 DROP FUNCTION IF EXISTS couple_member_drop();
@@ -94,6 +96,7 @@ class Migration(migrations.Migration):
         migrations.AddField(model_name='couplelink', name='confirm_key_ver', field=models.SmallIntegerField(null=True)),
         migrations.AddField(model_name='couplelink', name='confirm_wrong', field=models.SmallIntegerField(default=0)),
         migrations.AddField(model_name='couplelink', name='confirm_expires_at', field=models.DateTimeField(null=True)),
+        migrations.AddField(model_name='casesidesafety', name='self_harm', field=models.BooleanField(default=False)),
         # 맨 마지막 = 역방향에서 가장 먼저: 커플 데이터가 있으면 아무것도 바꾸기 전에 거절한다 (정방향은 아무 일도 안 한다)
         migrations.RunPython(migrations.RunPython.noop, reverse_code=refuse_if_couple_data),
     ]

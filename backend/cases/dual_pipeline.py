@@ -144,14 +144,15 @@ def step_safety(case_id: int, payload: dict, token=None) -> None:
         pipeline.fail_case(case_id, SAFETY, pipeline.UNCERTAIN_CODE)
         return
     if risks:
-        _record_side(case_id, side, gen, ver, "RISK")
         if side == "A":
+            _record_side(case_id, side, gen, ver, "RISK")
             by = "RULE" if basis == pipeline.B_HINT_FAILSAFE else "LLM"
             with db_errors():
                 for kind in risks:  # 기존 안전 전환: 트리거가 SAFETY_REDIRECT 로 돌리고 정리·알림한다 (A 의 사연이다)
                     _q("INSERT INTO case_safety_flag (case_id, kind, detected_by) VALUES (%s, %s, %s)", [case_id, kind, by])
         else:
-            _q("UPDATE case_participant SET status = 'DECLINED' WHERE case_id = %s AND side = 'B'", [case_id])  # B 위험: 사연 전체는 건드리지 않는다
+            dual.record_b_risk(case_id, gen, ver, risks)  # B 위험: B 쪽 기록만 (자해면 운영자 알림 job 하나). 사연 전체는 건드리지 않는다
+            _q("UPDATE case_participant SET status = 'DECLINED' WHERE case_id = %s AND side = 'B'", [case_id])
         _end(case_id)
         log.warning("dual safety flagged case=%s", case_id)  # 어느 쪽·종류는 남기지 않는다
         return

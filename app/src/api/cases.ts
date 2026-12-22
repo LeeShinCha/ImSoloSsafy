@@ -10,7 +10,8 @@ export const LIMITS = { title: 100, event: 3000, own_view: 2000, partner_view: 2
 export type CaseStatus =
   | 'RECEIVED' | 'QUESTIONING' | 'READY' | 'ANALYZING' | 'COMPLETED' | 'DEFERRED' | 'FAILED' | 'SAFETY_REDIRECT';
 
-export type Safety = { guidance: string; contacts: { name: string; contact: string }[] };
+/** risk_numbers·risk_note: 위험 유형이 2가지 이상일 때 작성자 본인에게만 온다 (guidance 에도 같은 문장이 들어 있다). */
+export type Safety = { guidance: string; contacts: { name: string; contact: string }[]; risk_numbers?: number[]; risk_note?: string | null };
 
 /** 서버 failure: code·step 은 FAILED 일 때, message 는 SAFETY_UNCERTAIN(안전 확인을 못 마침)일 때 온다. */
 export type Failure = { code: string; step: string | null; message?: string | null };
@@ -116,7 +117,7 @@ export const isAgreed = (list: ConsentState[] | null | undefined, kind: ConsentK
 export const casesApi = {
   list: () => call<CaseSummary[]>('GET', '/cases'),
   /** 둘이 함께(DUAL) 기능 공개 여부. 꺼져 있거나 읽지 못하면 앱은 혼자/둘이 선택·초대 코드 입력을 숨긴다. */
-  config: () => call<{ dual_enabled: boolean }>('GET', '/cases/config'),
+  config: () => call<{ dual_enabled: boolean; couple_enabled?: boolean; feature_name?: string }>('GET', '/cases/config'),
   /** 내가 참여자(B)인 둘이 사연: 제목·작성자 없이 id·시각·공통 상태만. */
   participating: () => call<{ case_id: number; created_at: string; state: DualState | string }[]>('GET', '/cases/participating'),
   create: (b: CaseInput) => post<CaseDetail>('/cases', b),

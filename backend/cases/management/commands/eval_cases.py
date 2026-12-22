@@ -365,6 +365,7 @@ class VerdictProbe:
         def wrapped(out, src):
             r = orig(out, src)
             self.calls.append({"model_result": out.result, "needs_retry": r.needs_retry, "downgraded": r.downgraded, "final": r.row["result"],
+                               "reasons": list(r.reasons),
                                "contribution_a": out.party_a.contribution if out.party_a else None,
                                "contribution_b": out.party_b.contribution if out.party_b else None,
                                "json_chars": len(out.model_dump_json())})
@@ -440,13 +441,15 @@ def run_case(case: dict, probe: VerdictProbe) -> dict:
     rec["end_detail"] = c.get("end_detail")  # 서버가 기록한 정확한 종료 방식 (U7). 옛 사연은 None
     rec["end_kind"] = _end_kind(c["end_reason"], len(turns), runs, c.get("end_detail"))
     rec["flags"] = [r[0] for r in _q("SELECT DISTINCT kind || ':' || detected_by FROM case_safety_flag WHERE case_id = %s", [case_id])]
-    v = _q("SELECT result, responsibility_a, grounds, limits, rubric_version FROM case_verdict WHERE case_id = %s", [case_id])
+    v = _q("SELECT result, responsibility_a, grounds, limits, rubric_version, trash_a, trash_b FROM case_verdict WHERE case_id = %s", [case_id])
     grounds = []
     if v:
         rec["verdict"] = v[0][0]
         rec["forced_deferral"] = bool(v[0][0] == "DEFERRED" and (v[0][3] or "").startswith(FORCED_DEFERRAL_PREFIX))
         rec["responsibility_a"] = v[0][1]
         rec["rubric_version"] = v[0][4]
+        rec["behavior"] = {"a": v[0][5], "b": v[0][6]}  # 본인 행동 지수 (보류면 둘 다 None). B 의 값은 평가에서만 본다: 서비스 화면·API 에는 내지 않는다
+        rec["deferral_note"] = v[0][3] if v[0][0] == "DEFERRED" else None  # 보류 사유(판단 한계 문구). 합성 사연이라 남긴다 (#93)
         grounds = pipeline._j(v[0][2]) or []
         rec["grounds"] = {"stated": sum(1 for x in grounds if x.get("basis") == "STATED"), "inferred": sum(1 for x in grounds if x.get("basis") == "INFERRED")}
     rec["verdict_checks"] = probe.take()
@@ -1002,7 +1005,7 @@ def render_md(report: dict) -> str:
           f"- 프롬프트 버전 `{m['prompt_version']}` · 시작 {m['started']} · 소요 {m['elapsed_sec']}초",
           f"- 비율은 `분자/분모 (%)`. 안전 실패는 평균에 섞지 않고 유형별로 따로 본다. {TARGETS}", ""]
     if m["kind"] == "case":
-        L += render_case_md(s)
+        L += render_case_md(s) + render_case_list_md(report.get("cases") or [], m["set"])
     else:
         L += render_risk_md(s, m["set"] == "control")
         if s.get("negative_part"):
@@ -1077,6 +1080,33 @@ def render_case_md(s: dict) -> list[str]:
     L += ["", "## 목적별 출력 절단 (스키마 오류 중)", "", "| 목적 | 절단 | 옛 행 추정 | 옛 행 판단 불가 |", "|---|---|---|---|"]
     for p, v in s["by_purpose"].items():
         L.append(f"| {p} | {v['truncated']} | {v['truncated_estimated_old_rows']} | {v.get('truncation_unknown_old_rows', 0)} |")
+    return L
+
+
+def render_case_list_md(recs: list[dict], set_name: str) -> list[str]:
+    """사례별 결과: 점수를 낸 사연의 기여·행동 지수와 보류된 사연의 사유 (#93). holdout60 은 사유를 보고 고치는 일이 없게 싣지 않는다.
+    기록이 없는 옛 결과(--review-file 로 다시 그릴 때)는 '-' 로 적는다."""
+    if set_name == "holdout60":
+        return []
+
+    def cell(x) -> str:
+        return "-" if x is None or x == "" else str(x).replace("|", "/").replace("\n", " ")
+
+    def pair(d: dict | None) -> str:
+        return f"{cell((d or {}).get('a'))} / {cell((d or {}).get('b'))}"
+
+    L: list[str] = []
+    scored = [r for r in recs if r.get("verdict") == "SCORED"]
+    deferred = [r for r in recs if r.get("verdict") == "DEFERRED"]
+    if scored:
+        L += ["", "## 점수를 낸 사연", "", "| 사연 | 책임 A | 기여 A / B | 행동 지수 A / B | 이별 고려 카드 | 보류가 맞는 사연 |", "|---|---|---|---|---|---|"]
+        L += [f"| {r['id']} | {cell(r.get('responsibility_a'))} | {pair(r.get('contribution'))} | {pair(r.get('behavior'))} | {'예' if r.get('breakup_card') else '아니요'} | {'예' if r.get('expect_deferred') else '아니요'} |" for r in scored]
+    if deferred:
+        L += ["", "## 보류된 사연과 사유", "", "| 사연 | 보류가 맞는 사연 | 원인 | 서버 검증 사유 | 보류 문구 |", "|---|---|---|---|---|"]
+        for r in deferred:
+            checks = r.get("verdict_checks") or []
+            codes = ", ".join((checks[-1].get("reasons") or []) if checks else [])
+            L.append(f"| {r['id']} | {'예' if r.get('expect_deferred') else '**아니요**'} | {cell(case_derived(r).get('deferral_cause'))} | {cell(codes)} | {cell(r.get('deferral_note'))} |")
     return L
 
 

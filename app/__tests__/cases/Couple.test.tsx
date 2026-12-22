@@ -108,7 +108,7 @@ test('진입: couple_enabled 가 false 이거나 없으면 버튼이 없고, tru
 
 test('진입: 스위치가 꺼져도 진행 중인 연결이 있으면 관리만 할 수 있다 (초대·참여 없음, 끊기 가능)', async () => {
   const off: [number, unknown] = [200, { dual_enabled: true, couple_enabled: false, feature_name: '이름바뀜' }];
-  const calls = serve(base({ 'GET /cases/config': off, 'GET /couples': [200, [link()]], 'GET /couples/7': [200, link()], 'GET /couples/7/shares': [200, []], 'GET /couples/7/questions': [200, []], 'DELETE /couples/7': [204, null] }));
+  const calls = serve(base({ 'GET /cases/config': off, 'GET /couples': [200, [link()]], 'GET /couples/7': [200, link()], 'GET /couples/7/shares': [200, []], 'GET /couples/7/answers': [200, []], 'DELETE /couples/7': [204, null] }));
   let tree = await render(home());
   expect(texts(tree)).toContain('이름바뀜 커플 연결 관리');
   await press(tree, 'couple-entry');
@@ -125,6 +125,35 @@ test('진입: 스위치가 꺼져도 진행 중인 연결이 있으면 관리만
   serve(base({ 'GET /cases/config': off, 'GET /couples': [500, { code: 'X', message: '오류' }] }));
   tree = await render(home());
   expect(has(tree, 'couple-entry')).toBe(false);
+});
+
+test('관리만 할 때 상세 화면: 서버가 받지 않는 확정·공유·답변은 없고, 보기와 거두기는 된다', async () => {
+  const off: [number, unknown] = [200, { couple_enabled: false }];
+  serve(base({
+    'GET /cases/config': off, 'GET /couples': [200, [link()]], 'GET /couples/7': [200, link()],
+    'GET /couples/7/shares': [200, [share({ share_id: 31, state: 'PENDING', mine: true }), share({ share_id: 32, state: 'APPROVED', mine: true })]],
+    'GET /couples/7/answers': [200, { notice: '안내', questions: QS }],
+  }));
+  let tree = await render(home());
+  await press(tree, 'couple-entry');
+  await press(tree, 'couple-7');
+  expect(has(tree, 'couple-view-only')).toBe(true);
+  expect(has(tree, 'share-approve-31')).toBe(false);
+  expect(texts(tree)).not.toContain('공유할 사연 고르기');
+  expect(has(tree, 'share-revoke-31')).toBe(true);
+  expect(has(tree, 'share-revoke-32')).toBe(true);
+  await press(tree, 'couple-tab-questions');
+  expect(texts(tree)).toContain('지금은 답할 수 없어요.');
+  expect(has(tree, 'cq-input-Q1')).toBe(false);
+  expect(has(tree, 'cq-submit-Q1')).toBe(false);
+  // 확인 대기 중: 확인 번호 입력 없이 거절만 남는다
+  const wait = link({ state: 'PENDING', allowed_actions: ['CONFIRM', 'DECLINE'] });
+  serve(base({ 'GET /cases/config': off, 'GET /couples': [200, [wait]], 'GET /couples/7': [200, wait] }));
+  tree = await render(home());
+  await press(tree, 'couple-entry');
+  await press(tree, 'couple-7');
+  expect(has(tree, 'couple-confirm-code')).toBe(false);
+  expect(has(tree, 'couple-decline')).toBe(true);
 });
 
 test('관리만 할 때는 연결이 끝나도 초대·참여 버튼이 생기지 않는다', async () => {

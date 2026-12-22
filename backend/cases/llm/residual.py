@@ -15,6 +15,7 @@
             한계: 성 없이 쓴 이름(민준이가), 사전에도 없고 사람 조사도 안 붙은 이름(…은·의·를), 성과 이름을 띄어 쓴 것, 외자·세 글자 이름,
             영문 이름은 못 가린다. 일반 낱말과 겹쳐 뺀 말(_NOT_NAMES·_BARE_NOUNS)과 같은 이름도 일부 경우에 남는다.
             용언 활용형(하는지는·정하자는·안된다는 …)은 둘째·끝 글자를 함께 보고 '는' 에만 푼다 (_NEVER_NAME_SECOND, _GUARDED_INFLECTIONS).
+            '~하는' 은 용언 목록(verb_stems.py)에 있을 때만 푼다. 모르는 낱말은 이름으로 본다 (김슬하는·박다하는).
 """
 
 from __future__ import annotations
@@ -22,13 +23,14 @@ from __future__ import annotations
 import re
 
 from cases.llm.given_names import GIVEN_NAMES
+from cases.llm.verb_stems import HADA_VERBS
 
 _PLACEHOLDER = re.compile(r"\[[^\]\n]{1,12}\]")
 _DIGITS = re.compile(r"\d{7,}|(?<!\d)\d{2,4}[\s.-]\d{3,4}[\s.-]\d{4}(?!\d)")
 _SPLIT = re.compile(r"(?<!\d)\d+(?:[^\w]{1,3}\d+)+(?!\d)")  # 기호·공백·이모지(최대 3자)로만 이어진 숫자 묶음
 _URL = re.compile(r"https?|www(?![A-Za-z])|\.(?:com|kr|net|org|io|me|co)\b", re.I)
 _SNS = re.compile(
-    r"(?:kakao|insta|카톡|카카오|인스타|라인|텔레그램|디스코드|트위터|페북)\w{0,6}\s*(?:아이디|id|계정)?\s*[:=는은]?\s*([A-Za-z0-9._]{4,})",
+    r"(?:kakao|insta|카톡|카카오|인스타|라인|텔레그램|디스코드|트위터|페북)\w{0,6}\s*(?:(?:아이디|id|계정)\s*)?(?:[:=는은]\s*)?([A-Za-z0-9._]{4,})",
     re.I,
 )
 _SURNAMES = (
@@ -70,9 +72,9 @@ _HADA_ENDS = set("하히해")
 # ---- 사전 이름 규칙 (성 + GIVEN_NAMES) ----
 _COMPOUND_SURNAMES = "남궁|황보|제갈|선우|독고|사공|서문"
 _JOSA = (
-    "에게서|한테서|에서|한텐|였던|였어|였는데|였고|였지만|였지|이었던|이었는데|이었어|인지|라니|라면|이라면|더러|보고|"
+    "에게선|한테선|에게서|한테서|에서|한텐|였던|였어|였는데|였고|였지만|였지|이었던|이었는데|이었어|인지|라니|라면|이라면|더러|보고|"
     "이라고|이라는|이라서|이었다|이에요|께서|부터|까지|보다|처럼|하고|한테|에게|마저|조차|밖에|이나|이랑|이야|라고|라는|라서|"
-    "였다|이다|예요|인데|이고|이며|이란|만큼|따라|같이|끼리|대로|으로|이|은|는|가|와|과|를|을|도|의|만|야|아|랑|께|나|란|뿐|로|에|씨|님|군|양|네"
+    "였다|이다|예요|인데요|인데|네요|이네요|이었어요|였어요|이라며|라며|이라던|라던|이던데|던데|이고|이며|이란|만큼|따라|같이|끼리|대로|으로|이|은|는|가|와|과|를|을|도|의|만|야|아|랑|께|나|란|뿐|로|에|씨|님|군|양|네"
 )
 # 이름에 붙여 쓰는 말 (가릴 때 그대로 남긴다)
 _SUFFIX = (
@@ -102,8 +104,8 @@ _BARE_NOUNS = frozenset(
 # '낱말 + 나' · '낱말 + 라' 꼴(여유나 · 정보라는): 조사가 아래일 때만 일반 말. '가·한테·랑·씨' 가 붙으면 이름이다
 _OR_NOUNS = frozenset("여유나 공유나 소유나 권유나 우유나 자유나 이유나".split())
 _COPULA_NOUNS = frozenset("정보라 홍보라 이유라 사유라 여유라 소유라 공유라 권유라 우유라".split())
-_OR_TAILS = ("", "는", "도")
-_COPULA_TAILS = ("", "는", "도", "죠", "잖아", "잖아요")
+_OR_TAILS = ("", "도")
+_COPULA_TAILS = ("", "도", "죠", "잖아", "잖아요")  # '는' 은 뒤에 꾸미는 말이 올 때만 (정보라는 것 / 정보라는 늦었다)
 # 사전 이름이 '하' 로 끝날 때 앞 두 글자가 용언 어간이면 '~하라고·~하네·~하에' 는 용언 (지시하라고 · 이동하라는)
 _HA_STEMS = frozenset("고민 유지 이동 구성 표시 지시 제시 전시 주시 명시 예시 기준 변동 감동".split())
 
@@ -118,29 +120,32 @@ _NEVER_NAME_SECOND = set("는른되된될할했됐였었았겠있없")
 _INFLECTION_END = set("다지자라")
 # '하·한'은 이름 글자라(하나·구하라·한솔) 뒤 음절까지 정확히 볼 때만 푼다. 뒤에 서술어가 오면 _verb_context 가 이름으로 본다.
 _GUARDED_INFLECTIONS = frozenset({"하지", "하자", "한다"})
+_HA_FIRST = set("정전원변구심선편강연진위망안독탁권기성")  # '하다' 앞에 오는 한 글자 (정하자·전하지·심하다 …). 김하자·박하지 는 이름이다
 _PREDICATE_END = set("다요까죠네")
 # 성 글자로 시작하는 흔한 명사: 사람 조사가 붙어도 이름이 아니다. '이미지·사람과' 는 이름일 수 있거나 조사에 따라 갈려 '가·는' / '는' 만 푼다.
-_NOUNS_ANY_JOSA = frozenset("강아지 배우자 지인들 전문가 사용자 서비스 기차표 선택지 백엔드 제공자 서술어 인프라".split())
+_NOUNS_ANY_JOSA = frozenset("사람이 나한테 강아지 배우자 지인들 전문가 사용자 서비스 기차표 선택지 백엔드 제공자 서술어 인프라".split())
 _NOUNS_SOME_JOSA = {"이미지": ("가", "는"), "사람과": ("는",)}
 # 이름이 될 수 없는 용언 꼴 + '는' (기다리는·예쁘다는·지키려는 …)
 _VERB_WORDS = frozenset(
-    "기다리 마주치 함께하 공개하 구별되 구분하 도와주 주고받 추천받 어울리 이어지 부딪히 서성이 나타나 나타내 지키려 고맙다 예쁘다 고프다".split()
+    "기다리 마주치 함께하 공개하 구별되 구분하 도와주 주고받 추천받 어울리 이어지 부딪히 서성이 나타나 나타내 지키려 고맙다 예쁘다 고프다 사귀자 사귀려 나가려 나보다".split()
 )
-# '하' 로 끝나는 이름의 앞 글자 (민하·지하·연하 …). 여기 없는 'X하는'(공부하는·여행하는·지원하는)은 이름이 아니라 용언으로 본다.
+# '하' 로 끝나는 이름의 앞 글자 (민하·지하·연하 …). 용언 목록에 있어도 이 글자면 뒤에 꾸미는 명사가 올 때만 푼다.
 _HA_NAME_SECOND = set("민은지승정윤인연주시진도유서영건태경동준세재수현소보규채예로루단선성희상청기율")
-# 이름 끝 글자로 쓰이지 않는 용언 음절 (공유되는·지원받는·마주치는·고치려는 …)
-_NEVER_NAME_END = set("되받키치쓰끼싶려")
-# 뒤 두 글자가 이름이기도 한 용언('고+민하'·'연+기하'·'반+영하'): '는' 뒤에 용언이 꾸미는 말이 올 때만 푼다 ('유지하는 건 …' 은 가린다)
-_NAMELIKE_VERBS = frozenset(
-    "고민하 유지하 연기하 반영하 공지하 방지하 고지하 인지하 정지하 지지하 제지하 지정하 진정하 고정하 한정하 선정하 부정하 추정하 안정하 배정하 "
-    "지연하 권유하 소유하 유인하 용인하 오인하 부인하 명시하 제시하 전시하 주시하 지도하 유도하 기도하 주도하 인도하 안도하 고수하 인수하 사수하 "
-    "연주하 안주하 추진하 변경하 구경하 공경하 이동하 선동하 구성하 반성하 육성하 연상하 구상하 배상하 홍보하 제보하 주선하 위조하 원조하 이민하 "
-    "공연하 구현하 표현하 예시하 경시하 심사하 손상하 임용하 연구하 포기하 제기하 신청하 진단하 고소하 차지하 정정하 예민하 경청하 제재하 맹세하 "
-    "금주하 금연하 도청하 우선하 인상하 마주하 봉인하 엄수하 연민하 편승하 조율하".split()
-)
+# 이름 끝 글자로 쓰이지 않는 용언 음절 (공유되는·지원받는·마주치는·마음먹는 …)
+_NEVER_NAME_END = set("되받치쓰끼싶먹맞찾읽않앉웃잡믿씹묶섞찍놓겪")
+# '~려는' 은 앞 글자가 이것일 때만 용언 (고치려는·나가려는 …). 미려·가려 같은 이름이 있다.
+_RYEO_SECOND = set("치키기내우으리")
+# '~다는' 은 앞 글자가 이름에 안 쓰는 형용사 음절일 때만 푼다 (고맙다는·나쁘다는). 바다·루다 같은 이름이 있다. '~하다는' 은 뒤에 꾸미는 말이 올 때만.
+_DA_SECOND = set("맙쁘프렵럽겹습툴엽깝섭쉽덥춥")
 _MODIFIED_NOUN = re.compile(
-    r"(?:것|게|거|중|편|점|듯|분|곳|때|이야기|말|방식|방법|이유|사람|상황|시간|과정|부분|문제|모습|느낌|동안|관계|태도|행동|역할|사이|마음)(?=[은이을를도만에의과와]|[^가-힣]|$)"
+    r"\[|(?:것|게|거|건|걸|데|중|편|점|듯|분|곳|때|날|일|이야기|얘기|말|소리|생각|방식|방법|이유|사람|상황|시간|과정|부분|문제|모습|느낌|동안|관계|태도|행동|역할|사이|마음)(?=[은이을를도만에의과와]|[^가-힣]|$)"
 )
+
+
+def _before_modified(m: re.Match) -> bool:
+    """뒤에 용언이 꾸미는 명사가 오는지. 이미 가린 자리([이름] 등)도 명사로 친다:
+    'OO하는 사람이랑' 의 뒤 낱말이 가려져도 앞 낱말의 판정이 뒤집히지 않아야 두 번 돌려도 결과가 같다."""
+    return bool(_MODIFIED_NOUN.match(m.string[m.end():].lstrip(" ")))
 
 
 def _before_predicate(m: re.Match) -> bool:
@@ -174,6 +179,8 @@ def _is_noun_suffix(m: re.Match, w: str, josa: str) -> bool:
         return False
     if w == "이유나" and josa:
         return josa in _OR_TAILS and m.string[: m.start()].endswith(_REASON_LEAD)
+    if w in _COPULA_NOUNS and josa == "는":
+        return _before_modified(m)
     return (w in _OR_NOUNS and josa in _OR_TAILS) or (w in _COPULA_NOUNS and josa in _COPULA_TAILS)
 
 
@@ -199,11 +206,13 @@ def _is_common(m: re.Match) -> bool:
     if josa == "는":
         if w in _VERB_WORDS:
             return True
-        if w in _NAMELIKE_VERBS:
-            return bool(_MODIFIED_NOUN.match(m.string[m.end():].lstrip(" ")))
-        if w[2] in _NEVER_NAME_END:
+        if w[2] in _NEVER_NAME_END or (w[2] == "려" and w[1] in _RYEO_SECOND) or (w[2] == "다" and w[1] in _DA_SECOND):
             return True
-        if (w[2] == "다" and w[1] not in _NEVER_NAME_SECOND) or (w[2] == "하" and w[1] not in _HA_NAME_SECOND):  # 고맙다는·공부하는: 뒤가 서술어면(…는 늦었다) 이름으로 본다
+        if w[1:] == "하다" and w[0] in _HA_FIRST:
+            return _before_modified(m)
+        if w[2] == "하" and w[:2] in HADA_VERBS:
+            if w[1] in _HA_NAME_SECOND or w[1:] in GIVEN_NAMES:  # 고민하·연기하: 이름(민하·기하)이기도 하다
+                return _before_modified(m)
             return not _before_predicate(m)
     if m.group("y") in _NOT_NAME_END:
         return _is_common_end(w, josa)
@@ -213,7 +222,7 @@ def _is_common(m: re.Match) -> bool:
         return False  # 활용형 예외는 '는' 에만. '가·이가·한테·랑·에게' 는 항상 이름
     if w[1] in _NEVER_NAME_SECOND and w[2] in _INFLECTION_END:
         return True
-    if w[1:] in _GUARDED_INFLECTIONS:
+    if w[1:] in _GUARDED_INFLECTIONS and w[0] in _HA_FIRST:
         return not _before_predicate(m)
     return False
 
@@ -246,9 +255,7 @@ def _sub_dict(m: re.Match) -> str | None:
     return "" if josa in _EATEN_JOSA else josa
 
 
-def mask_names(text: str, placeholder: str = "[이름]") -> tuple[str, int]:
-    """이름꼴을 자리표시자로 바꾼다. 흔한 낱말은 건드리지 않는다.
-    가·는·한테·랑·에게 류 조사는 함께 바뀌고('김민수가 늦었다' → '[이름] 늦었다'), 그 밖의 조사는 남는다('김민수의' → '[이름]의')."""
+def _mask_once(text: str, placeholder: str) -> tuple[str, int]:
     n = 0
 
     def by_dict(m: re.Match) -> str:
@@ -266,8 +273,19 @@ def mask_names(text: str, placeholder: str = "[이름]") -> tuple[str, int]:
         n += 1
         return placeholder
 
-    out = _DICT.sub(by_dict, text or "")
+    out = _DICT.sub(by_dict, text)
     return _NAME.sub(by_shape, out), n
+
+
+def mask_names(text: str, placeholder: str = "[이름]") -> tuple[str, int]:
+    """이름꼴을 자리표시자로 바꾼다. 흔한 낱말은 건드리지 않는다.
+    가·는·한테·랑·에게 류 조사는 함께 바뀌고('김민수가 늦었다' → '[이름] 늦었다'), 그 밖의 조사는 남는다('김민수의' → '[이름]의')."""
+    out, total = text or "", 0
+    while True:  # 더 가릴 것이 없을 때까지: 결과를 다시 넣어도 바뀌지 않는다 (한 번 돌 때마다 이름이 줄어 반드시 끝난다)
+        out, n = _mask_once(out, placeholder)
+        if not n:
+            return out, total
+        total += n
 
 
 def signals(text: str) -> list[str]:

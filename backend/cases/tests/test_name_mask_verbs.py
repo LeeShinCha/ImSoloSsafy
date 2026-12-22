@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import random
+import time
+
 import pytest
 
-from cases.llm import residual
+from cases import couple_items, public
+from cases.llm import residual, send_boundary
+from cases.llm.given_names import GIVEN_NAMES
+from cases.llm.verb_stems import HADA_VERBS
 
 
 def _kept(text):
@@ -53,7 +59,7 @@ def test_real_names_stay_masked_mid_sentence_end_and_before_predicate(josa):
         _masked(f"내가 말한 건 {name}{josa}", "내가 말한 건 [이름]")
 
 
-# '하' 로 끝나는 이름은 몇 안 되므로 그 밖의 'X하는' 은 용언이다. 낱말을 하나씩 더하지 않는다 (공부하는·여행하는·지원하는 이 [이름] 으로 바뀌었다).
+# 용언 목록(verb_stems.py)과 이름에 안 쓰는 글자로 푸는 말 (공부하는·여행하는·지원하는 이 [이름] 으로 바뀌었다)
 @pytest.mark.parametrize("word", (
     "공부하는 여행하는 지원하는 노래하는 연결하는 신청하는 이용하는 이동하는 장난하는 진정하는 권유하는 지출하는 전담하는 원망하는 연구하는 "
     "이사하는 손해하는 경험하는 부담하는 지도하는 성공하는 공유되는 지원받는 강요받는 고치려는 나가려는 고맙다는 강하다는 심하다는 편하다는"
@@ -83,6 +89,67 @@ def test_inflection_shaped_names_with_name_particles_are_masked(name, josa):
 ])
 def test_ambiguous_shapes_are_names(text, expect):
     _masked(text, expect)
+
+
+# 용언 목록에 없는 'X하는' 과 '~다는·~려는' 은 이름으로 본다 (예외를 넓히다가 이 이름들이 외부 AI 로 샜다)
+@pytest.mark.parametrize("name", [
+    "김바다", "이루다", "정예다", "김슬하", "박다하", "이솔하", "정새하", "최나하", "강초하", "박미려", "김가려", "강하다", "김하자", "박하지", "이민하", "정지하",
+    "정보라", "권유나", "이유라",
+])
+@pytest.mark.parametrize("tail", ["오늘 나랑 만났다", "어제 집에 갔다", "내 친구야", "나를 싫어해"])
+def test_rare_names_shaped_like_verbs_stay_masked(name, tail):
+    _masked(f"{name}는 {tail}", f"[이름] {tail}")
+
+
+@pytest.mark.parametrize("text", [
+    "감정을 표현하는 데 서툴러요", "서운함을 표현하는 건 잘못이 아니야", "나한테는 그러지 마", "나보다는 친구가 먼저예요", "사귀자는 말", "그 사람이랑 헤어졌어",
+    "마음먹는 게 어려워", "정보라는 것", "이유라는 게 없었다", "고민하는 사람이랑 얘기했어", "연기하는 사람이랑 사귀어",
+])
+def test_everyday_phrases_are_kept(text):
+    _kept(text)
+
+
+# 뒤 낱말이 가려지면 앞 낱말의 판정이 바뀌어 두 번째에 더 가려지던 문제: 전송(PII_REMAINING)·공개 요약·커플 답변이 모두 막혔다
+_PATHS_KEPT = ["고민하는 사람이랑 얘기했어", "연기하는 사람이랑 사귀어", "선배님이 늦었다"]
+_PATHS_NAMED = ["김민서선배님이 늦었다", "이지은후배님과 갔어", "김민서선배님께서 불렀어요", "고민하는 김민서한테 말했어", "연기하는 김갑돌이랑 사귀어"]
+
+
+@pytest.mark.parametrize("text", _PATHS_KEPT + _PATHS_NAMED)
+def test_masked_text_passes_every_outgoing_check(text):
+    for out in (
+        send_boundary.sanitize_payload({"t": text})[0]["t"],
+        public.clean_summary(text)[0],
+        public.clean_summary(text, strict=True)[0],
+        couple_items._screen(text)[0],
+    ):
+        assert ("[이름]" in out) == (text in _PATHS_NAMED), out
+        assert not any(n in out for n in ("김민서", "이지은", "김갑돌"))
+
+
+def test_random_sentences_never_fail_the_send_check():
+    """낱말을 섞은 문장 3천 개: 한 번 가린 글을 다시 넣어도 바뀌지 않는다 (바뀌면 멀쩡한 사연이 PII_REMAINING 으로 실패한다)."""
+    rnd = random.Random(20261222)
+    names, verbs = sorted(GIVEN_NAMES) + ["바다", "루다", "슬하", "미려"], sorted(HADA_VERBS | residual._HADA_STEMS)
+    josa = "가 는 이랑 한테 에게 은 을 와 의 한테선 인데요 때문에 씨가 님이 선배님이 후배님과 오빠가 쌤이 네".split()
+    ends = "하는 하자는 하지는 한다는 하려는 되는 받는 하다는 하네".split()
+    nouns = "사람이랑 사람은 말을 게 건 데 것이다 친구랑 선배님이 나한테는 우리는 늦었다 오늘 나랑 했어요. 이대로는 하는지는".split()
+
+    def word():
+        r = rnd.random()
+        if r < 0.35:
+            return rnd.choice(residual._SURNAMES) + rnd.choice(names) + rnd.choice(josa)
+        return rnd.choice(verbs) + rnd.choice(ends) if r < 0.6 else rnd.choice(nouns)
+
+    for _ in range(3000):
+        text = " ".join(word() for _ in range(rnd.randint(2, 6)))
+        out = send_boundary.sanitize_payload({"t": text})[0]
+        assert send_boundary.sanitize_payload(out) == (out, []), text
+
+
+def test_long_runs_of_spaces_are_fast():
+    start = time.perf_counter()
+    residual.signals("카톡" + " " * 5000 + "끝")
+    assert time.perf_counter() - start < 1  # 고치기 전에는 공백 800개에 1.5초
 
 
 def test_signals_agrees_with_mask_when_a_later_name_is_masked():

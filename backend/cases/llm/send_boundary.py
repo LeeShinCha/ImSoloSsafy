@@ -41,12 +41,12 @@ from cases.llm.prompts import SPECS, VERDICT_CONCISE_RETRY
 log = logging.getLogger(__name__)
 
 _NAME = re.compile(
-    r"(?<![가-힣])([가-힣]{2,4})\s?(씨|님)(?=(?:은|는|이|가|을|를|께서|께|에게|한테|도|의|과|와|랑|하고|만|들)?(?![가-힣]))"
+    r"(?<![가-힣])(?<!\[이름\])([가-힣]{2,4})\s?(씨|님)(?=(?:은|는|이|가|을|를|께서|께|에게|한테|도|의|과|와|랑|하고|만|들)?(?![가-힣]))"
 )
 _NOT_NAME = frozenset(
     "선생님 사장님 부모님 어머님 아버님 할머님 할아버님 형님 누님 교수님 팀장님 대표님 고객님 사모님 목사님 신부님 스님 "
     "하느님 하나님 부처님 아저씨 아가씨 마음씨 말씨 솜씨 글씨 날씨 "
-    "강사님 조교님 간호사님 의사님 기사님 매니저님 점장님 실장님 과장님 부장님 차장님 대리님 사원님 원장님 관리자님".split()
+    "강사님 조교님 선배님 후배님 동기님 회원님 변호사님 상담사님 간호사님 의사님 기사님 매니저님 점장님 실장님 과장님 부장님 차장님 대리님 사원님 원장님 관리자님".split()
 )
 NAME_PLACEHOLDER = "[이름]"
 REMOVED = "[삭제됨]"
@@ -93,8 +93,11 @@ def _walk(obj, types: list[str], fn=_mask_text):
 def sanitize_payload(payload: dict) -> tuple[dict, list[str]]:
     """(마스킹된 payload, 이번에 새로 마스킹한 유형). 멱등이 아니거나 독립 탐지기에 걸리면 LLMBlocked('PII_REMAINING')."""
     types: list[str] = []
-    out = _walk(payload, types)
-    out = _walk(out, types, _mask_residual_names)  # 이름꼴은 막지 않고 가린다 (오탐으로 멀쩡한 사연이 실패하지 않게)
+    out = payload
+    for _ in range(4):  # 두 가림이 서로의 앞뒤 글자를 바꿀 수 있어 더 바뀌지 않을 때까지 돌린다 (보통 한 번이면 끝난다)
+        before, out = out, _walk(_walk(out, types), types, _mask_residual_names)  # 이름꼴은 막지 않고 가린다 (오탐으로 멀쩡한 사연이 실패하지 않게)
+        if out == before:
+            break
     if _walk(out, []) != out:
         raise g.LLMBlocked("PII_REMAINING")
     found = residual.find_residual(out)

@@ -62,9 +62,7 @@ POSTS = [
 def seed_community(users: list[Any]) -> None:
     ids = [u.id for u in users]
     assert all(u.email.endswith("@fake.example") for u in users)
-    ActivityTag.objects.get_or_create(
-        activity_id="CAFE", name="핸드드립 모임", defaults={"proposed_by_id": ids[0]}
-    )
+    ActivityTag.objects.get_or_create(activity_id="CAFE", name="핸드드립 모임", defaults={"proposed_by_id": ids[0]})
     for uid in ids[:10]:
         profile, created = FriendProfile.objects.get_or_create(
             user_id=uid, defaults={"display_name": "", "is_open": True, "opened_at": timezone.now()}

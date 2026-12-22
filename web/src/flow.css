@@ -5,13 +5,13 @@
 .intro-actions[data-count="1"] { grid-template-columns: 1fr; }
 .intro-actions[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
-/* 뒷모습은 엉덩이 아래(손끝까지)에서 자르고 화면 아래에 붙인다. 작아져도 잘린 선이 화면 끝에 머문다. */
+/* 뒷모습은 허리와 엉덩이 사이에서 자르고 화면 아래에 붙인다. 작아져도 잘린 선이 화면 끝에 머문다. */
 .intro-walk {
   position: absolute;
   left: 50%;
   bottom: 0;
-  height: min(72dvh, 690px);
-  aspect-ratio: 324 / 440;
+  height: min(62dvh, 595px);
+  aspect-ratio: 324 / 340;
   overflow: hidden;
   opacity: 0;
   transform: translateX(-50%);
@@ -74,7 +74,24 @@ body:has(.gate-stage) { overflow: hidden; }
 /* 안내와 질문은 기다리지 않게 바로 나타난다 */
 .gate-stage :is(.intro-dialogue, .intro-guard, .intro-actions) { animation: none; }
 .gate-stage[data-mode="work"] .intro-guard { display: none; }
-.gate-stage .intro-guard { transform-origin: 50% 100%; }
+/* 앞모습 클로즈업: 허리 아래는 화면 끝에서 자른다. 몸이 가운데 오도록 내민 손만큼 오른쪽으로 민다 */
+.guard-near {
+  display: none;
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  bottom: 0;
+  height: min(84dvh, 810px);
+  aspect-ratio: 690 / 430;
+  overflow: hidden;
+  translate: -41% 0;
+  transform-origin: 41% 100%;
+  filter: drop-shadow(0 10px 18px #11182466);
+  pointer-events: none;
+}
+.guard-near img { display: block; width: 100%; height: auto; }
+.gate-stage[data-mode="near"] .guard-near { display: block; }
+.gate-stage[data-mode="near"] .intro-guard { display: none; }
 .stage-work { width: min(680px, 100%); position: relative; z-index: 2; }
 .stage-work .box { background: var(--paper); box-shadow: 0 12px 44px var(--shadow); }
 .stage-note:not(:empty) {
@@ -146,7 +163,8 @@ body:has(.gate-stage) { overflow: hidden; }
 @media (max-width: 650px) {
   .intro-actions[data-count="3"] { grid-template-columns: 1fr; }
   .gate-stage .intro-guard { bottom: 210px; }
-  .intro-walk { height: 56dvh; }
+  .intro-walk { height: 47dvh; }
+  .guard-near { height: 66dvh; }
   .versus-choices { gap: 7px; }
 }
 .activity-entry img.guard-art { object-position: 50% 8%; }

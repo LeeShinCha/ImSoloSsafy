@@ -65,7 +65,7 @@ export async function startPage(app, sub, onSignedOut) {
   app.innerHTML = `<section class="intro gate-stage" data-phase="dialogue" aria-label="문지기 안내">
     <div class="intro-landscape" aria-hidden="true">${themeImage('interior', 'class="intro-exterior"')}</div>${themeAmbient()}
     <div class="intro-theme"><button type="button" id="stageOut">로그아웃</button></div>
-    ${guardHtml()}<div class="stage-note"></div><div class="stage-work" hidden></div>${talkHtml}</section>`;
+    ${guardHtml()}<div class="guard-near" aria-hidden="true">${themeImage('guard')}</div><div class="stage-note"></div><div class="stage-work" hidden></div>${talkHtml}</section>`;
   const stage = app.querySelector('.gate-stage');
   const work = stage.querySelector('.stage-work');
   const note = stage.querySelector('.stage-note');
@@ -73,8 +73,8 @@ export async function startPage(app, sub, onSignedOut) {
   stage.querySelector('#stageOut').onclick = onSignedOut;
   const alive = () => stage.isConnected;
 
-  const say = async (line, options, step) => {
-    stage.dataset.mode = 'talk';
+  const say = async (line, options, step, mode = 'talk') => {
+    stage.dataset.mode = mode;
     work.hidden = true;
     talk.panel.hidden = false;
     const choice = await talk.ask(line, options, step);
@@ -90,30 +90,23 @@ export async function startPage(app, sub, onSignedOut) {
       run(work, { onDone: () => alive() && done(true), onExit: () => alive() && done(false) }).catch(fail);
     });
 
-  /** 홀 안쪽에서 문지기가 걸어와 제자리에 서고, 손으로 안내한다. 발끝까지 보인다. */
+  /** 문지기가 상반신이 크게 보이게 앞으로 걸어온다. 안내를 마칠 때까지 가운데에 서 있다. */
   const approach = async () => {
-    stage.dataset.mode = 'walk';
+    stage.dataset.mode = 'near';
     note.innerHTML = '';
     talk.panel.hidden = true;
     work.hidden = true;
-    const guard = stage.querySelector('.intro-guard');
-    await guard.decode().catch(() => {});
+    const near = stage.querySelector('.guard-near');
+    const picture = near.querySelector('img');
+    await picture.decode().catch(() => {});
     if (matchMedia('(prefers-reduced-motion: reduce)').matches || !alive()) return;
-    const box = guard.getBoundingClientRect();
-    const rise = Math.max(0, box.bottom - stage.clientHeight * 0.8); // 발이 홀 안쪽 바닥에 닿는 높이
-    const from = `translate(${stage.clientWidth / 2 - (box.left + box.width / 2)}px, ${-rise}px) scale(.34)`;
-    const walk = guard.animate([{ transform: from, opacity: 0 }, { opacity: 1, offset: 0.12 }, { transform: 'none', opacity: 1 }], {
-      duration: 2400,
-      easing: 'cubic-bezier(.35, .1, .45, 1)',
-    });
-    const steps = guard.animate([{ translate: '-3px 0', rotate: '-.7deg' }, { translate: '0 -9px', rotate: '0deg' }, { translate: '3px 0', rotate: '.7deg' }], {
-      duration: 400,
-      iterations: 6,
-      direction: 'alternate',
+    const walk = near.animate([{ scale: 0.56, opacity: 0 }, { opacity: 1, offset: 0.16 }, { scale: 1, opacity: 1 }], { duration: 2100, easing: 'cubic-bezier(.3, .1, .4, 1)' });
+    const steps = picture.animate([{ translate: '-3px 7px' }, { translate: '0 14px' }, { translate: '3px 5px' }, { translate: '0 14px' }, { translate: '-3px 7px' }], {
+      duration: 700,
+      iterations: 3,
       easing: 'ease-in-out',
     });
     await Promise.all([walk.finished, steps.finished]).catch(() => {});
-    guard.animate([{ rotate: '0deg', translate: '0 0' }, { rotate: '2.2deg', translate: '10px 0' }, { rotate: '0deg', translate: '0 0' }], { duration: 900, easing: 'ease-in-out' });
   };
 
   /** 가운데에 밸런스 게임 한 문항을 띄우고 고른 보기를 돌려준다. */
@@ -140,7 +133,7 @@ export async function startPage(app, sub, onSignedOut) {
     const games = await api.get('/balance-games/today');
     await approach();
     if (!alive()) return;
-    await say(`${joining.get() ? '유형 테스트를 마쳤네요!' : '오늘도 와 줘서 반가워요!'} 이쪽에서 오늘의 밸런스 게임에 참여해 보세요.`, ['참여하기'], '오늘의 밸런스 게임');
+    await say(`${joining.get() ? '유형 테스트를 마쳤네요!' : '오늘도 와 줘서 반가워요!'} 이쪽에서 오늘의 밸런스 게임에 참여해 보세요.`, ['참여하기'], '오늘의 밸런스 게임', 'near');
     for (const [i, game] of games.entries()) {
       if (game.answered_today) continue;
       const pick = await versus(game, `오늘의 밸런스 게임 ${i + 1} / ${games.length}`);

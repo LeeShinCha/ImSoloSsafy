@@ -221,6 +221,30 @@ def test_verdict_prompt_wording():
             assert banned in SPECS[p].system, (p, banned)  # 금지 문구가 프롬프트에 명시돼 있다
 
 
+def _block(prompt: str, start: str) -> str:
+    """'- ' 로 시작하는 규칙 하나만 잘라 낸다 (문장이 다른 규칙으로 옮겨 가거나 뜻이 뒤집혀도 잡히게)."""
+    return prompt.split(start, 1)[1].split("\n- ", 1)[0]
+
+
+def test_v7_admitted_fault_is_scored_but_apology_itself_is_not():
+    """v7: 스스로 인정한 '구체적인 잘못' 은 기여 0 으로 두지 않지만, '사과했다' 는 사실만으로는 기여가 아니다 (PR #20 검수, #95)."""
+    zero = _block(SPECS[g.VERDICT].system, "0 을 주는 기준:").split("behavior_base:", 1)[0]
+    assert "스스로 인정하거나 사과한 잘못이 구체적인 말·행동으로 진술돼 있고 이 갈등과 이어져 있으면 0 으로 두지 않고" in zero
+    assert "사과했다는 사실 자체는 기여가 아닙니다" in zero
+
+
+def test_v7_narrow_deferral_rules():
+    """v7: 보류는 좁히되, 회피 여부가 핵심인데 '모름' 이면 한쪽에 몰아 주지 않고 보류한다."""
+    v = SPECS[g.VERDICT].system
+    when = _block(v, "- result=DEFERRED 는 다음 경우에 씁니다:")
+    assert "(c) 추가 질문으로도 확인되지 않은 정보" in when and "두 사람의 기여 단계를 고를 수 없을 때" in when
+    not_reason = _block(v, "- 다음은 보류 이유가 아닙니다.")
+    for must in ("'합의한 적이 없다'는 답", "예외 조건만 나오지 않은 경우", "추가 질문에서 묻지 않은 세부 사정"):
+        assert must in not_reason, must
+    avoid = _block(v, "- 반대로 피할 수 없는 사정인지 상대를 피한 것인지")
+    assert "'모름'으로 답했다면 한쪽에 기여를 몰아 주지 않고 DEFERRED 로 합니다" in avoid
+
+
 # ---------------------------------------------------------------- 파이프라인: 교정 호출·저장·노출
 def test_pipeline_stores_server_numbers_and_exposes_only_a_score(user, api, fg):
     v = verdict(a={"contribution": 1, "contribution_ground_idx": [0], "behavior_base": 20, "behavior_ground_idx": [0], "repetition": False, "repetition_ground_idx": None},

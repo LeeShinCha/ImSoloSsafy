@@ -182,6 +182,7 @@ def test_bad_output_retries_twice_then_fails(case, fake):
 
 
 def test_bad_output_then_success(case, fake):
+    q("UPDATE relation_case SET token_budget = 70000 WHERE id = %s", [case.id])  # VERDICT 는 출력 상한(9000) 전액을 예약한다: 12000 으로는 모자란다
     fake.push(g.VERDICT, {"result": "SCORED", "party_a": None})  # 스키마 위반
     res = call_llm(g.VERDICT, case.id, gateway=fake)  # 두 번째는 샘플(유효)
     assert res.data.result == "SCORED" and len(fake.calls) == 2
@@ -299,7 +300,7 @@ def test_verdict_prompt_does_not_defer_for_missing_b_statement():
     assert "B 의 직접 진술이 없다는 이유만으로 판단을 보류하지 않습니다" in system
     assert "이 사실만으로 판단을 보류하지 않습니다" in system
     assert "입력에서 위험 신호를 발견하면 책임 비율과 지수를 산정하지 않고 result=DEFERRED 로 합니다" in system
-    assert PROMPT_VERSION == "v5-r1"
+    assert PROMPT_VERSION == "v6-r2"
 
 
 def test_verdict_only_phrases_do_not_leak():
@@ -319,6 +320,7 @@ def test_case_llm_handler_quiet_when_blocked(case):
 
 
 def test_refusal_is_own_result_not_retried(case, fake):
+    q("UPDATE relation_case SET token_budget = 70000 WHERE id = %s", [case.id])  # VERDICT 전액 예약 (r2)
     fake.push_error(g.VERDICT, g.LLM_REFUSED, input_tokens=40, output_tokens=0)
     with pytest.raises(g.LLMError) as ei:
         call_llm(g.VERDICT, case.id, gateway=fake)

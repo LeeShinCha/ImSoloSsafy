@@ -243,7 +243,7 @@ def get_result(user_id, case_id: int) -> dict:
             raise err
     if c.status not in ("COMPLETED", "DEFERRED") or not pipeline.safety_confirmed(case_id):  # 안전 확인 전 결과는 내보내지 않는다
         raise ApiError("CASE_NOT_READY", "아직 결과가 나오지 않았어요", status=409, case_status=c.status)
-    v = _q("""SELECT result, responsibility_a, responsibility_b, trash_a, grounds, limits, areas, rubric_version, trash_b
+    v = _q("""SELECT result, responsibility_a, responsibility_b, trash_a, grounds, limits, areas, rubric_version, trash_b, self_ground_idx
                 FROM case_verdict WHERE case_id = %s""", [case_id])
     if not v:  # 상태 전이 가드가 막지만 방어
         raise ApiError("CASE_NOT_READY", "아직 결과가 나오지 않았어요", status=409, case_status=c.status)
@@ -262,6 +262,7 @@ def get_result(user_id, case_id: int) -> dict:
             "responsibility_a": r[1] if scored else None,
             "responsibility_b": r[2] if scored else None,
             "trash_a": r[3] if scored else None,
+            "self_ground_idx": pipeline._j(r[9]) if scored else [],  # 작성자 본인 행동의 근거 번호만 (작성자 결과에만 싣는다)
             "grounds": pipeline._j(r[4]),
             "limits": r[5],
             "areas": pipeline._j(r[6]),
@@ -285,6 +286,13 @@ def _breakup_advice(c: RelationCase, v) -> dict | None:
     if not p:
         return None
     return {"persona_code": advice.BREAKUP_PERSONA_CODE, "display_name": p[0][0], "message": advice.BREAKUP_MESSAGE}
+
+
+def breakup_card_shown(case_id: int) -> bool:
+    """평가 하네스 전용: 작성자가 결과를 읽을 때 이별 고려 카드가 보이는가 (get_result 와 같은 판단. API 에는 싣지 않는다)."""
+    v = _q("""SELECT result, responsibility_a, responsibility_b, trash_a, grounds, limits, areas, rubric_version, trash_b
+                FROM case_verdict WHERE case_id = %s""", [case_id])
+    return bool(v) and _breakup_advice(RelationCase.objects.get(id=case_id), v[0]) is not None
 
 
 # ---------------------------------------------------------------- 코칭
@@ -313,7 +321,8 @@ def get_coaching(user_id, case_id: int) -> dict:
         "case_status": c.status,
         "coaching_status": coaching_status(case_id, c.status),
         "plans": [_plan_out(i) for i in ids],
-        "note": "본인의 행동을 돌아보기 위한 자발적 과제예요. 체크리스트는 나만 볼 수 있어요.",
+        "note": "본인의 행동을 돌아보기 위한 자발적 과제예요. 체크리스트는 나만 볼 수 있어요. "
+                "상대가 연락을 원하지 않거나 상대와 이야기하는 것이 무섭게 느껴진다면, 상대와 함께하는 과제는 하지 않아도 돼요.",
     }
 
 

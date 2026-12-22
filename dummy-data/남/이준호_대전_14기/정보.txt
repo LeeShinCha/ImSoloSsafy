@@ -1,0 +1,71 @@
+{
+  "name": "이준호",
+  "gender": "MALE",
+  "campus": "대전",
+  "campus_code": "DAEJEON",
+  "generation": "14기",
+  "generation_num": 14,
+  "birth_year": 1999,
+  "height_cm": 179,
+  "mbti": "ISTJ",
+  "date_styles": [
+    "WALK",
+    "STUDY"
+  ],
+  "hashtags": [
+    "알고리즘",
+    "클라이밍"
+  ],
+  "bio": "알고리즘 스터디장이고 퇴근 후엔 클라이밍장에 있어요.",
+  "profile_image": "이준호_대전_14기.jpg",
+  "photos": [
+    "이준호_대전_14기.jpg"
+  ],
+  "major": "컴퓨터공학과 (전공)",
+  "track": "Java 반",
+  "hometown": "대전 유성",
+  "traits": {
+    "SMOKING": "NON",
+    "DRINKING": "SOMETIMES",
+    "LIFE_PATTERN": "MORNING",
+    "CONTACT_FREQ": "MODERATE",
+    "DATE_FREQ": "WEEKLY",
+    "PERSONAL_TIME": "WEEK_3_4",
+    "RELIGION": "NONE",
+    "TATTOO": "NONE",
+    "PIERCING": "NONE",
+    "CLUB": "NEVER",
+    "OPPOSITE_FRIEND": "NONE",
+    "EX_CONTACT": "NO",
+    "ONE_ON_ONE": "NOT_OK"
+  },
+  "traits_label": {
+    "흡연": "비흡연",
+    "음주": "가끔",
+    "생활 패턴": "아침형",
+    "연락 빈도": "적당히",
+    "데이트 빈도": "주 1회",
+    "개인 시간": "일주일에 3~4번, 2시간 이상",
+    "종교": "무교",
+    "문신": "없음",
+    "피어싱": "없음",
+    "클럽": "안 감",
+    "여사친·남사친 유무": "없음",
+    "전 연인과 연락": "안 함",
+    "이성과 단둘이 만남": "안 괜찮음"
+  },
+  "interests": [
+    "헬스",
+    "독서"
+  ],
+  "love_language": "인정하는 말",
+  "personality": "계획을 세우고 그대로 지키는 걸 좋아하는 원칙주의자. 말수는 적지만 맡은 일은 끝까지 해내 팀에서 신뢰가 높다.",
+  "weekend": "오전 알고리즘 스터디 진행 → 오후 클라이밍 2시간 → 저녁엔 다음 주 일정 정리",
+  "speech": "\"넵\", \"확인했습니다\" 같은 단정한 말투. 답장은 빠르지만 짧음",
+  "ideal_type": "자기 일에 책임감 있고 약속을 잘 지키는 사람",
+  "dealbreaker": "이성과 단둘이 술자리를 자주 갖는 것",
+  "ssafy_role": "백엔드 · 팀장",
+  "project": "스터디 출석 관리 서비스",
+  "demo_note": "가치관 질문(이성과 단둘이 만남 = 안 괜찮음)이 뚜렷해 궁합 리포트 차이 데모에 좋음",
+  "dummy": true
+}

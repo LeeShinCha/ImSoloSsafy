@@ -1,0 +1,71 @@
+{
+  "name": "윤상철",
+  "gender": "MALE",
+  "campus": "구미",
+  "campus_code": "GUMI",
+  "generation": "15기",
+  "generation_num": 15,
+  "birth_year": 1997,
+  "height_cm": 168,
+  "mbti": "INFJ",
+  "date_styles": [
+    "HOME",
+    "GAME"
+  ],
+  "hashtags": [
+    "애니",
+    "프라모델"
+  ],
+  "bio": "프라모델 조립하면서 애니 보는 게 힐링이에요.",
+  "profile_image": "윤상철_구미_15기.jpg",
+  "photos": [
+    "윤상철_구미_15기.jpg"
+  ],
+  "major": "기계공학과 (전공)",
+  "track": "임베디드 반",
+  "hometown": "경북 김천",
+  "traits": {
+    "SMOKING": "SOMETIMES",
+    "DRINKING": "SOMETIMES",
+    "LIFE_PATTERN": "NIGHT",
+    "CONTACT_FREQ": "MODERATE",
+    "DATE_FREQ": "BIWEEKLY",
+    "PERSONAL_TIME": "DAILY",
+    "RELIGION": "NONE",
+    "TATTOO": "NONE",
+    "PIERCING": "NONE",
+    "CLUB": "NEVER",
+    "OPPOSITE_FRIEND": "NONE",
+    "EX_CONTACT": "NO",
+    "ONE_ON_ONE": "OK"
+  },
+  "traits_label": {
+    "흡연": "가끔",
+    "음주": "가끔",
+    "생활 패턴": "저녁형",
+    "연락 빈도": "적당히",
+    "데이트 빈도": "2주에 1회",
+    "개인 시간": "거의 매일, 2시간 이상",
+    "종교": "무교",
+    "문신": "없음",
+    "피어싱": "없음",
+    "클럽": "안 감",
+    "여사친·남사친 유무": "없음",
+    "전 연인과 연락": "안 함",
+    "이성과 단둘이 만남": "괜찮음"
+  },
+  "interests": [
+    "게임",
+    "영화"
+  ],
+  "love_language": "인정하는 말",
+  "personality": "낯을 많이 가리지만 친해지면 깊은 이야기를 나누는 사람. 자기 취미를 존중받고 싶어 하고, 상처를 오래 담아두는 편.",
+  "weekend": "토요일은 집에서 건담 프라모델 조립 + 애니 정주행, 일요일 저녁 동네 산책",
+  "speech": "말이 느리고 신중함. 이모티콘 대신 \"ㅎㅎ\"",
+  "ideal_type": "취미를 이상하게 보지 않고 같이 웃어 주는 사람",
+  "dealbreaker": "취미를 유치하다고 무시하는 것",
+  "ssafy_role": "임베디드 · 하드웨어 연동",
+  "project": "스마트 화분 IoT",
+  "demo_note": "취미가 뚜렷한 프로필. 겉모습보다 취향·가치관으로 연결되는 추천 이유 설명용",
+  "dummy": true
+}

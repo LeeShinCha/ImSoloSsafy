@@ -51,6 +51,7 @@ export type Ground = { text: string; basis: 'STATED' | 'INFERRED' | string; ref?
 export type Verdict = {
   result: 'SCORED' | 'DEFERRED' | string;
   responsibility_a: number | null; responsibility_b: number | null; trash_a: number | null;
+  self_ground_idx?: number[]; // 본인(A) 행동 점수의 바탕인 grounds 번호
   grounds: Ground[]; limits: string; areas: { area: string; assessable: boolean; ground_idx: number[] }[];
 };
 export type Analysis = {

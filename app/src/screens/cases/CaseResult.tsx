@@ -74,10 +74,8 @@ const COACH_TEXT: Record<string, string> = {
 function ScoredR1({ v }: { v: Verdict }) {
   const a = v.responsibility_a!;
   const b = v.responsibility_b!;
-  const stated = v.grounds.filter(g => g.basis === 'STATED');
-  const behavior = v.areas.find(x => x.area === 'ACTUAL_BEHAVIOR' && x.assessable);
-  const behaviorGrounds = (behavior ? behavior.ground_idx.map(i => v.grounds[i]).filter((g): g is Ground => !!g && g.basis === 'STATED') : []);
-  const shown = behaviorGrounds.length > 0 ? behaviorGrounds : stated;
+  // 서버가 고른 작성자 본인의 행동 근거만 보인다. 영역 근거에는 상대의 행동이 섞이므로 대신 쓰지 않는다 (없으면 묶음을 숨긴다)
+  const shown = (v.self_ground_idx ?? []).map(i => v.grounds[i]).filter((g): g is Ground => !!g && g.basis === 'STATED');
   const assessed = AREA_ORDER.filter(code => v.areas.some(x => x.area === code && x.assessable));
   return (
     <>

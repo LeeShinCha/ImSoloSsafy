@@ -1,0 +1,72 @@
+{
+  "name": "서지민",
+  "gender": "FEMALE",
+  "campus": "서울",
+  "campus_code": "SEOUL",
+  "generation": "15기",
+  "generation_num": 15,
+  "birth_year": 2001,
+  "height_cm": 165,
+  "mbti": "ENFJ",
+  "date_styles": [
+    "CAFE",
+    "SHOW"
+  ],
+  "hashtags": [
+    "뮤지컬",
+    "카페투어"
+  ],
+  "bio": "뮤지컬 덕후예요. 좋은 카페 알려주시면 같이 가요.",
+  "profile_image": "서지민_서울_15기_프로필.jpg",
+  "photos": [
+    "서지민_서울_15기_프로필.jpg"
+  ],
+  "major": "국어국문학과 (비전공)",
+  "track": "Python 반",
+  "hometown": "서울 송파",
+  "traits": {
+    "SMOKING": "NON",
+    "DRINKING": "SOMETIMES",
+    "LIFE_PATTERN": "FLEX",
+    "CONTACT_FREQ": "OFTEN",
+    "DATE_FREQ": "WEEKLY_2_3",
+    "PERSONAL_TIME": "WEEK_1_2",
+    "RELIGION": "CHRISTIAN",
+    "TATTOO": "NONE",
+    "PIERCING": "HAS",
+    "CLUB": "NEVER",
+    "OPPOSITE_FRIEND": "HAS",
+    "EX_CONTACT": "NO",
+    "ONE_ON_ONE": "OK"
+  },
+  "traits_label": {
+    "흡연": "비흡연",
+    "음주": "가끔",
+    "생활 패턴": "유동적",
+    "연락 빈도": "자주",
+    "데이트 빈도": "주 2~3회",
+    "개인 시간": "일주일에 1~2번, 2시간 이상",
+    "종교": "개신교",
+    "문신": "없음",
+    "피어싱": "있음",
+    "클럽": "안 감",
+    "여사친·남사친 유무": "있음",
+    "전 연인과 연락": "안 함",
+    "이성과 단둘이 만남": "괜찮음"
+  },
+  "interests": [
+    "카페",
+    "영화",
+    "국내여행"
+  ],
+  "love_language": "인정하는 말",
+  "personality": "공감 능력이 뛰어나고 주변을 잘 챙기는 리더형. 팀 분위기가 처지면 먼저 간식을 돌린다. 본인 감정은 뒤로 미루는 편.",
+  "weekend": "샤롯데씨어터 뮤지컬 관람 → 근처 신상 카페 투어 → 관람 후기 블로그 작성",
+  "speech": "\"우와 진짜요?\" 리액션이 풍부하고 상대 말을 잘 받아 줌",
+  "ideal_type": "자기 이야기를 솔직하게 꺼낼 줄 아는 사람",
+  "dealbreaker": "남의 꿈을 비웃는 것",
+  "ssafy_role": "프론트엔드 · 발표",
+  "project": "공연 후기 커뮤니티",
+  "demo_note": "활동적인 사용자. 추천 다양성 설명용",
+  "dummy": true
+}

@@ -133,7 +133,7 @@ def submit_case(user_id, data: dict) -> dict:
             mode=mode,
             title=m["title"],
             relationship_note=m["relationship_period"],
-            token_budget=_dual_budget() if mode == "DUAL" else _config_int("CASE_TOKEN_BUDGET", 70000),  # DUAL: 안전 검사 둘 + 비교(재시도 포함)를 한 예산에 (send_boundary.dual_token_budget)
+            token_budget=_dual_budget() if mode == "DUAL" else _config_int("CASE_TOKEN_BUDGET", 100000),  # DUAL: 안전 검사 둘 + 비교(재시도 포함)를 한 예산에 (send_boundary.dual_token_budget)
             input_ver=1,  # U6: 접수한 글 = 첫 입력. 모델 안전 검사(SAFETY)가 확인하기 전에는 다음 단계로 못 간다
         )
         CaseStatement.objects.create(case=case, side="A", **{k: m[k] for k in STATEMENT_LIMITS})

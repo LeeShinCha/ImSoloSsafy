@@ -1,0 +1,71 @@
+{
+  "name": "오정숙",
+  "gender": "FEMALE",
+  "campus": "부울경",
+  "campus_code": "BUSAN",
+  "generation": "14기",
+  "generation_num": 14,
+  "birth_year": 1999,
+  "height_cm": 159,
+  "mbti": "ESFJ",
+  "date_styles": [
+    "WALK",
+    "MOVIE"
+  ],
+  "hashtags": [
+    "드라마",
+    "등산"
+  ],
+  "bio": "주말엔 가볍게 등산하고 밤엔 드라마 정주행해요.",
+  "profile_image": "오정숙_부울경_14기_프로필.jpg",
+  "photos": [
+    "오정숙_부울경_14기_프로필.jpg"
+  ],
+  "major": "간호학과 (비전공)",
+  "track": "Python 반",
+  "hometown": "경남 창원",
+  "traits": {
+    "SMOKING": "NON",
+    "DRINKING": "SOMETIMES",
+    "LIFE_PATTERN": "MORNING",
+    "CONTACT_FREQ": "OFTEN",
+    "DATE_FREQ": "WEEKLY_2_3",
+    "PERSONAL_TIME": "WEEK_1_2",
+    "RELIGION": "CHRISTIAN",
+    "TATTOO": "NONE",
+    "PIERCING": "NONE",
+    "CLUB": "NEVER",
+    "OPPOSITE_FRIEND": "HAS",
+    "EX_CONTACT": "NO",
+    "ONE_ON_ONE": "OK"
+  },
+  "traits_label": {
+    "흡연": "비흡연",
+    "음주": "가끔",
+    "생활 패턴": "아침형",
+    "연락 빈도": "자주",
+    "데이트 빈도": "주 2~3회",
+    "개인 시간": "일주일에 1~2번, 2시간 이상",
+    "종교": "개신교",
+    "문신": "없음",
+    "피어싱": "없음",
+    "클럽": "안 감",
+    "여사친·남사친 유무": "있음",
+    "전 연인과 연락": "안 함",
+    "이성과 단둘이 만남": "괜찮음"
+  },
+  "interests": [
+    "등산",
+    "영화"
+  ],
+  "love_language": "봉사(행동)",
+  "personality": "정 많고 수다스러운 큰언니형. 아픈 사람이 있으면 약부터 챙긴다. 서운한 건 그 자리에서 바로 말하고 털어 버린다.",
+  "weekend": "토요일 오전 금정산 가벼운 등산 → 친구들과 해장국 → 밤엔 드라마 정주행",
+  "speech": "\"아이고~\", \"밥 챙겨 무라\" 경상도 큰언니 말투",
+  "ideal_type": "성실하고 가족을 소중히 여기는 사람",
+  "dealbreaker": "거짓말",
+  "ssafy_role": "QA · 팀 분위기 담당",
+  "project": "병원 대기 순번 알림",
+  "demo_note": "강동석(부울경)과 커플 연결 데모 대안 조합",
+  "dummy": true
+}

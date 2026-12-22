@@ -101,6 +101,28 @@ def test_threshold_boundaries(author, api, resp_b, trash_b, card):
         assert res["breakup_advice"] is None
 
 
+@pytest.mark.parametrize("rubric", ["r1", "r2"])
+@pytest.mark.parametrize("resp_b,trash_b,card", [(65, 90, False), (70, 90, True), (80, 74, False), (80, 75, True)])
+def test_threshold_boundaries_on_r1_and_r2(author, api, rubric, resp_b, trash_b, card):
+    """r2 저장값의 경계 65/70 · 74/75. 저장된 r1 결과도 같은 조건으로 계속 카드가 보인다."""
+    assert (result(api, author, case(author, resp_b=resp_b, trash_b=trash_b, rubric=rubric))["breakup_advice"] is not None) is card
+
+
+@pytest.mark.parametrize("rubric", [None, "r0-draft", "r3", "R2", ""])
+def test_unknown_or_missing_rubric_has_no_card(author, api, rubric):
+    assert not advice.breakup_eligible("SCORED", rubric, 90, 90)
+    assert result(api, author, case(author, rubric=rubric))["breakup_advice"] is None
+
+
+def test_r2_deferral_and_safety_still_block(author, api):
+    assert result(api, author, case(author, rubric="r2", result="DEFERRED", status="DEFERRED"))["breakup_advice"] is None
+    assert result(api, author, case(author, rubric="r2", flags=("VIOLENCE",)))["breakup_advice"] is None
+    cid = case(author, rubric="r2")
+    q("UPDATE relation_case SET safety_ver = 0 WHERE id = %s", [cid])  # 안전 확인 전
+    r = api(author).get(f"/cases/{cid}/result")
+    assert r.status_code == 409 and MSG not in r.content.decode()
+
+
 def test_a_side_high_responsibility_has_no_card(author, api):
     assert result(api, author, case(author, resp_b=30, trash_b=90))["breakup_advice"] is None
 

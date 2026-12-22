@@ -139,7 +139,7 @@ def test_nineteen_tables():
 
 def test_config_defaults_seeded():
     keys = {k: json.loads(v) for k, v in q("SELECT key, value FROM service_config WHERE key LIKE 'CASE_%'")}
-    assert keys["CASE_DAILY_LIMIT"] == 2 and keys["CASE_TOKEN_BUDGET"] == 70000
+    assert keys["CASE_DAILY_LIMIT"] == 2 and keys["CASE_TOKEN_BUDGET"] == 100000
     assert keys["CASE_MAX_QUESTIONS"] == 7 and keys["CASE_VOTE_MIN_SAMPLE"] == 10
 
 
@@ -775,8 +775,9 @@ def test_u2_10_plan_needs_approved_nonempty_template(author):
     q(ins, [cid, author.id])
 
 
-def test_u2_10_seeds_stay_draft(db):
-    assert one("SELECT count(*) FROM coaching_template WHERE status <> 'DRAFT'") == 0   # 시드는 DRAFT, 검수 뒤에야 쓸 수 있다
+def test_u2_10_seeds_are_approved_with_steps(db):
+    # 사용자 승인 2026-12-22 (#85, U15·0014): 9종 모두 과제 3개. 문구 자체는 test_coaching_tasks.py
+    assert one("SELECT count(*) FROM coaching_template WHERE status = 'APPROVED' AND jsonb_array_length(steps) = 3") == 9
 
 
 # ---------- 11. COMPLETED / DEFERRED 는 판정이 있어야 ----------

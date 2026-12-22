@@ -5576,6 +5576,11 @@ export interface components {
             result: string;
             /** Rubric Version */
             rubric_version?: string | null;
+            /**
+             * Self Ground Idx
+             * @default []
+             */
+            self_ground_idx: number[];
             /** Trash A */
             trash_a?: number | null;
         };

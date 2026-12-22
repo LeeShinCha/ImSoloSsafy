@@ -173,6 +173,7 @@ class CaseVerdict(models.Model):
     grounds = models.JSONField(default=list)
     limits = models.TextField()
     areas = models.JSONField(default=list)  # U5: 평가 영역별 판단 가능 여부
+    self_ground_idx = models.JSONField(default=list)  # U14: 작성자(A) 행동 점수의 근거 번호
     rubric_version = models.CharField(max_length=20, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

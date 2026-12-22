@@ -103,7 +103,7 @@ AreaCode = Literal[
     "PRIOR_AGREEMENT", "ACTUAL_BEHAVIOR", "REPETITION", "PARTNER_RESPONSE", "CONTEXT",
     "COMMUNICATION", "EMOTIONAL_IMPACT", "ACCOUNTABILITY", "SAFETY_SIGNAL",
 ]
-RUBRIC_VERSION = "r1"  # VARCHAR(20). 이전 결과는 r0-draft 로 남고 다시 계산하지 않는다
+RUBRIC_VERSION = "r2"  # VARCHAR(20). 새 판정·보류에 적는다. 이전 결과(r0-draft·r1)는 저장된 값 그대로 두고 다시 계산하지 않는다
 BEHAVIOR_BASES = (0, 20, 40, 65, 90)  # 본인 행동 점수의 기본 단계
 BehaviorBase = Literal[0, 20, 40, 65, 90]
 
@@ -137,7 +137,7 @@ class PartyAssessment(BaseModel):
 
 
 class VerdictOut(BaseModel):
-    """VERDICT (r1): 모델은 숫자 4개를 직접 내지 않는다. SCORED 면 당사자별 기여 단계·행동 기본 단계·반복 여부와 근거 번호를 낸다.
+    """VERDICT (r1·r2 공통 형식): 모델은 숫자 4개를 직접 내지 않는다. SCORED 면 당사자별 기여 단계·행동 기본 단계·반복 여부와 근거 번호를 낸다.
     책임 비율·본인 행동 점수는 서버(verdict_rules)가 계산한다. DEFERRED 면 당사자 값은 없다."""
 
     result: Literal["SCORED", "DEFERRED"]

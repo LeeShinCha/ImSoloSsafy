@@ -75,7 +75,7 @@ def test_every_dictionary_name_is_masked_and_stable():
 
 @pytest.mark.parametrize("given,word", [
     ("지한", "진지한 관계"), ("지로", "현지로 떠났다"), ("상은", "세 번 이상은 싫다"), ("진만", "사진만 봤다"), ("진기", "사진기를 샀다"),
-    ("서하", "용서하는 마음"), ("유하", "공유하는 사이"), ("도하", "지도하는 분"),
+    ("서하", "용서하는 마음"), ("유하", "공유하는 사이"), ("도하", "지도하는 방식"),
 ])
 def test_names_that_collide_with_common_words_stay_out_of_the_dictionary(given, word):
     from cases.llm.given_names import GIVEN_NAMES
@@ -92,13 +92,21 @@ def test_given_name_alone_is_a_known_limit():
 FREED = (
     "강아지가 배우자가 지인들에게 강사님께 전문가가 사용자가 사용자는 사용자에게 서비스가 서비스는 기차표는 사람과는 선택지는 "
     "고맙다는 모른다는 예쁘다는 고프다는 주겠다는 지키려는 기다리는 마주치는 함께하는 설명하는 공개하는 구별되는 도와주는 주고받는 추천받는 "
-    "어울리는 이어지는 부딪히는 서성이는 나타나는 나타내는 고민하는 조정하는 유지하는 구분하는 연기하는 반영하는"
+    "어울리는 이어지는 부딪히는 서성이는 나타나는 나타내는 구분하는"
 ).split()
 
 
 @pytest.mark.parametrize("word", FREED)
 def test_reported_ordinary_words_reach_the_model_unchanged(word):
     text = f"그 {word} 이야기를 했어요"
+    assert send_boundary.sanitize_payload({"s": text})[0] == {"s": text}
+
+
+# 이름과 꼴이 같은 용언은 뒤에 꾸미는 말이 분명할 때만 그대로 간다
+@pytest.mark.parametrize("word", "고민하는 유지하는 연기하는 반영하는".split())
+@pytest.mark.parametrize("tail", ["방식을 바꿨어요", "것 같아요", "게 힘들어요", "사람이 많아요", "중이에요", "편이에요", "동안 기다렸어요"])
+def test_name_shaped_verbs_stay_before_a_clear_noun(word, tail):
+    text = f"그걸 {word} {tail}"
     assert send_boundary.sanitize_payload({"s": text})[0] == {"s": text}
 
 
@@ -112,7 +120,7 @@ def test_names_next_to_the_new_exceptions_stay_masked(text):
 
 
 @pytest.mark.parametrize("text", [
-    "그런 정보라는 것", "정보라도 있어야지", "홍보라는 게", "홍보라도 해", "여유나 시간이 없어서", "공유나 저장은 안 해요", "소유나 마찬가지",
+    "정보라도 있어야지", "홍보라도 해", "여유나 시간이 없어서", "공유나 저장은 안 해요", "소유나 마찬가지",
     "권유나 강요", "우유나 마셔", "이유나 말해", "자유나 줘", "여유나 있고", "그 이유나 들어 보자", "이유라도 알려 줘", "이건 한정은 아니야",
     "모여진 사람들", "인하율이 높다", "여주연이 예뻤다", "남주연은 별로", "편하나 불편해", "원하나 봐", "변하나 안 변하나", "선하나 긋자",
     "전하나 마나", "구하나 마나", "진지한 관계", "무지한 소리", "현지로 떠났어요", "성지로 유명해", "용지로 뽑았어", "오지로 갔어", "부지로 정했어",

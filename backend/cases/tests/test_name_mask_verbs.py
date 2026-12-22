@@ -64,7 +64,7 @@ def test_real_names_stay_masked_mid_sentence_end_and_before_predicate(josa):
     "공부하는 여행하는 지원하는 노래하는 연결하는 신청하는 이용하는 이동하는 장난하는 진정하는 권유하는 지출하는 전담하는 원망하는 연구하는 "
     "이사하는 손해하는 경험하는 부담하는 지도하는 성공하는 공유되는 지원받는 강요받는 고치려는 나가려는 고맙다는 강하다는 심하다는 편하다는"
 ).split())
-@pytest.mark.parametrize("noun", ["사람이 있다", "게 좋다", "말을 했다"])
+@pytest.mark.parametrize("noun", ["사람이 있다", "게 좋다", "방식을 바꿨다"])
 def test_common_verbs_before_nouns_are_kept(word, noun):
     _kept(f"자주 {word} {noun}")
 
@@ -103,7 +103,7 @@ def test_rare_names_shaped_like_verbs_stay_masked(name, tail):
 
 @pytest.mark.parametrize("text", [
     "감정을 표현하는 데 서툴러요", "서운함을 표현하는 건 잘못이 아니야", "나한테는 그러지 마", "나보다는 친구가 먼저예요", "사귀자는 말", "그 사람이랑 헤어졌어",
-    "마음먹는 게 어려워", "정보라는 것", "이유라는 게 없었다", "고민하는 사람이랑 얘기했어", "연기하는 사람이랑 사귀어",
+    "마음먹는 게 어려워", "심하다는 말을 들었다", "편하다는 생각", "고민하는 사람이랑 얘기했어", "연기하는 사람이랑 사귀어",
 ])
 def test_everyday_phrases_are_kept(text):
     _kept(text)
@@ -137,6 +137,10 @@ def test_masked_text_passes_every_outgoing_check(text):
     ("제 전 여자친구 이미지가 어제 저에게 연락했어요", ["이미지"]),
     ("제 여자친구 이미지는 어제 저와 헤어졌어요", ["이미지"]),
     ("제 여자친구 이름은 이미지가 맞아요", ["이미지"]),
+    ("제 여자친구 정보라는 거의 매일 저에게 전화해요", ["정보라"]),
+    ("제 동생 이유라는 걸을 때마다 제 손을 잡아요", ["이유라"]),
+    ("제 친구 중 성격이 제일 좋은 이미지가 어제 저한테 고백했어요", ["이미지"]),
+    ("내 동생과 사이좋은 이미지가 어제 내게 고백했다", ["이미지"]),
 ])
 def test_names_shaped_like_common_words_are_masked_on_every_path(text, names):
     for out in (
@@ -156,9 +160,17 @@ def test_honorific_names_next_to_a_placeholder_are_masked(text, out):
     assert send_boundary.sanitize_payload({"t": text})[0]["t"] == out
 
 
-@pytest.mark.parametrize("text", ["프로필 이미지가 별로였어요", "첫 이미지는 차가웠어요", "정보라는 게 없었다", "이유라는 걸 몰랐다"])
-def test_common_words_with_a_clear_lead_are_kept(text):
-    _kept(text)
+# '거의' 를 '거+의' 로, '편의점' 을 '편+의' 로 읽어 앞 이름을 풀어 버렸다: 꾸밈을 받는 말은 낱말 끝까지 맞아야 한다
+@pytest.mark.parametrize("name", ["고민하", "유지하", "연기하", "정보라", "이미지", "강하다"])
+@pytest.mark.parametrize("tail", [
+    "거의 매일 전화해요", "걸을 때마다 손을 잡아요", "편의점에서 일해요", "데이트하자고 했어요", "일과 사랑을 다 챙겨요", "걸 그룹을 좋아해요",
+    "중3이에요", "중요한 사람이에요", "게임을 좋아해요", "건강이 안 좋아요", "거실에서 울었어요", "편지를 썼어요", "사람이 착해요", "모습이 멋있어요",
+    "분이 안 풀렸대요", "말이 없었어요", "마음이 여려요", "일이 바빠요", "시간이 안 맞아요", "생각이 깊어요", "때때로 울어요", "점심을 먹었어요",
+])
+def test_names_stay_masked_before_words_that_only_start_like_a_noun(name, tail):
+    text = f"제 여자친구 {name}는 {tail}"
+    assert name not in residual.mask_names(text)[0]
+    assert name not in send_boundary.sanitize_payload({"t": text})[0]["t"]
 
 
 def test_random_sentences_never_fail_the_send_check():

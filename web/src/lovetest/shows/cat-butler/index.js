@@ -30,7 +30,7 @@ export default function show(game) {
   const cover = () => {
     const { work } = game;
     box = game.mount(`<div class="cb-cover"><div class="cb-title"><h2 tabindex="-1">${esc(work.title)}</h2><p>${esc(work.lead)}</p></div>
-      <div class="cb-panel">${art(COVER, 'cover', work.cover.alt)}</div>
+      <div class="cb-panel">${art(COVER, 'cover', work.alt)}</div>
       <p class="cb-say">${esc(work.teaser.replace(/[“”]/g, ''))}</p>
       <button type="button" class="cb-main" data-go>${game.begun ? `${game.step + 1}번째 칸부터 이어 보기` : '첫 칸부터 보기'}</button>
       <div class="cb-row">${game.begun ? '<button type="button" data-restart>처음부터</button>' : ''}<button type="button" data-exit>목록으로</button>${stillButton()}</div>
@@ -57,7 +57,7 @@ export default function show(game) {
     const [first, ...rest] = s.lines[0].text.split(/(?<=\.) /);
     return `<article class="cb-ep" data-ep="${i}" data-shape="${i % 4}"><h3>${esc(time)} <small>${esc(place)}</small></h3>
       <div class="cb-panel first">${art(SCENES[i].a, `${i}a`, s.where)}<p class="cb-note">${esc(first)}</p></div>
-      <div class="cb-panel second">${art(SCENES[i].b, `${i}b`, s.art.alt)}<p class="cb-say">${esc(rest.join(' '))}</p></div>
+      <div class="cb-panel second">${art(SCENES[i].b, `${i}b`, s.alt)}<p class="cb-say">${esc(rest.join(' '))}</p></div>
       <div class="cb-last">${s.picked ? chosen(i, s) : blank(s)}</div></article>`;
   };
   const rail = () => {
@@ -146,7 +146,7 @@ export default function show(game) {
     const r = game.result();
     const [kind, nick] = r.title.split(' · ');
     box = game.mount(`<div class="cb-sheet"><p class="cb-form">집사 근무평가서</p>
-      <div class="cb-panel">${art(RESULTS[r.found.key], `r${r.found.key}`, r.art.alt)}</div>
+      <div class="cb-panel">${art(RESULTS[r.found.key], `r${r.found.key}`, r.alt)}</div>
       <h2 tabindex="-1"><small>${esc(kind)}</small>${esc(nick ?? '')}</h2><p class="cb-say">${esc(r.copy.replace(/[“”]/g, ''))}</p>
       <div class="cb-stamp" aria-hidden="true">${paw()}</div>
       <table><caption>여덟 칸의 근무 기록</caption><tbody>${rows().map(row => `<tr${row.key === r.found.key ? ' class="top"' : ''}><th scope="row">${esc(row.name)}</th><td aria-label="${row.count}번">${paw().repeat(row.count)}</td><td>${row.count}</td></tr>`).join('')}</tbody></table>

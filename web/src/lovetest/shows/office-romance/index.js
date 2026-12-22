@@ -21,7 +21,7 @@ export default function show(game) {
   /* ── 잠금 화면 ── */
   const cover = () => {
     const { work } = game;
-    box = game.mount(`<div class="of-phone of-lock"><canvas class="of-scene" role="img" aria-label="${esc(work.cover.alt)}"></canvas>
+    box = game.mount(`<div class="of-phone of-lock"><canvas class="of-scene" role="img" aria-label="${esc(work.alt)}"></canvas>
       <div class="of-lockbody"><p class="of-clock" aria-hidden="true">5:58</p><h2 tabindex="-1">${esc(work.title)}</h2>
         <div class="of-push"><b>팀 채널</b><p>${esc(work.teaser)}</p></div>
         <fieldset class="of-who"><legend>누구의 휴대폰을 열까요?</legend>${Object.entries(work.views)
@@ -201,7 +201,7 @@ export default function show(game) {
   const outside = () => {
     const s = game.scene();
     const name = sceneName(game.step, axis(2));
-    box = game.mount(`<div class="of-phone of-out">${bar(s.where.split(' · ')[0], timeOf(s))}<div class="of-stage"><canvas class="of-scene" role="img" aria-label="${esc(s.art.alt)}"></canvas>
+    box = game.mount(`<div class="of-phone of-out">${bar(s.where.split(' · ')[0], timeOf(s))}<div class="of-stage"><canvas class="of-scene" role="img" aria-label="${esc(s.alt)}"></canvas>
       <div class="of-dialog" tabindex="-1"></div></div></div>`, '.of-dialog');
     const screen = play($('.of-scene'), name, { view: game.view, mood: s.picked?.axis ?? '' }, game.still());
     on('[data-back]', backward);
@@ -282,7 +282,7 @@ export default function show(game) {
   const result = () => {
     const r = game.result();
     const name = `r${r.found.key}`;
-    box = game.mount(`<div class="of-phone of-end"><canvas class="of-scene" role="img" aria-label="${esc(r.art.alt)}"></canvas>
+    box = game.mount(`<div class="of-phone of-end"><canvas class="of-scene" role="img" aria-label="${esc(r.alt)}"></canvas>
       <div class="of-room"><p class="of-day"><span>대화방 이름이 바뀌었습니다</span></p><h2 tabindex="-1">${esc(r.title)}</h2>
         <p class="of-pin"><b>공지</b>${esc(r.copy)}</p>${r.epilogue.map(text => `<p class="of-sys">${esc(text)}</p>`).join('')}
         <h3>내가 보낸 말 다시 보기</h3>${r.notes.map(text => `<p class="of-note">${esc(text)}</p>`).join('')}

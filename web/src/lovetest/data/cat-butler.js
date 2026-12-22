@@ -1,23 +1,18 @@
 // 1-7 집사 테스트 | 고양이의 집사 근무평가서. 고양이 돌봄 지식을 채점하지 않는다.
-import { picture } from '../art.js';
 
-const ID = 'cat-butler';
-let number = 0;
-const scene = (where, story, close, space, ready, play, alt) => {
-  number += 1;
-  return { where, lines: [['고양이', story]], ask: '집사는 어떻게 하냥?', options: { close, space, ready, play }, art: picture(ID, number, alt) };
-};
+const scene = (where, story, close, space, ready, play, alt) => ({ where, lines: [['고양이', story]], ask: '집사는 어떻게 하냥?', options: { close, space, ready, play }, alt });
 
 export default {
-  id: ID,
+  id: 'cat-butler',
   kind: 'vote',
   count: 8,
   title: '집사 테스트',
   lead: '우리 집 고양이가 내 연애에 대해 제보했다.',
   teaser: '“집사의 연애가 궁금하다고? 하루만 지켜보면 다 나온다냥.” 고양이가 근무평가서를 꺼냈다.',
   length: '8문항 · 2분',
+  shelf: 'assets/cb-shelf.webp',
   note: '고양이 돌봄 지식을 채점하는 테스트가 아니에요. 애정을 표현하는 방식을 재미로 살펴봐요.',
-  cover: picture(ID, 0, '돋보기안경을 쓴 치즈 고양이가 앉은뱅이책상에서 근무평가서에 발도장을 찍으려는 모습'),
+  alt: '돋보기안경을 쓴 치즈 고양이가 앉은뱅이책상에서 근무평가서에 발도장을 찍으려는 모습',
   scenes: [
     scene('오전 7시 · 침대', '아침이다냥. 집사 얼굴을 앞발로 톡 쳤다.',
       ['볼을 가까이 댄다', '따뜻하다냥. 한 번 더 치려다 볼에 이마를 비볐다.'],
@@ -77,7 +72,7 @@ export default {
       word: '“지금 옆에 있어도 돼, 아니면 조금 이따 갈까?”',
       because: '마음이 생기면 먼저 가까이 가는 편이에요.',
       also: '가만히 곁을 지키는 다정함도 있어요.',
-      art: picture(ID, 'r1', '담요를 두른 사람에게 온몸을 붙이고 녹아내린 고양이'),
+      alt: '담요를 두른 사람에게 온몸을 붙이고 녹아내린 고양이',
     },
     space: {
       title: '공간 존중형 · 방문 열어 두는 집사',
@@ -86,7 +81,7 @@ export default {
       word: '“편할 때 와. 나는 네가 오면 언제든 반가워.”',
       because: '상대가 스스로 정할 시간을 남겨 두는 편이에요.',
       also: '재촉하지 않고 기다리는 여유도 있어요.',
-      art: picture(ID, 'r2', '살짝 열린 방문 사이로 느긋하게 걸어 들어오는 고양이와 책을 읽는 사람'),
+      alt: '살짝 열린 방문 사이로 느긋하게 걸어 들어오는 고양이와 책을 읽는 사람',
     },
     ready: {
       title: '준비형 · 전담 생활 매니저',
@@ -95,7 +90,7 @@ export default {
       word: '“들어 주기만 할까, 같이 방법을 찾아볼까?”',
       because: '말보다 먼저 필요한 것을 챙기는 편이에요.',
       also: '불편한 곳을 미리 살피는 꼼꼼함도 있어요.',
-      art: picture(ID, 'r3', '물그릇과 담요와 간식을 가지런히 정리해 둔 선반, 만족스럽게 앉은 고양이'),
+      alt: '물그릇과 담요와 간식을 가지런히 정리해 둔 선반, 만족스럽게 앉은 고양이',
     },
     play: {
       title: '놀이형 · 새벽 우다다 동료',
@@ -104,7 +99,7 @@ export default {
       word: '“네 얘기 다 듣고 나서, 웃긴 거 하나 보여 줄게.”',
       because: '좋아하는 마음을 함께 노는 시간으로 보여 주는 편이에요.',
       also: '별일 없는 날도 재미있게 만드는 장난기도 있어요.',
-      art: picture(ID, 'r4', '상자로 지은 2층 집에서 뛰어내리는 고양이와 낚싯대를 든 사람'),
+      alt: '상자로 지은 2층 집에서 뛰어내리는 고양이와 낚싯대를 든 사람',
     },
   },
 };

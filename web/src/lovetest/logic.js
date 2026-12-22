@@ -132,16 +132,10 @@ export function problems(work) {
       if (typeof value !== 'string' || !value.trim()) found.push(`${where}: 문구가 없음 (${view})`);
     }
   };
-  const art = (scene, where) => {
-    if (!scene?.src || !scene.alt) found.push(`${where}: 그림 이름이나 설명이 없음`);
-    if (scene?.moving && !scene.still) found.push(`${where}: 멈춘 그림이 없음`);
-  };
   if (work.count !== total(work)) found.push(`장면이 ${total(work)}개 (${work.count}개여야 함)`);
-  for (const key of ['title', 'lead', 'length', 'teaser']) words(work[key], key);
-  art(work.cover, '표지');
+  for (const key of ['title', 'lead', 'length', 'teaser', 'shelf']) words(work[key], key);
   work.scenes.forEach((scene, i) => {
     const at = `${i + 1}번`;
-    art(scene.art, at);
     // 변형이 있는 장면은 앞선 선택 세 가지를 모두 펼쳐 본다
     const routes = scene.after === undefined ? [[]] : ['A', 'B', 'C'].map(a => Object.assign([], { [scene.after - 1]: `x-${a}` }));
     for (const route of routes) {
@@ -161,7 +155,6 @@ export function problems(work) {
   for (const [key, r] of Object.entries(work.results)) {
     words(r.title, `결과 ${key} 제목`);
     words(r.copy, `결과 ${key} 카피`);
-    art(r.art, `결과 ${key}`);
   }
   return found;
 }

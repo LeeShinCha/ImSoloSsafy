@@ -5,16 +5,16 @@
 //   }
 //
 // 읽기   game.id  game.work  game.count  game.step(0부터)  game.picks  game.done  game.begun  game.view('W'|'M')  game.name  game.me  game.partner
-// 장면   game.scene(i = step) → { id, where, season, channel, area, art, ask, lines: [{ side, name, text }], options: [{ id, axis, label, reaction }], picked }
+// 장면   game.scene(i = step) → { id, where, season, channel, area, alt?, ask, lines: [{ side, name, text }], options: [{ id, axis, label, reaction }], picked }
 //          side: 'story' 지문 · 'me' 나 · 'you' 상대 · 'other' 그 밖의 인물.  picked: 이미 고른 선택지(없으면 null)
 // 진행   game.pick(optionId) → 고른 선택지. 답이 바뀌면 그 뒤 기록은 지워진다. 자리(step)는 그대로다
 //        game.next() → 'scene' | 'result'        다음 장면으로. 마지막이면 done 이 된다
 //        game.back() → boolean                    앞 장면으로. 첫 장면이면 false
 //        game.goto(i)                             이미 답한 장면(또는 바로 다음)으로
 //        game.setView('M')  game.setName('…')  game.restart()  game.retry()(갈림길부터 다시, 이야기 3종)  game.exit()(목록으로)
-// 결과   game.result() → { title, copy, epilogue[], notes[2], word, art, back?, areas?, tries?, found, retryFrom }
+// 결과   game.result() → { title, copy, epilogue[], notes[2], word, alt?, back?, areas?, tries?, found, retryFrom }
 //        await game.share() → { how: 'shared' | 'copied' | 'cancelled' | 'manual', text }    manual 이면 text 를 화면에 보여 준다
-//        await game.saveCard(canvas?)             결과 그림 저장. canvas 를 주면 그 그림을, 안 주면 기본 카드를 저장한다
+//        await game.saveCard(canvas)              canvas 에 그린 결과 그림을 테스트 이름으로 저장한다
 // 화면   game.mount(html, focusSelector?) → section  화면을 통째로 바꾼다. 타이머를 지우고 아래 early() 를 새로 센다
 //          section 에는 class="lt-show" data-show="<id>" 가 붙고, --room 에 (머리글과 아래 메뉴를 뺀) 보이는 높이가 px 로 들어간다
 //          CSS 는 모두 [data-show=<id>] 안에서만 쓰고, @keyframes 이름은 테스트별 앞머리를 붙인다
@@ -23,8 +23,7 @@
 //        game.still()  game.setStill(bool)        움직임을 멈출지. true 면 움직임·타이핑·기다림 없이 바로 보여 준다
 //        game.remaining() → '3장면 남았어요'      game.esc(text)
 import { esc } from '../ui.js';
-import { backdropUrl } from './backdrop.js';
-import { download, resultCard } from './card.js';
+import { download } from './card.js';
 import { choose, remainingText, restore, sceneAt, total, turningPoint } from './logic.js';
 import { resultText, shareText } from './results.js';
 import { isStill, setStill } from './still.js';
@@ -140,10 +139,7 @@ export function createGame(root, work, { onExit }) {
       }
     },
     async saveCard(canvas) {
-      const r = game.result();
-      const blob = canvas
-        ? await new Promise((done, fail) => canvas.toBlob(b => (b ? done(b) : fail(new Error('card'))), 'image/png'))
-        : await resultCard({ test: work.title, title: r.title, summary: r.copy, image: r.art.moving ? r.art.still : r.art.src, spare: backdropUrl(r.art.stage) });
+      const blob = await new Promise((done, fail) => canvas.toBlob(b => (b ? done(b) : fail(new Error('card'))), 'image/png'));
       download(blob, `${work.title}.png`);
     },
 

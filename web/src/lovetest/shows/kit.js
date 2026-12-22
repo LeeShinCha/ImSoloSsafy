@@ -84,3 +84,42 @@ export const dice = (n, salt = 0) => {
 
 /** 장면 자료가 준 글에서 쓰는 단추 이름표 */
 export const pauseLabel = game => (game.still() ? '움직임 켜기' : '움직임 멈추기');
+
+/**
+ * 차례대로 보여 주기. steps 는 [앞 단계에서 기다릴 ms, fn] 묶음이다.
+ * step() 은 다음 단계를 바로 보여 주고 나머지 박자는 그대로 잇는다. skip() 은 남은 것을 한꺼번에 보여 준다.
+ * 움직임을 멈춘 상태면 처음부터 다 보여 준다.
+ */
+export function sequence(game) {
+  let rest = [];
+  let cancel = null;
+  const wait = () => { cancel = rest.length ? game.later(run, rest[0][0]) : null; };
+  function run() {
+    rest.shift()[1]();
+    wait();
+  }
+  const self = {
+    get playing() { return rest.length > 0; },
+    stop() {
+      cancel?.();
+      cancel = null;
+      rest = [];
+    },
+    play(steps) {
+      self.stop();
+      rest = [...steps];
+      if (game.still()) self.skip();
+      else wait();
+    },
+    step() {
+      if (!rest.length) return;
+      cancel?.();
+      run();
+    },
+    skip() {
+      cancel?.();
+      while (rest.length) rest.shift()[1]();
+    },
+  };
+  return self;
+}

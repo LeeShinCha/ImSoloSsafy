@@ -1,6 +1,5 @@
 // 연애테스트 6종. 바깥에서는 LOVETESTS(카드 자료), lovetestProgress(진행 상태), openLovetest(화면 열기)만 쓴다.
 // 자료는 data/, 분기와 판정은 logic.js, 결과 글은 results.js, 테스트마다 다른 화면은 shows/. 연결 방법은 README.md 에 있다.
-import { openClassic } from './classic.js';
 import { createGame } from './game.js';
 import { problems, restore, total } from './logic.js';
 import { SHOWS } from './shows/index.js';
@@ -22,8 +21,7 @@ export function lovetestProgress(id) {
 export function openLovetest(root, id, { onExit }) {
   const work = Object.hasOwn(WORKS, id) ? WORKS[id] : null;
   if (!work) return false;
-  if (SHOWS[id]) SHOWS[id](createGame(root, work, { onExit }));
-  else openClassic(root, work, { onExit });
+  SHOWS[id](createGame(root, work, { onExit }));
   return true;
 }
 

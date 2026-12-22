@@ -1,14 +1,11 @@
 // node --test web/src/lovetest/logic.test.js
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { axisOf, choose, leader, outcome, problems, remainingText, restore, sceneAt, total, turningPoint } from './logic.js';
 import { resultText, shareText } from './results.js';
 import { wrap } from './card.js';
 import { LOVETESTS, WORKS } from './works.js';
-import { backdrop, PLACES, PROPS, TIMES } from './backdrop.js';
-import { FRONT_IDEAS, MOTION, reactionOf } from './motion.js';
-import { MARK_NAMES } from './props.js';
 
 const STORIES = ['marriage', 'empress', 'office-romance'];
 const VOTES = ['first-impression', 'cat-butler'];
@@ -24,19 +21,18 @@ function play(work, axes, view = 'W') {
 }
 const ending = (id, axes) => outcome(WORKS[id], play(WORKS[id], [...axes])).key;
 
-test('여섯 작품 모두 빈 문구, 겹친 선택지·반응, 빠진 그림 이름이 없다', () => {
+test('여섯 작품 모두 빈 문구, 겹친 선택지·반응, 빠진 카드 그림 이름이 없다', () => {
   assert.deepEqual(LOVETESTS.map(t => t.id), ['first-impression', 'cat-butler', 'relationship-balance', ...STORIES]);
   for (const work of Object.values(WORKS)) assert.deepEqual(problems(work), [], work.id);
   assert.deepEqual(Object.values(WORKS).map(total), [8, 8, 12, 10, 10, 10]);
 });
 
-test('점검이 빠진 문항·문구·그림을 실제로 잡아낸다', () => {
+test('점검이 빠진 문항·문구를 실제로 잡아낸다', () => {
   const base = WORKS.marriage;
-  const broken = { ...base, scenes: base.scenes.slice(1).map((s, i) => (i === 0 ? { ...s, ask: { W: '있음', M: '' }, art: {} } : s)) };
+  const broken = { ...base, scenes: base.scenes.slice(1).map((s, i) => (i === 0 ? { ...s, ask: { W: '있음', M: '' } } : s)) };
   const text = problems(broken).join('\n');
   assert.match(text, /장면이 9개/);
   assert.match(text, /1번 질문: 문구가 없음 \(M\)/);
-  assert.match(text, /1번: 그림 이름/);
 });
 
 test('첫인상·집사: 네 가지 결과가 모두 나온다', () => {
@@ -216,57 +212,24 @@ test('카드 글은 낱말로 나누고 긴 낱말만 자른다', () => {
   assert.deepEqual(wrap(s => s.length, '가나다라마바사', 3), ['가나다', '라마바', '사']);
 });
 
-test('이어지는 장면은 장소·소품, 움직임, 카메라, 질문 직전의 순간이 모두 다르다', () => {
-  let scenes = 0;
-  for (const work of Object.values(WORKS)) {
-    const { cover, scenes: list, results } = MOTION[work.id];
-    assert.equal(list.length, total(work), work.id);
-    assert.equal(results.length, Object.keys(work.results).length, work.id);
-    scenes += list.length;
-    [cover, ...list].forEach((now, i, all) => {
-      if (!i) return;
-      const before = all[i - 1];
-      const where = `${work.id} ${i}번`;
-      assert.notEqual(`${now.place} ${now.prop}`, `${before.place} ${before.prop}`, `${where} 배경`);
-      for (const key of ['fx', 'cam', 'beat']) assert.notEqual(now[key], before[key], `${where} ${key}`);
-    });
-  }
-  assert.equal(scenes, 58);
+const web = new URL('../../', import.meta.url);
+const shows = new URL('./shows/', import.meta.url);
+const styles = id => readdirSync(new URL(`${id}/`, shows)).filter(f => f.endsWith('.css')).map(f => readFileSync(new URL(`${id}/${f}`, shows), 'utf8')).join('');
+
+test('목록 카드 여섯 장의 그림이 모두 있고 서로 다르다', () => {
+  const files = LOVETESTS.map(t => readFileSync(new URL(t.shelf, web)).toString('base64'));
+  assert.equal(new Set(files).size, 6);
 });
 
-test('91개 배경이 모두 다르고, 연출에 쓴 이름이 배경·스타일에 실제로 있다', () => {
-  const css = readFileSync(new URL('./stage.css', import.meta.url), 'utf8');
-  const code = readFileSync(new URL('./scene.js', import.meta.url), 'utf8');
-  const drawn = new Map();
-  for (const [id, { cover, scenes, results }] of Object.entries(MOTION)) {
-    [cover, ...scenes, ...results].forEach((stage, i) => {
-      const where = `${id} ${i}`;
-      assert.ok(PLACES.includes(stage.place) && TIMES.includes(stage.time) && PROPS.includes(stage.prop), where);
-      const picture = backdrop(stage);
-      assert.doesNotMatch(picture, /undefined|NaN/, where);
-      assert.ok(!drawn.has(picture), `${where} = ${drawn.get(picture)}`);
-      drawn.set(picture, where);
-      assert.ok(css.includes(`[data-fx=${stage.fx}]`) && new RegExp(`\\b${stage.fx}: \\d`).test(code), `${where} ${stage.fx}`);
-      assert.ok(css.includes(`[data-cam=${stage.cam}]`), `${where} ${stage.cam}`);
-      if (i > 0 && i <= scenes.length) assert.ok(stage.beat === 'paw' || css.includes(`[data-beat=${stage.beat}]`), `${where} ${stage.beat}`);
-      assert.ok(stage.about);
-    });
+test('여섯 화면의 스타일은 제 테스트에만 닿고, 움직임 이름이 겹치지 않는다', () => {
+  const names = new Map();
+  for (const { id } of LOVETESTS) {
+    const css = styles(id);
+    assert.ok(css.includes(`[data-show=${id}]`) || css.includes(`[data-show="${id}"]`), id);
+    for (const [, name] of css.matchAll(/@keyframes ([\w-]+)/g)) {
+      assert.ok(!names.has(name), `${name}: ${id}, ${names.get(name)}`);
+      names.set(name, id);
+    }
+    for (const [, file] of css.matchAll(/url\((assets\/[^)]+)\)/g)) assert.ok(readFileSync(new URL(file, web)).length, file);
   }
-  assert.equal(drawn.size, 91);
-});
-
-test('그림마다 제 연출이 붙고, 모든 선택에 반응 표시가 있다', () => {
-  for (const work of Object.values(WORKS)) {
-    const m = MOTION[work.id];
-    assert.equal(work.cover.stage, m.cover);
-    work.scenes.forEach((scene, i) => {
-      assert.equal(scene.art.stage, m.scenes[i]);
-      for (const option of sceneAt(work, i, play(work, Array(i).fill(Object.values(work.scenes[0].options)[0]?.axis ?? Object.keys(work.scenes[0].options)[0])), 'W').options) {
-        assert.ok(MARK_NAMES.includes(reactionOf(work.id, i, option.axis)), option.id);
-      }
-    });
-    assert.deepEqual(new Set(Object.values(work.results).map(r => r.art.stage)), new Set(m.results));
-  }
-  const names = Object.values(WORKS).flatMap(w => w.scenes.map(s => s.art.src));
-  for (const name of Object.keys(FRONT_IDEAS)) assert.ok(names.includes(`assets/lovetest/${name}.webp`), name);
 });

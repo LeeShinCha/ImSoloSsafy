@@ -60,7 +60,7 @@ export function resultText(work, picks, view) {
     found,
     title: say(result.title, view),
     copy: say(result.copy, view),
-    art: result.art,
+    alt: result.alt,
     epilogue: (result.epilogue ? [say(result.epilogue, view)] : []),
     word: say(result.word, view),
     ...made,

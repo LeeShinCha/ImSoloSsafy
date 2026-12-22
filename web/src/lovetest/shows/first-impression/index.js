@@ -129,7 +129,7 @@ export default function show(game) {
 
   const photo = (i, s, after) => {
     const n = i + 1;
-    return `<div class="fi-photo"><div class="fi-pic${after ? ' after' : ''}" role="img" aria-label="${esc(s.art.alt)}">
+    return `<div class="fi-photo"><div class="fi-pic${after ? ' after' : ''}" role="img" aria-label="${esc(s.alt)}">
         ${layers(n).map((src, k) => `<img class="${['bg', 'a', 'b', 'fg'][k]}" src="${src}" alt="">`).join('')}
         <span class="fi-bits" aria-hidden="true">${Array.from({ length: BITS[i] }, (_, b) => `<i style="--x:${dice(b, n).toFixed(3)};--y:${dice(b, n + 9).toFixed(3)};--d:${dice(b, n + 20).toFixed(3)}"></i>`).join('')}</span>
       </div><img class="fi-pin" src="assets/fi-pin.webp" alt=""><span class="fi-where">${esc(s.where)}</span></div>
@@ -290,7 +290,7 @@ export default function show(game) {
           <img class="fi-pin" src="assets/fi-pin.webp" alt="">
           <div class="fi-side front">
             <p class="fi-to">To. ${esc(game.me)}</p>
-            <div class="fi-shot"><img src="${art}" alt="${esc(r.art.alt)}"></div>
+            <div class="fi-shot"><img src="${art}" alt="${esc(r.alt)}"></div>
             <h1 class="fi-title" tabindex="-1">${cutout(r.title, esc)}</h1>
             <p class="fi-copy">${esc(r.copy)}</p>
             <p class="fi-from">From. 가상의 입소 동기</p>

@@ -19,7 +19,7 @@ export const lovetestShelf = () => `<div class="lt-shelf" aria-busy="true">${GRO
     <div class="lt-cards">${'<span class="lt-card lt-blank" aria-hidden="true"></span>'.repeat(SHAPES)}</div></section>`).join('')}</div>`;
 
 const card = (t, { state, label }) => `<a class="lt-card" href="#lovetest/${t.id}" data-state="${state}">
-    <span class="lt-cover"><img src="${esc(t.cover.still)}" alt="" width="800" height="450"><em>${esc(t.length)}</em></span>
+    <span class="lt-cover"><img src="${esc(t.shelf)}" alt="" width="800" height="450"><em>${esc(t.length)}</em></span>
     <span class="lt-about"><strong>${esc(t.title)}</strong><span>${esc(t.lead)}</span><small>${esc(label)}</small></span></a>`;
 
 let listAt = 'home'; // 테스트를 연 목록. '목록으로'를 누르면 여기로 돌아간다
@@ -47,17 +47,6 @@ export async function fillShelf(app, from) {
   shelf.onclick = () => {
     listAt = from;
   };
-  // 마우스를 올리거나 키보드로 고른 카드의 그림만 움직인다
-  const still = matchMedia('(prefers-reduced-motion: reduce)');
-  tests.LOVETESTS.forEach(t => {
-    const link = shelf.querySelector(`[href="#lovetest/${t.id}"]`);
-    const image = link.querySelector('img');
-    const play = on => () => {
-      if (!still.matches) image.src = on ? t.cover.src : t.cover.still;
-    };
-    link.onmouseenter = link.onfocus = play(true);
-    link.onmouseleave = link.onblur = play(false);
-  });
 }
 
 export async function lovetestPage(app, id) {

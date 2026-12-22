@@ -1,24 +1,19 @@
 // 1-6 첫인상 테스트 | 입소 첫날의 익명 쪽지
-import { picture } from '../art.js';
 
-const ID = 'first-impression';
-let number = 0;
-const scene = (where, story, sun, watch, humor, direct, alt) => {
-  number += 1;
-  return { where, lines: [[null, story]], ask: '이때 나는?', options: { sun, watch, humor, direct }, art: picture(ID, number, alt) };
-};
+const scene = (where, story, sun, watch, humor, direct, alt) => ({ where, lines: [[null, story]], ask: '이때 나는?', options: { sun, watch, humor, direct }, alt });
 
 export default {
-  id: ID,
+  id: 'first-impression',
   kind: 'vote',
   count: 8,
   title: '첫인상 테스트',
   lead: '애정촌 입소 10분 후, 내 이름 옆에 적힌 한마디는?',
   teaser: '현관 신발장 위에 이름표와 빈 쪽지가 놓여 있다. 오늘 밤, 누군가 내 이름 옆에 한마디를 적는다.',
   length: '8문항 · 2분',
+  shelf: 'assets/fi-shelf.webp',
   named: true,
   note: '내 선택으로 만든 가상 쪽지예요. 실제 회원이 쓴 평가가 아니에요.',
-  cover: picture(ID, 0, '저녁 무렵 한옥 현관 신발장 위에 놓인 이름표와 반으로 접힌 빈 쪽지, 뒤로 불 켜진 거실에 모인 사람들 실루엣'),
+  alt: '저녁 무렵 한옥 현관 신발장 위에 놓인 이름표와 반으로 접힌 빈 쪽지, 뒤로 불 켜진 거실에 모인 사람들 실루엣',
   scenes: [
     scene('현관', '짐을 끌고 도착하니 현관에 두 사람이 서 있다. 아무도 먼저 들어가지 않는다.',
       ['다 같이 들어갈까요?', '굳어 있던 두 사람이 동시에 신발을 벗었다. “그 말 기다렸어요.”'],
@@ -83,7 +78,7 @@ export default {
         humor: '다정한 줄만 알았는데, 옆에 앉아 보니 제일 웃긴 사람이더라.',
         direct: '누구에게나 친절한 줄 알았는데, 관심 있는 사람 앞에선 망설이지 않더라.',
       },
-      art: picture(ID, 'r1', '식탁 옆 빈 방석을 손으로 톡톡 두드리며 환하게 웃는 사람, 따뜻한 햇살'),
+      alt: '식탁 옆 빈 방석을 손으로 톡톡 두드리며 환하게 웃는 사람, 따뜻한 햇살',
     },
     watch: {
       title: '조용한 기억 수집가',
@@ -96,7 +91,7 @@ export default {
         humor: '말수가 적은 줄 알았는데 둘만 남으니까 은근히 웃기더라.',
         direct: '지켜보기만 하는 줄 알았는데, 할 말은 눈을 보고 하더라.',
       },
-      art: picture(ID, 'r2', '창가에 앉아 작은 수첩에 무언가 적으며 사람들을 바라보는 차분한 표정의 사람'),
+      alt: '창가에 앉아 작은 수첩에 무언가 적으며 사람들을 바라보는 차분한 표정의 사람',
     },
     humor: {
       title: '긴장 해제 담당',
@@ -109,7 +104,7 @@ export default {
         watch: '장난만 치는 줄 알았는데, 남들이 한 말을 다 기억하고 있더라.',
         direct: '농담으로 넘길 줄 알았는데, 마음을 말할 땐 웃음기 없이 말하더라.',
       },
-      art: picture(ID, 'r3', '거실 한가운데서 우스운 포즈를 취한 사람과 배를 잡고 웃는 사람들'),
+      alt: '거실 한가운데서 우스운 포즈를 취한 사람과 배를 잡고 웃는 사람들',
     },
     direct: {
       title: '첫날의 초대장',
@@ -122,7 +117,7 @@ export default {
         watch: '거침없는 줄 알았는데, 내가 불편해하는 순간은 바로 알아채더라.',
         humor: '진지하기만 한 줄 알았는데, 거절해도 웃게 만들어 줄 사람 같더라.',
       },
-      art: picture(ID, 'r4', '벚꽃 아래에서 초대장 봉투를 정면으로 내미는 사람의 당당한 미소'),
+      alt: '벚꽃 아래에서 초대장 봉투를 정면으로 내미는 사람의 당당한 미소',
     },
   },
 };

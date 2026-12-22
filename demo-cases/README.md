@@ -1,7 +1,7 @@
 # 서비스 3(시시비비) 화면이 든 체험
 
-`app/demo/dist`에 커밋된 묶음이 오래돼서 시시비비·커플 화면이 없다. `app/demo`는 다른 팀원 담당이라 지금은 건드리지
-않고, 여기에 따로 묶은 화면(`dist/`)과 실행 파일(`backend/scripts/demo_cases.py`)을 둔다.
+PR #17 뒤로는 `app/demo/dist`에도 시시비비·커플 화면이 있지만, '내 행동 돌아보기' 수정(`self_ground_idx`)은 들어 있지 않다.
+`app/demo`는 다른 팀원 담당이라 지금은 건드리지 않고, 여기에 따로 묶은 화면(`dist/`)과 실행 파일(`backend/scripts/demo_cases.py`)을 둔다.
 **나중에 `app/demo`에 통합하고 이 폴더와 `demo_cases.py`는 지운다.**
 
 ## 실행

@@ -4,7 +4,7 @@
 BREAKUP_PERSONA_CODE = "REALITY"
 BREAKUP_RUBRICS = frozenset({"r1", "r2"})  # 카드를 낼 수 있는 판정 기준 버전 (명시 목록: 모르는 버전·NULL 은 내지 않는다)
 BREAKUP_MIN_RESPONSIBILITY_B = 70  # 상대(B)의 책임 비율 (이상)
-BREAKUP_MIN_SELF_BEHAVIOR_B = 75   # 저장된 B 의 행동 지수 (이상: 기본 65 + 반복 확인, 또는 기본 90)
+BREAKUP_MIN_SELF_BEHAVIOR_B = 90   # 저장된 B 의 행동 지수 (이상: 기본 90 단계만. 기본 65 + 반복 = 75 는 내지 않는다)
 
 BREAKUP_MESSAGE = (
     "작성자님의 이야기만 놓고 보면, 상대의 행동이 꽤 무겁게 보여요. "
@@ -14,7 +14,7 @@ BREAKUP_MESSAGE = (
 
 
 def breakup_eligible(result, rubric_version, responsibility_b, trash_b) -> bool:
-    """SCORED + r1|r2 + B 책임 ≥ 70 + 저장된 B 행동 지수 ≥ 75. (안전·상태 조건은 호출한 쪽이 먼저 거른다)"""
+    """SCORED + r1|r2 + B 책임 ≥ 70 + 저장된 B 행동 지수 ≥ 90. (안전·상태 조건은 호출한 쪽이 먼저 거른다)"""
     return (result == "SCORED" and rubric_version in BREAKUP_RUBRICS
             and responsibility_b is not None and trash_b is not None
             and responsibility_b >= BREAKUP_MIN_RESPONSIBILITY_B and trash_b >= BREAKUP_MIN_SELF_BEHAVIOR_B)

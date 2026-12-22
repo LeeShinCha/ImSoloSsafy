@@ -91,7 +91,8 @@ def test_u13_persona_rename_is_idempotent_and_only_touches_old_names():
 
 # ---------------------------------------------------------------- 경계값
 @pytest.mark.parametrize("resp_b,trash_b,card", [
-    (70, 75, True), (69, 75, False), (70, 74, False), (69, 74, False), (100, 100, True), (71, 90, True), (80, 65, False),
+    (70, 90, True), (69, 90, False), (70, 89, False), (69, 89, False), (100, 100, True), (71, 90, True), (80, 65, False),
+    (80, 75, False),  # 기본 65 + 반복 10 (예: 게임 시간 약속을 두 번 어김) 으로는 뜨지 않는다
 ])
 def test_threshold_boundaries(author, api, resp_b, trash_b, card):
     res = result(api, author, case(author, resp_b=resp_b, trash_b=trash_b))
@@ -102,9 +103,9 @@ def test_threshold_boundaries(author, api, resp_b, trash_b, card):
 
 
 @pytest.mark.parametrize("rubric", ["r1", "r2"])
-@pytest.mark.parametrize("resp_b,trash_b,card", [(65, 90, False), (70, 90, True), (80, 74, False), (80, 75, True)])
+@pytest.mark.parametrize("resp_b,trash_b,card", [(65, 90, False), (70, 90, True), (80, 75, False), (80, 89, False), (80, 90, True)])
 def test_threshold_boundaries_on_r1_and_r2(author, api, rubric, resp_b, trash_b, card):
-    """r2 저장값의 경계 65/70 · 74/75. 저장된 r1 결과도 같은 조건으로 계속 카드가 보인다."""
+    """r2 저장값의 경계 65/70 · 89/90. 저장된 r1 결과도 같은 조건을 쓴다."""
     assert (result(api, author, case(author, resp_b=resp_b, trash_b=trash_b, rubric=rubric))["breakup_advice"] is not None) is card
 
 

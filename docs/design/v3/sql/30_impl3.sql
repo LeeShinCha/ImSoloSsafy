@@ -737,9 +737,13 @@ CREATE INDEX case_invite_attempt_created_idx ON case_invite_attempt (created_at)
 --   * service_config CASE_TOKEN_BUDGET 기본 12000 → 70000 (시드 + 기존 DB 는 12000 일 때만 갱신. 0011 되돌리기는 70000 일 때만 12000 복원). 같은 날 다시 100000 으로 (시드 + 0012: 70000 일 때만 갱신)
 
 -- [2026-12-22 사용자 결정 · 주석만] 판정 캐릭터 표시 이름: REALITY=싸장훈, MIND=싸은영, RESPONSIBILITY=싸문철, COACH=싸형욱 (코드·프롬프트 역할은 그대로).
--- 이별 고려 안내 카드는 서버가 읽을 때 계산한다 (저장 값만 사용, 스키마 변경 없음): SCORED + r1 + responsibility_b >= 70 + trash_b >= 75.
+-- 이별 고려 안내 카드는 서버가 읽을 때 계산한다 (저장 값만 사용, 스키마 변경 없음): SCORED + r1·r2 + responsibility_b >= 70 + trash_b >= 90.
 -- [5차 검수 반영 · 주석만] case_dual_visible() 은 양쪽 참여자의 '현재 버전 살아 있는 동의 행'이 비교 결과(case_comparison.created_at)보다 먼저 만들어졌을 때만 결과를 보인다 (공용 POST /me/consents 로 행이 교체됐다 돌아와도 이전 결과가 되살아나지 않는다). 런타임 U13 이 CREATE OR REPLACE 한다.
 
 -- ---------- U14 ('내 행동 돌아보기' 근거 한정, 마이그레이션 0013) ----------
 -- [COMMENT-ONLY] case_verdict.self_ground_idx JSONB NOT NULL DEFAULT '[]' (배열 CHECK): 작성자(A)의 본인 행동 점수의 바탕인 grounds 번호.
 --   DEFERRED·옛 판정은 []. 상대(B)의 행동 근거 번호는 저장하지 않고, 작성자 결과 API 밖(공개·커플 공유·DUAL 상대)에는 싣지 않는다.
+
+-- ---------- U15 (코칭 과제 9종 문구·제목 확정, 마이그레이션 0014) ----------
+-- [COMMENT-ONLY] coaching_template 9종에 사용자가 승인한 과제 3개씩을 넣고 APPROVED 로 바꾼다. 제목은 행동 표현으로 바꾼다 (behavior 코드는 그대로).
+--   운영자가 이미 고친 값은 덮어쓰지 않는다. 문구: docs/impl-2-3-4/COACHING-DRAFT-impl3.md

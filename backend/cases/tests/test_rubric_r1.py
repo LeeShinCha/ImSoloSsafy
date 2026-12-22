@@ -204,8 +204,8 @@ def test_score_band_texts_match_app_constants(score, text):
 
 # ---------------------------------------------------------------- 계약·버전
 def test_versions_and_no_model_numbers():
-    assert s.RUBRIC_VERSION == "r2" and PROMPT_VERSION == "v6-r2"
-    assert SPECS[g.VERDICT].version == "v6-r2"
+    assert s.RUBRIC_VERSION == "r2" and PROMPT_VERSION == "v7-r2"
+    assert SPECS[g.VERDICT].version == "v7-r2"
     fields = set(s.VerdictOut.model_fields)
     assert fields == {"result", "party_a", "party_b", "grounds", "limits", "areas"}  # 모델은 책임 비율·행동 점수를 직접 내지 않는다
     assert set(s.PartyAssessment.model_fields) == {"contribution", "contribution_ground_idx", "behavior_base", "behavior_ground_idx", "repetition", "repetition_ground_idx"}
@@ -344,6 +344,6 @@ def test_base_90_without_repetition_qualifies_and_card_text_never_claims_repetit
     from cases import advice
 
     c = run(party_b=party(4, 90, (1,)), party_a=party(1, 20, (0,)))
-    assert c.row["result"] == "SCORED" and c.row["trash_b"] >= 75 and c.row["responsibility_b"] >= 70
+    assert c.row["result"] == "SCORED" and c.row["trash_b"] >= 90 and c.row["responsibility_b"] >= 70
     assert advice.breakup_eligible(c.row["result"], c.row["rubric_version"], c.row["responsibility_b"], c.row["trash_b"])
     assert "반복" not in advice.BREAKUP_MESSAGE

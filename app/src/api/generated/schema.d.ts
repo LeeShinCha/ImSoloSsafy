@@ -2910,8 +2910,6 @@ export interface components {
         };
         /** BlockedOut */
         BlockedOut: {
-            /** Name */
-            name: string | null;
             /**
              * User Id
              * Format: uuid

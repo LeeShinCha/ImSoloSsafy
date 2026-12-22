@@ -14,6 +14,8 @@
     초대 소비는 연결이 아직 없으므로 쌍·계정을 확인한 뒤 초대 행을 잠그고 만료·소비를 다시 본다. 계정 삭제가 사용자 행을 먼저 잠그고 FK 연쇄 삭제를 하므로,
     링크·초대 행을 쥔 채 사용자 행 잠금을 기다리지 않게 계정 행은 항상 그 앞에서 잡는다.
   - 모델·작업 큐를 부르지 않는다 (job 등록 없음).
+  - 연결이 확정되면(ACTIVE) 두 사람 모두 연애 매칭 참여를 끈다 (preferences 의 '참여 끄기'와 같은 동작, 같은 트랜잭션). 이미 이어진 매칭은 그대로이고,
+    연결을 끊어도 저절로 다시 켜지 않는다 (본인이 내 정보에서 다시 참여한다). 블라인드 소개팅은 friends 가 연결 상태를 읽어 막는다.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ import hmac
 import re
 import secrets
 from datetime import timedelta
+from uuid import UUID
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
@@ -32,6 +35,7 @@ from django.utils import timezone
 from cases import consent_notice, dual
 from common.errors import ApiError, db_errors
 from core.locks import pair_lock
+from preferences.services import MatchSettingsService
 
 INVITE_TTL_HOURS = 72  # 초대 유효 시간
 CONFIRM_TTL_HOURS = 24  # 수락(PENDING) 뒤 A 가 확인해야 하는 기한. 지나면 연결은 ENDED
@@ -261,10 +265,14 @@ def _peek(user_id, link_id: int) -> dict:
     return _row(rows[0])
 
 
-def _lock(user_id, link_id: int) -> dict:
-    """쌍 잠금 → 링크 행 잠금 (이 순서). 호출자는 transaction.atomic() 안이다. 잠근 뒤 구성원·존재를 다시 확인한다."""
+def _lock(user_id, link_id: int, accounts: bool = False) -> dict:
+    """쌍 잠금 → (accounts 면 두 계정 행, 정렬·KEY SHARE) → 링크 행 잠금 (이 순서). 호출자는 transaction.atomic() 안이다. 잠근 뒤 구성원·존재를 다시 확인한다.
+    accounts: 링크를 쥔 채 계정을 참조하는 행(매칭 재계산 요청)을 쓰는 경로에서 쓴다. 탈퇴(계정 행 → 링크 연쇄 삭제)와 서로 기다리지 않게 하고,
+    동시에 들어온 매칭 참여 저장(계정 행 FOR UPDATE)과 줄을 세운다."""
     peek = _peek(user_id, link_id)
     pair_lock(peek["user_a"], peek["user_b"])
+    if accounts:
+        _q("SELECT id FROM app_user WHERE id IN (%s, %s) ORDER BY id FOR KEY SHARE", [peek["user_a"], peek["user_b"]])
     rows = _q(f"SELECT {_COLS} FROM couple_link WHERE id = %s AND (user_a = %s OR user_b = %s) FOR UPDATE", [link_id, str(user_id), str(user_id)])
     if not rows:
         raise _not_found()
@@ -336,7 +344,7 @@ def confirm(user_id, link_id: int, code: str | None, notice_version: str | None)
     value = _normalize(code, CONFIRM_LEN)
     failure: ApiError | None = None
     with db_errors(), transaction.atomic():
-        r = _lock(user_id, link_id)
+        r = _lock(user_id, link_id, accounts=True)
         if _role(user_id, r) != "A":
             raise _not_found()
         if r["status"] in LIVE and _blocked(r["user_a"], r["user_b"]):
@@ -360,6 +368,8 @@ def confirm(user_id, link_id: int, code: str | None, notice_version: str | None)
                 failure = ApiError("COUPLE_CONFIRM_INVALID", "확인 번호를 다시 확인해 주세요", status=422)
             else:
                 _set_status(link_id, "ACTIVE")
+                for uid in sorted((r["user_a"], r["user_b"])):  # 같은 트랜잭션: 연결됐는데 추천에는 계속 나오는 상태가 남지 않게
+                    MatchSettingsService.leave(UUID(uid))
     if failure is not None:
         raise failure
     return get(user_id, link_id)

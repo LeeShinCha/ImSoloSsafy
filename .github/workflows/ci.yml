@@ -74,3 +74,28 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test -- --ci
+
+  # R-02 보안 검사: 비밀값 유출, 알려진 취약점이 있는 의존성 (docs/security/R-02-checklist.md)
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: 비밀값 유출 검사
+        run: bash backend/scripts/check_secrets.sh
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: 서버 의존성 취약점 (pip-audit)
+        working-directory: backend
+        run: |
+          uv export --frozen --no-dev --no-hashes --no-emit-project > /tmp/requirements.txt
+          uvx pip-audit -r /tmp/requirements.txt --disable-pip --no-deps
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 앱·웹 의존성 취약점 (npm audit, high 이상)
+        run: |
+          (cd app && npm audit --omit=dev --audit-level=high)
+          (cd web && npm audit --audit-level=high)

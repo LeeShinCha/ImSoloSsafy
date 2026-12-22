@@ -2,12 +2,13 @@
 
 from dataclasses import dataclass
 from datetime import date
+from hashlib import sha256
 from uuid import UUID
 
 from django.db.models import Count, Q, QuerySet
 from django.utils import timezone
 
-from assessments.constants import LOVE_AXES, MAX_VALUE_CHANGES_PER_DAY, value_type
+from assessments.constants import BALANCE_PER_DAY, LOVE_AXES, MAX_VALUE_CHANGES_PER_DAY, value_type
 from assessments.models import ChoiceAnswer, LoveLanguageResult, Question, ValueAnswer, ValueChangeDay
 from core.config import get_config
 
@@ -49,6 +50,20 @@ def daily_question(day: date | None = None) -> Question | None:
 
 def balance_questions() -> list[Question]:
     return list(Question.objects.filter(kind=Question.Kind.BALANCE, is_active=True).order_by("sort_order", "id"))
+
+
+def todays_balance(day: date | None = None) -> list[Question]:
+    """오늘의 밸런스 게임 3개 (Asia/Seoul, Q25). 섞은 순서대로 이어서 내므로 그날은 모두 같은 문항이다."""
+    pool = sorted(balance_questions(), key=lambda q: sha256(f"balance:{q.id}".encode()).digest())
+    start = (day or timezone.localdate()).toordinal() * BALANCE_PER_DAY
+    return [pool[(start + i) % len(pool)] for i in range(min(BALANCE_PER_DAY, len(pool)))]
+
+
+def balance_left(user_id: UUID) -> set[int]:
+    """오늘의 밸런스 게임 가운데 오늘 아직 고르지 않은 문항. 전에 답한 문항이 다시 나온 날에는 새로 고른다."""
+    ids = {q.id for q in todays_balance()}
+    rows = ChoiceAnswer.objects.filter(user_id=user_id, question_id__in=ids).values_list("question_id", "answered_at")
+    return ids - {qid for qid, at in rows if timezone.localdate(at) == timezone.localdate()}
 
 
 def my_choices(user_id: UUID, question_ids: list[int]) -> dict[int, int]:

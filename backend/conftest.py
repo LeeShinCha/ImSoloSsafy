@@ -13,6 +13,12 @@ def _fast_job_settings(settings):  # type: ignore[no-untyped-def]
     settings.JOB_POLL_INTERVAL_SECONDS = 0.01
 
 
+@pytest.fixture(autouse=True)
+def _no_rate_limit(settings):  # type: ignore[no-untyped-def]
+    """요청 제한(core/ratelimit.py)은 그 테스트에서만 켠다. 다른 테스트는 같은 IP로 많이 부른다."""
+    settings.RATELIMIT_ENABLED = False
+
+
 # ---------------------------------------------------------------- 구현점 2·3·4 테스트 도구 (impl-2-4·impl-3 conftest)
 _seq = itertools.count(1)
 

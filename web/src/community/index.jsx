@@ -1,0 +1,34 @@
+// 구현점 2·3·4: 팀원들이 앱에 만든 화면(app/src/screens/{friends,cases,board})을 고치지 않고 그대로 웹에 띄운다.
+// GitHub에서 그 코드를 새로 받으면 다시 묶기만 하면 웹에도 반영된다. 테마 색은 build.mjs가 묶을 때 바꾼다.
+import { createRoot } from 'react-dom/client';
+
+import { friendsApi } from '../../../app/src/api/friends';
+import { setOnAuthLost } from '../../../app/src/api/client';
+import { tokens as appTokens } from '../../../app/src/api/tokens';
+import { BoardSection, CasesSection, FriendsSection } from '../../../app/src/community/Section';
+import { authLost, tokens } from '../api.js';
+
+appTokens.use({ get: async () => tokens.get(), set: async pair => tokens.set(pair), clear: async () => tokens.clear() });
+setOnAuthLost(authLost);
+
+// 친구 프로필이 아직 없으면 서버가 404를 주고, 프로필 화면은 오류만 보여 줘서 처음 온 사람이 만들 수 없다.
+// 비어 있고 공개되지 않은 프로필을 먼저 만들어 둔다. (구현점 2 화면이 고쳐지면 지워도 된다)
+const myFriendProfile = friendsApi.me;
+friendsApi.me = () => myFriendProfile().catch(e => (e?.status === 404 ? friendsApi.saveMe({}) : Promise.reject(e)));
+
+const SECTIONS = {
+  friends: () => <FriendsSection />,
+  cases: () => <CasesSection />,
+  board: () => <BoardSection />,
+};
+
+let root;
+export function mount(element, name) {
+  unmount();
+  root = createRoot(element);
+  root.render(SECTIONS[name]());
+}
+export function unmount() {
+  root?.unmount();
+  root = undefined;
+}

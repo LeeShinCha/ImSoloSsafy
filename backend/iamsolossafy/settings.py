@@ -26,12 +26,13 @@ SERVICE_END_AT: datetime = datetime.fromisoformat(
 if SERVICE_END_AT.tzinfo is None:
     raise ValueError("SERVICE_END_AT must include a timezone offset")
 
-# JWT (ADR-004)
-JWT_SIGNING_KEY = env.str("JWT_SIGNING_KEY", default=SECRET_KEY)
+# JWT (ADR-004). 운영에서는 Django 비밀 키와 다른 값을 꼭 넣는다 (R-02: 키 하나가 새도 다른 쪽은 지킨다)
+JWT_SIGNING_KEY = env.str("JWT_SIGNING_KEY", default=SECRET_KEY if DEBUG else environ.Env.NOTSET)
+if not DEBUG and JWT_SIGNING_KEY == SECRET_KEY:
+    raise ValueError("JWT_SIGNING_KEY must differ from DJANGO_SECRET_KEY outside DEBUG")
 JWT_ACCESS_TTL_SECONDS = env.int("JWT_ACCESS_TTL_SECONDS", default=15 * 60)
 JWT_REFRESH_TTL_DAYS = env.int("JWT_REFRESH_TTL_DAYS", default=30)
 
-# 짝사랑 키 (ADR-008). 운영 값은 Railway 변수에만.
 
 # 작업 큐 (ADR-002, T-03)
 JOB_MAX_ATTEMPTS = env.int("JOB_MAX_ATTEMPTS", default=3)
@@ -99,6 +100,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "core.ratelimit.RateLimitMiddleware",  # R-02: 전체 요청 속도 제한 (429 RATE_LIMITED)
+    "core.ratelimit.ApiNoStoreMiddleware",  # R-02: 개인정보가 든 API 응답을 브라우저·프록시가 저장하지 않게
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -157,6 +160,27 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 if APP_ENV != "local":
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
+    # R-02 보안 헤더. HSTS는 HTTPS 응답에만 붙는다. 처음에는 1일로 시작해 확인 뒤 늘린다 (SECURE_HSTS_SECONDS)
+    SECURE_HSTS_SECONDS = env.int("SECURE_HSTS_SECONDS", default=60 * 60 * 24)
+    SECURE_SSL_REDIRECT = env.bool("SECURE_SSL_REDIRECT", default=False)  # Railway 헬스 체크가 HTTP라 기본은 끔
+    SECURE_REDIRECT_EXEMPT = [r"^api/v1/health$"]
+SESSION_COOKIE_HTTPONLY = True
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+X_FRAME_OPTIONS = "DENY"
+
+# 캐시: 요청 제한·친구 익명 이름 다시 뽑기 횟수. 운영은 여러 프로세스가 같이 보도록 DB 캐시
+# (CACHE_URL=dbcache://django_cache, 배포 전 createcachetable). 기본 locmem은 프로세스마다 따로 센다.
+CACHES = {"default": env.cache("CACHE_URL", default="locmemcache://")}
+
+# R-02 요청 제한 (core/ratelimit.py). 1분에 이만큼. 로그인 전 요청은 IP로, 로그인 뒤는 토큰으로 센다.
+RATELIMIT_ENABLED = env.bool("RATELIMIT_ENABLED", default=True)
+RATELIMIT_PROXY_HOPS = env.int("RATELIMIT_PROXY_HOPS", default=0)  # Railway 등 프록시 뒤면 1
+RATELIMIT_RULES = {
+    "auth": env.int("RATELIMIT_AUTH_PER_MIN", default=20),  # 인증 번호·로그인·토큰 갱신
+    "write": env.int("RATELIMIT_WRITE_PER_MIN", default=120),
+    "read": env.int("RATELIMIT_READ_PER_MIN", default=600),
+}
 
 # 로그에는 user_id만. 이메일 형태 문자열은 필터가 마스킹 (ADR-010, T-02)
 LOGGING = {

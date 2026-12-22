@@ -20,7 +20,7 @@
 | 제재 | WARN 기록만, SUSPEND 403, BAN 계정 삭제 + 재가입 금지 | ReportService | 서비스 |
 | 통계 숨김 | 세그먼트 10명 미만 | service_config `STATS_MIN_SAMPLE` | 설정만 |
 | 오늘의 질문 | 예약한 질문이 없는 날은 날짜 없는 기본 14문항을 하루 하나씩 돌려 씀 | assessments 0006 | Admin에서 문항 추가·끄기 |
-| 밸런스 게임 | 기본 10문항. 내가 고른 뒤에만 결과를 보여 주고 10명 미만이면 숨김. 매칭에 안 씀 | assessments 0006 | Admin |
+| 밸런스 게임 | 기본 10문항. 내가 고른 뒤에만 결과를 보여 주고 10명 미만이면 숨김. 같은 답은 추천 점수에 작은 보너스(Q22). 웹은 하루 3개를 처음 들어올 때 묻는다(Q25) | assessments 0006 | Admin |
 | 궁합 리포트 요약 | 마지막 재계산 값만 사용 (지금 답으로 새로 계산하지 않음) | matching/selectors.py pair_summary | 상대 답 추론 위험 |
 | 사용설명서 수정 | 문단마다 500자, 본인만 봄, 비우면 원래 문구 | ai_content `user_manual` | 상수 |
 | AI 모델 | Qwen/Qwen3-8B (Apache-2.0), 4비트, 탐욕적 디코딩 | ml/generation | 노트북 |

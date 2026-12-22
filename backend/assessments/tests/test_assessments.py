@@ -365,6 +365,27 @@ def test_undated_daily_questions_rotate_and_scheduled_wins() -> None:
     assert selectors.daily_question(day) == scheduled
 
 
+def test_three_balance_games_a_day_same_for_everyone() -> None:
+    """Q25: 하루 3개, 그날은 모두 같은 문항. 다른 날 다시 나오면 새로 고른다."""
+    Question.objects.filter(kind="BALANCE").update(is_active=False)  # 기본 문항은 빼고 센다
+    for i in range(10):
+        _choice_question("BALANCE", f"TB{i:02d}")
+    me, other = client_for(make_member(love=False)), client_for(make_member(love=False))
+    url = "/api/v1/balance-games"
+    games = me.get(f"{url}/today").json()
+    assert len(games) == 3 and [g["id"] for g in games] == [g["id"] for g in other.get(f"{url}/today").json()]
+    body = {"question_id": games[0]["id"], "choice": 0}
+    assert me.post(f"{url}/answer", body, content_type="application/json").status_code == 200
+    assert [g["answered_today"] for g in me.get(f"{url}/today").json()] == [True, False, False]
+    assert not any(g["answered_today"] for g in other.get(f"{url}/today").json())
+    ChoiceAnswer.objects.update(answered_at=timezone.now() - timedelta(days=1))
+    assert not any(g["answered_today"] for g in me.get(f"{url}/today").json())
+    picks = [[q.id for q in selectors.todays_balance(date(2026, 12, 1) + timedelta(days=i))] for i in range(4)]
+    assert all(len(set(p)) == 3 for p in picks) and len({q for p in picks for q in p}) == 10
+    Question.objects.filter(kind="BALANCE").update(is_active=False)
+    assert me.get(f"{url}/today").json() == []
+
+
 def test_balance_result_hidden_until_answered_and_enough_people() -> None:
     set_config("STATS_MIN_SAMPLE", 2)
     make_questions()

@@ -335,4 +335,7 @@ class MatchService:
 
     @staticmethod
     def unshare_contact(match_id: int, user_id: UUID) -> None:
-        MatchContact.objects.filter(match_id=match_id, user_id=user_id).delete()
+        """내 연락 수단 공유 취소. 내가 당사자인 매칭이 아니면 404 (R-02: 다른 매칭 경로와 같게)."""
+        with transaction.atomic():
+            pair = MatchService._lock(match_id, user_id)
+            MatchContact.objects.filter(match_id=pair.id, user_id=user_id).delete()

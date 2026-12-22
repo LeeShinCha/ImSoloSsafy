@@ -9,7 +9,7 @@
 |---|---|---|---|
 | VALUES 가치관 | 40 | "괜찮다 / 안 괜찮다" 문항, 일부만 답해도 됨 | {문항 id: true/false}, 문항별 중요도 `question.weight` |
 | IDEAL 이상형 | 25 | 원하는 특성 5단계(`ideal_preference`) × 상대의 내 특성(`self_trait`), 생활 요인 제외 | {요인: {값: 단계 점수}} |
-| LOVE_LANGUAGE 사랑의 언어 | 20 | 2지선다 10문항, 받고 싶은 방식(필수)·표현하는 방식(선택) | 5축 점수 (words, quality_time, gifts, service, touch) |
+| LOVE_LANGUAGE 사랑의 언어 | 20 | 2지선다 20문항(2026-12-22 전에는 10문항, 비율로 비교), 받고 싶은 방식(필수)·표현하는 방식(선택) | 5축 점수 (words, quality_time, gifts, service, touch) |
 | LIFESTYLE 생활 방식 | 10 | 이상형 중 생활 요인(`trait_factor.is_lifestyle`: 흡연·음주·생활 패턴·연락·데이트 빈도·개인 시간) | IDEAL과 같음 |
 | INTERESTS 취미 | 5 | 프로필 취미, 최대 10개 | id 집합 |
 

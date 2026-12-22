@@ -110,6 +110,10 @@ class ChoiceQuestionOut(Schema):
     )
 
 
+class TodaysBalanceOut(ChoiceQuestionOut):
+    answered_today: bool
+
+
 class DailyQuestionOut(ChoiceQuestionOut):
     publish_date: str
     participants_today: int | None = Field(description="오늘 참여 인원. 10명 미만이면 null")
@@ -263,6 +267,17 @@ def answer_daily(request: HttpRequest, data: ChoiceIn) -> dict[str, object]:
 @router.get("/balance-games", response=list[ChoiceQuestionOut], summary="밸런스 게임")
 def balance_games(request: HttpRequest) -> list[dict[str, object]]:
     return _choices(request.auth.id, selectors.balance_questions())  # type: ignore[attr-defined]
+
+
+@router.get(
+    "/balance-games/today",
+    response=list[TodaysBalanceOut],
+    summary="오늘의 밸런스 게임 3개 (Asia/Seoul 기준, 그날은 모두 같은 문항). 답은 /balance-games/answer",
+)
+def todays_balance(request: HttpRequest) -> list[dict[str, object]]:
+    user_id = request.auth.id  # type: ignore[attr-defined]
+    left = selectors.balance_left(user_id)
+    return [{**q, "answered_today": q["id"] not in left} for q in _choices(user_id, selectors.todays_balance())]
 
 
 @router.post(

@@ -297,6 +297,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/balance-games/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 오늘의 밸런스 게임 3개 (Asia/Seoul 기준, 그날은 모두 같은 문항). 답은 /balance-games/answer */
+        get: operations["assessments_api_todays_balance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/blind": {
         parameters: {
             query?: never;
@@ -1885,7 +1902,7 @@ export interface paths {
         put?: never;
         /** 이 상대에게 내 연락 수단 공유 (다시 내면 변경) */
         post: operations["matching_api_share_contact"];
-        /** 연락 수단 공유 취소 */
+        /** 연락 수단 공유 취소 (당사자만) */
         delete: operations["matching_api_unshare_contact"];
         options?: never;
         head?: never;
@@ -2624,7 +2641,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 추천 목록 (점수순, 20명씩) */
+        /**
+         * 추천 목록 (점수순, 20명씩)
+         * @description peek=true: 새 추천이 있는지만 볼 때. 보여 준 기록을 남기지 않아 순위가 바뀌지 않는다.
+         */
         get: operations["matching_api_recommendations"];
         put?: never;
         post?: never;
@@ -5452,6 +5472,26 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** TodaysBalanceOut */
+        TodaysBalanceOut: {
+            /** Answered Today */
+            answered_today: boolean;
+            /** Body */
+            body: string;
+            /**
+             * Choice Counts
+             * @description 보기별 사람 수. 내가 답하기 전이거나 답한 사람이 적으면 null
+             */
+            choice_counts: {
+                [key: string]: number;
+            } | null;
+            /** Id */
+            id: number;
+            /** My Choice */
+            my_choice: number | null;
+            /** Options */
+            options: components["schemas"]["OptionOut"][];
+        };
         /** TokenOut */
         TokenOut: {
             /** Access */
@@ -6202,6 +6242,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    assessments_api_todays_balance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodaysBalanceOut"][];
                 };
             };
         };
@@ -8786,6 +8846,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
         };
     };
     matching_api_end_match: {
@@ -10410,6 +10479,7 @@ export interface operations {
         parameters: {
             query?: {
                 cursor?: string | null;
+                peek?: boolean;
             };
             header?: never;
             path?: never;

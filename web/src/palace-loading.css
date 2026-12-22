@@ -1,4 +1,4 @@
-/* 궁궐 문 로딩. 움직임을 줄인 설정에서는 기본 모습(살짝 열린 문, 쌓인 꽃잎)으로 멈춰 있다. */
+/* 궁궐 문 로딩. 움직임을 줄인 설정에서는 기본 모습(살짝 열린 문)으로 멈춰 있다. */
 .palace-loading {
   --hold: .18s;
   --was: calc(0s - var(--shown, 0s)); /* 로딩이 이어질 때 움직임도 이어지게 */
@@ -87,47 +87,18 @@
   animation: palace-glow 2.6s var(--was) ease-in-out infinite alternate;
 }
 
-.palace-petals, .palace-pile { position: absolute; inset: 0; pointer-events: none; }
-.palace-petals i, .palace-pile i {
-  position: absolute;
-  left: var(--x);
-  width: var(--size);
-  height: calc(var(--size) * .62);
-  border-radius: 82% 24% 79% 27%;
-  background: linear-gradient(127deg, #fff0f1, #ffb9d5 52%, #ec8db2);
-  box-shadow: 0 1px 3px #7a2b4a40;
-}
-.palace-petals i { top: -16px; animation: palace-fall var(--time) calc(var(--late) * -1 + var(--was)) linear infinite; }
-.palace-pile i {
-  bottom: var(--y);
-  margin-left: calc(var(--size) / -2);
-  rotate: var(--turn);
-  animation: palace-settle 1.7s calc(var(--late) + var(--was)) cubic-bezier(.3, .2, .5, 1) backwards;
-}
-
 /* 준비가 끝나면 문이 활짝 열리고 뒤에 있던 내용이 드러난다 */
 .palace-scene.is-opening { position: fixed; z-index: 230; aspect-ratio: auto; background: none; box-shadow: none; pointer-events: none; animation: palace-leave .8s ease-in both; }
 .is-opening .palace-hall, .is-opening .palace-light { animation: palace-fade .38s ease-out both; }
 .is-opening .palace-leaf { animation: palace-open .8s cubic-bezier(.45, .05, .3, 1) both; }
-.is-opening .palace-pile i { animation: palace-scatter .7s ease-in both; }
-.is-opening .palace-petals i { animation: none; opacity: 0; }
 
 @keyframes palace-in { from { opacity: 0; } }
 @keyframes palace-slow { to { visibility: visible; } }
 @keyframes palace-breathe { from { transform: rotateY(var(--shut)); } to { transform: rotateY(var(--wide)); } }
 @keyframes palace-glow { from { opacity: .72; } to { opacity: 1; } }
-@keyframes palace-fall {
-  from { transform: translate(0, 0) rotate(-20deg); }
-  to { transform: translate(64px, 430px) rotate(330deg); }
-}
-@keyframes palace-settle {
-  from { transform: translate(-46px, -330px) rotate(-260deg); opacity: 0; }
-  12% { opacity: 1; }
-}
 @keyframes palace-open { from { transform: rotateY(var(--ajar)); } to { transform: rotateY(var(--open)); } }
 @keyframes palace-fade { to { opacity: 0; } }
 @keyframes palace-leave { from, 62% { opacity: 1; } to { opacity: 0; } }
-@keyframes palace-scatter { to { transform: translate(60px, -90px) rotate(200deg); opacity: 0; } }
 @keyframes lantern-sway { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }
 
 @media (max-width: 650px) {

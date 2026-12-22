@@ -1,51 +1,6 @@
 /* 장면 전환과 단추 움직임. motion.js와 같이 쓴다.
    움직임을 줄인 설정에서는 layout.css의 공통 규칙이 animation·transition을 모두 끄고, motion.js도 멈춘다. */
 
-/* 꽃바람 */
-.scene-wind { position: fixed; inset: 0; z-index: 300; overflow: hidden; pointer-events: none; }
-.scene-wind::before {
-  content: "";
-  position: absolute;
-  inset: -20% auto -20% -60%;
-  width: 55%;
-  background: linear-gradient(90deg, transparent, #ffd3e266 45%, #fff3e199 62%, transparent);
-  transform: skewX(-18deg);
-  animation: wind-light .8s ease-in-out both;
-}
-.scene-wind i {
-  position: absolute;
-  top: var(--y);
-  left: -40px;
-  width: var(--size);
-  height: calc(var(--size) * .62);
-  border-radius: 82% 24% 79% 27%;
-  background: linear-gradient(127deg, #ffebec, #ffafd0 52%, #ea86ac);
-  animation: wind-petal var(--time) var(--late) cubic-bezier(.35, .2, .55, .95) both;
-}
-@keyframes wind-light { to { transform: skewX(-18deg) translateX(420%); } }
-@keyframes wind-petal {
-  from { transform: translate(0, 0) rotate(0); opacity: 0; }
-  14% { opacity: 1; }
-  78% { opacity: 1; }
-  to { transform: translate(calc(100vw + 90px), var(--rise)) rotate(560deg); opacity: 0; }
-}
-
-/* 누른 자리의 꽃잎 */
-.press-petals { position: fixed; z-index: 310; width: 0; height: 0; pointer-events: none; }
-.press-petals i {
-  position: absolute;
-  width: 9px;
-  height: 6px;
-  margin: -3px 0 0 -4px;
-  border-radius: 82% 24% 79% 27%;
-  background: #f29bbf;
-  animation: press-petal .42s ease-out both;
-}
-@keyframes press-petal {
-  from { transform: rotate(var(--angle)) translateX(6px) scale(.5); opacity: 1; }
-  to { transform: rotate(var(--angle)) translateX(36px) scale(1); opacity: 0; }
-}
-
 /* 단추와 카드: 짧게 눌리고 바로 돌아온다 */
 button:active:not(:disabled), .btn:active { transform: translateY(2px) scale(.975); }
 a.card:active, .activity-entry:active, .pair-card:active { scale: .985; }

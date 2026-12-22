@@ -1,7 +1,7 @@
 // 첫 화면: 성문 앞에서 문지기와 두 가지를 이야기하고, 문이 열리면 문지기를 따라 안으로 들어간다.
 import { clipImage, prepareClip } from './guide-clip.js';
 import { guardHtml, talker, talkHtml } from './talk.js';
-import { themeAmbient, themeImage } from './theme.js';
+import { themeImage } from './theme.js';
 
 // 같은 탭에서 입장한 뒤에는 하단 링크로 다시 볼 수 있다.
 const SEEN = 'solossafy.guide-visit.seen';
@@ -39,7 +39,6 @@ export function playIntro() {
       </div>
       <div class="intro-walk">${themeImage('walk', 'draggable="false"')}</div>
     </div>
-    ${themeAmbient()}
     <div class="intro-heading"><span class="intro-crest" aria-hidden="true">◇</span><h1 id="introTitle">나는 쏠로싸피</h1></div>
     ${guardHtml()}${talkHtml}
     <button type="button" class="intro-clip-skip" hidden>바로 입장하기 <span aria-hidden="true">»</span></button>`;

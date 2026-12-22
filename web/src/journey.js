@@ -6,7 +6,7 @@ import { api, errorText, tokens } from './api.js';
 import { carryOver, claimedAnswers, dropGuest, guestStarted, resultUnseen } from './guest.js';
 import { guardHtml, talker, talkHtml } from './talk.js';
 import { loveResultCard, runLoveTest } from './tests.js';
-import { themeAmbient, themeImage } from './theme.js';
+import { themeImage } from './theme.js';
 import { esc } from './ui.js';
 
 let known = null; // 이 탭에서 이미 안내를 끝낸 계정이면 다시 묻지 않는다
@@ -68,7 +68,7 @@ const TEST_LINE = ['먼저 연애 유형을 알아볼게요. 20문항이고, 더
 /** 문지기가 서 있는 화면. 오른쪽 위 버튼(out)은 로그인 전에는 로그인, 뒤에는 로그아웃이다. */
 function openStage(app, out, onOut) {
   app.innerHTML = `<section class="intro gate-stage" data-phase="dialogue" aria-label="문지기 안내">
-    <div class="intro-landscape" aria-hidden="true">${themeImage('interior', 'class="intro-exterior"')}</div>${themeAmbient()}
+    <div class="intro-landscape" aria-hidden="true">${themeImage('interior', 'class="intro-exterior"')}</div>
     <div class="intro-theme"><button type="button" id="stageOut">${out}</button></div>
     ${guardHtml()}<div class="guard-near" aria-hidden="true">${themeImage('guard')}</div><div class="stage-note"></div><div class="stage-work" hidden></div>${talkHtml}</section>`;
   const stage = app.querySelector('.gate-stage');

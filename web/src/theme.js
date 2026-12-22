@@ -3,7 +3,7 @@ export const themeArt = key => `assets/blossom-${key}.webp`;
 
 export const themeImage = (key, rest = '') => `<img src="${themeArt(key)}" alt="" ${rest}>`;
 
-/** 흩날리는 꽃잎 */
+/** 흩날리는 꽃잎. 광장 메인 배너(home.js)에만 쓴다. */
 export function themeAmbient() {
   return `<div class="theme-ambient" aria-hidden="true">${Array.from({ length: 34 }, (_, index) => {
     const x = (index * 29 + 6) % 100;

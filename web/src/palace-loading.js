@@ -5,22 +5,6 @@
 import { lantern } from './lantern.js';
 import { themeImage } from './theme.js';
 
-const petals = (count, style) =>
-  Array.from({ length: count }, (_, i) => `<i style="${style(i)}"></i>`).join('');
-
-// 문틈으로 들어와 계속 날리는 꽃잎
-const falling = petals(9, i =>
-  `--x:${(i * 37 + 12) % 100}%;--late:${(i * 11) % 40 / 10}s;--time:${4.2 + (i % 4) * .7}s;--size:${9 + (i * 5) % 7}px`);
-
-// 문 앞에 하나씩 내려앉아 쌓이는 꽃잎. 가운데가 높고 양옆이 낮다.
-const PILE = 38;
-const piled = petals(PILE, i => {
-  const far = ((i * .618) % 1) ** 1.35; // 0이면 가운데, 1이면 끝
-  const x = 50 + (i % 2 ? 1 : -1) * far * 49;
-  const y = (1 - far) ** 1.6 * 24 * ((i * .37) % 1) - 1;
-  return `--x:${x.toFixed(1)}%;--y:${y.toFixed(1)}px;--turn:${(i * 47) % 160 - 80}deg;--late:${(.25 + i * .16).toFixed(2)}s;--size:${11 + (i * 3) % 7}px`;
-});
-
 export const loading = (message = '궁궐 문을 여는 중이에요') => `<div class="palace-loading" role="status">
   <div class="palace-scene" aria-hidden="true">
     ${themeImage('interior', 'class="palace-hall" loading="lazy"')}
@@ -29,8 +13,6 @@ export const loading = (message = '궁궐 문을 여는 중이에요') => `<div 
       <div class="palace-leaf palace-right">${themeImage('gate', 'loading="lazy" draggable="false"')}</div>
     </div>
     <div class="palace-light"></div>
-    <div class="palace-petals">${falling}</div>
-    <div class="palace-pile">${piled}</div>
   </div>
   <span class="palace-lantern" aria-hidden="true">${lantern}</span>
   <p class="palace-text"><strong>${message}</strong><span>불러오는 중이에요…</span></p>

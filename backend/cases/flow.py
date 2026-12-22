@@ -321,7 +321,8 @@ def get_coaching(user_id, case_id: int) -> dict:
         "case_status": c.status,
         "coaching_status": coaching_status(case_id, c.status),
         "plans": [_plan_out(i) for i in ids],
-        "note": "본인의 행동을 돌아보기 위한 자발적 과제예요. 체크리스트는 나만 볼 수 있어요.",
+        "note": "본인의 행동을 돌아보기 위한 자발적 과제예요. 체크리스트는 나만 볼 수 있어요. "
+                "상대가 연락을 원하지 않거나 상대와 이야기하는 것이 무섭게 느껴진다면, 상대와 함께하는 과제는 하지 않아도 돼요.",
     }
 
 

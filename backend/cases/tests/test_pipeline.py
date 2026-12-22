@@ -86,7 +86,8 @@ def user(make_user):
 
 @pytest.fixture
 def approved():
-    """PROMISE_BREAKING 템플릿 하나를 검수 완료 상태로."""
+    """PROMISE_BREAKING 템플릿 하나만 검수 완료 상태로 (시드는 9종 모두 승인 상태라 나머지는 내려 둔다)."""
+    q("UPDATE coaching_template SET status='DRAFT'")
     q("UPDATE coaching_template SET status='APPROVED', steps=%s WHERE behavior='PROMISE_BREAKING'",
       [json.dumps(["약속 시간을 하루 전에 다시 확인한다", "늦을 것 같으면 미리 알린다"], ensure_ascii=False)])
 
@@ -302,6 +303,7 @@ def test_inferred_only_scored_is_downgraded(user, api, fg):
 
 # ---------------------------------------------------------------- 코칭
 def test_coaching_skipped_without_approved_template(user, api, fg):
+    q("UPDATE coaching_template SET status='DRAFT'")
     fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
     cid = submit(api, user)
     assert status(cid) == "COMPLETED" and fg.counts[g.COACHING] == 0  # 승인된 템플릿이 없으면 호출도 안 한다

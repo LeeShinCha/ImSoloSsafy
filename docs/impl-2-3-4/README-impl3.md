@@ -92,7 +92,7 @@ cd backend
 - 상태 전이에 `QUESTIONING→FAILED`, `FAILED→QUESTIONING` 추가 (질문 생성 실패도 FAILED로 가야 해서, F3-03).
 - 테이블 `case_daily_count` 추가 (하루 사연 2건 한도를 지워도·동시에 접수해도 우회 못 하게).
 - 공개 사연 흐름: DRAFT → PENDING(작성자 공개 신청, `consented_at`) → PUBLISHED(운영자 검수, `reviewed_version` = 현재 요약 버전) / REJECTED / WITHDRAWN. 투표가 생기면 요약 수정 불가.
-- 코칭은 운영자가 승인(APPROVED)한 템플릿만 쓸 수 있다. 시드 템플릿은 DRAFT.
+- 코칭은 운영자가 승인(APPROVED)한 템플릿만 쓸 수 있다. 9종 모두 사용자 승인 문구(과제 3개씩, 2026-12-22)로 채워져 있다(0014, 문구: `COACHING-DRAFT-impl3.md`). 운영자가 DRAFT 로 내리면 그 유형은 쓰지 않는다.
 - 투표 기간 기본 7일(`CASE_VOTE_DAYS`) — 설계에 없는 값.
 - 문제 행동: 설계는 "8종"이라 쓰고 9개를 나열 → 9개 모두 시드(결정 대기).
 - 자해 위험 플래그는 job `CASE_SAFETY_ALERT`(사연 내용 없이 id만)로 운영자 알림. 처리기는 T3-08에서.

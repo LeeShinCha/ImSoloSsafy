@@ -115,6 +115,8 @@ _BLANK_NAME = "아무개"
 _JOSA_AFTER_BLANK = {
     "이한테": "한테", "이에게": "에게", "이가": "가", "이는": "는", "이랑": "랑", "으로": "로", "이": "가", "은": "는", "을": "를", "과": "와", "아": "야",
 }
+_JOSA_AT = re.compile(rf"(?:{'|'.join(_JOSA_AFTER_BLANK)})(?![가-힣])")
+_BRACKETED = re.compile(r"〈[^〈〉]{1,12}〉")
 
 
 def _jong(ch: str) -> int:
@@ -131,8 +133,30 @@ def _candidates(kind: int, size: int):
             yield "".join(chars)
 
 
-def _any_of(words) -> re.Pattern:
-    return re.compile("|".join(map(re.escape, sorted(words, key=len, reverse=True))))  # 긴 것부터
+# 이름·가명이 든 정규식은 만들지 않는다 (re 의 전역 캐시에 대응표가 남는다). 이름과 가명은 3 또는 4 글자라 dict 조회로 훑는다
+_LENGTHS = (4, 3)  # 긴 것부터
+
+
+def _find(text: str, table: dict, start: int = 0) -> tuple[int, str] | None:
+    """start 부터 왼쪽에서 처음 나오는 table 의 키 (같은 자리면 긴 것)."""
+    for i in range(start, len(text) - 2):
+        for size in _LENGTHS:
+            key = text[i : i + size]
+            if key in table:
+                return i, key
+    return None
+
+
+def _swap(text: str, table: dict, replace=None) -> str:
+    """table 의 키를 왼쪽부터 값으로 바꾼다. replace(key, 키 뒤 위치) -> (바꿀 글, 이어서 볼 위치) 를 주면 그것을 쓴다."""
+    parts, last = [], 0
+    while hit := _find(text, table, last):
+        i, key = hit
+        end = i + len(key)
+        new, after = replace(key, end) if replace else (table[key], end)
+        parts += [text[last:i], new]
+        last = after
+    return "".join(parts) + text[last:]
 
 
 def _map_strings(obj, fn):
@@ -148,7 +172,7 @@ def _map_strings(obj, fn):
 class Aliases:
     """이름 ↔ 가명 대응표. 시도마다 새로 만든다. repr 은 개수만 내고 직렬화되지 않는다."""
 
-    __slots__ = ("_alias", "_name", "_names_re", "_aliases_re", "_blank_re")
+    __slots__ = ("_alias", "_name")
 
     def __init__(self, names: list[str], haystack: str):
         """names: 처음 나온 순서. haystack: 원문 전체 — 여기 이미 있는 가명 후보는 쓰지 않는다. 후보가 없으면 LLMBlocked(PII_REMAINING)."""
@@ -165,11 +189,6 @@ class Aliases:
             used.add(middle)
             self._alias[name] = f"〈{middle}〉"
         self._name = {v: k for k, v in self._alias.items()}
-        self._names_re = _any_of(self._alias)
-        self._aliases_re = _any_of(self._name)
-        either = _any_of([*self._alias, *self._name]).pattern
-        josa = "|".join(_JOSA_AFTER_BLANK)
-        self._blank_re = re.compile(rf"(?P<who>{either})(?:(?P<josa>{josa})(?![가-힣]))?")
 
     def __repr__(self) -> str:
         return f"Aliases(n={len(self._alias)})"
@@ -179,27 +198,40 @@ class Aliases:
 
     def hide(self, obj):
         """찾은 이름의 모든 출현(앞뒤 글자와 무관)을 가명으로 바꾼 사본."""
-        return _map_strings(obj, lambda s: self._names_re.sub(lambda m: self._alias[m.group(0)], s))
+        return _map_strings(obj, lambda s: _swap(s, self._alias))
 
     def reveal(self, obj):
         """배정한 가명과 정확히 같은 글자만 이름으로 되돌린 사본."""
-        return _map_strings(obj, lambda s: self._aliases_re.sub(lambda m: self._name[m.group(0)], s))
+        return _map_strings(obj, lambda s: _swap(s, self._name))
+
+    def tighten(self, obj):
+        """복사 검사 전용: 배정한 가명 안에 공백만 넣은 꼴('〈 렌〉')을 붙인 사본. reveal 에는 쓰지 않는다."""
+
+        def join(m: re.Match) -> str:
+            joined = "".join(m.group(0).split())
+            return joined if joined in self._name else m.group(0)
+
+        return _map_strings(obj, lambda s: _BRACKETED.sub(join, s))
 
     def leaks(self, obj) -> bool:
         """obj 의 문자열에 실명이 남아 있는지."""
-        return any(self._names_re.search(t) for t in strings_of(obj))
+        return any(_find(t, self._alias) for t in strings_of(obj))
 
     def anonymize(self, text: str) -> tuple[str, int]:
         """실명과 가명을 모두 '아무개' 로 바꾼 글과, 들어 있던 서로 다른 이름의 수."""
         seen: set[str] = set()
 
-        def sub(m: re.Match) -> str:
-            who, josa = m.group("who"), m.group("josa") or ""
-            name = self._name.get(who, who)
-            seen.add(name)
-            return _BLANK_NAME + (_JOSA_AFTER_BLANK[josa] if josa and _jong(name[-1]) else josa)
+        either = {**{n: n for n in self._alias}, **self._name}  # 실명·가명 → 실명
 
-        return self._blank_re.sub(sub, text), len(seen)
+        def blank(key: str, end: int) -> tuple[str, int]:
+            name = either[key]
+            seen.add(name)
+            m = _JOSA_AT.match(text, end)
+            if not m:
+                return _BLANK_NAME, end
+            return _BLANK_NAME + (_JOSA_AFTER_BLANK[m.group(0)] if _jong(name[-1]) else m.group(0)), m.end()
+
+        return _swap(text, either, blank), len(seen)
 
 
 def build(payload, sources: list[str]) -> Aliases | None:

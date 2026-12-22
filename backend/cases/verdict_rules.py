@@ -312,14 +312,16 @@ def validate_compare(out, a: dict, b: dict) -> dict:
     return {"result": "DONE", "body": {"agree": agree, "differ": differ, "unknown": unknown}, "dropped": dropped}
 
 
-def finish_compare(checked: dict, a: dict, b: dict, aliases) -> dict:
+def finish_compare(checked: dict, a: dict, b: dict, aliases, masked: tuple[dict, dict]) -> dict:
     """validate_compare() 를 통과한 문장에서 이름을 '아무개' 로 바꾸고 다시 확인한다. aliases: pseudonym.Aliases (이름이 없던 호출은 None → 그대로).
-    버리는 문장: 서로 다른 이름이 둘 이상(누가 누군지 알 수 없다), 바꾼 문장이 진술 원문을 24자 이상 담음, 가명을 씌운 꼴로 비교해도 24자 이상 같음
-    (가명 중간에서 잘린 복사), 식별 신호가 남음. agree·differ 가 모두 비면 HELD."""
+    masked: a·b 를 전송 경계와 같은 방식으로 가린 사본 ('[이름]' 이 든, 실제로 보낸 꼴을 맞추는 데 쓴다).
+    버리는 문장: 서로 다른 이름이 둘 이상(누가 누군지 알 수 없다. 바꾼 이름과 '[이름]' 이 함께 있는 것도), 바꾼 문장이 진술 원문을 24자 이상 담음,
+    가명을 씌운 원문·보낸 꼴과 24자 이상 같음(가명 중간에서 잘린 복사, 가명 안에 공백을 넣은 복사 포함), 식별 신호가 남음. agree·differ 가 모두 비면 HELD."""
     if aliases is None:
         return checked
     src = compare_sources(a, b)
     hidden = aliases.hide(src)
+    sent = aliases.hide(compare_sources(*masked))
     dropped = checked["dropped"]
 
     def keep(texts: list[str]) -> list[str]:
@@ -327,7 +329,9 @@ def finish_compare(checked: dict, a: dict, b: dict, aliases) -> dict:
         kept = []
         for t in texts:
             neutral, names = aliases.anonymize(t)
-            if names > 1 or _copies(neutral, src) or _copies(aliases.hide(t), hidden) or residual.find_residual(neutral):
+            mixed = names > 1 or (names and "[이름]" in neutral)
+            tight = aliases.tighten(aliases.hide(t))
+            if mixed or _copies(neutral, src) or _copies(tight, hidden) or _copies(tight, sent) or residual.find_residual(neutral):
                 dropped += 1
             else:
                 kept.append(norm(neutral))

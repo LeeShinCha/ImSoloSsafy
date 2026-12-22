@@ -193,6 +193,17 @@ def test_the_mapping_does_not_leak_through_repr_or_serialization():  # H8
             fn(aliases)
 
 
+def test_names_and_aliases_are_not_left_in_the_regex_cache():  # H8: 대응표의 수명은 시도 하나
+    re.purge()
+    aliases = pseudonym.build({"s": "김민수의 말, 남궁민수의 말"}, [])
+    wire = aliases.hide({"s": "김민수의 말, 남궁민수의 말"})
+    assert not aliases.leaks(wire)
+    aliases.anonymize(aliases.reveal(wire)["s"])
+    aliases.anonymize(wire["s"])
+    cached = repr([list(getattr(re, attr, {})) for attr in ("_cache", "_cache2")])
+    assert not [w for w in ("김민수", "남궁민수", aliases.hide("김민수"), aliases.hide("남궁민수")) if w in cached]
+
+
 # F6: 평범한 말은 가명이 되지 않는다 (W == P). main 규칙이 [이름] 으로 가리는 것은 그대로다
 ORDINARY = (
     "이상한 사람이었어요|이상은 없었어요|정상은 아니죠|영상은 봤어요|3개 이상은 아니에요|주인공은 나였어요|정성은 인정해요|여성은 그렇다고|남성은 아니라고|이성은 잃지 않았어요|"

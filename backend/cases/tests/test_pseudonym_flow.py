@@ -260,6 +260,19 @@ def test_a_copy_using_the_real_name_is_still_caught(user, fake, settings):  # D5
     assert copy_call(user, fake, lambda w: EVENT[10:95]) == "COPY"
 
 
+@pytest.mark.parametrize("name", ["김민수", "남궁민수"])  # D5: 가명 안 공백만 다른 복사 (바뀐 곳 양옆은 80자가 안 된다)
+def test_a_copy_with_only_a_space_inside_the_alias_is_caught(user, fake, settings, name):
+    settings.LLM_SCHEMA_RETRIES = 0
+    event = f"{PAD[:40]},{name}의,{PAD[:36]}"
+    assert len(event) <= 84
+
+    def cut(w):
+        i = w.index("〈") + (2 if len(name) == 4 else 1)  # 4자 이름은 가명 두 음절 사이에
+        return w[:i] + " " + w[i:]
+
+    assert copy_call(user, fake, cut, event=event) == "COPY"
+
+
 # ---------------------------------------------------------------- E: 판정 인용·길이
 QUOTE_FIELDS = {
     "event": "어제 김민수의 연락을 한참 기다렸어요", "own_view": "나는 이지은의 말이 서운했어요", "partner_view": "남궁민수의 사정이 있었대요",
@@ -436,6 +449,17 @@ def test_restored_names_in_odd_shapes_are_hidden_again_from_the_stored_statement
     call = fake.calls[-1]
     assert "statement" not in call.user_payload and ALIAS.search(call.user_payload["extraction"]["a_view"])
     assert_no_names(fake.calls)
+
+
+def test_a_name_found_only_in_the_masked_statement_stays_hidden_in_coaching(user, fake):  # F3, F4
+    case = make_case(user, "전 여자친구 지시하는 민수 씨랑 같은 반이었어요. 연락 문제로 다퉜습니다.", extraction=False)
+    assert pseudonym.find_names(inputs._statement(case.id)["event"]) == []  # 원문에는 안 보이고, '[이름]' 으로 가린 뒤에만 보인다
+    fake.push(g.INTAKE_EXTRACT, echo(lambda p: {**intake([]), "a_view": f"전여친{alias_in(p['statement']['event'], before='여자친구 ')}와 연락 문제로 다퉜다"}))
+    stored = send_boundary.call_llm(g.INTAKE_EXTRACT, case.id, gateway=fake).data.model_dump()
+    assert stored["a_view"] == "전여친지시하와 연락 문제로 다퉜다"
+    q("INSERT INTO case_extraction (case_id, body, prompt_version) VALUES (%s, %s, 'v1')", [case.id, dumps(stored)])
+    send_boundary.call_llm(g.COACHING, case.id, gateway=fake)
+    assert "지시하" not in dumps(fake.calls[-1].user_payload) and ALIAS.search(fake.calls[-1].user_payload["extraction"]["a_view"])
 
 
 def test_safety_recheck_and_public_summary_hide_names_from_turns(user, api, fg):  # F2, H2, H4
@@ -725,3 +749,33 @@ def test_dual_safety_checks_use_only_their_own_statement(manual_jobs, a, b, api,
     assert "전남친김민수와" in own_b  # B 의 글만으로는 찾을 수 없는 꼴: A 의 이름 목록을 빌려 오지 않는다
     cmp_ = dumps(fg.calls_for(g.COMPARE)[0].user_payload)
     assert "김민수" not in cmp_ and "박서연" not in cmp_  # 비교는 양쪽을 하나의 대응표로
+
+
+NO_SPACE_A = "토요일저녁약속자리였는데,김민수의 소개로만난사람과늦게까지이야기를나누다가결국크게화를냈어요"
+
+
+def test_compare_copy_of_the_sent_text_with_a_masked_name_is_dropped(manual_jobs, a, b, api, fg):  # D4: 보낸 글에는 '[이름]' 도 있다
+    a_event = "김민수의 소개로 박준수가 약속 시간에 한 시간이나 늦게 도착해서 다퉜어요"
+
+    def make(wa, wb, x, y):
+        assert "[이름]" in wa
+        return {"agree": [item(wa[1:25])], "differ": [item("늦은 까닭을 서로 다르게 기억해요")]}
+
+    _, _, body = run_compare(a, b, api, fg, make, a_event=a_event)
+    assert body["agree"] == [] and body["differ"] == ["늦은 까닭을 서로 다르게 기억해요"]
+
+
+def test_compare_copy_with_only_a_space_inside_the_alias_is_dropped(manual_jobs, a, b, api, fg):  # D5
+    def make(wa, wb, x, y):
+        i = wa.index("〈")
+        return {"agree": [item(wa[i - 10 : i + 1] + " " + wa[i + 1 : i + 18])], "differ": [item("늦은 까닭을 서로 다르게 기억해요")]}
+
+    _, _, body = run_compare(a, b, api, fg, make, a_event=NO_SPACE_A)
+    assert body["agree"] == [], body
+
+
+def test_compare_drops_a_name_next_to_a_masked_name(manual_jobs, a, b, api, fg):  # G5: '[이름]' 은 다른 사람일 수 있다
+    _, _, body = run_compare(a, b, api, fg, lambda wa, wb, x, y: {
+        "agree": [item(f"{x}가 {y}의 말을 믿었어요"), item("[이름] 늦었다는 점은 같아요")],
+    })
+    assert body["agree"] == ["[이름] 늦었다는 점은 같아요"]  # 바꾼 이름이 없는 문장은 그대로

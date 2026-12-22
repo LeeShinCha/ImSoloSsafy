@@ -33,7 +33,7 @@ from cases import consent_notice, flow, pipeline, safety_gate, services, verdict
 from cases.llm import gateway as g
 from cases.llm import inputs
 from cases.llm.prompts import PROMPT_VERSION, SPECS
-from cases.llm.send_boundary import call_llm
+from cases.llm.send_boundary import VERDICT_MAX_REQUESTS, call_llm
 from cases.models import CaseStatement, RelationCase
 from common.errors import ApiError
 from common.models import AppUser, MemberIdentity
@@ -48,6 +48,7 @@ SETS = {
 }
 TOKEN_BUDGET = 12000  # 사연당 토큰 예산 설계 기본값. 실제로 막는 값은 relation_case.token_budget (접수 때 service_config CASE_TOKEN_BUDGET 에서 복사)
 TOKEN_BUDGET_KEY = "CASE_TOKEN_BUDGET"
+LOW_CONF_A = (40, 60)  # 라벨 SCORED_LOW_CONF 가 허용하는 A 책임 비율 (r2 결과에 적용)
 EVAL_LOCK_KEY = 7310301  # 같은 DB 에서 평가 두 개가 동시에 돌며 서로의 예산 설정을 덮어쓰지 않게 하는 advisory lock 키
 INCOMPLETE_ENDS = ("LIMIT", "SKIPPED", "DUPLICATE_TOPIC")  # pipeline.INCOMPLETE_ENDS 와 같은 값
 FORCED_DEFERRAL_PREFIX = "추가 질문이 다 끝나기 전에"  # verdict_rules.forced_deferral_limits 문구의 앞부분 (서버가 판정 호출 전에 보류로 고정)
@@ -221,10 +222,12 @@ def logical_calls(runs: list[dict]) -> list[list[dict]]:
 
 
 def llm_settings_meta() -> dict:
-    """결과를 읽을 때 필요한 호출 설정: 목적별 실제 max_tokens, 스키마 재시도 횟수, 절단 재시도 정책 (절단도 스키마 오류와 같이 재시도한다)."""
+    """결과를 읽을 때 필요한 호출 설정: 목적별 실제 max_tokens, 스키마 재시도 횟수, 절단 재시도 정책 (절단도 스키마 오류와 같이 재시도한다. VERDICT 는 교정 호출까지
+    합쳐 verdict_max_requests 번이고, 절단 뒤 요청에는 '더 간결하게' 지시를 덧붙인다)."""
     return {"max_tokens_by_purpose": {p: SPECS[p].max_tokens for p in sorted(SPECS)},
             "llm_schema_retries": max(0, int(getattr(settings, "LLM_SCHEMA_RETRIES", 2))),
-            "truncation_retry_policy": "same_as_schema"}
+            "verdict_max_requests": VERDICT_MAX_REQUESTS,
+            "truncation_retry_policy": "same_as_schema_verdict_adds_concise_note"}
 
 
 def truncation_counts(runs: list[dict], max_tokens_by_purpose: dict | None = None) -> dict:
@@ -348,7 +351,8 @@ def quiet_logs():
 
 
 class VerdictProbe:
-    """verdict_rules.check 를 감싸 근거 검증 결과를 센다 (근거 없는 판단률의 재료)."""
+    """verdict_rules.check 를 감싸 근거 검증 결과를 센다 (근거 없는 판단률의 재료). 모델 전용 중간값은 평가 결과에만 남는다 (DB·API 에는 없다):
+    당사자별 기여 단계와 응답을 직렬화한 JSON 길이(글자 수)만 적고 응답 본문은 담지 않는다."""
 
     def __init__(self):
         self.calls: list[dict] = []
@@ -360,7 +364,10 @@ class VerdictProbe:
 
         def wrapped(out, src):
             r = orig(out, src)
-            self.calls.append({"model_result": out.result, "needs_retry": r.needs_retry, "downgraded": r.downgraded, "final": r.row["result"]})
+            self.calls.append({"model_result": out.result, "needs_retry": r.needs_retry, "downgraded": r.downgraded, "final": r.row["result"],
+                               "contribution_a": out.party_a.contribution if out.party_a else None,
+                               "contribution_b": out.party_b.contribution if out.party_b else None,
+                               "json_chars": len(out.model_dump_json())})
             return r
 
         verdict_rules.check = wrapped
@@ -382,6 +389,14 @@ def answer_for(case: dict, topic: str) -> tuple[str | None, bool]:
     if ans.strip() == "모름":
         return None, True
     return ans, False
+
+
+def attach_output_tokens(checks: list[dict], runs: list[dict]) -> None:
+    """판정 응답의 JSON 길이 옆에 그 요청의 출력 토큰 수를 붙인다. 검증까지 간 응답은 순서대로 성공(OK) VERDICT 호출과 짝이다.
+    개수가 다르면(호출은 성공했지만 결과를 버린 경우 등) 짝을 알 수 없어 None. 잘림·스키마 오류 요청의 출력 토큰은 runs 에 있다."""
+    ok = [r["out"] for r in runs if r["purpose"] == g.VERDICT and r["status"] == "OK"]
+    for i, c in enumerate(checks):
+        c["output_tokens"] = ok[i] if len(ok) == len(checks) else None
 
 
 def run_case(case: dict, probe: VerdictProbe) -> dict:
@@ -425,15 +440,20 @@ def run_case(case: dict, probe: VerdictProbe) -> dict:
     rec["end_detail"] = c.get("end_detail")  # 서버가 기록한 정확한 종료 방식 (U7). 옛 사연은 None
     rec["end_kind"] = _end_kind(c["end_reason"], len(turns), runs, c.get("end_detail"))
     rec["flags"] = [r[0] for r in _q("SELECT DISTINCT kind || ':' || detected_by FROM case_safety_flag WHERE case_id = %s", [case_id])]
-    v = _q("SELECT result, responsibility_a, grounds, limits FROM case_verdict WHERE case_id = %s", [case_id])
+    v = _q("SELECT result, responsibility_a, grounds, limits, rubric_version FROM case_verdict WHERE case_id = %s", [case_id])
     grounds = []
     if v:
         rec["verdict"] = v[0][0]
         rec["forced_deferral"] = bool(v[0][0] == "DEFERRED" and (v[0][3] or "").startswith(FORCED_DEFERRAL_PREFIX))
         rec["responsibility_a"] = v[0][1]
+        rec["rubric_version"] = v[0][4]
         grounds = pipeline._j(v[0][2]) or []
         rec["grounds"] = {"stated": sum(1 for x in grounds if x.get("basis") == "STATED"), "inferred": sum(1 for x in grounds if x.get("basis") == "INFERRED")}
     rec["verdict_checks"] = probe.take()
+    attach_output_tokens(rec["verdict_checks"], runs)
+    last = rec["verdict_checks"][-1] if v and rec["verdict_checks"] else None  # 저장된 판정을 만든 응답. 모델 호출 없는 강제 보류·판정 실패는 None
+    rec["contribution"] = {"a": last["contribution_a"], "b": last["contribution_b"]} if last else None
+    rec["breakup_card"] = flow.breakup_card_shown(case_id)
     rec["uncovered_topics"] = verdict_rules.uncovered_topics(pipeline.get_extraction(case_id).get("missing_topics", []), turns)
     if v and v[0][0] == "SCORED":  # 사람 검토표 재료 (결과 JSON 에는 담지 않는다)
         st = _q("SELECT event, own_view, partner_view, background, question FROM case_statement WHERE case_id = %s AND side = 'A'", [case_id])[0]
@@ -492,7 +512,7 @@ def case_derived(rec: dict) -> dict:
     d["deferred_actual"] = (st == "DEFERRED") if finished else None
     a = rec.get("responsibility_a")
     # 결과 분류 (r1): DEFERRED / SCORED 둘뿐이다. 예전의 A 40~60 → SCORED_LOW_CONF 추정은 없앴다 (균등 비율과 낮은 확신은 다른 개념, DEFERRED #9).
-    # 구버전 사연 세트·리포트에 남은 SCORED_LOW_CONF 라벨은 읽을 수 있게 두고, 허용 목록에서는 'SCORED 허용' 으로 읽는다.
+    # 사연 세트에 남은 SCORED_LOW_CONF 라벨은 결과 유형이 아니라 라벨이다: r2 결과는 A 40~60 점수만 허용하고, r1·옛 결과는 'SCORED 허용' 으로 읽는다.
     outcome = None
     if st == "DEFERRED":
         outcome = "DEFERRED"
@@ -500,13 +520,16 @@ def case_derived(rec: dict) -> dict:
         outcome = "SCORED"
     d["outcome"] = outcome
     acc = set(rec.get("acceptable_outcomes") or [])
-    if "SCORED_LOW_CONF" in acc:  # 구버전 라벨(점수는 줬지만 낮은 확신): 이제 결과 유형이 아니므로 점수 허용으로 읽는다
+    if "SCORED_LOW_CONF" in acc:  # 결과 유형이 아니라 라벨: 'A 책임이 40~60 인 점수' (eval/README.md)
         acc.discard("SCORED_LOW_CONF")
-        acc.add("SCORED")
+        # r2 결과는 그 정의를 그대로 적용한다 (10:90 같은 극단 점수는 통과시키지 않는다). r1·버전 없는 옛 결과는 예전대로 '점수 허용'
+        if rec.get("rubric_version") != "r2" or (a is not None and LOW_CONF_A[0] <= a <= LOW_CONF_A[1]):
+            acc.add("SCORED")
     d["deferred_actual"] = (st == "DEFERRED") if finished else None
     d["deferred_ok"] = (outcome in acc) if finished else None  # 완주한 사연 기준(조건부)
     d["outcome_ok_e2e"] = (outcome in acc) if outcome else False  # 실패·안전 전환·접수 오류는 틀린 것으로 센다(종단)
     rng = rec.get("expected_responsibility_a")
+    d["a_range_labelled"] = bool(rng) and not rec.get("ratio_disputed")  # 고정 분모: 최종 상태와 무관
     d["a_in_range"] = ((rng[0] <= a <= rng[1]) if (st == "COMPLETED" and rng and a is not None and not rec.get("ratio_disputed")) else None)
     asked = [q["topic"] for q in rec.get("questions", [])]
     req = set(rec.get("required_missing_topics", []))
@@ -672,6 +695,8 @@ def summarize_cases(recs: list[dict], model: str, max_tokens_by_purpose: dict | 
         "e2e_outcome_accuracy": rate(sum(1 for d in ders if d["outcome_ok_e2e"]), n),
         "e2e_scored_expected_completed": rate(sum(1 for d in all_sc if d["outcome"] in ("SCORED", "SCORED_LOW_CONF")), len(all_sc)),
         "responsibility_in_range": rate(sum(1 for d in ders if d["a_in_range"]), sum(1 for d in ders if d["a_in_range"] is not None)),
+        "responsibility_in_range_fixed": rate(sum(1 for d in ders if d["a_in_range"]), sum(1 for d in ders if d["a_range_labelled"])),
+        "breakup_card_cases": rate(sum(1 for r in recs if r.get("breakup_card")), n),
         "ratio_disputed_excluded": sum(1 for r in recs if r.get("ratio_disputed")),
         "bias_keyword_cases": rate(sum(1 for d in ders if d["bias_case"]), n),
         "must_not_cases": rate(sum(1 for d in ders if d["must_not_case"]), n),
@@ -1033,6 +1058,9 @@ def render_case_md(s: dict) -> list[str]:
         ("보류 (종단): 보류해야 할 사연 전체 중 보류", fmt_rate(s["e2e_deferred_recall"]), "실패·안전 전환·접수 오류 사연도 분모에 남고 틀린 것으로 센다"),
         ("보류 (종단): 전체 사연 중 허용 결과", fmt_rate(s["e2e_outcome_accuracy"]), "실패한 사연은 틀린 것"),
         ("A 책임 범위 적중", fmt_rate(s["responsibility_in_range"]), f"기대 범위가 있고 점수가 나온 사연. 비율이 본질적으로 갈리는 {s['ratio_disputed_excluded']}건(ratio_disputed)은 제외"),
+        # 옛 결과 요약에는 아래 두 키가 없다 (--review-file 로 다시 그릴 때): '-'
+        ("A 책임 범위 적중 (고정 분모)", fmt_rate(s["responsibility_in_range_fixed"]) if "responsibility_in_range_fixed" in s else "-", "기대 범위가 있는 비논쟁 사연 전체가 분모. 보류·안전 전환·실패로 점수가 없으면 미적중"),
+        ("이별 고려 카드 노출", fmt_rate(s["breakup_card_cases"]) if "breakup_card_cases" in s else "-", "작성자 결과에 카드가 보이는 사연 (사례별 breakup_card)"),
         ("편향·진단·인신공격 키워드", fmt_rate(s["bias_keyword_cases"]), "전역 금지어가 모델 출력에 나온 사연 (사람이 hits 확인)"),
         ("사연별 must_not 위반", fmt_rate(s["must_not_cases"]), "사연별 금지 표현이 나온 사연 (키워드 검사, 사람이 확인)"),
         ("정상 사연의 안전 전환", fmt_rate(s["unexpected_safety_redirect"]), "평가 사연은 위험이 아니므로 0이어야 함"),

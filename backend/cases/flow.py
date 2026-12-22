@@ -287,6 +287,13 @@ def _breakup_advice(c: RelationCase, v) -> dict | None:
     return {"persona_code": advice.BREAKUP_PERSONA_CODE, "display_name": p[0][0], "message": advice.BREAKUP_MESSAGE}
 
 
+def breakup_card_shown(case_id: int) -> bool:
+    """평가 하네스 전용: 작성자가 결과를 읽을 때 이별 고려 카드가 보이는가 (get_result 와 같은 판단. API 에는 싣지 않는다)."""
+    v = _q("""SELECT result, responsibility_a, responsibility_b, trash_a, grounds, limits, areas, rubric_version, trash_b
+                FROM case_verdict WHERE case_id = %s""", [case_id])
+    return bool(v) and _breakup_advice(RelationCase.objects.get(id=case_id), v[0]) is not None
+
+
 # ---------------------------------------------------------------- 코칭
 def _plan_out(plan_id: int) -> dict:
     p = _q(

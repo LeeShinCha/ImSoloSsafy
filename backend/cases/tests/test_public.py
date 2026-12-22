@@ -452,7 +452,7 @@ def test_ai_result_hidden_before_own_vote_and_never_leaks_private_fields(user, m
     from cases import public
 
     assert after["ai_result"] == {
-        "result": "SCORED", "responsibility_a": 40, "responsibility_b": 60,
+        "result": "SCORED", "responsibility_a": 45, "responsibility_b": 55,
         "limits": public.AI_LIMITS, "disclaimer": after["ai_result"]["disclaimer"], "note": after["ai_result"]["note"]}
     assert "법적 과실" in after["ai_result"]["disclaimer"]
     # 어떤 공개 응답에도 개인 지수·근거·분석·진술·작성자가 없다
@@ -745,7 +745,7 @@ def test_ai_result_only_for_actual_voters(user, mod, make_user, api, fg):
     cid, pc = live(api, user, mod, fg)
     voter, other = make_user(), make_user()
     assert api(voter).get(f"/public-cases/{pc}").json()["ai_result"] is None
-    assert vote(api, voter, pc).json()["ai_result"]["responsibility_a"] == 40
+    assert vote(api, voter, pc).json()["ai_result"]["responsibility_a"] == 45
     q("UPDATE public_case SET vote_closes_at = now() - interval '1 minute' WHERE id=%s", [pc])
     assert api(other).get(f"/public-cases/{pc}").json()["ai_result"] is None  # 마감 + 미투표
     assert api(voter).get(f"/public-cases/{pc}").json()["ai_result"] is not None

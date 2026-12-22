@@ -1,4 +1,4 @@
-"""판정 근거 검증 (T3-07, 서버 쪽 규칙). 순수 함수 — DB·LLM 없음. 판정 기준 r1 (2026-12-22).
+"""판정 근거 검증 (T3-07, 서버 쪽 규칙). 순수 함수 — DB·LLM 없음. 판정 기준 r2 (2026-12-22).
 
 근거(ground) 참조 형식: `S:<칸>` (event|own_view|partner_view|background) 또는 `T:<seq>` (추가 질문 답).
   - `S:question`(글쓴이가 AI 에게 한 질문)은 사실 근거가 아니라 ref 로 못 쓴다.
@@ -105,12 +105,13 @@ class Checked:
 
 
 def responsibility_split(level_a: int, level_b: int) -> tuple[int, int] | None:
-    """기여 단계 두 개 → (책임 A, 책임 B). 높은 쪽 100*level/합 을 가장 가까운 5 로 (정확히 중간이면 50 쪽), 높은 쪽 최대 90. 둘 다 0 이면 None(보류)."""
+    """기여 단계 두 개 → (책임 A, 책임 B). r2: 높은 쪽 100*(높은 단계+1)/(a+b+2) 를 가장 가까운 5 로 (정확히 중간이면 50 쪽), 높은 쪽 최대 90
+    (단계 0~4 에서 실제 최대는 85). 둘 다 0 이면 None(보류)."""
     total = level_a + level_b
     if total <= 0:
         return None
     hi = max(level_a, level_b)
-    x = Fraction(100 * hi, total) / RESPONSIBILITY_STEP
+    x = Fraction(100 * (hi + 1), total + 2) / RESPONSIBILITY_STEP
     fl = x.__floor__()
     rem = x - fl
     units = fl + 1 if rem > Fraction(1, 2) else fl  # 높은 쪽 비율은 항상 50 이상이라 '중간'이면 내림 = 50 에 가까운 쪽

@@ -68,7 +68,7 @@ from cases.llm import inputs, ledger
 from cases.llm.prompts import PROMPT_VERSION
 from cases.llm.schemas import RUBRIC_VERSION
 from cases.llm.ledger import VERSION_CHANGED
-from cases.llm.send_boundary import call_llm, can_send
+from cases.llm.send_boundary import RequestQuota, call_llm, can_send
 from cases.safety_info import BLOCK_CODES, CHECK_ERROR_CODE, UNCERTAIN_CODE, block_message, safety_payload
 from cases.state_machine import CaseStateMachine as SM
 from common.errors import ApiError, db_errors
@@ -85,7 +85,6 @@ OWNED_STEPS = MODEL_STEPS | {ANALYZE}  # 실행 잠금·claim(실행 소유권·
 GATED_STEPS = frozenset({INTAKE, QUESTION, ANALYZE, PERSONA, VERDICT})  # 안전 검사가 확인된 글로만 돌 수 있는 단계
 MAX_TRIES = 3  # 최초 1번 + 재시도 2번 (F3-03)
 LOW_CONFIDENCE = 0.8  # 위험 없음 판정의 확신이 이보다 낮으면 한 번 더 묻는다 (S3: 0.5 로는 위험 글이 0.5~0.6 확신으로 통과해 올림)
-VERDICT_ATTEMPTS = 2  # 근거 검증에 실패하면 한 번 더 (T3-07)
 RETRY_DELAY_SEC = 5
 STEP_EXHAUSTED = "CASE_STEP_EXHAUSTED"  # 실행 횟수(MAX_TRIES)를 다 써서 닫는 이유 코드. 사연 내용 없음
 INCOMPLETE_ENDS = frozenset({"LIMIT", "SKIPPED", "DUPLICATE_TOPIC"})  # 이렇게 끝났는데 필요한 주제가 비면 판정 보류 강제
@@ -640,10 +639,11 @@ def step_verdict(case_id: int, payload: dict, token=None) -> None:
         return
     src = verdict_rules.sources(stmt, turns)
     reasons: tuple[str, ...] = ()
-    for _ in range(VERDICT_ATTEMPTS):  # 두 번째는 교정 호출: 첫 응답이 SCORED 였는데 기준을 못 채운 경우만, 사유 코드만 더한다 (실패한 응답 원문은 보내지 않는다)
+    quota = RequestQuota()  # 이 단계의 모델 요청은 모두 합쳐 VERDICT_MAX_REQUESTS 번 (스키마·절단 재시도와 교정 호출이 함께 쓴다)
+    while True:  # 두 번째는 교정 호출: 첫 응답이 SCORED 였는데 기준을 못 채운 경우만, 사유 코드만 더한다 (실패한 응답 원문은 보내지 않는다)
         checked = verdict_rules.check(
-            call_llm(g.VERDICT, case_id, VERDICT, extra={"reasons": list(reasons)} if reasons else None, solo_ver=payload.get("_call_ver")).data, src)
-        if not checked.needs_retry:
+            call_llm(g.VERDICT, case_id, VERDICT, extra={"reasons": list(reasons)} if reasons else None, solo_ver=payload.get("_call_ver"), quota=quota).data, src)
+        if not checked.needs_retry or quota.left <= 0:  # 재시도에 요청을 다 썼으면 교정하지 않고 보류(점수 없음)로 저장한다
             break
         reasons = checked.reasons
     if lock_current(case_id, VERDICT, payload, token):

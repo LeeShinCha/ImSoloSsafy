@@ -1,4 +1,4 @@
-"""판정 기준 r1 (2026-12-22): SCORED 인정 임계값, 서버 계산(책임 비율·본인 행동 점수), 노출 범위, 코칭 9종 일치. FakeGateway 만 쓴다."""
+"""판정 기준 r1·r2 (2026-12-22): SCORED 인정 임계값, 서버 계산(책임 비율·본인 행동 점수), 노출 범위, 코칭 9종 일치. FakeGateway 만 쓴다."""
 
 import re
 from pathlib import Path
@@ -47,7 +47,7 @@ def run(**kw):
 # ---------------------------------------------------------------- 임계값
 def test_two_distinct_grounds_in_same_field_are_accepted():
     c = run()
-    assert c.row["result"] == "SCORED" and not c.needs_retry and c.row["rubric_version"] == "r1"
+    assert c.row["result"] == "SCORED" and not c.needs_retry and c.row["rubric_version"] == "r2"
 
 
 def test_one_ground_is_deferred_after_correction():
@@ -125,11 +125,17 @@ def test_model_deferred_result_has_no_numbers_and_no_retry():
 
 
 # ---------------------------------------------------------------- 서버 계산: 책임 비율
-@pytest.mark.parametrize("la,lb,expect", [
-    (3, 1, (75, 25)), (1, 3, (25, 75)), (2, 2, (50, 50)), (1, 1, (50, 50)), (4, 4, (50, 50)),
-    (1, 0, (90, 10)), (0, 4, (10, 90)),  # 높은 쪽 최대 90
-    (4, 1, (80, 20)), (2, 1, (65, 35)), (3, 2, (60, 40)), (4, 3, (55, 45)), (3, 4, (45, 55)), (4, 2, (65, 35)),
-])
+# r2 (2026-12-22): 높은 쪽 = 100*(높은 단계+1)/(a+b+2). 행 = A 단계 0~4, 열 = B 단계 0~4, 값 = A 책임 (None = 둘 다 0 → 보류)
+R2_TABLE = (
+    (None, 35, 25, 20, 15),
+    (65, 50, 40, 35, 30),
+    (75, 60, 50, 45, 40),
+    (80, 65, 55, 50, 45),
+    (85, 70, 60, 55, 50),
+)
+
+
+@pytest.mark.parametrize("la,lb,expect", [(la, lb, None if x is None else (x, 100 - x)) for la, row in enumerate(R2_TABLE) for lb, x in enumerate(row)])
 def test_responsibility_split(la, lb, expect):
     assert vr.responsibility_split(la, lb) == expect
 
@@ -142,13 +148,13 @@ def test_responsibility_both_zero_is_none_and_symmetric():
             if r is None:
                 assert r2 is None
                 continue
-            assert r == (r2[1], r2[0]) and sum(r) == 100 and max(r) <= 90 and all(x % 5 == 0 for x in r)  # 당사자를 바꾸면 비율도 대칭
+            assert r == (r2[1], r2[0]) and sum(r) == 100 and max(r) <= 85 and all(x % 5 == 0 for x in r)  # 당사자를 바꾸면 비율도 대칭
 
 
 def test_responsibility_tie_rounds_toward_fifty():
-    # 높은 쪽 비율이 5% 단위의 정확히 중간(…2.5)이 되는 경우는 정수 단계에서 없지만, 규칙은 함수에 고정돼 있다: 50 쪽(내림)
-    from fractions import Fraction
-    assert vr.RESPONSIBILITY_STEP == 5 and vr.RESPONSIBILITY_CAP == 90 and Fraction(1, 2) == Fraction(5, 10)
+    # r2 에는 정확한 중간값이 있다: (4,2) = 5/8 = 62.5 → 50 쪽(60)
+    assert vr.responsibility_split(4, 2) == (60, 40) and vr.responsibility_split(2, 4) == (40, 60)
+    assert vr.RESPONSIBILITY_STEP == 5 and vr.RESPONSIBILITY_CAP == 90  # 상한은 유지 (단계 0~4 에서 실제 최대는 85)
 
 
 def test_both_levels_zero_deferred_without_numbers():
@@ -159,7 +165,7 @@ def test_both_levels_zero_deferred_without_numbers():
 def test_party_swap_symmetry_through_check():
     a = run(party_a=party(3, 65, (0,)), party_b=party(1, 20, (1,)))
     b = run(party_a=party(1, 20, (0,)), party_b=party(3, 65, (1,)))
-    assert (a.row["responsibility_a"], a.row["responsibility_b"]) == (75, 25) and (b.row["responsibility_a"], b.row["responsibility_b"]) == (25, 75)
+    assert (a.row["responsibility_a"], a.row["responsibility_b"]) == (65, 35) and (b.row["responsibility_a"], b.row["responsibility_b"]) == (35, 65)
     assert (a.row["trash_a"], a.row["trash_b"]) == (b.row["trash_b"], b.row["trash_a"])
 
 
@@ -198,8 +204,8 @@ def test_score_band_texts_match_app_constants(score, text):
 
 # ---------------------------------------------------------------- 계약·버전
 def test_versions_and_no_model_numbers():
-    assert s.RUBRIC_VERSION == "r1" and PROMPT_VERSION == "v5-r1"
-    assert SPECS[g.VERDICT].version == "v5-r1"
+    assert s.RUBRIC_VERSION == "r2" and PROMPT_VERSION == "v6-r2"
+    assert SPECS[g.VERDICT].version == "v6-r2"
     fields = set(s.VerdictOut.model_fields)
     assert fields == {"result", "party_a", "party_b", "grounds", "limits", "areas"}  # 모델은 책임 비율·행동 점수를 직접 내지 않는다
     assert set(s.PartyAssessment.model_fields) == {"contribution", "contribution_ground_idx", "behavior_base", "behavior_ground_idx", "repetition", "repetition_ground_idx"}
@@ -222,9 +228,9 @@ def test_pipeline_stores_server_numbers_and_exposes_only_a_score(user, api, fg):
     fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, v)
     cid = submit(api, user)
     assert status(cid) == "COMPLETED"
-    assert q("SELECT responsibility_a, responsibility_b, trash_a, trash_b, rubric_version FROM case_verdict WHERE case_id=%s", [cid]) == [(25, 75, 20, 65, "r1")]
+    assert q("SELECT responsibility_a, responsibility_b, trash_a, trash_b, rubric_version FROM case_verdict WHERE case_id=%s", [cid]) == [(35, 65, 20, 65, "r2")]
     res = api(user).get(f"/cases/{cid}/result").json()["verdict"]
-    assert res["responsibility_a"] == 25 and res["trash_a"] == 20 and "trash_b" not in res and res["rubric_version"] == "r1"
+    assert res["responsibility_a"] == 35 and res["trash_a"] == 20 and "trash_b" not in res and res["rubric_version"] == "r2"
     assert not {"party_a", "party_b", "contribution", "behavior_base"} & set(res)  # 모델 전용 중간값은 응답에 없다
 
 

@@ -87,6 +87,8 @@ test('r0-draft(또는 버전 없음) 결과는 예전 표시를 그대로 쓴다
   expect(isLegacyRubric(null)).toBe(true);
   expect(isLegacyRubric(undefined)).toBe(true);
   expect(isLegacyRubric('r1')).toBe(false);
+  expect(isLegacyRubric('r2')).toBe(false);
+  expect(isLegacyRubric('r3')).toBe(true); // 모르는 버전은 새 표시를 쓰지 않는다
   for (const rubric_version of ['r0-draft', undefined]) {
     const tree = await render(<ResultView r={result({ rubric_version, responsibility_a: 40, responsibility_b: 60, trash_a: 35 })} />);
     const t = texts(tree);

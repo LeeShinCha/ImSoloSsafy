@@ -609,7 +609,7 @@ def test_quote_rules_whitespace_length_and_question_ref(user, api, fg):
     cid = submit(api, user)
     assert status(cid) == "COMPLETED"
     assert q("SELECT grounds->0->>'quote' FROM case_verdict WHERE case_id=%s", [cid])[0][0] == "약속 시간에 30분 늦었고"
-    for bad_quote, ref in (("약속 시간", "S:event"), ("약속 시간에 30분 늦었고" * 8, "S:event"), ("왜 그런 걸까요 정말로", "S:question")):
+    for bad_quote, ref in (("약속 시간", "S:event"), ("왜 그런 걸까요 정말로", "S:question")):
         _reset_fake()
         f2 = _get_gateway()
         b = verdict()
@@ -618,6 +618,17 @@ def test_quote_rules_whitespace_length_and_question_ref(user, api, fg):
         q("DELETE FROM case_daily_count")
         r = api(user).post("/cases", {**STORY, "question": "왜 그런 걸까요 정말로"})
         assert status(r.json()["id"]) == "DEFERRED", (bad_quote, ref)
+    # 79자를 넘는 인용은 스키마 오류다: 두 번 모두 그러면 점수 없이 실패 코드로 남는다 (판정 요청은 모두 합쳐 2번, r2)
+    _reset_fake()
+    f3 = _get_gateway()
+    b = verdict()
+    b["grounds"] = [{"text": "x", "basis": "STATED", "ref": "S:event", "quote": "약속 시간에 30분 늦었고" * 8}]
+    f3.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, b).push(g.VERDICT, b)
+    q("DELETE FROM case_daily_count")
+    cid = api(user).post("/cases", STORY).json()["id"]
+    assert status(cid) == "FAILED" and f3.counts[g.VERDICT] == 2
+    assert q("SELECT fail_step, fail_code FROM relation_case WHERE id=%s", [cid]) == [("VERDICT", "LLM_BAD_OUTPUT")]
+    assert q("SELECT count(*) FROM case_verdict WHERE case_id=%s", [cid])[0][0] == 0
 
 
 # ---- 중복 job·낡은 job [HIGH-3]
@@ -766,7 +777,7 @@ def test_areas_stored_and_normalized(user, api, fg):
     cid = submit(api, user)
     assert status(cid) == "COMPLETED" and fg.counts[g.VERDICT] == 1
     res = api(user).get(f"/cases/{cid}/result").json()["verdict"]
-    assert res["rubric_version"] == "r1" and [a["area"] for a in res["areas"]] == list(AREAS)
+    assert res["rubric_version"] == "r2" and [a["area"] for a in res["areas"]] == list(AREAS)
     by = {a["area"]: a for a in res["areas"]}
     assert by["ACTUAL_BEHAVIOR"] == {"area": "ACTUAL_BEHAVIOR", "assessable": True, "ground_idx": [0]}
     assert by["CONTEXT"]["assessable"] is False and by["REPETITION"]["ground_idx"] == []
@@ -844,7 +855,7 @@ def _turns_topics(cid):
 def test_s2_prompts_wording():
     from cases.llm.prompts import PROMPT_VERSION, SPECS
 
-    assert PROMPT_VERSION == "v5-r1"
+    assert PROMPT_VERSION == "v6-r2"
     intake_p, question_p = SPECS[g.INTAKE_EXTRACT].system, SPECS[g.QUESTION].system
     assert "'필수' 주제만" in intake_p and "보통 0~4개이며 중요한 순서" in intake_p
     assert "실제 합의 내용과 적용 범위가 명확한지" in intake_p and "일회성인지 반복되는지" in intake_p
@@ -855,7 +866,7 @@ def test_s2_prompts_wording():
     assert "단순히 책임 방향을 예상할 수 있다는 이유만으로 질문을 종료하지 않습니다" in question_p
     assert "사용자가 모른다고 답한 주제는 다시 묻지 않습니다" in question_p and "final_check" in question_p
     assert "질문 수를 채우려 하지 않습니다" in question_p
-    assert SPECS[g.VERDICT].max_tokens == 6000
+    assert SPECS[g.VERDICT].max_tokens == 9000
     assert SPECS[g.QUESTION].max_tokens == 1400 and SPECS[g.INTAKE_EXTRACT].max_tokens == 3000
 
 

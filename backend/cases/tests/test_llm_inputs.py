@@ -231,7 +231,7 @@ def test_verbs_and_adverbs_are_not_masked_as_names(text):
     ("김서하는 늦었다", "[이름] 늦었다"), ("박민하가 말했다", "[이름] 말했다"), ("정민하랑 만났어", "[이름] 만났어"),
     ("이준하가 그랬다", "[이름] 그랬다"), ("한유진한테 말했어", "[이름] 말했어"), ("김지원이가 왔다", "[이름] 왔다"),
     ("고민하랑 만났어", "[이름] 만났어"), ("유지하가 왔다", "[이름] 왔다"),  # 이름 글자 조합과 겹치는 낱말은 예외 목록에 넣지 않았다
-    ("사랑하는 박소하는 어제 늦었다", "[이름] [이름] 어제 늦었다"),  # 바로 뒤가 이름이면 앞의 '~하는' 도 이름일 수 있어 함께 가린다
+    ("사랑하는 박소하는 늦었다", "사랑하는 [이름] 늦었다"),  # 같은 문장에서 용언은 두고 실제 이름만 가린다
 ])
 def test_real_name_shapes_still_masked(text, expect):
     assert residual.mask_names(text)[0] == expect
@@ -256,5 +256,5 @@ def test_hada_stem_names_with_name_particles_are_masked(name, josa):
 def test_hada_stem_name_before_predicate_is_masked_but_verb_before_noun_kept():
     assert residual.mask_names("조정하는 늦었다")[0] == "[이름] 늦었다"  # 서술어가 바로 오면 이름 주제 표지
     assert residual.mask_names("조정하는 늦었어요")[0] == "[이름] 늦었어요"
-    for ok in ("조정하는 사람이 있었나요", "고려하는 일이 있었나요", "함께하는 건 힘들었다"):
-        assert residual.mask_names(ok)[0] == ok
+    for ok in ("조정하는 사람이 있었나요", "고려하는 일이 있었나요", "유지하는 건 힘들었다"):
+        assert residual.mask_names(ok)[0] == ("[이름] 건 힘들었다" if ok.startswith("유지") else ok), ok

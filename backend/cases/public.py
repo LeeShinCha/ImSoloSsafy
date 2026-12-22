@@ -33,6 +33,7 @@ from cases import consent_notice, pipeline, safety_gate
 from cases.flow import _locked, _writable
 from cases.llm import gateway as g
 from cases.llm import ledger, residual
+from cases.llm.schemas import PUBLIC_SUMMARY_MAX
 from cases.llm.send_boundary import REMOVED, call_llm
 from cases.safety_info import DISCLAIMER, safety_payload
 from common import moderation
@@ -139,17 +140,16 @@ def clean_summary(text: str, strict: bool = False) -> tuple[str, list[str]]:
     strict=False(모델 요약): 비식별 규칙에 걸린 곳을 [날짜]·[장소]·[반]… 으로 가린다.
     strict=True(작성자가 직접 쓴 글): 걸리면 422 PUBLIC_SUMMARY_UNSAFE (reasons = 종류). 작성자가 일반화해서 다시 써야 한다.
     남는 식별 신호(숫자·@·URL·SNS)나 [삭제됨] 이 있으면 어느 쪽이든 422. 반환: (정리된 글, 이번에 가린 유형)"""
-    base, types = safety_gate.mask_pii((text or "").strip())
-    out, n = residual.mask_names(base)
-    out, kinds = deidentify(out)
-    out, again = residual.mask_names(out)  # '변명하는 3월' 이 '변명하는 [날짜]' 가 되면 앞 낱말도 이름일 수 있어 다시 본다
-    if n or again:
+    out, types = safety_gate.mask_pii((text or "").strip())
+    out, n = residual.mask_names(out)
+    if n:
         types = [*types, "NAME"]
+    out, kinds = deidentify(out)
     if kinds and strict:
         raise ApiError("PUBLIC_SUMMARY_UNSAFE", "날짜·장소·반·캠퍼스처럼 누군지 알 수 있는 내용은 일반적인 표현으로 바꿔 주세요",
                        status=422, reasons=kinds)
     types = [*types, *kinds]
-    signals = residual.contact_signals(deidentify(residual.contact_view(base))[0]) + (["NAME"] if residual.mask_names(out)[1] else [])
+    signals = residual.find_residual(out)
     if REMOVED in out or signals:
         raise ApiError("PUBLIC_SUMMARY_UNSAFE", "개인을 알아볼 수 있는 내용이 남아 있어요. 요약을 고쳐 주세요", status=422,
                        reasons=signals or ["REMOVED"])
@@ -311,7 +311,17 @@ def _generate_summary(case_id: int, ver: int) -> tuple[str, list[str]]:
         raise ApiError(e.code if status != 503 else "PUBLIC_SUMMARY_FAILED", "공개 요약을 만들 수 없어요", status=status) from None
     except g.LLMError as e:
         raise ApiError("PUBLIC_SUMMARY_FAILED", "공개 요약을 만들지 못했어요. 잠시 뒤 다시 시도해 주세요", status=503, reason=e.code) from None
-    return clean_summary(res.data.summary)
+    text, masked = clean_summary(res.data.summary)
+    if res.aliases is None:
+        return text, masked
+    text, names = res.aliases.anonymize(text)  # 처음 저장되기 전에 이름을 지운다
+    signals = residual.find_residual(text)
+    if signals or len(text) > PUBLIC_SUMMARY_MAX:
+        raise ApiError("PUBLIC_SUMMARY_UNSAFE", "개인을 알아볼 수 있는 내용이 남아 있어요. 요약을 고쳐 주세요", status=422,
+                       reasons=signals or ["LENGTH"])
+    if names and "NAME" not in masked:
+        masked = [*masked, "NAME"]
+    return text, masked
 
 
 def _moderate(pc_id: int, version: int, summary: str) -> ApiError | None:

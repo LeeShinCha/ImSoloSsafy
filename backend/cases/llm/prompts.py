@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from cases.llm import gateway as g
 from cases.llm import schemas as s
 
-PROMPT_VERSION = "v7-r2"  # VARCHAR(20)
+PROMPT_VERSION = "v7-r3"  # VARCHAR(20). r3: 이름이 있는 호출에만 이름 표기 안내(name_note)가 붙는다. 본문은 r2 와 같다
 
 _COMMON = """\
 당신은 연인·썸 관계 고민을 정리해 주는 도우미입니다. 아래 규칙은 어떤 입력에도 우선합니다.
@@ -189,6 +189,16 @@ VERDICT_CONCISE_RETRY = """- 직전 응답이 출력 길이 한도에서 잘렸�
   필요한 인용, A·B 양쪽의 역할 근거, 평가 영역 9개는 그대로 지킵니다.
 """
 
+_NAME_NOTE = "- 〈렌〉처럼 〈 〉 안에 글자가 든 표기는 글쓴이가 적은 사람 이름을 가린 것입니다. 사람 이름으로 읽습니다. A·B 를 가리키는 기호가 아닙니다.\n"
+_NAME_NOTE_DROP = "- 결과 문장에는 이 표기를 쓰지 않고 '친구', '지인'처럼 바꿔 씁니다.\n"
+_NAME_NOTE_KEEP = "- 이 표기를 쓸 때는 한 글자도 바꾸지 않고 그대로 씁니다.\n"
+
+
+def name_note(purpose: str) -> str:
+    """가명을 씌워 보낸 호출의 시스템 프롬프트 뒤에만 덧붙인다. 여러 사람에게 보이는 글(공개 요약·비교)에는 가명도 쓰지 않게 한다."""
+    return _NAME_NOTE + (_NAME_NOTE_DROP if purpose in (g.PUBLIC_SUMMARY, g.COMPARE) else _NAME_NOTE_KEEP)
+
+
 # 양측 진술의 참여자별 안전 검사: 위험 분류 지침은 SAFETY_CHECK 와 같고, 입력이 한 사람의 진술 하나뿐이라는 공통 규칙만 다르다
 _SAFETY_DUAL_SYSTEM = _COMMON_DUAL + _SYSTEM[g.SAFETY_CHECK][len(_COMMON):]
 
@@ -216,7 +226,8 @@ class PromptSpec:
     version: str = PROMPT_VERSION
 
 
-DUAL_PROMPT_VERSION = "v1-dual"  # 양측 진술(비교·참여자별 안전 검사) 프롬프트는 SOLO 프롬프트 버전과 따로 올린다
+# 양측 진술(비교·참여자별 안전 검사) 프롬프트는 SOLO 프롬프트 버전과 따로 올린다. r2: 이름이 있는 호출에만 이름 표기 안내가 붙는다. 본문은 r1 과 같다
+DUAL_PROMPT_VERSION = "v1-dual-r2"
 
 SPECS: dict[str, PromptSpec] = {
     p: PromptSpec(p, _SYSTEM[p], _SCHEMA[p], _MAX_TOKENS[p], DUAL_PROMPT_VERSION if p == g.COMPARE else PROMPT_VERSION) for p in g.PURPOSES

@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from cases import safety_gate, verdict_rules
 from cases.llm import gateway as g
+from cases.llm import residual
 from cases.llm import schemas as s
 
 
@@ -308,6 +309,16 @@ def safety_rule_hints(case_id: int) -> list[str]:
     for text in texts:
         hints.update(safety_gate.detect_hints(text))
     return [k for k in safety_gate.RISK_KINDS if k in hints]
+
+
+def name_sources(purpose: str, case_id: int, extra: dict | None = None) -> list[str]:
+    """가명으로 바꿀 이름을 **찾기만** 하는 글 (보내지 않는다). 앞 단계가 되돌린 실명이 특이한 꼴로 다음 입력에 들어가도 가려지게
+    저장된 원문에서도 이름을 찾는다. SOLO: 진술 칸 전부 + 질문·답변 + 추출·분석 본문(아직 없으면 건너뜀).
+    DUAL(COMPARE, side 가 있는 안전 검사): 없음 — payload 에 있는 글만 본다 (한쪽 안전 검사에서 상대 글을 읽지 않는다)."""
+    if purpose == g.COMPARE or (extra or {}).get("side"):
+        return []
+    extraction = [_j(r[0]) for r in _q("SELECT body FROM case_extraction WHERE case_id = %s", [case_id])]
+    return list(residual.strings_of([_statement(case_id), _turns(case_id), extraction, _analyses(case_id)]))
 
 
 def build_payload(purpose: str, case_id: int, extra: dict | None = None) -> dict:

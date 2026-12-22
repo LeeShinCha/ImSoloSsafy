@@ -204,8 +204,8 @@ def test_score_band_texts_match_app_constants(score, text):
 
 # ---------------------------------------------------------------- 계약·버전
 def test_versions_and_no_model_numbers():
-    assert s.RUBRIC_VERSION == "r2" and PROMPT_VERSION == "v7-r2"
-    assert SPECS[g.VERDICT].version == "v7-r2"
+    assert s.RUBRIC_VERSION == "r2" and PROMPT_VERSION == "v7-r3"
+    assert SPECS[g.VERDICT].version == "v7-r3"
     fields = set(s.VerdictOut.model_fields)
     assert fields == {"result", "party_a", "party_b", "grounds", "limits", "areas"}  # 모델은 책임 비율·행동 점수를 직접 내지 않는다
     assert set(s.PartyAssessment.model_fields) == {"contribution", "contribution_ground_idx", "behavior_base", "behavior_ground_idx", "repetition", "repetition_ground_idx"}

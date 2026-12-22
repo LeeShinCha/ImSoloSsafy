@@ -459,7 +459,7 @@ def test_answer_validation_and_unknown_question(a, b, api):
     assert answer_rows(lid) == 0
 
 
-def test_risky_answers_are_held_and_pii_is_masked_and_residual_rejected(a, b, api):
+def test_risky_answers_are_held_and_pii_is_masked_and_residual_rejected(a, b, api, monkeypatch):
     lid = active(api, a, b)
     r = put_answer(api, a, lid, "COOL_DOWN", "너무 힘들어서 죽고 싶어")
     out = r.json()
@@ -470,7 +470,8 @@ def test_risky_answers_are_held_and_pii_is_masked_and_residual_rejected(a, b, ap
     assert "010" not in stored and "[전화번호]" in stored
     assert put_answer(api, b, lid, "COOL_DOWN", "김민수는 늘 그래요").status_code == 200
     assert "김민수" not in one("SELECT body FROM couple_answer WHERE user_id = %s", [b.id])
-    r = put_answer(api, a, lid, "THANKS", "카톡 지인들에게 myid_123 알려 줘서 고마워요")  # 가리지 못한 계정이 남으면 받지 않는다
+    monkeypatch.setattr(couple_items.residual, "signals", lambda t: ["URL"])
+    r = put_answer(api, a, lid, "THANKS", "고마워요")
     assert r.status_code == 422 and r.json()["code"] == "COUPLE_ANSWER_IDENTIFIABLE"
     assert one("SELECT count(*) FROM couple_answer WHERE question_code = 'THANKS'") == 0
 

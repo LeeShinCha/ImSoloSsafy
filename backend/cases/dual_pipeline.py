@@ -29,6 +29,7 @@ import json
 from cases import consent_notice, dual, pipeline, verdict_rules
 from cases.llm import gateway as g
 from cases.llm import inputs, ledger
+from cases.llm.prompts import DUAL_PROMPT_VERSION
 from cases.llm.send_boundary import call_llm
 from cases.state_machine import CaseStateMachine as SM
 from common.errors import ApiError, db_errors
@@ -244,11 +245,12 @@ def step_compare(case_id: int, payload: dict, token=None) -> None:
         return
     a, b = inputs.dual_statements(case_id)
     checked = verdict_rules.validate_compare(res.data, a, b)  # 화자별 근거 검증 (A:/B:). 의미 있는 비교가 없으면 HELD
+    checked = verdict_rules.finish_compare(checked, a, b, res.aliases)  # 저장 전에 이름을 '아무개' 로
     if checked["dropped"]:
         log.info("dual compare dropped items case=%s n=%s", case_id, checked["dropped"])
     with db_errors():
         _q("""INSERT INTO case_comparison (case_id, gen, input_ver, result, body, prompt_version) VALUES (%s, %s, %s, %s, %s::jsonb, %s)""",
-           [case_id, gen, ver, checked["result"], json.dumps(checked["body"], ensure_ascii=False), "v1-dual"])
+           [case_id, gen, ver, checked["result"], json.dumps(checked["body"], ensure_ascii=False), DUAL_PROMPT_VERSION])
         SM.transition(case_id, "ANALYZING")
         SM.transition(case_id, "COMPLETED" if checked["result"] == "DONE" else "DEFERRED")
 

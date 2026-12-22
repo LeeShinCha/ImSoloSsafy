@@ -9,15 +9,20 @@ payload 는 호출자가 주지 않는다. 경계가 inputs.build_payload() 로 
   1) 입력 빌드(inputs) → mask_pii + 실명 휴리스틱으로 마스킹 → 마스킹이 멱등이 아니면 PII_REMAINING
   2) 독립 탐지기(residual.py): 마스킹 뒤에도 강한 식별 신호가 있으면 LLMBlocked("PII_REMAINING"). 이때는 예약도 llm_run 도 만들지 않는다
      (모델 호출이 없었으므로. 막힌 횟수는 WARNING 로그에 유형만 남는다).
-  3) ledger.reserve(): 사연 존재·안전 전환 아님·동의·예산을 원자적 조건부 UPDATE 로 확인하며 추정 토큰을 예약
-  4) 게이트웨이 호출 → 출력 위생(마스킹·잔존 탐지·원문 통째 복사 거부)
-  5) ledger.settle(): 실제 토큰으로 보정 + llm_run 메타. 정산 때 안전 전환·동의 철회가 보이면 결과를 버리고 LLMBlocked.
+  3) 가명(pseudonym.py): 1) 을 마친 payload 는 그대로 두고, 흔한 이름을 '〈렌〉' 꼴 가명으로 바꾼 사본을 만든다. 게이트웨이에는 이 사본만 넘긴다.
+     이름은 이 payload 와 저장된 원문(inputs.name_sources)에서 찾는다. 보내는 글이 바뀐 호출에만 이름 표기 안내(prompts.name_note)를 붙인다.
+     가명을 씌운 글에 실명이 남거나 가명이 모자라면 PII_REMAINING (예약 전). 대응표는 시도 한 번 동안 메모리에만 있다.
+  4) ledger.reserve(): 사연 존재·안전 전환 아님·동의·예산을 원자적 조건부 UPDATE 로 확인하며 추정 토큰을 예약 (실제로 보내는 프롬프트·글 기준)
+  5) 게이트웨이 호출 → 가명 글을 통째 복사했는지 확인 → 가명을 되돌림 → 출력 위생(원문 통째 복사 거부·마스킹·잔존 탐지·스키마 재검증).
+     공개 요약·비교는 호출자가 저장 전에 LLMResult.aliases 로 이름을 '아무개' 로 바꾼다
+  6) ledger.settle(): 실제 토큰으로 보정 + llm_run 메타. 정산 때 안전 전환·동의 철회가 보이면 결과를 버리고 LLMBlocked.
   스키마 오류(LLM_BAD_OUTPUT)만 settings.LLM_SCHEMA_RETRIES(2)회 다시. VERDICT 는 교정 호출까지 합쳐 한 단계에 요청 VERDICT_MAX_REQUESTS(2)번 (RequestQuota). 타임아웃·거절·한도는 재시도하지 않는다 (HTTP 재시도는 SDK 몫).
 
 토큰 추정(예약): 글자 수 / 2 (한국어는 토큰당 1~2자 안팎이라 보수적) + max_tokens x LLM_OUTPUT_ESTIMATE_RATIO(기본 0.5). VERDICT 는 max_tokens 전액.
 
-실명 휴리스틱의 한계: '김민수 씨', '민수님' 처럼 이름 뒤에 씨/님이 붙은 꼴만 [이름] 으로 바꾼다. 호칭 없는 이름·별명·영문 이름은 못 잡고,
-  일반 명사+님은 오탐할 수 있다(선생님·사장님 등은 제외 목록). residual.NAME 이 '성+이름+조사' 꼴 일부를 막지만 역시 불완전하다.
+이름 가림의 한계: '김민수 씨', '민수님' 꼴은 [이름] 으로, '성+이름+사람 조사' 꼴은 residual 이 [이름] 으로 바꾸고(일반 명사+님은 오탐할 수 있다),
+  그 뒤에 남은 흔한 이름(성 + 이름 사전)은 가명으로 바꾼다. 성 없는 이름·띄어 쓴 이름·외자·영문 이름·별명, 사전에 없는 이름의 일부 꼴은 그대로 나간다.
+  모델이 가명을 서로 바꿔 쓰면 알아낼 수 없다 (판정 인용은 원문 대조로 걸러진다).
 
 로그 규칙: 사연 글·프롬프트·응답은 어디에도 남기지 않는다. 로그에는 목적·사연 id·코드·토큰 수·마스킹 유형만.
 처리기 예외 위생은 cases/handlers.case_job 이 맡는다.
@@ -34,9 +39,9 @@ from pydantic import BaseModel, ValidationError
 
 from cases import consent_notice as cn
 from cases import safety_gate
-from cases.llm import _get_gateway, inputs, ledger, residual
+from cases.llm import _get_gateway, inputs, ledger, pseudonym, residual
 from cases.llm import gateway as g
-from cases.llm.prompts import SPECS, VERDICT_CONCISE_RETRY
+from cases.llm.prompts import SPECS, VERDICT_CONCISE_RETRY, name_note
 
 log = logging.getLogger(__name__)
 
@@ -93,17 +98,11 @@ def _walk(obj, types: list[str], fn=_mask_text):
 def sanitize_payload(payload: dict) -> tuple[dict, list[str]]:
     """(마스킹된 payload, 이번에 새로 마스킹한 유형). 멱등이 아니거나 독립 탐지기에 걸리면 LLMBlocked('PII_REMAINING')."""
     types: list[str] = []
-    base = _walk(payload, [])  # 연락처 검사는 이름을 가리기 전 글로 한다 (residual.contact_view)
-    out = payload
-    for _ in range(4):  # 두 가림이 서로의 앞뒤 글자를 바꿀 수 있어 더 바뀌지 않을 때까지 돌린다 (보통 한 번이면 끝난다)
-        before, out = out, _walk(_walk(out, types), types, _mask_residual_names)  # 이름꼴은 막지 않고 가린다 (오탐으로 멀쩡한 사연이 실패하지 않게)
-        if out == before:
-            break
-    view_types: list[str] = []
-    _walk(base, view_types, lambda s: safety_gate.mask_pii(residual.contact_view(s)))
-    if view_types or _walk(out, []) != out:
+    out = _walk(payload, types)
+    out = _walk(out, types, _mask_residual_names)  # 이름꼴은 막지 않고 가린다 (오탐으로 멀쩡한 사연이 실패하지 않게)
+    if _walk(out, []) != out:
         raise g.LLMBlocked("PII_REMAINING")
-    found = residual.find_contacts(base) + (["NAME"] if _walk(out, [], _mask_residual_names) != out else [])
+    found = residual.find_residual(out)
     if found:
         log.warning("llm send boundary blocked residual=%s", ",".join(found))  # 유형만
         raise g.LLMBlocked("PII_REMAINING")
@@ -150,8 +149,8 @@ def dual_worst_estimates() -> dict[str, int]:
     """DUAL 시도 한 번이 예약하는 토큰 추정치의 최댓값 (안전 검사 · 비교). 최대 크기 입력과 각 목적의 max_tokens 로 계산한다."""
     if not _DUAL_WORST:
         pl = _worst_payloads()
-        _DUAL_WORST[g.SAFETY_CHECK] = estimate_tokens(SPECS[g.SAFETY_CHECK_DUAL].system, pl[g.SAFETY_CHECK], SPECS[g.SAFETY_CHECK_DUAL].max_tokens)
-        _DUAL_WORST[g.COMPARE] = estimate_tokens(SPECS[g.COMPARE].system, pl[g.COMPARE], SPECS[g.COMPARE].max_tokens)
+        for purpose, key in ((g.SAFETY_CHECK, g.SAFETY_CHECK_DUAL), (g.COMPARE, g.COMPARE)):  # 이름 표기 안내가 붙는 경우가 최댓값
+            _DUAL_WORST[purpose] = estimate_tokens(SPECS[key].system + name_note(purpose), pl[purpose], SPECS[key].max_tokens)
     return dict(_DUAL_WORST)
 
 
@@ -200,21 +199,26 @@ def _copies_input(out_strings: list[str], grams: set[str]) -> bool:
 
 
 def _clean_text(s: str) -> tuple[str, list[str]]:
-    base, types = _mask_text(s)
-    out, n = residual.mask_names(base, NAME_PLACEHOLDER)  # 이름꼴은 가리고, 그 밖의 잔존 신호(숫자·@·URL·SNS)만 통째로 지운다
+    out, types = _mask_text(s)
+    out, n = residual.mask_names(out, NAME_PLACEHOLDER)  # 이름꼴은 가리고, 그 밖의 잔존 신호(숫자·@·URL·SNS)만 통째로 지운다
     if n and "NAME" not in types:
         types = [*types, "NAME"]
-    if residual.contact_signals(residual.contact_view(base)) or residual.mask_names(out)[1]:
+    if residual.signals(out):
         return REMOVED, [*types, "RESIDUAL"]
     return out, types
 
 
-def clean_output(res: g.LLMResult, input_strings: list[str]) -> g.LLMResult:
-    """출력 문자열을 마스킹하고(잔존 신호가 있으면 [삭제됨]) 입력 원문 80자 이상 통째 복사는 LLM_BAD_OUTPUT 으로 거른다."""
+def clean_output(res: g.LLMResult, input_strings: list[str], aliases: pseudonym.Aliases | None = None) -> g.LLMResult:
+    """출력 문자열을 마스킹하고(잔존 신호가 있으면 [삭제됨]) 입력 원문 80자 이상 통째 복사는 LLM_BAD_OUTPUT 으로 거른다.
+    aliases: 이번 시도에 가명을 씌워 보냈으면 그 대응표. 가명 글을 그대로 베꼈는지 먼저 보고(가명 중간에서 잘린 복사도 잡는다), 가명을 되돌린 뒤 검사한다."""
     def bad(detail: str):
         return g.LLMError(g.LLM_BAD_OUTPUT, res.input_tokens, res.output_tokens, res.model, detail)
 
     raw = res.data.model_dump() if isinstance(res.data, BaseModel) else res.data
+    if aliases:
+        if _copies_input(list(residual.strings_of(raw)), _grams(aliases.hide(input_strings))):
+            raise bad(g.DETAIL_COPY) from None
+        raw = aliases.reveal(raw)
     if _copies_input(list(residual.strings_of(raw)), _grams(input_strings)):
         raise bad(g.DETAIL_COPY) from None
     types: list[str] = []
@@ -278,18 +282,28 @@ def call_llm(
         attempts = min(attempts, quota.left)
 
     for attempt in range(1, attempts + 1):
-        payload, masked = sanitize_payload(inputs.build_payload(purpose, case_id, extra))
+        raw = inputs.build_payload(purpose, case_id, extra)
+        payload, masked = sanitize_payload(raw)
         if masked:  # 접수 단계 마스킹을 빠져나온 것이 있었다는 신호. 유형만 남긴다
             log.warning("llm send boundary re-masked purpose=%s case=%s types=%s", purpose, case_id, ",".join(masked))
         system = spec.system + VERDICT_CONCISE_RETRY if quota and quota.truncated else spec.system
-        est = estimate_tokens(system, payload, max_tokens, 1.0 if purpose in FULL_OUTPUT_PURPOSES else None)
+        aliases = pseudonym.build([raw, payload], inputs.name_sources(purpose, case_id, extra))  # 시도마다 새로 (저장하지 않는다)
+        wire = payload
+        if aliases:
+            wire = aliases.hide(payload)
+            if aliases.leaks(wire):
+                log.warning("llm send boundary blocked residual=%s", "NAME")  # 유형만
+                raise g.LLMBlocked("PII_REMAINING")
+            if wire != payload:
+                system += name_note(purpose)
+        est = estimate_tokens(system, wire, max_tokens, 1.0 if purpose in FULL_OUTPUT_PURPOSES else None)
         budgeted = purpose not in g.UNBUDGETED or is_dual  # DUAL 은 안전 검사 둘과 비교를 한 예산(+시도 상한)에 센다
         ledger.reserve(case_id, est if budgeted else 0, dual_ver, compare=purpose == g.COMPARE, solo_ver=solo_ver)  # 매 시도마다 사연·동의·예산(DUAL 은 양쪽 조건·시도 상한)을 다시 본다
         in_strings = list(residual.strings_of(payload))
         if quota:  # 예약이 된 요청만 센다 (예약에서 막히면 모델을 부르지 않는다)
             quota.left -= 1
         try:
-            res = clean_output(gateway.run(purpose, case_id, system, payload, spec.schema, max_tokens), in_strings)
+            res = clean_output(gateway.run(purpose, case_id, system, wire, spec.schema, max_tokens), in_strings, aliases)
         except g.LLMError as e:
             known = (e.input_tokens + e.output_tokens) > 0
             ledger.settle(case_id, purpose, e.model or getattr(settings, "LLM_MODEL", ""), spec.version, est,
@@ -314,6 +328,8 @@ def call_llm(
                 err.late_risks = list(getattr(res.data, "risks", None) or [])  # 종류만 (DUAL B 자해 알림용). 호출한 쪽이 조건을 다시 확인해서만 쓴다
             raise err
         res.masked = masked
+        if purpose in (g.PUBLIC_SUMMARY, g.COMPARE):  # 저장 전에 이름을 '아무개' 로 바꿀 호출자만 대응표를 받는다
+            res.aliases = aliases
         if quota:
             quota.truncated = False
         return res

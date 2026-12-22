@@ -18,6 +18,7 @@ import re
 from dataclasses import dataclass
 from fractions import Fraction
 
+from cases.llm import residual
 from cases.llm.schemas import AREAS, QUOTE_MAX, QUOTE_MIN, RUBRIC_VERSION, VerdictOut
 
 REF_RE = re.compile(r"^(?:S:(?:event|own_view|partner_view|background)|T:[1-7])$")
@@ -309,3 +310,30 @@ def validate_compare(out, a: dict, b: dict) -> dict:
     if out.held or not (agree or differ):
         return {"result": "HELD", "body": {"agree": [], "differ": [], "unknown": []}, "dropped": dropped}
     return {"result": "DONE", "body": {"agree": agree, "differ": differ, "unknown": unknown}, "dropped": dropped}
+
+
+def finish_compare(checked: dict, a: dict, b: dict, aliases) -> dict:
+    """validate_compare() 를 통과한 문장에서 이름을 '아무개' 로 바꾸고 다시 확인한다. aliases: pseudonym.Aliases (이름이 없던 호출은 None → 그대로).
+    버리는 문장: 서로 다른 이름이 둘 이상(누가 누군지 알 수 없다), 바꾼 문장이 진술 원문을 24자 이상 담음, 가명을 씌운 꼴로 비교해도 24자 이상 같음
+    (가명 중간에서 잘린 복사), 식별 신호가 남음. agree·differ 가 모두 비면 HELD."""
+    if aliases is None:
+        return checked
+    src = compare_sources(a, b)
+    hidden = aliases.hide(src)
+    dropped = checked["dropped"]
+
+    def keep(texts: list[str]) -> list[str]:
+        nonlocal dropped
+        kept = []
+        for t in texts:
+            neutral, names = aliases.anonymize(t)
+            if names > 1 or _copies(neutral, src) or _copies(aliases.hide(t), hidden) or residual.find_residual(neutral):
+                dropped += 1
+            else:
+                kept.append(norm(neutral))
+        return list(dict.fromkeys(kept))
+
+    body = {k: keep(v) for k, v in checked["body"].items()}
+    if checked["result"] == "HELD" or not (body["agree"] or body["differ"]):
+        return {"result": "HELD", "body": {"agree": [], "differ": [], "unknown": []}, "dropped": dropped}
+    return {"result": "DONE", "body": body, "dropped": dropped}

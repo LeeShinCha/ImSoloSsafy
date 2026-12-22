@@ -6,7 +6,7 @@
 from dataclasses import dataclass, field
 from uuid import UUID
 
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 
 from accounts import selectors as accounts
@@ -127,6 +127,14 @@ class PreferenceService:
         return wanted
 
 
+def _is_couple(user_id: UUID) -> bool:
+    """커플 연결이 확정됐거나 내 정보에서 커플을 골랐나. 계정 행을 잠근 뒤 부른다 (연결 확정과 줄 세움)."""
+    from friends.blind import relationship  # friends.blind 가 이 파일을 쓰므로 여기서 불러온다
+
+    with connection.cursor() as cur:
+        return bool(relationship(cur, user_id) == "COUPLE")
+
+
 class MatchSettingsService:
     @staticmethod
     def missing(user_id: UUID, want_genders: list[str]) -> list[str]:
@@ -161,6 +169,8 @@ class MatchSettingsService:
             raise _bad("없는 캠퍼스가 있습니다")
         with transaction.atomic():
             accounts.lock_user(user_id)
+            if data.mode == "MATCHING" and _is_couple(user_id):
+                raise Conflict("COUPLE_CANNOT_MATCH", "커플로 되어 있으면 연애 추천에 참여할 수 없어요")
             if data.mode == "MATCHING" and (missing := MatchSettingsService.missing(user_id, genders)):
                 raise Conflict("MATCHING_NOT_READY", "매칭에 참여하려면 아직 필요한 항목이 있어요", missing=missing)
             old = MatchSettings.objects.filter(user_id=user_id).first()

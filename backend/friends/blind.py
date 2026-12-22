@@ -12,6 +12,7 @@ from common.moderation import check_text
 from core.errors import ApiError
 from friends.models import FriendPair, FriendProfile
 from friends.selectors import are_friends, user_can_use
+from preferences.services import MatchSettingsService
 from profiles import selectors as profiles
 from profiles.services import fill_default_photos
 from safety import selectors as safety
@@ -91,6 +92,8 @@ def choose_status(request, body: Relationship):
         status = relationship(cur, uid)
         if status != "SOLO":
             remove_member(cur, uid)
+        if status == "COUPLE":  # 커플은 새 연애 추천에서도 빠진다 (이미 된 매칭은 그대로)
+            MatchSettingsService.leave(uid)
         return Relationship(status=status)
 
 

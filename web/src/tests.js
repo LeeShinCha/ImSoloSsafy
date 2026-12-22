@@ -1,4 +1,5 @@
 import { quizDraft } from './drafts.js';
+import { questionMotion } from './motion.js';
 // 이상형 찾기(테스트 모음), 사랑의 언어 테스트·결과, 가치관 테스트·통계, 연애 사용설명서
 import { api } from './api.js';
 import { CHARACTERS, characterTags, withIeyo } from '../../app/src/content/characters.ts';
@@ -61,7 +62,7 @@ export async function runLoveTest(root, perspective, { onDone, onExit }) {
       return;
     }
     const last = step === questions.length - 1;
-    root.innerHTML = `<div class="box question"><small>${perspective === 'GIVE' ? '표현하는 방식' : '유형 테스트'} ${step + 1} / ${questions.length}</small>
+    root.innerHTML = `<div class="box question ${questionMotion(root, step)}"><small>${perspective === 'GIVE' ? '표현하는 방식' : '유형 테스트'} ${step + 1} / ${questions.length}</small>
         <progress value="${step + 1}" max="${questions.length}"></progress>
         <h2>${perspective === 'GIVE' ? '어떻게 마음을 표현할까요?' : esc(q.body)}</h2>
         <div class="answer-list">${q.options

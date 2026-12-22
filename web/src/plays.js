@@ -2,6 +2,7 @@
 // 솔로·커플 모두 할 수 있다. 결과는 재미로 보는 것이라 서버에 보내지 않고 이 브라우저에만 회원별로 적어 둔다.
 import { LOVE_TYPES } from '../../app/src/content/loveTypes.ts';
 import { quizDraft } from './drafts.js';
+import { questionMotion } from './motion.js';
 import { memberKey } from './news.js';
 import { blind } from './plays/blind.js';
 import { debate } from './plays/debate.js';
@@ -217,7 +218,7 @@ function run(app, play, concept, gender, path, pool) {
       : `<h2>${esc(q.body)}</h2><div class="answer-list">${q.order
           .map(i => `<button type="button" data-choice="${i}" aria-pressed="${answers[q.id] === i}">${esc(plain(q.options[i].label))}</button>`)
           .join('')}</div>`;
-    root.innerHTML = `<div class="box question"><small>${step + 1} / ${questions.length}</small>
+    root.innerHTML = `<div class="box question ${questionMotion(root, step)}"><small>${step + 1} / ${questions.length}</small>
         <progress value="${step + 1}" max="${questions.length}"></progress>${
           concept.chat && step === 0 && !after ? `<p class="muted">${esc(story.intro)}</p>` : ''
         }${scene}${ask}</div>

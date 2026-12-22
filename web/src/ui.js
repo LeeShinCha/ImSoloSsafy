@@ -4,6 +4,7 @@ import { CHARACTERS, characterTags } from '../../app/src/content/characters.ts';
 import { art, artKey, charName, describeCharacter } from './avatars.js';
 
 export { art, artKey };
+export { loading } from './palace-loading.js';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -160,9 +161,12 @@ export function confirmBox(question, okLabel, onOk) {
   });
 }
 
-export const loading = () => '<div class="box muted">불러오는 중이에요…</div>';
+// 보안 설정(CSP)이 태그 안의 onclick을 막으므로, 다시 시도는 아래에서 한 번에 듣는다.
 export const failed = e =>
-  `<div class="box"><h2>불러오지 못했어요</h2><p>${esc(errorText(e))}</p><button type="button" onclick="location.reload()">다시 시도</button></div>`;
+  `<div class="box"><h2>불러오지 못했어요</h2><p>${esc(errorText(e))}</p><button type="button" data-reload>다시 시도</button></div>`;
+document.addEventListener('click', e => {
+  if (e.target.closest?.('[data-reload]')) location.reload();
+});
 
 export const dateOf = iso => {
   const d = new Date(iso);

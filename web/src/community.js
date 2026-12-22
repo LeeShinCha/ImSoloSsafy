@@ -1,5 +1,5 @@
 // 구현점 2·3·4 화면을 페이지 안에 띄운다. 코드가 커서 처음 열 때만 받는다.
-import { failed } from './ui.js';
+import { failed, loading } from './ui.js';
 
 let loaded;
 const load = () => (loaded ??= import('./community/index.jsx'));
@@ -10,7 +10,7 @@ export const leaveCommunity = async () => {
 };
 
 export async function showCommunity(app, html, name) {
-  app.innerHTML = `${html}<div class="community-panel"><p class="muted">불러오는 중이에요…</p></div>`;
+  app.innerHTML = `${html}<div class="community-panel">${loading()}</div>`;
   const panel = app.querySelector('.community-panel');
   try {
     const { mount } = await load();

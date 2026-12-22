@@ -115,7 +115,7 @@ export async function startPage(app, sub, onSignedOut) {
       stage.dataset.mode = 'work';
       talk.panel.hidden = true;
       work.hidden = false;
-      work.innerHTML = `<div class="box question versus"><small>${step}</small><h2>${esc(game.body)}</h2>
+      work.innerHTML = `<div class="box question versus enter-next"><small>${step}</small><h2>${esc(game.body)}</h2>
         <div class="versus-choices">${game.options.map((o, i) => `<button type="button" data-pick="${i}">${esc(o.label)}</button>`).join('<span aria-hidden="true">VS</span>')}</div></div>`;
       work.querySelectorAll('[data-pick]').forEach(b => {
         b.onclick = () => {

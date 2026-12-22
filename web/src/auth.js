@@ -12,6 +12,7 @@ export async function loginPage(app, done) {
   } catch {
     demo = [];
   }
+  if (!app.isConnected) return; // 기다리는 사이 화면이 바뀌었으면 떼어 낸 화면에 그리지 않는다
   const finish = pair => {
     tokens.set(pair);
     done();
@@ -33,7 +34,7 @@ export async function loginPage(app, done) {
       }, btn.closest('details').querySelector('.error'));
   });
 
-  const f = $('#signupForm');
+  const f = $('#signupForm', app);
   let step = 1;
   const show = n => {
     step = n;
@@ -44,14 +45,14 @@ export async function loginPage(app, done) {
         i.disabled = !on; // 안 보이는 칸의 필수 표시가 제출을 막지 않게
       });
     });
-    $('#back').hidden = n === 1;
-    $('#go').textContent = ['인증 코드 받기', '확인', '가입하기'][n - 1];
+    $('#back', f).hidden = n === 1;
+    $('#go', f).textContent = ['인증 코드 받기', '확인', '가입하기'][n - 1];
     f.querySelector('.error').textContent = '';
     f.querySelector(`[data-step="${n}"] input`).focus();
   };
   show(1);
-  $('#back').onclick = () => show(1);
-  $('#showPrivacy').onclick = e => {
+  $('#back', f).onclick = () => show(1);
+  $('#showPrivacy', f).onclick = e => {
     e.preventDefault(); // 체크박스가 같이 눌리지 않게
     modal(privacyHtml());
   };

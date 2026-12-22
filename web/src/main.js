@@ -5,6 +5,9 @@ import './layout.css';
 import './flow.css';
 import './map.css';
 import './plays.css';
+import './lantern.css';
+import './palace-loading.css';
+import './motion.css';
 import { setTabGuide } from './guides.js';
 import { api, setOnAuthLost, tokens } from './api.js';
 import { loginPage } from './auth.js';
@@ -19,7 +22,9 @@ import { refreshNews } from './news.js';
 import { compatPage, feedPage, feedTabs, matchesPage, matchPage, sentPage } from './people.js';
 import { dealbreakersPage, idealPage, joinPage, mePage, profilePage, top5Page, traitsPage } from './me.js';
 import { loveResultPage, loveTestPage, manualPage, testHubPage, valuesPage, valueStatsPage } from './tests.js';
-import { $, bindChips, closeModal, failed, head } from './ui.js';
+import { $, bindChips, closeModal, failed, head, loading } from './ui.js';
+import { watchLoading } from './palace-loading.js';
+import { playScene, startMotion } from './motion.js';
 
 let app = $('#app');
 /** 화면을 옮길 때마다 새 영역을 쓴다. 이전 화면이 늦게 받은 내용은 떼어 낸 영역에만 그려져 새 화면을 덮지 않는다. */
@@ -121,6 +126,7 @@ async function render() {
   closeModal();
   freshApp();
   const view = app;
+  view.innerHTML = loading(); // 회원 상태를 확인하는 동안에도 빈 화면이 보이지 않게
   await leaveCommunity();
   if (view !== app) return; // 기다리는 사이 다른 메뉴로 옮겼다
   const [page, ...args] = (location.hash.slice(1) || 'home').split('/');
@@ -145,8 +151,10 @@ async function render() {
       try {
         const j = await journey(true);
         const next = journeyDone(j) ? 'home' : 'start';
-        if (location.hash === '#'+next) render();
-        else location.replace('#'+next);
+        if (location.hash === '#'+next) {
+          playScene();
+          render();
+        } else location.replace('#'+next);
       } catch (e) { view.innerHTML = failed(e); }
     });
     return;
@@ -178,6 +186,8 @@ async function render() {
 }
 
 $('#close').onclick = closeModal;
+watchLoading();
+startMotion(page => SECTION[page] ?? page);
 bindChips(document);
 addEventListener('hashchange', () => {
   render();

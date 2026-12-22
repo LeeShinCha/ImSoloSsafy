@@ -256,5 +256,5 @@ def test_hada_stem_names_with_name_particles_are_masked(name, josa):
 def test_hada_stem_name_before_predicate_is_masked_but_verb_before_noun_kept():
     assert residual.mask_names("조정하는 늦었다")[0] == "[이름] 늦었다"  # 서술어가 바로 오면 이름 주제 표지
     assert residual.mask_names("조정하는 늦었어요")[0] == "[이름] 늦었어요"
-    for ok in ("조정하는 사람이 있었나요", "고려하는 일이 있었나요", "유지하는 건 힘들었다"):
+    for ok in ("조정하는 사람이 있었나요", "고려하는 일이 있었나요", "공부하는 건 힘들었다"):
         assert residual.mask_names(ok)[0] == ok

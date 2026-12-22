@@ -59,10 +59,10 @@ def test_real_names_stay_masked_mid_sentence_end_and_before_predicate(josa):
         _masked(f"내가 말한 건 {name}{josa}", "내가 말한 건 [이름]")
 
 
-# 용언 목록(verb_stems.py)과 이름에 안 쓰는 글자로 푸는 말 (공부하는·여행하는·지원하는 이 [이름] 으로 바뀌었다)
+# 용언 목록(verb_stems.py)과 이름에 안 쓰는 글자로 푸는 말 (공부하는·여행하는·노래하는 이 [이름] 으로 바뀌었다)
 @pytest.mark.parametrize("word", (
-    "공부하는 여행하는 지원하는 노래하는 연결하는 신청하는 이용하는 이동하는 장난하는 진정하는 권유하는 지출하는 전담하는 원망하는 연구하는 "
-    "이사하는 손해하는 경험하는 부담하는 지도하는 성공하는 공유되는 지원받는 강요받는 고치려는 나가려는 고맙다는 강하다는 심하다는 편하다는"
+    "공부하는 여행하는 노래하는 연결하는 장난하는 지출하는 전담하는 원망하는 연구하는 "
+    "이사하는 손해하는 경험하는 부담하는 성공하는 공유되는 지원받는 강요받는 고치려는 나가려는 고맙다는"
 ).split())
 @pytest.mark.parametrize("noun", ["사람이 있다", "게 좋다", "방식을 바꿨다"])
 def test_common_verbs_before_nouns_are_kept(word, noun):
@@ -103,15 +103,17 @@ def test_rare_names_shaped_like_verbs_stay_masked(name, tail):
 
 @pytest.mark.parametrize("text", [
     "감정을 표현하는 데 서툴러요", "서운함을 표현하는 건 잘못이 아니야", "나한테는 그러지 마", "나보다는 친구가 먼저예요", "사귀자는 말", "그 사람이랑 헤어졌어",
-    "마음먹는 게 어려워", "심하다는 말을 들었다", "편하다는 생각", "고민하는 사람이랑 얘기했어", "연기하는 사람이랑 사귀어",
+    "마음먹는 게 어려워", "심하다는 말을 들었다", "편하다는 생각"
 ])
 def test_everyday_phrases_are_kept(text):
     _kept(text)
 
 
 # 뒤 낱말이 가려지면 앞 낱말의 판정이 바뀌어 두 번째에 더 가려지던 문제: 전송(PII_REMAINING)·공개 요약·커플 답변이 모두 막혔다
-_PATHS_KEPT = ["고민하는 사람이랑 얘기했어", "연기하는 사람이랑 사귀어", "선배님이 늦었다"]
-_PATHS_NAMED = ["김민서선배님이 늦었다", "이지은후배님과 갔어", "김민서선배님께서 불렀어요", "고민하는 김민서한테 말했어", "연기하는 김갑돌이랑 사귀어"]
+_PATHS_KEPT = ["공부하는 사람이랑 얘기했어", "선배님이 늦었다"]
+_PATHS_NAMED = [
+    "고민하는 사람이랑 얘기했어", "연기하는 사람이랑 사귀어", "김민서선배님이 늦었다", "이지은후배님과 갔어", "김민서선배님께서 불렀어요", "고민하는 김민서한테 말했어", "연기하는 김갑돌이랑 사귀어",
+]
 
 
 @pytest.mark.parametrize("text", _PATHS_KEPT + _PATHS_NAMED)
@@ -133,6 +135,16 @@ def test_masked_text_passes_every_outgoing_check(text):
     ("정보라는 사람이랑 사귀었어", ["정보라"]),
     ("이유라는 말이 없었다", ["이유라"]),
     ("고민하는 말이 없었다", ["고민하"]),
+    ("제 여자친구 고민하는 이유 없이 저를 차단했어요", ["고민하"]),
+    ("제 친구 고민하는 게 알레르기가 있어요", ["고민하"]),
+    ("제 친구 고민하는 거지 취급을 받았어요", ["고민하"]),
+    ("제 친구 고민하는 동안 외모로 유명해요", ["고민하"]),
+    ("제 친구 고민하는 사람 보는 눈이 없어요", ["고민하"]),
+    ("고민하한테 연락했어요. 고민하는 이유 없이 저를 차단했어요.", ["고민하"]),
+    ("이동하랑 다퉜어. 이동하는 사람이 많은 곳을 싫어해.", ["이동하"]),
+    ("내 남자친구 이동하는 걸  그룹을 좋아해", ["이동하"]),
+    ("제 친구 이용하는 방법을 몰라요", ["이용하"]),
+    ("제 친구 강하다는 방식을 바꿨어요", ["강하다"]),
     ("배정하는 사람이 좋다", ["배정하"]),
     ("제 전 여자친구 이미지가 어제 저에게 연락했어요", ["이미지"]),
     ("제 여자친구 이미지는 어제 저와 헤어졌어요", ["이미지"]),
@@ -160,17 +172,28 @@ def test_honorific_names_next_to_a_placeholder_are_masked(text, out):
     assert send_boundary.sanitize_payload({"t": text})[0]["t"] == out
 
 
-# '거의' 를 '거+의' 로, '편의점' 을 '편+의' 로 읽어 앞 이름을 풀어 버렸다: 꾸밈을 받는 말은 낱말 끝까지 맞아야 한다
+# 이름 사전에 있는 꼴은 뒤에 어떤 말이 와도 가린다 (뒤 낱말로 용언인지 가려내려다 이름이 네 번 샜다)
 @pytest.mark.parametrize("name", ["고민하", "유지하", "연기하", "정보라", "이미지", "강하다"])
 @pytest.mark.parametrize("tail", [
     "거의 매일 전화해요", "걸을 때마다 손을 잡아요", "편의점에서 일해요", "데이트하자고 했어요", "일과 사랑을 다 챙겨요", "걸 그룹을 좋아해요",
     "중3이에요", "중요한 사람이에요", "게임을 좋아해요", "건강이 안 좋아요", "거실에서 울었어요", "편지를 썼어요", "사람이 착해요", "모습이 멋있어요",
     "분이 안 풀렸대요", "말이 없었어요", "마음이 여려요", "일이 바빠요", "시간이 안 맞아요", "생각이 깊어요", "때때로 울어요", "점심을 먹었어요",
+    "것 같아요", "방법을 몰라요", "중이에요", "편이에요", "동안 외모예요", "이유 없이 화내요", "방식을 싫어해요", "듯이 웃어요",
 ])
-def test_names_stay_masked_before_words_that_only_start_like_a_noun(name, tail):
+def test_names_shaped_like_verbs_are_masked_before_any_word(name, tail):
     text = f"제 여자친구 {name}는 {tail}"
     assert name not in residual.mask_names(text)[0]
     assert name not in send_boundary.sanitize_payload({"t": text})[0]["t"]
+
+
+def test_verb_list_never_frees_a_name_in_the_dictionary():
+    """용언 목록을 늘려도 이름 사전에 있는 이름은 풀리지 않는다 (원래 있던 _HADA_STEMS·COMMON_WORDS 낱말은 따로)."""
+    words = [v + "하" for v in sorted(HADA_VERBS) if v[0] in residual._SURNAMES and v[1] + "하" in GIVEN_NAMES
+             and v not in residual._HADA_STEMS and v not in residual.COMMON_WORDS]
+    assert words
+    for w in words:
+        for tail in ("이유 없이 화냈어", "사람이 많은 곳을 싫어해", "방법을 몰라", "것 같아", "어제 나를 불렀대"):
+            assert w not in residual.mask_names(f"내 친구 {w}는 {tail}")[0], (w, tail)
 
 
 def test_random_sentences_never_fail_the_send_check():

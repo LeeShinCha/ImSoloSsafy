@@ -128,30 +128,16 @@ _NOUNS_ANY_JOSA = frozenset("사람이 나한테 강아지 배우자 지인들 �
 _VERB_WORDS = frozenset(
     "기다리 마주치 함께하 공개하 구별되 구분하 도와주 주고받 추천받 어울리 이어지 부딪히 서성이 나타나 나타내 지키려 고맙다 예쁘다 고프다 사귀자 사귀려 나가려 나보다".split()
 )
-# '하' 로 끝나는 이름의 앞 글자 (민하·지하·연하 …). 용언 목록에 있어도 이 글자면 뒤에 꾸미는 명사가 올 때만 푼다.
-_HA_NAME_SECOND = set("민은지승정윤인연주시진도유서영건태경동준세재수현소보규채예로루단선성희상청기율")
+# '하' 로 끝나는 이름의 앞 글자 (민하·지하·연하·용하 …). 용언 목록에 있어도 이 글자면 예외로 풀지 않고 아래 옛 규칙을 그대로 따른다:
+# '고민하는' 이 사람인지 용언인지는 뒤 낱말로 가려낼 수 없었다 ('제 여자친구 고민하는 이유 없이 저를 차단했어요').
+_HA_NAME_SECOND = set("민은지승정윤인연주시진도유서영건태경동준세재수현소보규채예로루단선성희상청기율용원종창강산우명리제")
 # 이름 끝 글자로 쓰이지 않는 용언 음절 (공유되는·지원받는·마주치는·마음먹는 …)
 _NEVER_NAME_END = set("되받치쓰끼싶먹맞찾읽않앉웃잡믿씹묶섞찍놓겪")
 # '~려는' 은 앞 글자가 이것일 때만 용언 (고치려는·나가려는 …). 미려·가려 같은 이름이 있다.
 _RYEO_SECOND = set("치키기내우으리")
-# '~다는' 은 앞 글자가 이름에 안 쓰는 형용사 음절일 때만 푼다 (고맙다는·나쁘다는). 바다·루다 같은 이름이 있다. '~하다는' 은 뒤에 꾸미는 말이 올 때만.
+# '~다는' 은 앞 글자가 이름에 안 쓰는 형용사 음절일 때만 푼다 (고맙다는·나쁘다는). 바다·루다 같은 이름이 있다. '~하다는' 은 아래 _SAID 가 올 때만.
 _DA_SECOND = set("맙쁘프렵럽겹습툴엽깝섭쉽덥춥")
-# 'OO하는' 뒤에 와서 용언임을 드러내는 말. 낱말 끝까지 맞아야 한다 ('거의·편의점·데이트·걸 그룹·중3' 은 아니다).
-# '사람이 착해·모습이 멋있어' 처럼 'OO는' 뒤에 주어로도 오는 꼴은 뒤에 있·없·많 이 올 때만 친다.
-_MODIFIED_NOUN = re.compile(
-    r"(?:것(?:[은이을도만에과의]|이다|입니다|이에요|이었다|이라고|처럼|보다|부터|까지|인지|인데)?|게|거(?:야|예요|였어|지|라고|니까)?|건(?:지|데)?|걸(?! ?그룹)|듯(?:이|한|하다|했다)?"
-    r"|중(?:에|이다|이야|이에요|이라|이라고|이라서|이었다|이었어요|인데)|편(?:이다|이야|이에요|이라|이라서|이었다|이었어요|인데)|동안(?:에|은|에는|에도)?"
-    r"|(?:사람|방식|방법|과정|모습|상황|이유|느낌)(?:들?(?:을|를|도|만|과|와|의|에|에서|에게|한테|으로|로|처럼|보다|이랑|랑)|들|[이가은는] ?(?:있|없|많)[가-힣]*)?)(?![가-힣0-9])"
-)
-
-
-_SAID = re.compile(r" ?(?:말|얘기|이야기|소리|생각|뜻)(?:[은이을를도로]|으로)?(?![가-힣])")  # 심하다는 말 · 편하다는 생각
-
-
-def _before_modified(m: re.Match) -> bool:
-    """뒤에 용언이 꾸미는 명사가 오는지. 이미 가린 자리([이름])는 명사로 치지 않는다: '정보라는 [이름]한테' 의 앞도 사람이다.
-    그래서 뒤가 가려지면 앞이 다음 번에 더 가려질 수 있다. mask_names 가 더 바뀌지 않을 때까지 반복하므로 결과는 같다."""
-    return bool(_MODIFIED_NOUN.match(m.string[m.end():].lstrip(" ")))
+_SAID = re.compile(r" ?(?:말|얘기|이야기|소리|생각|뜻|느낌|점|것)(?:[은이을를도로]|으로)?(?![가-힣])")  # 심하다는 말 · 편하다는 생각
 
 
 def _before_predicate(m: re.Match) -> bool:
@@ -213,10 +199,8 @@ def _is_common(m: re.Match) -> bool:
         if w[2] in _NEVER_NAME_END or (w[2] == "려" and w[1] in _RYEO_SECOND) or (w[2] == "다" and w[1] in _DA_SECOND):
             return True
         if w[1:] == "하다" and w[0] in _HA_FIRST:
-            return _before_modified(m) or (w[0] not in "강정연" and bool(_SAID.match(m.string, m.end())))
-        if w[2] == "하" and w[:2] in HADA_VERBS:
-            if w[1] in _HA_NAME_SECOND or w[1:] in GIVEN_NAMES:  # 고민하·연기하: 이름(민하·기하)이기도 하다
-                return _before_modified(m)
+            return w[0] not in "강정연" and bool(_SAID.match(m.string, m.end()))
+        if w[2] == "하" and w[:2] in HADA_VERBS and w[1] not in _HA_NAME_SECOND and w[1:] not in GIVEN_NAMES:
             return not _before_predicate(m)
     if m.group("y") in _NOT_NAME_END:
         return _is_common_end(w, josa)
@@ -285,9 +269,10 @@ def mask_names(text: str, placeholder: str = "[이름]") -> tuple[str, int]:
     """이름꼴을 자리표시자로 바꾼다. 흔한 낱말은 건드리지 않는다.
     가·는·한테·랑·에게 류 조사는 함께 바뀌고('김민수가 늦었다' → '[이름] 늦었다'), 그 밖의 조사는 남는다('김민수의' → '[이름]의')."""
     out, total = text or "", 0
-    while True:  # 더 가릴 것이 없을 때까지: 결과를 다시 넣어도 바뀌지 않는다 (한 번 돌 때마다 이름이 줄어 반드시 끝난다)
+    while True:  # 더 가릴 것이 없을 때까지: 결과를 다시 넣어도 바뀌지 않는다
+        prev = out
         out, n = _mask_once(out, placeholder)
-        if not n:
+        if not n or out == prev:  # 뒤쪽은 자리표시자 자체가 이름꼴일 때 (끝없이 돌지 않게)
             return out, total
         total += n
 

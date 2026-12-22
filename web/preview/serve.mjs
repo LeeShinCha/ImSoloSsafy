@@ -7,10 +7,12 @@ const ctx = await context({
   entryPoints: [`${web}preview/main.js`],
   bundle: true,
   format: 'esm',
-  outdir: `${web}preview/out`,
+  outdir: web.slice(0, -1), // CSS 의 url(assets/…)가 제품과 같은 /web/assets/ 를 가리키게
+  entryNames: 'preview-[name]',
   write: false,
   logLevel: 'error',
   tsconfigRaw: {},
+  external: ['assets/*'],
   loader: { '.webp': 'empty', '.png': 'empty' },
 });
 // 저장소 뿌리를 열어 실제 주소(/web/assets/…)와 같게 맞춘다

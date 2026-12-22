@@ -158,9 +158,7 @@ def _question(q: Question, *, with_options: bool = True) -> dict[str, object]:
 
 
 # 가입하기 전에 20문답을 먼저 푼다(Q27). 문항만 공개하고, 답을 내거나 결과를 보려면 로그인해야 한다.
-@router.get(
-    "/assessments/love-language/questions", response=list[QuestionOut], auth=None, summary="사랑의 언어 문항"
-)
+@router.get("/assessments/love-language/questions", response=list[QuestionOut], auth=None, summary="사랑의 언어 문항")
 def love_questions(request: HttpRequest) -> list[dict[str, object]]:
     return [_question(q) for q in selectors.love_language_questions()]
 

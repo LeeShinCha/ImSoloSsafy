@@ -4,6 +4,7 @@ import './style.css';
 import './layout.css';
 import './flow.css';
 import './map.css';
+import './plays.css';
 import { setTabGuide } from './guides.js';
 import { api, setOnAuthLost, tokens } from './api.js';
 import { loginPage } from './auth.js';
@@ -11,7 +12,8 @@ import { privacyPage } from './privacy.js';
 import { introSeen, playIntro } from './intro.js';
 import { forgetJourney, journey, journeyDone, knownJourney, startPage, stopJoining } from './journey.js';
 import { mapPage } from './map.js';
-import { archivePage, dailyPage, homePage, typePage } from './home.js';
+import { archivePage, balancePage, dailyPage, homePage, typePage } from './home.js';
+import { playPage } from './plays.js';
 import { leaveCommunity, showCommunity } from './community.js';
 import { refreshNews } from './news.js';
 import { compatPage, feedPage, feedTabs, matchesPage, matchPage, sentPage } from './people.js';
@@ -40,6 +42,8 @@ const SECTION = {
   archive: 'home',
   type: 'home',
   daily: 'home',
+  balance: 'home',
+  play: 'home',
   match: 'matches',
   sent: 'matches',
   report: 'matches',
@@ -82,7 +86,9 @@ const ROUTES = {
   manual: () => manualPage(app),
   archive: () => archivePage(app),
   type: ([code]) => typePage(app, code),
-  daily: () => dailyPage(app),
+  daily: ([number]) => dailyPage(app, number),
+  balance: () => balancePage(app),
+  play: args => playPage(app, args),
   feed: async ([sub]) => {
     const view = app;
     const couple = (await journey()).relation === 'COUPLE';

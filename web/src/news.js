@@ -2,14 +2,15 @@
 import { api, tokens } from './api.js';
 import { esc, modal, closeModal } from './ui.js';
 
-const me = () => {
+/** 이 브라우저에 회원마다 따로 적어 둘 때 쓰는 이름 */
+export const memberKey = () => {
   try {
     return JSON.parse(atob(tokens.get().access.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub ?? 'me';
   } catch {
     return 'me';
   }
 };
-const keyOf = kind => `solossafy.seen.${kind}.${me()}`;
+const keyOf = kind => `solossafy.seen.${kind}.${memberKey()}`;
 const read = kind => {
   try {
     return new Set(JSON.parse(localStorage.getItem(keyOf(kind))) ?? []);

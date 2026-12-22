@@ -238,12 +238,9 @@ def _choices(user_id: UUID, questions: list[Question]) -> list[dict[str, object]
     ]
 
 
-def _daily(user_id: UUID, q: Question) -> dict[str, object]:
-    return {
-        **_choices(user_id, [q])[0],
-        "publish_date": timezone.localdate().isoformat(),
-        "participants_today": participants_today("DAILY"),
-    }
+def _dailies(user_id: UUID, questions: list[Question]) -> list[dict[str, object]]:
+    today, participants = timezone.localdate().isoformat(), participants_today("DAILY")
+    return [{**q, "publish_date": today, "participants_today": participants} for q in _choices(user_id, questions)]
 
 
 @router.get("/daily-question", response={200: DailyQuestionOut, 404: ErrorOut}, summary="오늘의 질문 (Asia/Seoul 기준)")
@@ -251,17 +248,26 @@ def get_daily(request: HttpRequest) -> dict[str, object]:
     q = selectors.daily_question()
     if q is None:
         raise NotFound("QUESTION_NOT_FOUND", "오늘의 질문이 아직 없습니다")
-    return _daily(request.auth.id, q)  # type: ignore[attr-defined]
+    return _dailies(request.auth.id, [q])[0]  # type: ignore[attr-defined]
+
+
+@router.get(
+    "/daily-questions",
+    response=list[DailyQuestionOut],
+    summary="오늘의 질문 3개 (Asia/Seoul 기준, 그날은 모두 같은 문항). 답은 /daily-question/answer",
+)
+def get_dailies(request: HttpRequest) -> list[dict[str, object]]:
+    return _dailies(request.auth.id, selectors.daily_questions())  # type: ignore[attr-defined]
 
 
 @router.post(
     "/daily-question/answer",
     response={200: DailyQuestionOut, 404: ErrorOut, 409: ErrorOut, 422: ErrorOut},
-    summary="오늘의 질문 답하기 (한 번만, 이미 답했으면 409 ALREADY_ANSWERED)",
+    summary="오늘의 질문 답하기 (문항마다 한 번만, 이미 답했으면 409 ALREADY_ANSWERED)",
 )
 def answer_daily(request: HttpRequest, data: ChoiceIn) -> dict[str, object]:
     user_id = request.auth.id  # type: ignore[attr-defined]
-    return _daily(user_id, AssessmentService.answer_daily(user_id, data.question_id, data.choice))
+    return _dailies(user_id, [AssessmentService.answer_daily(user_id, data.question_id, data.choice)])[0]
 
 
 @router.get("/balance-games", response=list[ChoiceQuestionOut], summary="밸런스 게임")

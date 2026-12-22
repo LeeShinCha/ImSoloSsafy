@@ -2,7 +2,7 @@ import { themeImage } from './theme.js';
 
 // 탭: [안내원, 그림, 안내 문구]
 const GUIDES = {
-  home: ['광장 안내원', 'home', '광장에 온 걸 환영해요! 연애 유형 도감을 둘러보고, 오늘의 질문에 답해 보세요.'],
+  home: ['광장 안내원', 'home', '광장에 온 걸 환영해요! 다양한 테스트를 해 보고, 연애 유형 도감도 둘러보세요.'],
   camp: ['캠프 안내원', 'test', '사연을 적으면 AI 판정단이 살펴봐요. 다른 사람이 공개한 사연에는 투표할 수 있어요.'],
   feed: ['지도 안내원', 'feed', '나와 잘 맞는 사람을 보고, 친구도 찾을 수 있어요. 관심은 서로 보냈을 때만 매칭으로 이어져요.'],
   matches: ['인연 안내원', 'matches', '서로 관심을 보낸 인연이 여기에 모여요. 매칭된 사람이나 내가 보낸 관심을 확인할 수 있어요.'],
@@ -53,8 +53,8 @@ toggle.onclick = () => {
 
 export function setTabGuide(tab, couple = false) {
   forCouple = couple;
+  dismiss(); // 같은 탭 안에서 옮겨도 닫아서 테스트 버튼을 가리지 않게 한다
   if (tab === active) return;
-  dismiss();
   active = Object.prototype.hasOwnProperty.call(GUIDES, tab) ? tab : undefined;
   toggle.hidden = !active;
   if (active && !seen.has(active)) {

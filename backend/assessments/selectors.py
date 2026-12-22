@@ -8,7 +8,7 @@ from uuid import UUID
 from django.db.models import Count, Q, QuerySet
 from django.utils import timezone
 
-from assessments.constants import BALANCE_PER_DAY, LOVE_AXES, MAX_VALUE_CHANGES_PER_DAY, value_type
+from assessments.constants import BALANCE_PER_DAY, DAILY_PER_DAY, LOVE_AXES, MAX_VALUE_CHANGES_PER_DAY, value_type
 from assessments.models import ChoiceAnswer, LoveLanguageResult, Question, ValueAnswer, ValueChangeDay
 from core.config import get_config
 
@@ -35,17 +35,22 @@ def value_question_ids() -> list[int]:
     return [q.id for q in value_questions()]
 
 
-def daily_question(day: date | None = None) -> Question | None:
-    """오늘(Asia/Seoul) 공개 문항. 미래 날짜 문항은 여기서만 꺼내므로 미리 보이지 않는다.
+def daily_questions(day: date | None = None) -> list[Question]:
+    """오늘(Asia/Seoul)의 질문 3개 (Q26). 미래 날짜 문항은 여기서만 꺼내므로 미리 보이지 않는다.
 
-    예약한 문항이 없으면 날짜 없는 문항을 하루에 하나씩 돌아가며 쓴다.
+    예약한 문항이 있으면 맨 앞에 두고, 나머지는 날짜 없는 문항을 이어서 돌아가며 쓴다. 그날은 모두 같은 문항이다.
     """
     day = day or timezone.localdate()
     active = Question.objects.filter(kind=Question.Kind.DAILY, is_active=True)
-    if scheduled := active.filter(publish_date=day).first():
-        return scheduled
     pool = list(active.filter(publish_date__isnull=True).order_by("sort_order", "id"))
-    return pool[day.toordinal() % len(pool)] if pool else None
+    start = day.toordinal() * DAILY_PER_DAY
+    turn = [pool[(start + i) % len(pool)] for i in range(min(DAILY_PER_DAY, len(pool)))]
+    return [*active.filter(publish_date=day)[:1], *turn][:DAILY_PER_DAY]
+
+
+def daily_question(day: date | None = None) -> Question | None:
+    """오늘의 질문 가운데 첫 문항 (앱은 하나만 보여 준다)."""
+    return next(iter(daily_questions(day)), None)
 
 
 def balance_questions() -> list[Question]:

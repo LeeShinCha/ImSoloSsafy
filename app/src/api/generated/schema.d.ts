@@ -1345,8 +1345,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 오늘의 질문 답하기 (한 번만, 이미 답했으면 409 ALREADY_ANSWERED) */
+        /** 오늘의 질문 답하기 (문항마다 한 번만, 이미 답했으면 409 ALREADY_ANSWERED) */
         post: operations["assessments_api_answer_daily"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/daily-questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 오늘의 질문 3개 (Asia/Seoul 기준, 그날은 모두 같은 문항). 답은 /daily-question/answer */
+        get: operations["assessments_api_get_dailies"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7880,6 +7897,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    assessments_api_get_dailies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyQuestionOut"][];
                 };
             };
         };

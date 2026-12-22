@@ -265,7 +265,7 @@ export default function show(game) {
     const low = Math.min(...[...set.querySelectorAll('.mr-thing')].map(t => { const tag = t.querySelector('span'); return size - t.offsetTop - tag.offsetTop - tag.offsetHeight; }));
     // marriage.css의 scale(1.12), transform-origin 66%와 짝이다
     const need = (panel.offsetHeight + 10 - (size * .34 - 1.12 * (size * .34 - low))) / 1.12;
-    set.style.setProperty('--up', size ? `${-Math.min(size * .26, Math.max(size * .05, need)).toFixed(1)}px` : '-12.5%');
+    set.style.setProperty('--up', size ? `${-Math.min(size * .38, Math.max(size * .05, need)).toFixed(1)}px` : '-12.5%');
   }
 
   function decide(button, { id }) {

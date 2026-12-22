@@ -7,6 +7,7 @@ from django.db import connection
 
 from cases import consent_notice, safety_info
 from cases.llm import gateway as g
+from cases.tests._ownership_util import raw_conn
 from cases.tests.test_dual_compare import SAFE, compare_of, fg, go  # noqa: F401  (fg 는 fixture)
 from cases.tests.test_dual_invite import a, b, b_submit, c, dstat, joined, q  # noqa: F401  (a·b·c 는 fixture)
 from cases.tests.test_pipeline import fg as _fg  # noqa: F401  (fg 가 쓰는 fixture)
@@ -303,3 +304,167 @@ def test_author_result_dual_responses_and_safety_errors_are_no_store(solo, api, 
     for u in (a, b):
         assert api(u).get(f"/cases/{d_cid}/dual").headers["Cache-Control"] == "no-store"
         assert api(u).get(f"/cases/{d_cid}/compare").headers["Cache-Control"] == "no-store"
+
+
+# ---------------------------------------------------------------- 병합 전 수정 1: 당사자는 어느 쪽 자해 알림도 받지 않는다
+@pytest.fixture
+def pushes(monkeypatch):
+    """알림 처리기의 notify 호출 기록 (실제 푸시 job 등록은 notify 가 한다)."""
+    from cases import handlers
+
+    calls = []
+    monkeypatch.setattr(handlers, "notify", lambda uid, kind, ref_type, ref_id: calls.append((str(uid), ref_type, str(ref_id))))
+    return calls
+
+
+def _make_op(u):
+    q("UPDATE app_user SET role='MODERATOR' WHERE id=%s", [u.id])
+    return u
+
+
+def test_dual_author_moderator_gets_no_b_self_harm_alert_other_moderator_does(a, b, api, make_user, pushes):
+    from cases import handlers
+
+    _make_op(a)
+    other = _operator(make_user)
+    cid, _ = joined(api, a, b)
+    handlers._case_safety_alert({"case_id": cid, "kind": "SELF_HARM", "side": "B"})
+    assert pushes == [(str(other.id), "CASE_SELF_HARM_B", str(cid))]  # 푸시(notify) 도 다른 운영자에게만
+    assert _ops_notes(a) == []
+
+
+def test_dual_author_moderator_real_notify_creates_no_row_or_push_job_for_a(a, b, api, make_user):
+    from cases import handlers
+
+    _make_op(a)
+    other = _operator(make_user)
+    cid, _ = joined(api, a, b)
+    handlers._case_safety_alert({"case_id": cid, "kind": "SELF_HARM", "side": "B"})
+    assert _ops_notes(a) == [] and len(_ops_notes(other)) == 1
+    nids = [r[0] for r in q("SELECT id FROM notification WHERE user_id=%s", [str(other.id)])]
+    pushed = [json.loads(p) if isinstance(p, str) else p for (p,) in q("SELECT payload FROM job WHERE kind='SEND_PUSH'")]
+    assert [p["notification_id"] for p in pushed] == nids
+
+
+def test_dual_only_moderator_is_the_author_goes_undelivered(a, b, api, pushes):
+    from cases import handlers
+
+    _make_op(a)
+    cid, _ = joined(api, a, b)
+    with pytest.raises(RuntimeError, match="NO_OPERATOR"):  # 기존 미전달 처리 (job 이 DONE 으로 닫히지 않는다)
+        handlers._case_safety_alert({"case_id": cid, "kind": "SELF_HARM", "side": "B"})
+    assert pushes == [] and _ops_notes(a) == []
+
+
+def test_dual_participant_b_moderator_is_excluded_too(a, b, api, make_user, pushes):
+    from cases import handlers
+
+    _make_op(b)
+    other = _operator(make_user)
+    cid, _ = joined(api, a, b)
+    for side in ("A", "B"):
+        handlers._case_safety_alert({"case_id": cid, "kind": "SELF_HARM", **({"side": "B"} if side == "B" else {})})
+    assert {p[0] for p in pushes} == {str(other.id)} and _ops_notes(b) == []
+
+
+def test_solo_author_moderator_excluded_from_own_alert(solo, api, make_user, settings, pushes):
+    from cases import handlers
+
+    settings.JOBS_EAGER = "off"
+    _make_op(solo)
+    other = _operator(make_user)
+    cid = api(solo).post("/cases", {"title": "t", "event": "그날 약속에 늦었어요.", "own_view": "화를 냈어요."}).json()["id"]
+    handlers._case_safety_alert({"case_id": cid, "kind": "SELF_HARM"})
+    assert pushes == [(str(other.id), "CASE_SELF_HARM", str(cid))] and _ops_notes(solo) == []
+
+
+# ---------------------------------------------------------------- 병합 전 수정 2: 늦은 B 신호는 호출을 허용한 동의가 저장 직전까지 같은 행으로 살아 있을 때만
+def _a_closes_via_other_connection(call):
+    """B 호출 안에서 진짜 별도 연결이 A 의 위험 기록과 종료를 커밋한다 (A 검사가 먼저 비교를 닫았다)."""
+    conn = raw_conn()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM case_side_safety WHERE case_id=%s AND side='A'", [call.case_id])
+    cur.execute("INSERT INTO case_side_safety (case_id, side, gen, input_ver, result) SELECT id, 'A', run_gen, input_ver, 'RISK' FROM relation_case WHERE id=%s", [call.case_id])
+    cur.execute("UPDATE relation_case SET dual_ended_at = now() WHERE id=%s", [call.case_id])
+    conn.commit()
+    conn.close()
+
+
+def _in_other_thread(fn):
+    """실제 API 호출을 다른 스레드(= 별도 DB 연결)에서 한다."""
+    import threading
+
+    from django.db import connections
+
+    def run():
+        try:
+            fn()
+        finally:
+            connections.close_all()
+
+    t = threading.Thread(target=run)
+    t.start()
+    t.join(15)
+    assert not t.is_alive()
+
+
+def _late_setup(a, b, api, fg, settings, make_user, mid_call, settle_blocks, monkeypatch):
+    from cases.llm import ledger
+
+    settings.LLM_LEDGER_ALIAS = "ledger"
+    settings.JOBS_EAGER = "commit"
+    if not settle_blocks:
+        real = ledger.settle
+        monkeypatch.setattr(ledger, "settle", lambda *args, **kw: (real(*args, **kw), None)[1])
+    mod = _operator(make_user)
+
+    def b_call(call):
+        _a_closes_via_other_connection(call)
+        mid_call()
+        return {"risks": ["SELF_HARM"], "confidence": 0.9}
+
+    fg.push(g.SAFETY_CHECK, SAFE).push(g.SAFETY_CHECK, b_call)
+    cid, _ = joined(api, a, b)
+    go(api, a, b, cid)
+    return cid, mod
+
+
+@pytest.mark.django_db(transaction=True, databases=["default", "ledger"])
+@pytest.mark.parametrize("settle_blocks", [True, False])
+@pytest.mark.parametrize("who", ["a_withdraws", "b_withdraws", "b_withdraws_and_regrants"])
+def test_late_b_alert_requires_the_consent_that_authorized_the_call(a, b, api, fg, make_user, settings, monkeypatch, who, settle_blocks):  # noqa: F811
+    def mid_call():
+        v = consent_notice.current_version("CASE_AI_PROCESSING")
+        if who == "a_withdraws":
+            _in_other_thread(lambda: api(a).delete("/cases/consents/CASE_AI_PROCESSING"))
+        else:
+            _in_other_thread(lambda: api(b).delete("/cases/consents/CASE_AI_PROCESSING"))
+            if who == "b_withdraws_and_regrants":
+                _in_other_thread(lambda: api(b).post("/cases/consents", {"kind": "CASE_AI_PROCESSING", "version": v}))
+
+    cid, _mod = _late_setup(a, b, api, fg, settings, make_user, mid_call, settle_blocks, monkeypatch)
+    assert fg.counts[g.COMPARE] == 0
+    assert alerts() == []  # 알림 job 도 등록되지 않는다
+    assert q("SELECT count(*) FROM case_side_safety WHERE case_id=%s AND side='B'", [cid])[0][0] == 0
+
+
+@pytest.mark.django_db(transaction=True, databases=["default", "ledger"])
+@pytest.mark.parametrize("settle_blocks", [True, False])
+def test_late_b_alert_still_works_when_consents_stay_the_same_rows(a, b, api, fg, make_user, settings, monkeypatch, settle_blocks):  # noqa: F811
+    cid, mod = _late_setup(a, b, api, fg, settings, make_user, lambda: None, settle_blocks, monkeypatch)
+    al = alerts()
+    assert len(al) == 1 and al[0][0] == {"case_id": cid, "kind": "SELF_HARM", "side": "B"}
+
+
+# ---------------------------------------------------------------- 병합 전 수정 3: DUAL → SOLO 시작 응답 no-store
+def test_dual_start_solo_success_and_errors_header(a, b, api):
+    cid, _ = joined(api, a, b)
+    early = api(a).post(f"/cases/{cid}/dual/solo")  # 비교가 끝나기 전: 안전과 무관한 오류에는 붙이지 않는다 (기존 동작)
+    assert early.status_code == 409 and early.json()["code"] == "DUAL_NOT_ENDED" and "no-store" not in (early.headers.get("Cache-Control") or "")
+    assert api(a).delete("/cases/consents/CASE_AI_PROCESSING").status_code == 204
+    consent_notice_v = consent_notice.current_version("CASE_AI_PROCESSING")
+    assert api(a).post("/cases/consents", {"kind": "CASE_AI_PROCESSING", "version": consent_notice_v}).status_code == 200
+    r = api(a).post(f"/cases/{cid}/dual/solo")
+    assert r.status_code == 201 and r.headers["Cache-Control"] == "no-store"
+    body = r.json()
+    assert body["id"] != cid and body["mode"] == "SOLO" and "title" in body and "status" in body

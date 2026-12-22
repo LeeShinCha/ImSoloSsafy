@@ -461,6 +461,9 @@ test('새로고침: 연결 상태와 질문을 서버에서 다시 읽고, 상�
   expect(tree.root.findByProps({ testID: 'cq-partner-Q2' }).props.children).toBe('늦게 온 상대 답');
 });
 
+/** 앱의 현재 상태(AppState.currentState)를 정한다: 복귀 처리는 탭을 다시 열기 직전에 이 값도 본다. */
+const setApp = (v: string) => Object.defineProperty(AppState, 'currentState', { value: v, configurable: true });
+
 /** AppState 'change' 리스너를 붙잡아 직접 쏜다. */
 function captureAppState() {
   const handlers: ((s: string) => void)[] = [];
@@ -483,22 +486,66 @@ test('앱 복귀: 최신 연결 상태를 먼저 확인하고, 아직 연결 중
   await press(tree, 'couple-7');
   await press(tree, 'couple-tab-questions');
   expect(has(tree, 'cq-partner-Q3')).toBe(true);
+  setApp('background');
   await act(async () => { fire('background'); });
   expect(has(tree, 'cq-partner-Q3')).toBe(false);  // 백그라운드에서는 상대 콘텐츠를 지운다
   order.length = 0;
+  setApp('active');
   await act(async () => { fire('active'); });
   await act(async () => {});
   expect(order[0]).toBe('link');  // 연결 상태를 먼저 읽는다
   expect(has(tree, 'cq-partner-Q3')).toBe(true);  // 아직 ACTIVE 면 다시 보인다
   // 그사이 상대가 연결을 끊었다면 복귀해도 상대 콘텐츠는 보이지 않는다
+  setApp('background');
   await act(async () => { fire('background'); });
   state = 'ENDED';
   order.length = 0;
+  setApp('active');
   await act(async () => { fire('active'); });
   await act(async () => {});
   expect(order).toEqual(['link']);
   expect(has(tree, 'cq-partner-Q3')).toBe(false);
   expect(has(tree, 'couple-closed')).toBe(true);
+});
+
+test('앱 복귀 확인 중 다시 백그라운드로 가면: 늦게 온 ACTIVE 응답이 탭을 다시 열지 않고 상대 답변·공유도 요청하지 않는다', async () => {
+  const fire = captureAppState();
+  let release: (() => void) | null = null;
+  let delay = false;
+  const order: string[] = [];
+  serve((m, p, b) => {
+    const k = `${m} ${p}`;
+    if (k === 'GET /couples/7') return [200, link({ state: 'ACTIVE' })];
+    if (k === 'GET /couples/7/answers') return [200, { notice: '둘 다 답해야 보여요', questions: QS }];
+    return base({ 'GET /couples': [200, [link()]], 'GET /couples/7/shares': [200, []] })(m, p, b);
+  });
+  const inner = (globalThis.fetch as jest.Mock).getMockImplementation()!;
+  globalThis.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(input instanceof Request ? input.url : String(input)).pathname.replace('/api/v1', '');
+    if (path.startsWith('/couples/7')) order.push(path.replace('/couples/7', '') || 'link');
+    if (delay && path === '/couples/7') await new Promise<void>(r => { release = r; });
+    return inner(input, init);
+  }) as jest.Mock;
+  const tree = await render(home());
+  await press(tree, 'couple-entry');
+  await press(tree, 'couple-7');
+  await press(tree, 'couple-tab-questions');
+  expect(has(tree, 'cq-partner-Q3')).toBe(true);
+  await act(async () => { fire('background'); });
+  delay = true;
+  order.length = 0;
+  setApp('active');
+  await act(async () => { fire('active'); });  // 복귀 확인 요청이 나갔고 응답은 아직 오지 않았다
+  expect(order).toEqual(['link']);
+  setApp('background');
+  await act(async () => { fire('background'); });  // 응답 전에 다시 백그라운드
+  await act(async () => { release!(); });  // 늦은 ACTIVE 응답
+  await act(async () => {});
+  expect(order).toEqual(['link']);  // 상대 답변·공유 요청 없음
+  expect(has(tree, 'cq-partner-Q3')).toBe(false);
+  expect(has(tree, 'couple-tabs')).toBe(false);
+  expect(has(tree, 'couple-refresh')).toBe(true);  // 숨긴 채 새로고침 버튼만
+  setApp('active');
 });
 
 test('끝난 참여: B 가 종료된 참여를 사연 번호·상대 정보 없이 보고 치울 수 있다', async () => {

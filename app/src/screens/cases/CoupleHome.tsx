@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, ScrollView, Text } from 'react-native';
 
 import { coupleApi, CoupleLink } from '../../api/cases';
@@ -49,12 +49,17 @@ function LinkView({ id, onBack, onGone, onDisabled }: { id: number; onBack: () =
   }, [gen, id, fail]);
   useEffect(() => { setLink(null); load(); }, [load]);
 
-  // 앱이 백그라운드로 가면 상대 콘텐츠를 지운다. 돌아오면 최신 연결 상태를 먼저 확인하고, 아직 연결 중일 때만 다시 보여 준다 (확인 전·확인 실패 때는 숨긴 채 둔다).
+  // 앱이 백그라운드로 가면 상대 콘텐츠를 지우고, 복귀 확인 요청(세대)도 무효로 만든다. 돌아오면 최신 연결 상태를 먼저 확인하고, 아직 연결 중일 때만 다시 보여 준다 (확인 전·확인 실패 때는 숨긴 채 둔다).
+  // 탭을 다시 여는 순간에는 앱이 지금도 active 이고 이 요청이 가장 최근 복귀 확인일 때만 연다 (확인 중에 다시 백그라운드로 갔다면 늦게 온 ACTIVE 응답으로 상대 콘텐츠를 되살리지 않는다).
+  const resume = useRef(0);
   useEffect(() => {
     const sub = AppState.addEventListener('change', st => {
       if (st === 'active') {
-        load().then(ok => { if (ok) { setEpoch(n => n + 1); setHidden(false); } });
-      } else { setHidden(true); }
+        const r = ++resume.current;
+        load().then(ok => {
+          if (ok && resume.current === r && AppState.currentState === 'active') { setEpoch(n => n + 1); setHidden(false); }
+        });
+      } else { resume.current += 1; setHidden(true); }
     });
     return () => sub.remove();
   }, [load]);

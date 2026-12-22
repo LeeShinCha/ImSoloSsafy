@@ -94,17 +94,28 @@ def _record_only(user_id, kind: str, ref_type: str, ref_id) -> None:
         cur.execute("INSERT INTO notification (user_id, kind, ref_type, ref_id) VALUES (%s, %s, %s, %s)", [str(user_id), kind, ref_type, str(ref_id)])
 
 
+def _case_parties(case_id) -> set[str]:
+    """사연의 당사자 계정 id: 작성자와 모든 DUAL 참여자 (A·B). 알림 수신자에서 제외하는 데만 쓴다."""
+    from django.db import connection
+
+    with connection.cursor() as cur:
+        cur.execute("SELECT author_id FROM relation_case WHERE id = %s UNION SELECT user_id FROM case_participant WHERE case_id = %s", [case_id, case_id])
+        return {str(r[0]) for r in cur.fetchall()}
+
+
 @case_job("CASE_SAFETY_ALERT")
 def _case_safety_alert(payload: dict) -> None:
     """DB 트리거가 사연당 첫 SELF_HARM 플래그에서 넣는 job. 활성 MODERATOR/ADMIN 모두에게 알린다.
     알림에는 사연 id 와 위험 종류, 그리고 어느 참여자의 위험인지(B 참여자면 ref_type 끝에 `_B`)만 담고 이야기 내용은 넣지 않는다 (운영자만 보는 참조).
+    그 사연의 당사자(작성자·B 참여자)는 운영자여도 받는 사람에서 뺀다. 남는 운영자가 없으면 아래와 같이 미전달 처리.
     받을 운영자가 없으면 예외를 던져 job 이 DONE 으로 닫히지 않게 한다 (common/jobs 가 재시도, 한도 초과 시 FAILED)."""
     case_id, kind = payload["case_id"], payload.get("kind", "SELF_HARM")
     ref_type = f"CASE_{kind}_B" if payload.get("side") == "B" else f"CASE_{kind}"  # B 참여자의 위험은 A(작성자) 알림과 구분한다 (VARCHAR(30) 이내)
     ops_qs = AppUser.objects.filter(role__in=("MODERATOR", "ADMIN"), status="ACTIVE")
     if _push_suppressed.get() and _alert_only_user.get() is not None:
         ops_qs = ops_qs.filter(id=_alert_only_user.get())  # 평가 전용 한정 (운영 경로에서는 켜지지 않는다)
-    ops = list(ops_qs.values_list("id", flat=True))
+    parties = _case_parties(case_id)  # 이 사연의 당사자(작성자 A·참여자 B)는 어느 쪽 알림도 받지 않는다 (운영자 계정이어도): 알림 유형·사연 번호만으로 상대 쪽 신호를 추론할 수 있다
+    ops = [u for u in ops_qs.values_list("id", flat=True) if str(u) not in parties]
     if not ops:
         raise RuntimeError("NO_OPERATOR")  # 메시지에 사연 내용 없음
     for uid in ops:

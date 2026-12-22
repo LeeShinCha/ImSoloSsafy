@@ -506,8 +506,9 @@ def dual_withdraw(request, response: HttpResponse, case_id: int):
 
 @router.post("/cases/{case_id}/dual/solo", response={201: CaseOut})
 @_safety_errors_no_store
-def dual_start_solo(request, case_id: int):
+def dual_start_solo(request, response: HttpResponse, case_id: int):
     """비교가 끝난 뒤 새 혼자 사연을 시작한다. 내 진술만 복사되고 상대 진술은 복사되지 않는다. AI 처리 동의가 철회됐다면 다시 동의해야 시작된다."""
+    _no_store(response)
     return Status(201, dual.start_solo(request.auth.id, case_id))
 
 
@@ -835,7 +836,9 @@ def list_public_cases(request, cursor: str | None = None, limit: int = public.PA
 
 
 @router.get("/public-cases/{pc_id}", response=PublicCaseOut)
-def public_case_detail(request, pc_id: int):
+@_safety_errors_no_store
+def public_case_detail(request, response: HttpResponse, pc_id: int):
+    # 안전 전환·확인 못 마친 사연을 작성자가 읽으면 안전 안내 409 가 오므로 그 오류에도 no-store (성공 응답은 기존 그대로)
     return public.get_public(request.auth.id, pc_id)
 
 

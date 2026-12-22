@@ -818,11 +818,19 @@ def test_migration_0011_upgrade_closes_legacy_live_links_without_consent_and_ded
         for x, y, st in ((u1, u2, "ACTIVE"), (u1, u3, "PENDING"), (u4, u2, "PENDING")):  # u1·u2 는 둘 이상의 진행 중 연결에 걸려 있다
             ids.append(q("INSERT INTO couple_link (user_a, user_b, status) VALUES (%s, %s, %s) RETURNING id", [str(x.id), str(y.id), st])[0][0])
         q("INSERT INTO couple_link (user_a, user_b, status) VALUES (%s, %s, 'ENDED')", [str(u3.id), str(u4.id)])
+        # 0010 에서 공유·답변이 이미 있던 연결: 0011 이 닫으면 종료 트리거가 자식 행도 파기해야 한다
+        q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', %s)", [str(u1.id), consent_notice.current_version("CASE_AI_PROCESSING")])
+        cid = q("INSERT INTO relation_case (author_id, mode, title) VALUES (%s, 'SOLO', 't') RETURNING id", [str(u1.id)])[0][0]
+        for lid in ids[:2]:
+            q("INSERT INTO couple_share (link_id, owner_id, case_id, item, status) VALUES (%s, %s, %s, 'VERDICT', 'APPROVED')", [lid, str(u1.id), cid])
+            q("INSERT INTO couple_answer (link_id, user_id, question_code, body) VALUES (%s, %s, 'TALK_TIME', '답')", [lid, str(u1.id)])
+        assert one("SELECT count(*) FROM couple_share") == 2 and one("SELECT count(*) FROM couple_answer") == 2
     finally:
         MigrationExecutor(connection).migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
     assert q("SELECT id, status, ended_at IS NOT NULL FROM couple_link WHERE id = ANY(%s) ORDER BY id", [ids]) == [(i, "ENDED", True) for i in ids]
     assert one("SELECT count(*) FROM couple_member") == 0
     assert one("SELECT count(*) FROM couple_link WHERE status IN ('PENDING','ACTIVE')") == 0
+    assert one("SELECT count(*) FROM couple_share WHERE link_id = ANY(%s)", [ids]) == 0 and one("SELECT count(*) FROM couple_answer WHERE link_id = ANY(%s)", [ids]) == 0  # 자식 행 파기
 
 
 def test_migration_0011_reverse_guard_refuses_with_b_self_harm_record(a, api, make_user):

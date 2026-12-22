@@ -1,0 +1,3 @@
+이 폴더의 글꼴은 테스트에 나오는 글자만 추린 것이다. 모두 SIL Open Font License 1.1 이다.
+The fonts in this folder are subsets of the following fonts, licensed under the SIL Open Font License, Version 1.1.
+

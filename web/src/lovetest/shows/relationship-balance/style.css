@@ -1,0 +1,106 @@
+/* 연애 의존도: 도형과 굵은 색면의 포스터. 모서리는 모두 각지고, 글자는 크고 굵다. */
+[data-show=relationship-balance] { font-family: "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; letter-spacing: -.03em; }
+[data-show=relationship-balance] :is(h2, h3, p) { margin: 0; font-family: inherit; word-break: keep-all; overflow-wrap: anywhere; }
+[data-show=relationship-balance] h2:focus { outline: none; }
+[data-show=relationship-balance] svg { display: block; width: 100%; height: 100%; }
+[data-show=relationship-balance] .rb-wall { overflow: hidden; }
+[data-show=relationship-balance] .rb-page { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; height: var(--room); padding: 12px 18px 16px; gap: 10px; background: var(--bg); color: var(--on); animation: rb-in .55s cubic-bezier(.7,0,.2,1); }
+[data-show=relationship-balance] .rb-page[data-way="0"] { --from: inset(0 0 0 100%); }
+[data-show=relationship-balance] .rb-page[data-way="1"] { --from: inset(100% 0 0 0); }
+[data-show=relationship-balance] .rb-page[data-way="2"] { --from: circle(0 at 50% 60%); --to: circle(120% at 50% 60%); }
+[data-show=relationship-balance] .rb-page[data-way="3"] { --from: polygon(0 0, 0 0, 0 0); --to: polygon(0 0, 220% 0, 0 220%); }
+[data-show=relationship-balance] button { min-height: 46px; padding: 9px 16px; border: 3px solid var(--on); border-radius: 0; background: transparent; color: inherit; font: inherit; font-weight: 800; }
+[data-show=relationship-balance] button:hover { filter: none; border-color: var(--on); }
+[data-show=relationship-balance] button:focus-visible { outline: 3px solid var(--on); outline-offset: 3px; }
+[data-show=relationship-balance] button.rb-main, [data-show=relationship-balance] button[aria-pressed=true] { background: var(--on); color: var(--bg); }
+[data-show=relationship-balance] button.rb-main { min-height: 54px; font-size: 18px; text-align: left; }
+[data-show=relationship-balance] button.rb-main:not(:disabled)::after { content: "→"; float: right; }
+[data-show=relationship-balance] button.rb-main:disabled { background: transparent; color: inherit; border-style: dashed; cursor: default; }
+[data-show=relationship-balance] button.rb-mini { min-width: 40px; min-height: 40px; padding: 0 8px; }
+[data-show=relationship-balance] .rb-row { display: flex; flex-wrap: wrap; gap: 8px; }
+[data-show=relationship-balance] .rb-row .rb-main { flex: 1; }
+[data-show=relationship-balance] small { font-size: 13px; line-height: 1.5; color: inherit; }
+
+/* 위쪽: 큰 장 번호 */
+[data-show=relationship-balance] .rb-bar { display: flex; align-items: center; gap: 10px; }
+[data-show=relationship-balance] .rb-bar b { font-size: 40px; line-height: 1; font-weight: 900; letter-spacing: -.08em; }
+[data-show=relationship-balance] .rb-bar span { flex: 1; font-weight: 700; font-size: 14px; }
+[data-show=relationship-balance] .rb-text h2 { font-size: clamp(24px, 6.9vw, 34px); line-height: 1.24; font-weight: 900; letter-spacing: -.055em; }
+[data-show=relationship-balance] .rb-text p { line-height: 1.55; font-weight: 500; }
+
+/* 도형 */
+[data-show=relationship-balance] .rb-stage > svg { position: absolute; inset: 0; }
+[data-show=relationship-balance] .rb-stage { position: relative; min-height: 0; margin-inline: -18px; }
+[data-show=relationship-balance] .rb-hold { touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+[data-show=relationship-balance] .rb-hold:active { cursor: grabbing; }
+[data-show=relationship-balance] .rb-hint { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); padding: 4px 12px; background: var(--on); color: var(--bg); font-size: 14px; font-weight: 800; white-space: nowrap; pointer-events: none; }
+[data-show=relationship-balance] .touched .rb-hint { visibility: hidden; }
+[data-show=relationship-balance] .rb-foot { display: grid; gap: 10px; }
+[data-show=relationship-balance] .rb-steps { display: grid; grid-template-columns: repeat(4, 1fr); }
+[data-show=relationship-balance] .rb-steps button { padding: 6px 2px; font-size: 15px; }
+[data-show=relationship-balance] .rb-steps button + button { border-left: 0; }
+
+/* 표지 */
+[data-show=relationship-balance] .rb-cover { height: auto; min-height: var(--room); grid-template-rows: auto minmax(150px, 1fr) auto; }
+[data-show=relationship-balance] .rb-cover h2 { margin-bottom: 10px; font-size: clamp(46px, 14.5vw, 92px); line-height: .98; letter-spacing: -.09em; }
+[data-show=relationship-balance] .rb-cover p { font-size: 15px; }
+[data-show=relationship-balance] .rb-a { animation: rb-left 3.4s ease-in-out infinite alternate; }
+[data-show=relationship-balance] .rb-b { animation: rb-right 3.4s ease-in-out infinite alternate; }
+
+/* 한 칸이 된다 */
+[data-show=relationship-balance] .rb-placed { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+[data-show=relationship-balance] .rb-made { display: grid; place-items: center; margin: 0; container-type: size; }
+[data-show=relationship-balance] .rb-sheet { position: relative; width: min(100cqw, 75cqh); aspect-ratio: 3 / 4; }
+[data-show=relationship-balance] .rb-made i { position: absolute; left: calc(var(--col) * 100% / 3); top: calc(var(--row) * 25%); width: calc(100% / 3); height: 25%; box-shadow: 0 0 0 5px var(--on); z-index: 1; }
+[data-show=relationship-balance] .rb-made .land { animation: rb-land .75s cubic-bezier(.6,0,.2,1) backwards; transform-origin: calc(var(--col) * 50%) calc(var(--row) * 33.3%); }
+[data-show=relationship-balance] .rb-chose { width: fit-content; padding: 2px 11px; margin-bottom: 7px; background: var(--on); color: var(--bg); }
+[data-show=relationship-balance] .rb-chose, [data-show=relationship-balance] .rb-more h3 { font-weight: 800; }
+
+/* 완성한 포스터 */
+[data-show=relationship-balance] .rb-result { display: grid; grid-template-rows: none; height: auto; gap: 28px; padding: 0 18px 22px; }
+[data-show=relationship-balance] .rb-final { display: grid; gap: 18px; margin-inline: -18px; }
+[data-show=relationship-balance] .rb-final .rb-text { display: grid; gap: 7px; padding-inline: 18px; }
+[data-show=relationship-balance] .rb-print { margin-left: 22%; aspect-ratio: 3 / 4; animation: rb-drop .8s cubic-bezier(.2,.9,.3,1) backwards; }
+[data-show=relationship-balance] .rb-result h2 { font-size: clamp(38px, 11.5vw, 72px); line-height: 1.04; letter-spacing: -.08em; }
+[data-show=relationship-balance] .rb-more { display: grid; gap: 26px; }
+[data-show=relationship-balance] .rb-more section { display: grid; gap: 9px; padding-top: 11px; border-top: 5px solid var(--on); align-content: start; }
+[data-show=relationship-balance] .rb-more h3 { font-size: 18px; }
+[data-show=relationship-balance] .rb-more p { line-height: 1.6; }
+[data-show=relationship-balance] .rb-areas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+[data-show=relationship-balance] .rb-areas div { display: grid; grid-template-columns: 1fr auto; align-items: baseline; }
+[data-show=relationship-balance] .rb-areas i { grid-column: 1 / 3; height: 120px; border-bottom: 3px solid var(--on); background: linear-gradient(var(--on) 0 0) bottom / 100% calc(var(--h) * 100%) no-repeat; }
+[data-show=relationship-balance] .rb-areas .top span { padding: 0 6px; background: var(--on); color: var(--bg); }
+[data-show=relationship-balance] .rb-areas b { font-size: 26px; }
+[data-show=relationship-balance] .rb-areas span { font-weight: 800; }
+[data-show=relationship-balance] .rb-more .rb-word { font-size: 21px; font-weight: 800; line-height: 1.45; }
+[data-show=relationship-balance] .rb-status:empty { display: none; }
+[data-show=relationship-balance] textarea { color: #111; background: #fff; }
+
+@media (min-width: 900px) {
+  [data-show=relationship-balance] .rb-page { grid-template: auto minmax(0, 1fr) auto / 5fr 6fr; column-gap: 34px; padding: 22px 0 22px 34px; }
+  [data-show=relationship-balance] .rb-page > :is(.rb-bar, .rb-text, .rb-foot) { grid-column: 1; }
+  [data-show=relationship-balance] .rb-page > .rb-stage { grid-column: 2; grid-row: 1 / 4; margin: -22px 0; }
+  [data-show=relationship-balance] .rb-text h2 { font-size: clamp(34px, 3.4vw, 50px); }
+  [data-show=relationship-balance] .rb-page > .rb-text { align-self: center; }
+  [data-show=relationship-balance] .rb-cover { grid-template: 1fr auto / 5fr 6fr; }
+  [data-show=relationship-balance] .rb-cover h2 { font-size: clamp(60px, 6.6vw, 96px); }
+  [data-show=relationship-balance] .rb-page > .rb-made { margin: 0; }
+  [data-show=relationship-balance] .rb-page.rb-result { display: grid; grid-template: none / 1fr; padding: 0 34px 26px; }
+  [data-show=relationship-balance] .rb-final { grid-template-columns: 1fr minmax(0, 44%); margin-inline: -34px; }
+  [data-show=relationship-balance] .rb-final .rb-text { order: -1; align-content: end; padding: 34px 0 26px 34px; }
+  [data-show=relationship-balance] .rb-print { margin: 0; }
+  [data-show=relationship-balance] .rb-more { grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-height: 700px) and (max-width: 899px) {
+  [data-show=relationship-balance] .rb-page { padding-block: 8px 10px; gap: 7px; }
+  [data-show=relationship-balance] .rb-bar b { font-size: 32px; }
+  [data-show=relationship-balance] .rb-text h2 { font-size: 21px; }
+  [data-show=relationship-balance] .rb-steps button { padding: 4px 0; font-size: 13.5px; }
+  [data-show=relationship-balance] .rb-cover h2 { font-size: 46px; }
+  [data-show=relationship-balance] .rb-result h2 { font-size: 38px; }
+}
+@keyframes rb-in { from { clip-path: var(--from); } to { clip-path: var(--to, inset(0)); } }
+@keyframes rb-land { from { transform: scale(3, 3); } }
+@keyframes rb-drop { from { transform: translateY(-100%); } }
+@keyframes rb-left { to { transform: translateX(44px); } }
+@keyframes rb-right { to { transform: translateX(-44px); } }

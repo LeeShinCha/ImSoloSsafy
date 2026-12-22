@@ -59,6 +59,7 @@ await build({
     'react-native': web('react-native.js'),
     'react-native-image-picker': web('picker.js'),
   },
+  external: ['assets/*'], // CSS 의 url(assets/…)는 dist/assets 를 그대로 가리킨다
   loader: { '.webp': 'empty', '.png': 'file', '.gif': 'file' }, // 앱 전용 로판 초상은 웹 번들에 넣지 않는다.
   logLevel: 'info',
 });

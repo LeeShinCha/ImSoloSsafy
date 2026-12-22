@@ -1,0 +1,153 @@
+/* 사내연애: 휴대폰 메신저와 픽셀 아트. 차가운 남색, 라임색 말풍선. */
+[data-show=office-romance] { --ink: #15172e; --lime: #cdf564; --cold: #eef1fa; color: var(--ink); font-family: "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; letter-spacing: -.01em; }
+[data-show=office-romance] .of-phone { position: relative; display: flex; flex-direction: column; max-width: 1020px; height: var(--room); margin-inline: auto; overflow: hidden; border: 3px solid var(--ink); border-radius: 22px; background: var(--cold); }
+[data-show=office-romance] :is(h2, h3, p) { margin: 0; font-family: inherit; word-break: keep-all; overflow-wrap: anywhere; }
+[data-show=office-romance] h2:focus, [data-show=office-romance] .of-dialog:focus, [data-show=office-romance] .of-log:focus { outline: none; }
+[data-show=office-romance] button { font: inherit; border-radius: 12px; border: 2px solid var(--ink); background: #fff; color: var(--ink); min-height: 44px; padding: 8px 14px; }
+[data-show=office-romance] button:hover { filter: none; border-color: var(--ink); }
+[data-show=office-romance] button:focus-visible { outline: 3px solid #5a5fd0; outline-offset: 2px; }
+[data-show=office-romance] canvas { image-rendering: pixelated; }
+[data-show=office-romance] .of-scene { display: block; width: 100%; aspect-ratio: 3 / 2; background: var(--ink); }
+[data-show=office-romance] .of-face { width: 36px; height: 36px; border-radius: 10px; flex: none; }
+[data-show=office-romance] .of-row { display: flex; flex-wrap: wrap; gap: 8px; }
+[data-show=office-romance] .of-small { font-size: 12.5px; color: #5b6285; }
+[data-show=office-romance] .of-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+[data-show=office-romance] .of-open, [data-show=office-romance] .of-next { background: var(--ink); color: var(--lime); font-weight: 800; }
+[data-show=office-romance] button.of-still { min-height: 32px; padding: 3px 10px; border-width: 1px; font-size: 12px; }
+
+/* 잠금 화면 */
+[data-show=office-romance] .of-lock { height: auto; min-height: var(--room); background: var(--ink); color: #fff; }
+[data-show=office-romance] .of-lock .of-scene { max-height: 46vh; object-fit: cover; }
+[data-show=office-romance] .of-lockbody { position: relative; display: grid; gap: 12px; padding: 0 20px 20px; }
+[data-show=office-romance] .of-clock { margin-top: -46px; font: 800 72px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: -.08em; color: var(--lime); text-shadow: 4px 4px 0 var(--ink); }
+[data-show=office-romance] .of-lock h2 { font-size: 25px; }
+[data-show=office-romance] .of-push { padding: 13px 15px; border-radius: 16px; background: #ffffff; color: var(--ink); line-height: 1.55; animation: of-drop .5s .3s cubic-bezier(.2,1.4,.5,1) backwards; }
+[data-show=office-romance] .of-push b { font-size: 13px; color: #5a5fd0; }
+[data-show=office-romance] .of-who { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0; border: 0; }
+[data-show=office-romance] .of-who legend { padding: 0 0 6px; font-size: 14px; }
+[data-show=office-romance] .of-who button { display: flex; align-items: center; gap: 10px; padding: 9px; text-align: left; border-color: transparent; background: #2d3058; color: #fff; }
+[data-show=office-romance] .of-who span, [data-show=office-romance] .of-rooms span { display: grid; min-width: 0; line-height: 1.35; }
+[data-show=office-romance] .of-who small { color: inherit; opacity: .85; }
+[data-show=office-romance] .of-who button[aria-pressed=true] { background: var(--lime); color: var(--ink); }
+[data-show=office-romance] .of-name { display: flex; align-items: center; gap: 10px; color: #fff; }
+[data-show=office-romance] .of-name input { width: 11em; background: #2d3058; border-color: #6b70a8; color: #fff; }
+[data-show=office-romance] .of-name input::placeholder { color: #b6badb; }
+[data-show=office-romance] .of-lock .of-open { min-height: 54px; background: var(--lime); color: var(--ink); font-size: 17px; }
+[data-show=office-romance] .of-lock .of-row button { background: none; color: #fff; border-color: #6b70a8; }
+[data-show=office-romance] .of-lock .of-small { color: #b6badb; }
+
+/* 위쪽 막대. 충전 칸이 진행 표시다 */
+[data-show=office-romance] .of-bar { display: flex; align-items: center; gap: 9px; flex: none; padding: 7px 11px; background: #fff; border-bottom: 2px solid var(--ink); }
+[data-show=office-romance] .of-back { min-width: 40px; min-height: 40px; padding: 0 0 4px; border: 0; font-size: 28px; line-height: 1; }
+[data-show=office-romance] .of-title { display: grid; flex: 1; min-width: 0; line-height: 1.3; }
+[data-show=office-romance] .of-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-show=office-romance] .of-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #5b6285; font-size: 12px; }
+[data-show=office-romance] .of-charge { position: relative; display: flex; align-items: center; gap: 1px; padding: 2px; border: 2px solid var(--ink); border-radius: 5px; }
+[data-show=office-romance] .of-charge::after { content: ""; position: absolute; left: 100%; top: 28%; width: 4px; height: 44%; margin-left: 2px; background: var(--ink); }
+[data-show=office-romance] .of-charge i { width: 4px; height: 16px; background: #d9dcec; }
+[data-show=office-romance] .of-charge .on { background: #6fb51e; }
+[data-show=office-romance] .of-charge .now { background: #6fb51e; animation: of-blink 1s steps(2) infinite; }
+[data-show=office-romance] .of-charge b { margin-inline: 4px 2px; font: 700 12px/1 ui-monospace, Menlo, Consolas, monospace; }
+
+/* 메신저 */
+[data-show=office-romance] .of-main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+[data-show=office-romance] .of-rooms { display: none; }
+[data-show=office-romance] .of-chat[data-channel=dm] { --cold: #2a2550; }
+[data-show=office-romance] .of-log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 9px; padding: 14px; background: var(--cold); }
+[data-show=office-romance] .of-log > :first-child { margin-top: auto; }
+[data-show=office-romance] .of-day { display: flex; justify-content: center; margin-block: 8px; font-size: 12px; }
+[data-show=office-romance] .of-day span { padding: 3px 12px; border-radius: 12px; background: #15172e; color: #fff; }
+[data-show=office-romance] .of-sys { align-self: center; max-width: 88%; padding: 7px 12px; border: 1.5px dashed #8f9bb8; border-radius: 10px; font-size: 14.5px; line-height: 1.6; }
+[data-show=office-romance] [data-channel=dm] .of-sys { color: #eceafd; border-color: #8f86cf; }
+[data-show=office-romance] .of-msg { display: grid; grid-template-columns: 36px auto auto; justify-content: start; align-items: end; column-gap: 8px; row-gap: 3px; }
+[data-show=office-romance] .of-msg > .of-face { grid-row: 1 / 4; align-self: start; }
+[data-show=office-romance] .of-msg b { grid-column: 2 / 4; font-size: 12px; }
+[data-show=office-romance] [data-channel=dm] :is(.of-msg b, .of-msg small, .of-msg em) { color: #d5d0fa; }
+[data-show=office-romance] .of-msg p { grid-column: 2; max-width: min(66vw, 430px); padding: 9px 14px; border-radius: 5px 18px 18px; background: #fff; line-height: 1.5; }
+[data-show=office-romance] .of-msg small { color: #4c5273; font-size: 11.5px; white-space: nowrap; }
+[data-show=office-romance] .of-sticker { grid-column: 2; width: 144px; height: 108px; border-radius: 12px; background: #fff; }
+[data-show=office-romance] .of-msg.me { grid-template-columns: auto auto; justify-content: end; }
+[data-show=office-romance] .of-msg.me p { grid-column: 2; grid-row: 2; border-radius: 18px 5px 18px 18px; background: var(--lime); color: #15172e; }
+[data-show=office-romance] .of-msg.me small { grid-column: 1; grid-row: 2; }
+[data-show=office-romance] .of-msg.me em { grid-column: 1 / 3; justify-self: end; font: 700 11.5px/1.4 inherit; font-style: normal; font-size: 11.5px; }
+[data-show=office-romance] .new { animation: of-in .28s cubic-bezier(.3,1.5,.5,1) both; transform-origin: 0 100%; }
+[data-show=office-romance] .new.me { transform-origin: 100% 100%; }
+[data-show=office-romance] .of-typing { display: flex; gap: 5px; align-self: start; margin-left: 44px; padding: 13px 15px; border-radius: 5px 18px 18px; background: #fff; }
+[data-show=office-romance] .of-typing i { width: 7px; height: 7px; border-radius: 50%; background: #5b6285; animation: of-hop .9s infinite; }
+[data-show=office-romance] .of-typing i:nth-child(2) { animation-delay: .15s; }
+[data-show=office-romance] .of-typing i:nth-child(3) { animation-delay: .3s; }
+
+/* 답장 쓰기 */
+[data-show=office-romance] .of-tray { flex: none; max-height: 66%; overflow-y: auto; padding: 11px 13px 13px; border-top: 2px solid var(--ink); background: #fff; }
+[data-show=office-romance] .of-hint { padding: 8px 0; text-align: center; font-size: 13px; color: #5b6285; }
+[data-show=office-romance] .of-tray h2 { font-size: 16px; line-height: 1.4; }
+[data-show=office-romance] .of-drafts { display: grid; gap: 6px; margin: 8px 0; }
+[data-show=office-romance] .of-drafts button { width: fit-content; max-width: 100%; justify-self: end; padding: 7px 14px; border: 1.5px dashed #7d88a8; border-radius: 18px 5px 18px 18px; text-align: left; line-height: 1.4; animation: of-draft .3s calc(var(--n) * 80ms) ease-out backwards; }
+[data-show=office-romance] .of-drafts button[aria-pressed=true] { border: 2px solid var(--ink); background: var(--lime); }
+[data-show=office-romance] .of-input { display: flex; align-items: center; gap: 8px; padding: 5px 5px 5px 15px; border: 2px solid var(--ink); border-radius: 26px; background: #fff; }
+[data-show=office-romance] .of-input p { flex: 1; min-width: 0; line-height: 1.4; font-size: 15px; }
+[data-show=office-romance] .of-input span { color: #5b6285; }
+[data-show=office-romance] .of-input button { min-width: 44px; padding: 0 12px; border-radius: 22px; background: var(--ink); color: var(--lime); font-weight: 800; }
+[data-show=office-romance] .of-input button:disabled { background: #d9dcec; color: #5b6285; border-color: #d9dcec; }
+[data-show=office-romance] .of-tray .of-next { flex: 1; }
+
+/* 메신저 밖 */
+[data-show=office-romance] .of-out { background: var(--ink); }
+[data-show=office-romance] .of-stage { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; }
+[data-show=office-romance] .of-stage .of-scene { flex: none; animation: of-wipe .5s steps(9) both; }
+[data-show=office-romance] .of-dialog { flex: 1; margin: 10px; padding: 14px 16px; border: 3px solid #fff; box-shadow: 0 0 0 3px #5a5fd0 inset; background: #1f2247; color: #fff; font-size: 16.5px; line-height: 1.65; }
+[data-show=office-romance] .of-speaker { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--lime); }
+[data-show=office-romance] .of-rest { visibility: hidden; }
+[data-show=office-romance] .of-tap { margin-top: 6px; padding: 4px 0; border: 0 !important; background: none !important; color: var(--lime) !important; font-size: 14px !important; animation: of-nudge 1s steps(2) infinite; }
+[data-show=office-romance] .of-dialog h2 { font-size: 17px; color: var(--lime); }
+[data-show=office-romance] .of-menu { display: grid; margin-top: 7px; }
+[data-show=office-romance] .of-menu button { padding: 9px 8px 9px 30px; border: 0; border-radius: 0; background: none; color: #fff; text-align: left; line-height: 1.45; position: relative; }
+[data-show=office-romance] .of-menu button::before { content: "▶"; position: absolute; left: 6px; opacity: .3; }
+[data-show=office-romance] .of-menu button:is(:hover, :focus-visible, [aria-pressed=true]) { background: #5a5fd0; }
+[data-show=office-romance] .of-menu button:is(:hover, :focus-visible, [aria-pressed=true])::before { opacity: 1; color: var(--lime); }
+[data-show=office-romance] .of-said { margin-bottom: 7px; padding-bottom: 7px; border-bottom: 2px dotted #7b80d8; color: var(--lime); }
+[data-show=office-romance] .of-dialog .of-row { margin-top: 12px; }
+[data-show=office-romance] .of-dialog .of-next { flex: 1; background: var(--lime); color: var(--ink); }
+[data-show=office-romance] .of-dialog [data-undo] { background: none; color: #fff; border-color: #7b80d8; }
+
+/* 결과: 이름이 바뀐 대화방 */
+[data-show=office-romance] .of-end { height: auto; max-width: 620px; }
+[data-show=office-romance] .of-room { display: grid; gap: 11px; padding: 14px 18px 22px; }
+[data-show=office-romance] .of-room h2 { font-size: 30px; text-align: center; letter-spacing: -.04em; }
+[data-show=office-romance] .of-room h3 { margin-top: 9px; font-size: 15px; color: #4b50b8; }
+[data-show=office-romance] .of-pin { padding: 13px 16px; border-radius: 14px; background: #fff; font-weight: 700; line-height: 1.6; }
+[data-show=office-romance] .of-pin b { margin-right: 9px; padding: 2px 8px; border-radius: 7px; background: var(--ink); color: var(--lime); font-size: 12px; }
+[data-show=office-romance] .of-room .of-sys { max-width: 100%; }
+[data-show=office-romance] .of-note { justify-self: end; max-width: 92%; padding: 10px 15px; border-radius: 18px 5px 18px 18px; background: var(--lime); line-height: 1.55; }
+[data-show=office-romance] .of-status:empty { display: none; }
+
+@media (min-width: 900px) {
+  [data-show=office-romance] .of-chat { flex-direction: row; }
+  [data-show=office-romance] .of-rooms { display: flex; flex-direction: column; gap: 5px; width: 220px; padding: 16px 11px; background: var(--ink); color: #fff; }
+  [data-show=office-romance] .of-rooms > b { padding: 0 8px 8px; font-size: 20px; }
+  [data-show=office-romance] .of-rooms div { display: flex; align-items: center; gap: 10px; padding: 9px; border-radius: 12px; }
+  [data-show=office-romance] .of-rooms div.on { background: #3b3f75; }
+  [data-show=office-romance] .of-rooms i { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--lime); color: var(--ink); font-style: normal; font-weight: 800; }
+  [data-show=office-romance] .of-rooms small { color: #b6badb; }
+  [data-show=office-romance] .of-lock { display: grid; grid-template-columns: 1.15fr 1fr; height: auto; }
+  [data-show=office-romance] .of-lock .of-scene { height: 100%; max-height: none; }
+  [data-show=office-romance] .of-lockbody { align-content: center; padding: 24px; }
+  [data-show=office-romance] .of-clock { margin-top: 0; }
+  [data-show=office-romance] .of-stage .of-scene { position: absolute; inset: 0; height: 100%; object-fit: cover; }
+  [data-show=office-romance] .of-dialog { position: relative; flex: none; align-self: center; width: min(720px, 94%); margin-top: auto; }
+}
+@media (max-width: 899px) {
+  [data-show=office-romance] .of-phone { border-radius: 16px; }
+  [data-show=office-romance] .of-stage .of-scene { aspect-ratio: 1.1; max-height: max(34%, calc(100% - 310px)); object-fit: cover; object-position: 60% 100%; }
+}
+@media (max-height: 700px) and (max-width: 899px) {
+  [data-show=office-romance] .of-dialog { font-size: 15.5px; padding: 10px 13px; }
+  [data-show=office-romance] .of-tray { max-height: 72%; }
+}
+@keyframes of-drop { from { transform: translateY(-40px); opacity: 0; } }
+@keyframes of-in { from { transform: scale(.6); opacity: 0; } }
+@keyframes of-draft { from { transform: translateX(14px); opacity: 0; } }
+@keyframes of-hop { 30% { transform: translateY(-5px); } }
+@keyframes of-blink { 50% { opacity: .25; } }
+@keyframes of-nudge { 50% { transform: translateY(3px); } }
+@keyframes of-wipe { from { clip-path: inset(100% 0 0); } to { clip-path: inset(0); } }

@@ -33,7 +33,7 @@ PHOTOS = BACKEND / ".photos" / "demo"
 DEMO_DB = "solossafy_demo"
 LOCAL = {"localhost", "127.0.0.1", "::1"}
 COUNT = 24
-VIEWERS = 2  # 위쪽에서 바꿔 가며 쓰는 회원 (남, 여)
+VIEWERS = 10  # 위쪽에서 바꿔 가며 쓰는 회원 (남, 여)
 FAMILY = "김이박최정강조윤장임한오"
 GIVEN = {
     "MALE": ["도윤", "서준", "하준", "시우", "지호", "준서", "건우", "우진", "현우", "선우", "연우", "민재"],
@@ -63,6 +63,8 @@ def prepare_env(reset: bool) -> None:
         sys.exit(
             f"데모 DB를 준비하지 못했어요. PostgreSQL이 켜져 있는지, 다른 체험 창이 열려 있는지 확인해 주세요.\n{exc}"
         )
+    if not os.environ.get("OPENAI_API_KEY"):
+        os.environ.setdefault("MODERATION_AI", "local")
     os.environ.update(
         DJANGO_SETTINGS_MODULE="iamsolossafy.settings",
         DATABASE_URL=url._replace(path=f"/{DEMO_DB}", query="").geturl(),
@@ -119,11 +121,34 @@ def seed() -> None:
                 want_genders=["MALE" if i % 2 else "FEMALE"], match_campuses=[]
             )
             Profile.objects.filter(user_id=user.id).update(bio=BIOS[i % len(BIOS)])
-            main, thumb = photos.process(portrait(COLORS[i % len(COLORS)]))
             for photo in ProfilePhoto.objects.filter(user_id=user.id):
+                main, thumb = photos.process(portrait(COLORS[(i + photo.sort_order) % len(COLORS)]))
                 photos.store().put(photo.storage_key, main)
                 photos.store().put(photos.thumb_key(photo.storage_key), thumb)
-        pair_up(*members()[:VIEWERS])
+        pair_up(*members()[:2])
+
+
+def add_demo_photos() -> None:
+    """기존 체험 DB의 사진 한 장짜리 가상 프로필을 보완한다."""
+    from profiles import photos
+    from profiles.models import ProfilePhoto
+
+    for i, user in enumerate(members()):
+        if ProfilePhoto.objects.filter(user_id=user.id).count() != 1:
+            continue
+        key = f"fake/{user.id.hex}-second"
+        main, thumb = photos.process(portrait(COLORS[(i + 1) % len(COLORS)]))
+        photos.store().put(key, main)
+        photos.store().put(photos.thumb_key(key), thumb)
+        ProfilePhoto.objects.create(
+            user=user,
+            storage_key=key,
+            sort_order=1,
+            mime="image/jpeg",
+            bytes=len(main),
+            exif_stripped=True,
+            review_status="APPROVED",
+        )
 
 
 def pair_up(a: Any, b: Any) -> None:
@@ -245,15 +270,41 @@ def main() -> None:
             [sys.executable, "scripts/seed_fake_users.py", str(COUNT)], check=True, stdout=subprocess.DEVNULL
         )
         seed()
+    else:
+        add_demo_photos()
+    from django.db import connection
+
+    with connection.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO relationship_choice VALUES (%s, 'SOLO') ON CONFLICT DO NOTHING",
+            [(user.id,) for user in members()],
+        )
+    from scripts.demo_community import seed_community
+
+    seed_community(members())
     MatchingService.recompute_all()
-    server.set_app(demo_app(get_wsgi_application(), args.port))
+    from django.contrib.staticfiles.handlers import StaticFilesHandler
+
+    server.set_app(demo_app(StaticFilesHandler(get_wsgi_application()), args.port))
     worker = subprocess.Popen([sys.executable, "manage.py", "run_worker"])
     address = f"http://127.0.0.1:{args.port}/"
     site = f"{address}web/"
+    if not args.no_browser:
+        from django.conf import settings
+
+        from scripts.demo_community import prepare_operator
+
+        password = prepare_operator()
+        print(f"체험 전용 게시판 관리 {address}{settings.ADMIN_URL_PATH}board-review/", flush=True)
+        from django.urls import reverse
+
+        tags = reverse("admin:friends_activitytag_changelist")
+        print(f"관심 태그 검토 {address.rstrip('/')}{tags}?status__exact=PENDING", flush=True)
+        print(f"체험 계정 demo-board / 이번 실행 비밀번호 {password}", flush=True)
     print(f"준비 끝! 웹 화면: {site}", flush=True)
     print(f"앱 화면(휴대폰 모양): {address}\n끝내려면 이 창을 닫거나 Ctrl+C를 누르세요.", flush=True)
     if not args.no_browser:
-        webbrowser.open(site if (SITE / "index.html").is_file() else address)
+        webbrowser.open(address)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

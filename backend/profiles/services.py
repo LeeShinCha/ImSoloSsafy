@@ -56,6 +56,23 @@ def _hashtags(raw: list[str]) -> list[str]:
     return tags
 
 
+def fill_default_photos(user_id: UUID) -> None:
+    """회원 잠금을 잡은 상태에서 빈 자리만 기본 아바타로 채운다."""
+    existing = list(ProfilePhoto.objects.filter(user_id=user_id))
+    for index in range(len(existing), 2):
+        avatar = 1 - index if any(p.storage_key.startswith(f"avatar/{index}/") for p in existing) else index
+        ProfilePhoto.objects.create(
+            user_id=user_id,
+            storage_key=f"avatar/{avatar}/{photos.new_key()}",
+            is_primary=index == 0,
+            sort_order=index,
+            mime="image/jpeg",
+            bytes=len(photos.default_portrait(avatar)[0]),
+            exif_stripped=True,
+            review_status="APPROVED",
+        )
+
+
 class ProfileService:
     @staticmethod
     def save(user_id: UUID, data: ProfileInput) -> Profile:
@@ -95,7 +112,7 @@ class ProfileService:
 
         with transaction.atomic():
             accounts.lock_user(user_id)
-            profile, _ = Profile.objects.update_or_create(
+            profile, created = Profile.objects.update_or_create(
                 user_id=user_id,
                 defaults={
                     "bio": bio,
@@ -110,6 +127,8 @@ class ProfileService:
                     "updated_at": timezone.now(),
                 },
             )
+            if created:
+                fill_default_photos(user_id)
             ProfileInterest.objects.filter(user_id=user_id).exclude(interest_id__in=interest_ids).delete()
             existing = set(ProfileInterest.objects.filter(user_id=user_id).values_list("interest_id", flat=True))
             ProfileInterest.objects.bulk_create(

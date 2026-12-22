@@ -2082,6 +2082,63 @@
         "title": "CoupleShareSummaryOut",
         "type": "object"
       },
+      "DailyPollOut": {
+        "properties": {
+          "closed": {
+            "title": "Closed",
+            "type": "boolean"
+          },
+          "closes_at": {
+            "format": "date-time",
+            "title": "Closes At",
+            "type": "string"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "my_vote": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "My Vote"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/PollOptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "closes_at",
+          "closed",
+          "my_vote",
+          "options",
+          "total",
+          "day"
+        ],
+        "title": "DailyPollOut",
+        "type": "object"
+      },
       "DailyQuestionOut": {
         "properties": {
           "body": {
@@ -2152,6 +2209,25 @@
           "participants_today"
         ],
         "title": "DailyQuestionOut",
+        "type": "object"
+      },
+      "DailyVoteIn": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "option": {
+            "title": "Option",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "option"
+        ],
+        "title": "DailyVoteIn",
         "type": "object"
       },
       "DealbreakersIO": {
@@ -3532,6 +3608,34 @@
           "expires_at"
         ],
         "title": "InviteOut",
+        "type": "object"
+      },
+      "Line": {
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "alias",
+          "mine",
+          "body"
+        ],
+        "title": "Line",
         "type": "object"
       },
       "LoveAnswerIn": {
@@ -6565,6 +6669,24 @@
         "title": "RelationOut",
         "type": "object"
       },
+      "Relationship": {
+        "properties": {
+          "status": {
+            "enum": [
+              "SOLO",
+              "COUPLE",
+              "LATER"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "Relationship",
+        "type": "object"
+      },
       "RelaxOut": {
         "properties": {
           "remove": {
@@ -7096,6 +7218,81 @@
         "title": "RevisionOut",
         "type": "object"
       },
+      "Room": {
+        "properties": {
+          "alias": {
+            "default": "",
+            "title": "Alias",
+            "type": "string"
+          },
+          "candidates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "men": {
+            "default": 0,
+            "title": "Men",
+            "type": "integer"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/Line"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "partner": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partner"
+          },
+          "selected": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected"
+          },
+          "state": {
+            "default": "idle",
+            "title": "State",
+            "type": "string"
+          },
+          "women": {
+            "default": 0,
+            "title": "Women",
+            "type": "integer"
+          }
+        },
+        "title": "Room",
+        "type": "object"
+      },
       "SafetyOut": {
         "properties": {
           "contacts": {
@@ -7279,6 +7476,46 @@
           "is_edited"
         ],
         "title": "SectionOut",
+        "type": "object"
+      },
+      "Selection": {
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "room": {
+            "format": "uuid",
+            "title": "Room",
+            "type": "string"
+          }
+        },
+        "required": [
+          "room",
+          "alias"
+        ],
+        "title": "Selection",
+        "type": "object"
+      },
+      "Send": {
+        "properties": {
+          "body": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "room": {
+            "format": "uuid",
+            "title": "Room",
+            "type": "string"
+          }
+        },
+        "required": [
+          "room",
+          "body"
+        ],
+        "title": "Send",
         "type": "object"
       },
       "SentLikeOut": {
@@ -8972,6 +9209,194 @@
         ]
       }
     },
+    "/api/v1/blind": {
+      "get": {
+        "operationId": "friends_blind_current",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Room"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Current",
+        "tags": [
+          "friends",
+          "blind"
+        ]
+      }
+    },
+    "/api/v1/blind/join": {
+      "post": {
+        "operationId": "friends_blind_join",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Room"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Join",
+        "tags": [
+          "friends",
+          "blind"
+        ]
+      }
+    },
+    "/api/v1/blind/leave": {
+      "post": {
+        "operationId": "friends_blind_leave",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Room"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Leave",
+        "tags": [
+          "friends",
+          "blind"
+        ]
+      }
+    },
+    "/api/v1/blind/messages": {
+      "post": {
+        "operationId": "friends_blind_send",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Send"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Room"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Send",
+        "tags": [
+          "friends",
+          "blind"
+        ]
+      }
+    },
+    "/api/v1/blind/prepare": {
+      "post": {
+        "operationId": "friends_blind_prepare",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Room"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Prepare",
+        "tags": [
+          "friends",
+          "blind"
+        ]
+      }
+    },
+    "/api/v1/blind/select": {
+      "post": {
+        "operationId": "friends_blind_select_partner",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Selection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Room"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Select Partner",
+        "tags": [
+          "friends",
+          "blind"
+        ]
+      }
+    },
     "/api/v1/blocks": {
       "get": {
         "operationId": "safety_api_list_blocks",
@@ -9114,6 +9539,68 @@
           }
         ],
         "summary": "Appeal",
+        "tags": [
+          "board"
+        ]
+      }
+    },
+    "/api/v1/board/daily-balance": {
+      "get": {
+        "operationId": "board_api_daily_game",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyPollOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Daily Game",
+        "tags": [
+          "board"
+        ]
+      },
+      "post": {
+        "operationId": "board_api_daily_vote",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DailyVoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyPollOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Daily Vote",
         "tags": [
           "board"
         ]
@@ -14223,6 +14710,70 @@
         "summary": "내 프로필 만들기·수정",
         "tags": [
           "profiles"
+        ]
+      }
+    },
+    "/api/v1/me/relationship": {
+      "get": {
+        "operationId": "friends_blind_my_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Relationship"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "My Status",
+        "tags": [
+          "friends",
+          "blind"
+        ]
+      },
+      "post": {
+        "operationId": "friends_blind_choose_status",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Relationship"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Relationship"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Choose Status",
+        "tags": [
+          "friends",
+          "blind"
         ]
       }
     },

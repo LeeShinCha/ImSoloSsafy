@@ -24,8 +24,8 @@ POST_RATE = ((timedelta(minutes=10), 5), (timedelta(days=1), 30))
 COMMENT_RATE = ((timedelta(minutes=1), 10), (timedelta(days=1), 300))
 SAME_POST_WINDOW = timedelta(hours=1)  # 같은 제목·본문은 이 시간 안에 다시 못 올린다
 SAME_COMMENT_WINDOW, SAME_COMMENT_MAX = timedelta(minutes=10), 2
-VISIBLE_POST = "board_visible(%s, post.author_id, post.id, post.created_at, post.status)"
-VISIBLE_COMMENT = "board_visible(%s, comment.author_id, comment.post_id, comment.created_at, comment.status)"
+VISIBLE_POST = "board_visible(%s, post.author_id, post.id, post.created_at, post.status, NULL)"
+VISIBLE_COMMENT = "board_visible(%s, comment.author_id, comment.post_id, comment.created_at, comment.status, comment.id)"
 
 
 def _not_found():
@@ -371,8 +371,13 @@ def mute(viewer_id, post_id: int, comment_id: int | None = None) -> None:
         raise ApiError("VALIDATION_ERROR", "내 글은 차단할 수 없어요", status=422)
     if BoardMute.objects.filter(muter_id=viewer_id).count() >= MUTE_MAX:
         raise ApiError("MUTE_LIMIT", "게시판 차단은 100명까지예요", status=429, limit=MUTE_MAX)
-    with db_errors():
-        BoardMute.objects.create(muter_id=viewer_id, muted_id=target, source_post_id=post_id)
+    with db_errors(), connection.cursor() as cur:
+        cur.execute(
+            """INSERT INTO board_mute(muter_id, muted_id, source_post_id, last_post_id, last_comment_id)
+               VALUES (%s, %s, %s, COALESCE((SELECT MAX(id) FROM post), 0),
+                       COALESCE((SELECT MAX(id) FROM comment), 0))""",
+            [viewer_id, target, post_id],
+        )
 
 
 def mute_count(viewer_id) -> int:

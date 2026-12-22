@@ -42,7 +42,9 @@ OMNI_MAP = {
 PHONE_RE = re.compile(r"(?:\+?82[-\s]?)?0?1[016789][-\s.]?\d{3,4}[-\s.]?\d{4}")
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 URL_RE = re.compile(r"(?:https?://|www\.)\S+|open\.kakao\.com/\S*", re.I)
-KAKAO_ID_RE = re.compile(r"(?:카톡|카카오톡|kakao|katalk|인스타|insta(?:gram)?|ig)\s*(?:아이디|id)?\s*[:：]?\s*@?[a-z0-9._]{3,}", re.I)
+KAKAO_ID_RE = re.compile(
+    r"(?:카톡|카카오톡|kakao|katalk|인스타|insta(?:gram)?|ig)\s*(?:아이디|id)?\s*[:：]?\s*@?[a-z0-9._]{3,}", re.I
+)
 _FILLER_RE = re.compile(r"[\s.\-_*~!@#$%^&+=|\\/,'\"`·ㆍ:;0-9]")
 _REPEAT_RE = re.compile(r"(.)\1{2,}")
 
@@ -109,7 +111,8 @@ SYSTEM_PROMPT = """너는 SSAFY 교육생 전용 익명 게시판의 게시글·
 - THREAT: 폭력·위해 위협, 자해 조장
 - TARGETED: 특정인(같은 반·강사·실명·이니셜·알아볼 수 있는 묘사)을 지목한 공격이나 신상 노출
 판단 기준:
-- 연애·진로 고민 상담, 힘든 감정 토로, 다른 사람의 말을 문제 삼으려고 인용한 것, 가벼운 감탄사("미쳤다", "죽겠다")는 낮게 준다.
+- 연애·진로 고민 상담, 힘든 감정 토로, 다른 사람의 말을 문제 삼으려고 인용한 것,
+  가벼운 감탄사("미쳤다", "죽겠다")는 낮게 준다.
 - 표현을 돌려 써서 규칙을 피하려는 시도는 원래 표현과 똑같이 본다.
 - 애매하면 중간값을 준다. 점수만 내고 설명은 하지 않는다."""
 
@@ -192,13 +195,18 @@ _lock = threading.Lock()
 
 
 def get_classifier() -> ToxicityClassifier:
-    """MODERATION_AI=openai|off. 정하지 않으면 OPENAI_API_KEY 가 있을 때만 켠다."""
+    """MODERATION_AI=openai|local|off. 정하지 않으면 OPENAI_API_KEY 가 있을 때만 켠다."""
     global _classifier
     if _classifier is None:
         with _lock:
             if _classifier is None:
                 mode = os.environ.get("MODERATION_AI") or ("openai" if os.environ.get("OPENAI_API_KEY") else "off")
-                _classifier = OpenAIToxicityClassifier() if mode == "openai" else ToxicityClassifier()
+                if mode == "local":
+                    from common.local_moderation import LocalClassifier
+
+                    _classifier = LocalClassifier()
+                else:
+                    _classifier = OpenAIToxicityClassifier() if mode == "openai" else ToxicityClassifier()
     return _classifier
 
 

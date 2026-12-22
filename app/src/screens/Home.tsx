@@ -16,13 +16,25 @@ export function Home() {
   const nav = useNav();
   // 둘 중 하나가 실패해도 카드는 그대로 보인다
   const config = useLoad(loadConfig).data;
-  const banner = useLoad(loadStatus).data?.banner;
+  const status = useLoad(loadStatus).data;
+  const banner = status?.banner;
   const cards: [Tab, string, string][] = [
     ['tests', '연애', '내 성향을 알아보고 이상형을 찾아보세요.'],
     ['friends', '친구', '관심사가 맞는 친구를 만나 보세요.'],
     ['cases', featureNameFrom(config), '관계를 돌아보고 서로의 입장을 이해해 보세요.'],
     ['board', '게시판', '익명으로 이야기를 나눠 보세요.'],
   ];
+
+  // 종료 뒤에는 서버가 배너를 주지 않고 모든 기능을 막는다
+  if (status?.phase === 'ENDED' || status?.phase === 'PURGE') {
+    return (
+      <Screen title="서비스가 종료되었어요">
+        <Card>
+          <Body>그동안 함께해 주셔서 고마워요. 개인정보는 종료 안내에 따라 모두 파기돼요.</Body>
+        </Card>
+      </Screen>
+    );
+  }
 
   return (
     <Screen title="오늘은 무엇을 해 볼까요?">

@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 import threading
+import time
 from datetime import timedelta
 
 import pytest
 from django.db import connection, connections
 from django.utils import timezone
 
-from cases import consent_notice, couples, handlers
+from accounts.services import withdraw
+from cases import consent_notice, couples, handlers, pipeline
 from cases.llm import _get_gateway, _reset_fake
 from cases.llm import gateway as g
-from cases.tests.test_pipeline import DONE, intake, question, submit, verdict
+from cases.tests.test_dual_invite import joined
+from cases.tests.test_pipeline import DONE, intake, question, settle, submit, verdict
 from core.errors import ApiError as CoreApiError
 from notifications.services import PUSH_TEXT
 from preferences import selectors as preferences
+from preferences import services as preferences_services
 from preferences.services import MatchSettingsInput, MatchSettingsService
 from tests_support.factories import client_for, make_member
 
@@ -137,6 +141,60 @@ def test_confirm_and_rejoin_at_the_same_time_never_leave_a_couple_in_matching():
     assert (_mode(a), _mode(b)) == ("TEST_ONLY", "TEST_ONLY")
 
 
+def _thread(fn, errors):
+    def run():
+        try:
+            fn()
+        except BaseException as e:  # noqa: BLE001
+            errors.append(repr(e))
+        finally:
+            connections.close_all()
+
+    t = threading.Thread(target=run)
+    t.start()
+    return t
+
+
+class _Pause:
+    """처음 한 번만 멈췄다가 이어서 실행한다 (두 트랜잭션이 엇갈리는 순간을 만든다)."""
+
+    def __init__(self, real):
+        self.real, self.reached, self.release, self.done = real, threading.Event(), threading.Event(), []
+
+    def __call__(self, *a, **kw):
+        if not self.reached.is_set():
+            self.reached.set()
+            assert self.release.wait(20)
+        out = self.real(*a, **kw)
+        self.done.append(a)
+        return out
+
+
+def _cross(first, second, pause):
+    """first 가 pause 에서 멈춘 사이 second 를 시작한다. 잠금 순서가 다르면 교착으로 한쪽이 실패한다."""
+    errors: list[str] = []
+    t1 = _thread(first, errors)
+    assert pause.reached.wait(20)
+    t2 = _thread(second, errors)
+    time.sleep(1.5)  # deadlock_timeout(1초)보다 길게
+    assert t2.is_alive(), errors  # 앞이 끝나길 기다린다
+    pause.release.set()
+    t1.join(30)
+    t2.join(30)
+    assert not t1.is_alive() and not t2.is_alive()
+    assert errors == []
+
+
+@pytest.mark.django_db(transaction=True)
+def test_leaving_and_choosing_couple_at_the_same_time_do_not_deadlock(monkeypatch):
+    u = make_member()
+    q("DELETE FROM recompute_request WHERE user_id = %s RETURNING 1", [u.id])  # 새 행을 넣어야 계정 FK 를 검사한다
+    pause = _Pause(preferences_services.emit)
+    monkeypatch.setattr(preferences_services, "emit", pause)
+    _cross(lambda: MatchSettingsService.leave(u.id), lambda: _choose(u, "COUPLE"), pause)
+    assert _mode(u) == "TEST_ONLY"
+
+
 # ---------------------------------------------------------------- 종료 잠금(D-7) 예외
 @pytest.mark.django_db
 def test_lock_allows_leaving_but_not_starting(settings):
@@ -146,6 +204,26 @@ def test_lock_allows_leaving_but_not_starting(settings):
         assert c.post(f"/api/v1/{path}", {}, content_type="application/json").status_code != 423, path
     for path in ("couples/invites", "couples/1/confirm", "cases", "blind/join"):
         assert c.post(f"/api/v1/{path}", {}, content_type="application/json").status_code == 423, path
+
+
+@pytest.mark.django_db
+def test_lock_exceptions_really_work(settings, api, author, partner):
+    """잠금 중에도 커플 거절, 둘이 쓰는 사연에서 빠지기, 블라인드 방 나가기가 실제로 끝난다."""
+    settings.CASES_DUAL_ENABLED = True
+    a, b = make_member(), make_member()
+    lid, _ = _pending(a, b)
+    cid, _ = joined(api, author, partner)
+    settings.SERVICE_END_AT = timezone.now() + timedelta(days=3)
+
+    def post(u, path):
+        r = client_for(u).post(f"/api/v1/{path}", {}, content_type="application/json")
+        assert r.status_code in (200, 204), (path, r.content)
+        return r.json() if r.content else None
+
+    post(b, f"couples/{lid}/decline")
+    assert couples.get(a.id, lid)["state"] not in ("PENDING", "ACTIVE")
+    assert post(partner, f"cases/{cid}/dual/withdraw")["state"] == "ENDED"
+    assert "state" in post(a, "blind/leave")
 
 
 # ---------------------------------------------------------------- 사연 알림
@@ -158,6 +236,15 @@ def fg():
 
 @pytest.fixture
 def author(make_user):
+    u = make_user()
+    with connection.cursor() as cur:
+        cur.execute("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', %s)",
+                    [u.id, consent_notice.current_version("CASE_AI_PROCESSING")])
+    return u
+
+
+@pytest.fixture
+def partner(make_user):
     u = make_user()
     with connection.cursor() as cur:
         cur.execute("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', %s)",
@@ -188,6 +275,51 @@ def test_author_is_told_once_for_the_first_question_and_once_for_the_result(auth
     assert _notes(author) == [first]
     _answer(api, author, cid, 2)
     assert _notes(author) == [first, ("CASE_RESULT_READY", "CASE", str(cid))]
+
+
+@pytest.mark.django_db(transaction=True, databases=["default", "ledger"])
+@pytest.mark.parametrize("kind", ["CASE_QUESTION_READY", "CASE_RESULT_READY"])
+def test_notice_and_account_withdrawal_do_not_deadlock(author, api, fg, monkeypatch, settings, kind):
+    """알림을 넣기 직전에 작성자가 탈퇴한다. 계정 행을 먼저 잡았으므로 탈퇴는 기다렸다가 사연과 알림까지 지운다.
+    운영처럼 단계는 제출과 다른 트랜잭션에서, 원장은 다른 연결에서 돈다 (같은 연결이면 앞서 쥔 계정 잠금이 문제를 가린다)."""
+    settings.JOBS_EAGER = "off"
+    settings.LLM_LEDGER_ALIAS = "ledger"
+    if kind == "CASE_QUESTION_READY":
+        fg.push(g.INTAKE_EXTRACT, intake(["PRIOR_AGREEMENT"])).push(g.QUESTION, question("PRIOR_AGREEMENT"))
+    else:
+        fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict(result="DEFERRED"))  # 보류: 알림 전에 사연 행을 한 번만 고친다
+    pause = _Pause(pipeline._notify_author)
+    monkeypatch.setattr(pipeline, "_notify_author", pause)
+    submit(api, author)
+    _cross(settle, lambda: withdraw(author.id), pause)
+    assert [d[1] for d in pause.done] == [kind]  # 알림 저장이 교착 희생자가 되지 않았다
+    assert q("SELECT count(*) FROM app_user WHERE id = %s", [author.id]) == [(0,)]
+    assert q("SELECT count(*) FROM relation_case") == [(0,)] and _notes(author) == []
+
+
+@pytest.mark.django_db
+def test_failed_notice_rolls_back_the_question_and_retry_tells_once(author, api, fg, monkeypatch):
+    """알림을 넣은 직후 실패하면 질문도 알림도 남지 않고, 다시 돌면 하나씩만 생긴다."""
+    fg.push(g.INTAKE_EXTRACT, intake(["PRIOR_AGREEMENT"]))
+    fg.push(g.QUESTION, question("PRIOR_AGREEMENT")).push(g.QUESTION, question("PRIOR_AGREEMENT"))
+    real, seen = pipeline._notify_author, []
+
+    def flaky(case_id, kind):
+        real(case_id, kind)
+        seen.append((q("SELECT count(*) FROM case_turn WHERE case_id = %s", [case_id])[0][0], len(_notes(author))))
+        if len(seen) == 1:
+            raise RuntimeError("boom")
+
+    monkeypatch.setattr(pipeline, "_notify_author", flaky)
+    cid = submit(api, author)
+    if len(seen) == 1:  # 첫 실패 뒤: 되돌려졌다
+        assert _notes(author) == [] and q("SELECT count(*) FROM case_turn WHERE case_id = %s", [cid]) == [(0,)]
+        settle()
+        if api(author).get(f"/cases/{cid}").json()["status"] == "FAILED":
+            assert api(author).post(f"/cases/{cid}/retry").status_code == 200
+            settle()
+    assert seen == [(1, 1), (1, 1)]
+    assert _notes(author) == [("CASE_QUESTION_READY", "CASE", str(cid))]
 
 
 @pytest.mark.django_db

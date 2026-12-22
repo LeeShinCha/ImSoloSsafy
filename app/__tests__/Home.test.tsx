@@ -136,6 +136,30 @@ test('서비스 이름과 배너는 서버 값을 쓴다', async () => {
   expect(screen()).toContain('새이름');
 });
 
+test.each(['ENDED', 'PURGE'])('%s: 홈은 종료 안내만 보이고 서비스 카드가 없다', async phase => {
+  server['GET /service-status'] = () => ({
+    body: { banner: null, end_at: '2026-12-31T00:00:00Z', phase, write_locked: true },
+  });
+  await open();
+  expect(screen()).toContain('서비스가 종료되었어요');
+  for (const card of Object.values(CARDS)) {
+    expect(find(card)).toHaveLength(0);
+  }
+});
+
+test.each(['테스트', '추천', '매칭', '친구', '게시판', '사연'])('종료 뒤 %s 탭은 종료 안내를 보여 준다', async tab => {
+  const ended = { status: 410, body: { code: 'SERVICE_ENDED', message: '서비스가 종료되었어요' } };
+  server = new Proxy({} as typeof server, {
+    get: (_, key) =>
+      key === 'GET /service-status'
+        ? () => ({ body: { banner: null, end_at: '2026-12-31T00:00:00Z', phase: 'ENDED', write_locked: true } })
+        : () => ended,
+  });
+  await open();
+  await press(tab);
+  expect(screen()).toContain('서비스가 종료되었어요');
+});
+
 test.each([
   [CARDS.연애, '테스트'],
   [CARDS.친구, '친구'],

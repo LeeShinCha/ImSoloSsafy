@@ -67,6 +67,7 @@
 .mr-cover { position: relative; min-height: var(--room); box-sizing: border-box; padding: 24px 20px 20px; display: flex; flex-direction: column; align-items: center; gap: 10px; background: linear-gradient(var(--a), var(--b)); overflow: clip; }
 .mr-cover > * { position: relative; }
 .mr-cover > .mr-bits { position: absolute; }
+.mr-col { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .mr-cover .mr-title { font-size: clamp(42px, 13vw, 92px); }
 .mr-lead { font-size: 20px; text-align: center; }
 .mr-cover .mr-set { width: min(100%, 430px, calc(var(--room) - 330px)); min-width: 250px; margin: -10px 0 -18px; }
@@ -146,7 +147,7 @@
 .mr-floor .mr-set.to-right { animation: mr-out .6s ease-in forwards; --dir: -1; }
 @keyframes mr-in { from { transform: translateX(calc(var(--dir, 1) * 105%)) rotateY(calc(var(--dir, 1) * 75deg)); } }
 @keyframes mr-out { to { transform: translateX(calc(var(--dir, 1) * -105%)) rotateY(calc(var(--dir, 1) * -75deg)); } }
-.ask .mr-floor .mr-set { transform: scale(1.12) translateY(-5%); }
+.ask .mr-floor .mr-set { transform: scale(1.12) translateY(var(--up, -5%)); } /* --up: 고른 뒤 index.js의 lift()가 정한다 */
 .told .mr-floor .mr-set { transform: scale(1.03) translateY(-15%); }
 
 /* 식탁에 오르는 물건 */
@@ -251,11 +252,10 @@
   .mr-orb { display: none; }
   .mr-idea, .mr-react { font-size: 20px; }
   .reread .mr-air { bottom: auto; max-height: calc(100% - 240px); padding: 14px; border-radius: 24px; }
-  .mr-cover { display: grid; grid-template-columns: 1fr 440px; grid-auto-rows: auto; align-content: center; justify-items: center; gap: 10px 30px; padding: 26px 50px; }
-  .mr-cover .mr-title, .mr-cover .mr-lead { grid-column: 1; }
-  .mr-cover .mr-set { grid-column: 1; grid-row: 3 / span 3; width: min(100%, 560px, calc(var(--room) - 230px)); }
-  .mr-form { grid-column: 2; grid-row: 1 / span 3; align-self: end; }
-  .mr-teaser { grid-column: 2; }
-  .mr-small, .mr-links { grid-column: 2; }
+  .mr-cover { flex-direction: row; justify-content: center; gap: 24px; padding: 26px 2.6vw; }
+  .mr-cover .mr-title { font-size: min(7.2vw, 92px); }
+  .mr-cover .mr-col { flex: 1 1 0; min-width: 0; max-width: 640px; }
+  .mr-cover .mr-col + .mr-col { flex: 0 0 clamp(390px, 36vw, 440px); }
+  .mr-cover .mr-set { width: min(100%, 560px, calc(var(--room) - 230px)); }
   .mr-room .mr-set { width: 520px; }
 }

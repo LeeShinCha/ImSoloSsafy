@@ -149,7 +149,7 @@
 .em-log .em-btn { margin-top: 22px; }
 
 /* 표지 */
-.em-cover .em-set { --side: max(var(--w), calc(var(--room) * .8), 520px); top: calc(var(--room) * -.11); }
+.em-cover .em-set { --side: max(var(--w), calc(var(--room) * .8), 520px); top: calc(var(--room) * -.135); }
 .em-cover .em-shade { background: linear-gradient(#05071a00 32%, #05071ab8 46%, #05071af7 62%, #05071a 82%); }
 .em-front { position: absolute; z-index: 2; left: 50%; bottom: 0; width: min(100%, 640px); transform: translateX(-50%); padding: 0 22px 16px; text-align: center; }
 .em-title { font: 60px/1.1 var(--song); background: var(--leaf); background-clip: text; color: transparent; filter: drop-shadow(0 3px 2px #000) drop-shadow(0 0 16px #0009); }

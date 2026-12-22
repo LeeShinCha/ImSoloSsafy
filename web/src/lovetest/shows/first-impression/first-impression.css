@@ -93,7 +93,7 @@
 .now.chosen .fi-opts .mine { z-index: 2; animation: fi-pick .6s steps(7) forwards; }
 @keyframes fi-away { to { opacity: 0; transform: translate(calc((var(--k) - 1.5) * 120px), -260px) rotate(calc((var(--k) - 1.5) * 50deg)); } }
 @keyframes fi-pick { 40% { transform: scale(1.14) rotate(-2deg); } to { transform: scale(1.05) rotateY(90deg); opacity: .6; } }
-.fi-memo { position: relative; flex: 1; box-sizing: border-box; margin: 4px 6px 0; padding: 18px 16px 12px; background: #f7dc6f url(assets/fi-grain.webp); box-shadow: 2px 8px 13px #2a160880; transform: rotate(-1.2deg); display: flex; flex-direction: column; justify-content: center; }
+.fi-memo { position: relative; flex: 1 0 auto; box-sizing: border-box; margin: 4px 6px 0; padding: 18px 16px 12px; background: #f7dc6f url(assets/fi-grain.webp); box-shadow: 2px 8px 13px #2a160880; transform: rotate(-1.2deg); display: flex; flex-direction: column; justify-content: center; }
 .fi-cell:nth-of-type(3n) .fi-memo { background-color: #bfe0d2; transform: rotate(1deg); }
 .fi-cell:nth-of-type(3n+1) .fi-memo { background-color: #f6c3b4; transform: rotate(.6deg); }
 .now .fi-memo { animation: fi-unfold .5s steps(6); }
@@ -143,7 +143,7 @@
 [data-paper=ticket] .fi-opts button::before { content: "0" counter(fi-no); counter-increment: fi-no; position: absolute; left: 0; top: 7px; bottom: 7px; width: 27px; border-right: 2px dashed #22395c; display: grid; place-items: center; font: 700 14px/1 system-ui, sans-serif; color: var(--red); }
 [data-paper=ticket] .fi-opts { counter-reset: fi-no; }
 [data-paper=list] .fi-opts { display: block; margin: 0 8px; padding: 8px 12px 6px; background: linear-gradient(#0000 31px, #9cc3d6 31px 32px, #0000 32px) 0 8px / 100% 44px, linear-gradient(90deg, #0000 38px, #e58f80 38px 40px, #0000 40px), #fffdf6; box-shadow: 2px 7px 11px #2a160880; transform: rotate(.8deg); }
-[data-paper=list] .fi-opts button { display: block; width: 100%; height: 44px; padding: 6px 4px 0 40px; text-align: left; font-size: 22px; line-height: 1.2; }
+[data-paper=list] .fi-opts button { display: block; width: 100%; height: 44px; padding: 5px 4px 13px 40px; text-align: left; font-size: 22px; line-height: 26px; }
 [data-paper=list] .fi-opts button::before { content: ""; position: absolute; left: 4px; top: 11px; width: 19px; height: 19px; border: 2.5px solid var(--ink); border-radius: 4px 7px 5px 8px; }
 [data-paper=list] .fi-opts .mine::after { content: ""; position: absolute; left: 8px; top: 2px; width: 12px; height: 23px; border: solid var(--red); border-width: 0 5px 5px 0; transform: rotate(40deg); }
 [data-paper=film] .fi-opts { gap: 0; padding: 12px 6px; background: repeating-linear-gradient(90deg, #0000 0 7px, #f4e8d0 7px 17px, #0000 17px 24px) 0 4px / 100% 7px repeat-x, repeating-linear-gradient(90deg, #0000 0 7px, #f4e8d0 7px 17px, #0000 17px 24px) 0 calc(100% - 4px) / 100% 7px repeat-x, #1c1714; box-shadow: 2px 7px 11px #2a160880; }
@@ -290,7 +290,7 @@
   .fi-opts { gap: 16px; }
   .fi-opts button { font-size: 25px !important; min-height: 92px !important; }
   [data-paper=list] .fi-opts { padding: 12px 18px 12px; background-size: 100% 60px, auto, auto; background-position: 0 14px, 0 0, 0 0; }
-  [data-paper=list] .fi-opts button { min-height: 0 !important; height: 60px; padding-top: 8px; }
+  [data-paper=list] .fi-opts button { min-height: 0 !important; height: 60px; padding: 3px 4px 27px 40px; line-height: 30px; }
   [data-paper=door] .fi-opts button { min-height: 190px !important; font-size: 23px !important; }
   .fi-memo { flex: none; padding: 34px 28px 28px; }
   .fi-mine { font-size: 34px; } .fi-mine small { font-size: 20px; }

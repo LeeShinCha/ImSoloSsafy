@@ -74,9 +74,12 @@ export default function show(game) {
     section = game.mount(`
       <div class="mr-cover" data-sky="0">
         ${bits(18, 2, FALL[0])}
+        <div class="mr-col">
         <h1 class="mr-title" aria-label="${esc(work.title)}">${work.title.split(' ').map((w, i) => `<span aria-hidden="true">${[...w].map((c, k) => `<b style="--n:${i * 2 + k}">${esc(c)}</b>`).join('')}</span>`).join(' ')}</h1>
         <p class="mr-lead">${esc(work.lead)}</p>
         <div class="mr-set swap">${frames('0', ALT[0])}</div>
+        </div>
+        <div class="mr-col">
         <form class="mr-form">
           <fieldset><legend>누구로 살아 볼까요?</legend>
             ${['W', 'M'].map(v => `<label class="mr-who"><input type="radio" name="view" value="${v}"${game.view === v ? ' checked' : ''}><img src="${url(v.toLowerCase())}" alt=""><span><b>${esc(work.views[v].label)}</b>${esc(work.views[v].about)}</span></label>`).join('')}
@@ -88,6 +91,7 @@ export default function show(game) {
         <p class="mr-teaser">${esc(work.teaser)}</p>
         <p class="mr-small">${esc([work.length, work.note].filter(Boolean).join(' · '))}</p>
         <p class="mr-links">${begun ? '<button type="button" data-again>처음부터 다시</button>' : ''}<button type="button" data-exit>다른 테스트 보기</button></p>
+        </div>
       </div>`);
     const form = section.querySelector('form');
     const picked = () => form.querySelector('[name=view]:checked').value;
@@ -251,7 +255,17 @@ export default function show(game) {
     const panel = section.querySelector('.mr-panel');
     panel.innerHTML = `<p class="mr-idea">${esc(option.label)}</p><button type="button" class="mr-btn" data-yes>이걸로 정하기</button>`;
     panel.querySelector('[data-yes]').onclick = () => { if (!game.early()) decide(button, option); };
+    lift(button.closest('.mr-set'), panel);
     game.fresh();
+  }
+
+  /** 아래 칸이 커져도 물건 이름표가 가려지지 않게, 가려지는 만큼만 무대를 올린다 (움직이는 중에도 맞도록 offset으로 잰다) */
+  function lift(set, panel) {
+    const size = set.offsetHeight;
+    const low = Math.min(...[...set.querySelectorAll('.mr-thing')].map(t => { const tag = t.querySelector('span'); return size - t.offsetTop - tag.offsetTop - tag.offsetHeight; }));
+    // marriage.css의 scale(1.12), transform-origin 66%와 짝이다
+    const need = (panel.offsetHeight + 10 - (size * .34 - 1.12 * (size * .34 - low))) / 1.12;
+    set.style.setProperty('--up', size ? `${-Math.min(size * .26, Math.max(size * .05, need)).toFixed(1)}px` : '-12.5%');
   }
 
   function decide(button, { id }) {

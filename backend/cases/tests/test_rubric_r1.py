@@ -344,6 +344,6 @@ def test_base_90_without_repetition_qualifies_and_card_text_never_claims_repetit
     from cases import advice
 
     c = run(party_b=party(4, 90, (1,)), party_a=party(1, 20, (0,)))
-    assert c.row["result"] == "SCORED" and c.row["trash_b"] >= 75 and c.row["responsibility_b"] >= 70
+    assert c.row["result"] == "SCORED" and c.row["trash_b"] >= 90 and c.row["responsibility_b"] >= 70
     assert advice.breakup_eligible(c.row["result"], c.row["rubric_version"], c.row["responsibility_b"], c.row["trash_b"])
     assert "반복" not in advice.BREAKUP_MESSAGE

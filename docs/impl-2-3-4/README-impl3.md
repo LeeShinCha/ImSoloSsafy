@@ -239,7 +239,7 @@ r1 과 같고 아래만 다르다.
 
 **싸장훈의 한마디(이별 고려 안내)** — 서버가 정하는 고정 문구(`cases/advice.py`), 모델이 쓰지 않는다. r1 의 '이별 지시 금지'는 모델 프롬프트에 그대로 남고, 이 서버 고정 카드에만 예외다.
 - 계산: 작성자 본인(A)의 SOLO 결과를 읽을 때(`flow.get_result`), 저장된 값만 쓴다(DB·스키마 변경 없음).
-- 조건(모두): 판정 `SCORED` + `rubric_version` 이 `r1` 또는 `r2`(명시 목록, 모르는 버전·NULL 은 없음) + 상대(B) 책임 비율 ≥ 70 + 저장된 B 행동 지수(`trash_b`) ≥ 75(기본 65에 반복 확인, 또는 기본 90). 사연은 `COMPLETED` 이고 안전 표시(`case_safety_flag`·B쪽 위험 기록)가 없어야 한다.
+- 조건(모두): 판정 `SCORED` + `rubric_version` 이 `r1` 또는 `r2`(명시 목록, 모르는 버전·NULL 은 없음) + 상대(B) 책임 비율 ≥ 70 + 저장된 B 행동 지수(`trash_b`) ≥ 90(기본 90 단계만). 처음 기준 75 는 '기본 65 + 반복 10' 으로도 채워져 게임 시간 약속을 두 번 어긴 사연에 떴기 때문에 올렸다(2026-12-22 SMH 결정). 읽을 때 계산하므로 이미 저장된 결과의 75~89 구간 카드도 사라진다. 사연은 `COMPLETED` 이고 안전 표시(`case_safety_flag`·B쪽 위험 기록)가 없어야 한다.
 - 없음: `SAFETY_REDIRECT`·안전 표시·불확실(안전 안내가 우선), `DEFERRED`, `r0-draft`, A 쪽 책임이 큰 경우. DUAL 비교·커플 공유 요약·공개/피드/투표·운영자 payload 에는 없다(DUAL 은 SOLO 결과 경로 자체가 404). `trash_b` 와 B 의 어떤 점수도 응답에 나가지 않는다.
 - 응답: `breakup_advice: {persona_code:"REALITY", display_name, message} | null`. 앱은 결과 화면에 "{이름}의 한마디" 카드로 보인다(고지 문구는 기존 결과 화면 것을 그대로 쓴다).
-- 테스트: `cases/tests/test_breakup_advice.py`(경계 69/70·74/75, A 쪽 높은 책임, DEFERRED·r0-draft·안전, 커플·DUAL·공개 부재, 프롬프트 금지 유지, U13 UPDATE 멱등), 앱 `__tests__/cases/Persona.test.tsx`.
+- 테스트: `cases/tests/test_breakup_advice.py`(경계 69/70·89/90, A 쪽 높은 책임, DEFERRED·r0-draft·안전, 커플·DUAL·공개 부재, 프롬프트 금지 유지, U13 UPDATE 멱등), 앱 `__tests__/cases/Persona.test.tsx`.

@@ -3,8 +3,9 @@
     ALLOW_FAKE_USERS=1 uv run python scripts/seed_dummy_users.py      backend/.env의 DATABASE_URL DB
     uv run python scripts/seed_dummy_users.py --demo                  발표용 solossafy_demo DB (scripts/demo.py가 쓴다)
     uv run python scripts/seed_dummy_users.py --demo --reset          solossafy_demo만 지우고 새로 만든다
-주의: 덮어쓰기는 이메일(dummy01…) 기준이다. 인물 순서가 바뀐 버전으로 다시 돌리면 같은 계정이 다른 인물(성별 포함)이 되고, 그 계정의
-사연·게시글·채팅은 그대로 남아 새 인물에게 붙는다. 기록이 있으면 --demo --reset 으로 새로 만들거나 더미 회원을 먼저 지운다.
+주의: 덮어쓰기는 이메일(dummy01…) 기준이다. 인물 순서가 바뀐 뒤 다시 돌리면 같은 계정이 다른 인물이 되고,
+그 계정의 사연·게시글·채팅은 그대로 남아 새 인물에게 붙는다. 기록이 있으면 --demo --reset 으로 새로 만들거나
+더미 회원을 먼저 지운다.
 우리 이메일(dummy01~dummy20@fake.example) 말고 다른 사용자는 지우거나 고치지 않는다.
 실제 교육생 데이터가 있는 DB에서는 절대 돌리지 않는다 (ALLOW_FAKE_USERS나 --demo가 없으면 거부).
 """

@@ -286,6 +286,22 @@ def test_source_changes_hide_the_share_until_a_new_approval(a, b, api):
     assert api(a).post(f"/couples/{lid}/shares", {"case_id": cid, "item": "VERDICT"}).status_code == 409
 
 
+def test_summary_wording_change_hides_old_shares_until_a_new_approval(a, b, api, monkeypatch):
+    """요약 규칙 버전·한계 문구를 올리면 옛 승인·미리보기는 양쪽 모두에게 보이지 않고, 새 미리보기와 승인이 있어야 다시 보인다."""
+    lid = active(api, a, b)
+    c1, c2 = solo_case(a), solo_case(a, consent=False)
+    with monkeypatch.context() as m:
+        m.setattr(couple_items, "SUMMARY_RULE_VERSION", "v1")
+        shared(api, a, lid, c1)
+        pend = share(api, a, lid, c2)
+        assert len(api(b).get(f"/couples/{lid}/shares").json()) == 1
+    assert api(b).get(f"/couples/{lid}/shares").json() == [] and api(a).get(f"/couples/{lid}/shares").json() == []
+    r = approve(api, a, lid, pend["share_id"], pend["approval_version"])  # 옛 문구를 보고 누른 승인은 통하지 않는다
+    assert r.status_code == 409 and r.json()["code"] == "COUPLE_SHARE_STALE"
+    shared(api, a, lid, c1)
+    assert [x["summary"]["limits"] for x in api(b).get(f"/couples/{lid}/shares").json()] == [couple_items.SHARE_LIMITS]
+
+
 def test_source_case_deletion_removes_only_that_share(a, b, api):
     lid = active(api, a, b)
     c1, c2 = solo_case(a), solo_case(a, consent=False)
@@ -406,14 +422,32 @@ def test_answers_are_revealed_only_when_both_answered(a, b, api):
 
 def test_first_answer_is_final_identical_resend_is_idempotent(a, b, api):
     lid = active(api, a, b)
-    assert put_answer(api, a, lid, "HELPFUL", "안아 주기").status_code == 200
-    r = put_answer(api, a, lid, "HELPFUL", "그냥 시간 주기")
+    assert put_answer(api, a, lid, "FEEL_HEARD", "끝까지 들어 주기").status_code == 200
+    r = put_answer(api, a, lid, "FEEL_HEARD", "고개 끄덕여 주기")
     assert r.status_code == 409 and r.json()["code"] == "COUPLE_ANSWER_FINAL"
-    assert put_answer(api, a, lid, "HELPFUL", "안아 주기").status_code == 200 and answer_rows(lid) == 1
-    assert one("SELECT body FROM couple_answer WHERE link_id = %s", [lid]) == "안아 주기"
+    assert put_answer(api, a, lid, "FEEL_HEARD", "끝까지 들어 주기").status_code == 200 and answer_rows(lid) == 1
+    assert one("SELECT body FROM couple_answer WHERE link_id = %s", [lid]) == "끝까지 들어 주기"
     with pytest.raises(DatabaseError, match="CASE_IMMUTABLE_FIELD"):
         with transaction.atomic():
             q("UPDATE couple_answer SET body = 'x' WHERE link_id = %s", [lid])
+
+
+def test_question_codes_fit_the_column_and_retired_code_is_closed_and_hidden(a, b, api):
+    codes = [k for k, _ in couple_items.QUESTIONS]
+    assert len(codes) == len(set(codes)) == 4 and all(0 < len(k) <= 30 for k in codes)
+    lid = active(api, a, b)
+    for u in (a, b):  # 뜻이 달라져 새 코드로 바꾼 옛 질문(HELPFUL)의 답: 새 질문의 답으로 보이지 않고, 새로 낼 수도 없다
+        q("INSERT INTO couple_answer (link_id, user_id, question_code, body) VALUES (%s, %s, 'HELPFUL', '옛 질문의 답')", [lid, str(u.id)])
+    body = api(a).get(f"/couples/{lid}/answers")
+    assert "옛 질문의 답" not in body.content.decode() and all(x["state"] == "OPEN" for x in body.json()["questions"])
+    r = put_answer(api, a, lid, "HELPFUL", "x")
+    assert r.status_code == 404 and r.json()["code"] == "COUPLE_QUESTION_NOT_FOUND"
+
+
+@pytest.mark.parametrize("text", ["퇴근하고 저녁 먹은 뒤가 좋아요", "혼자 30분쯤 걷고 나면 차분해져요", "잠깐 혼자 있을 시간이 필요해요", "바로 이야기하는 게 더 편해요",
+                                  "중간에 끊지 않고 끝까지 들어줄 때요", "고개를 끄덕이면서 다시 물어봐 줄 때요", "지난주에 아플 때 죽을 사다 줘서 고마웠어요"])
+def test_ordinary_answers_to_the_fixed_questions_are_not_held(text):
+    assert couple_items._screen(text) == (text, None)
 
 
 def test_answer_validation_and_unknown_question(a, b, api):
@@ -429,7 +463,7 @@ def test_risky_answers_are_held_and_pii_is_masked_and_residual_rejected(a, b, ap
     lid = active(api, a, b)
     r = put_answer(api, a, lid, "COOL_DOWN", "너무 힘들어서 죽고 싶어")
     out = r.json()
-    assert r.status_code == 200 and out["saved"] is False and out["safety"]["contacts"] and answer_rows(lid) == 0  # 저장하지 않고 입력자에게만 안내
+    assert r.status_code == 200 and out["saved"] is False and out["safety"]["contacts"] and answer_rows(lid) == 0 and "사연" not in out["safety"]["guidance"]  # 저장하지 않고 입력자에게만 안내
     assert "죽" not in api(b).get(f"/couples/{lid}/answers").content.decode()
     assert put_answer(api, a, lid, "COOL_DOWN", "혼자 생각할 시간 (010-1234-5678)").status_code == 200
     stored = one("SELECT body FROM couple_answer WHERE link_id = %s", [lid])
@@ -580,7 +614,7 @@ def test_concurrent_double_approve_and_double_answer(make_user, api):
     assert sorted(res.values()) == [200, 409] and answer_rows(lid) == 1
     barrier.reset()
     res.clear()
-    ts = [threading.Thread(target=run, args=(f"sm{i}", lambda: put_answer(api, a, lid, "HELPFUL", "같은 답").status_code)) for i in range(2)]
+    ts = [threading.Thread(target=run, args=(f"sm{i}", lambda: put_answer(api, a, lid, "FEEL_HEARD", "같은 답").status_code)) for i in range(2)]
     [t.start() for t in ts]
     [t.join() for t in ts]
     assert sorted(res.values()) == [200, 200] and answer_rows(lid) == 2

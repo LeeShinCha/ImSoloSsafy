@@ -712,7 +712,7 @@ def test_b_record_is_created_and_ended_when_the_case_is_deleted(a, b, c, api):
     assert r["Cache-Control"] == "no-store"
     out = r.json()
     assert len(out) == 1 and set(out[0]) == {"id", "state", "ended_at"} and out[0]["state"] == "ENDED"
-    assert str(cid) not in r.content.decode() and str(a.id) not in r.content.decode()  # A 식별자·삭제된 사연 id 없음
+    assert all(v not in (cid, str(cid)) for v in out[0].values()) and str(a.id) not in r.content.decode()  # A 식별자·삭제된 사연 id 없음 (숫자 id 는 UUID·시각 속 우연한 숫자와 겹칠 수 있어 값으로 비교)
     assert api(b).get("/cases/participating").json() == [] and api(c).get("/cases/participating/ended").json() == []
     assert api(c).delete(f"/cases/participating/ended/{out[0]['id']}").status_code == 204 and len(records(b)) == 1  # 남의 것은 못 치운다
     assert api(b).delete("/cases/participating/ended/not-a-uuid").status_code == 204

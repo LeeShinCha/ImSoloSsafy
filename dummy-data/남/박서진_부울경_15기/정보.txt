@@ -1,0 +1,72 @@
+{
+  "name": "박서진",
+  "gender": "MALE",
+  "campus": "부울경",
+  "campus_code": "BUSAN",
+  "generation": "15기",
+  "generation_num": 15,
+  "birth_year": 2001,
+  "height_cm": 184,
+  "mbti": "ESFJ",
+  "date_styles": [
+    "SPORTS",
+    "TRAVEL"
+  ],
+  "hashtags": [
+    "서핑",
+    "맛집탐방"
+  ],
+  "bio": "바다 근처 살아서 서핑 자주 가요. 맛집 리스트 공유 환영!",
+  "profile_image": "박서진_부울경_15기.jpg",
+  "photos": [
+    "박서진_부울경_15기.jpg"
+  ],
+  "major": "해양공학과 (비전공)",
+  "track": "Python 반",
+  "hometown": "부산 해운대",
+  "traits": {
+    "SMOKING": "NON",
+    "DRINKING": "OFTEN",
+    "LIFE_PATTERN": "FLEX",
+    "CONTACT_FREQ": "OFTEN",
+    "DATE_FREQ": "WEEKLY_2_3",
+    "PERSONAL_TIME": "WEEK_1_2",
+    "RELIGION": "NONE",
+    "TATTOO": "NONE",
+    "PIERCING": "NONE",
+    "CLUB": "SOMETIMES",
+    "OPPOSITE_FRIEND": "HAS",
+    "EX_CONTACT": "NO",
+    "ONE_ON_ONE": "OK"
+  },
+  "traits_label": {
+    "흡연": "비흡연",
+    "음주": "자주",
+    "생활 패턴": "유동적",
+    "연락 빈도": "자주",
+    "데이트 빈도": "주 2~3회",
+    "개인 시간": "일주일에 1~2번, 2시간 이상",
+    "종교": "무교",
+    "문신": "없음",
+    "피어싱": "없음",
+    "클럽": "가끔",
+    "여사친·남사친 유무": "있음",
+    "전 연인과 연락": "안 함",
+    "이성과 단둘이 만남": "괜찮음"
+  },
+  "interests": [
+    "헬스",
+    "국내여행",
+    "카페"
+  ],
+  "love_language": "스킨십",
+  "personality": "챙겨 주는 걸 좋아하는 다정한 스타일. 모임이 있으면 맛집 예약부터 정산까지 알아서 맡는다. 거절을 잘 못 하는 게 단점.",
+  "weekend": "새벽 송정 서핑 → 브런치 맛집 → 저녁엔 친구들과 광안리 산책",
+  "speech": "부산 사투리가 살짝 섞인 다정한 말투. \"밥은 먹었나?\"를 자주 물어봄",
+  "ideal_type": "잘 웃고 같이 맛있는 거 먹는 걸 즐기는 사람",
+  "dealbreaker": "음식 남기는 걸 아무렇지 않게 여기는 것",
+  "ssafy_role": "풀스택 · 발표 담당",
+  "project": "부산 맛집 지도 앱",
+  "demo_note": "이수아(부울경)와 커플 연결·시시비비 데모 추천 조합 (여행 취향 겹침, 데이트 빈도 차이로 갈등 시나리오 만들기 좋음)",
+  "dummy": true
+}

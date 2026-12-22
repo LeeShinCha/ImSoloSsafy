@@ -1,0 +1,71 @@
+{
+  "name": "윤다솜",
+  "gender": "FEMALE",
+  "campus": "광주",
+  "campus_code": "GWANGJU",
+  "generation": "15기",
+  "generation_num": 15,
+  "birth_year": 2000,
+  "height_cm": 158,
+  "mbti": "ISFP",
+  "date_styles": [
+    "CAFE",
+    "HOME"
+  ],
+  "hashtags": [
+    "베이킹",
+    "고양이"
+  ],
+  "bio": "고양이 두 마리 집사예요. 빵 굽는 것도 좋아해요.",
+  "profile_image": "윤다솜_광주_15기_프로필.jpg",
+  "photos": [
+    "윤다솜_광주_15기_프로필.jpg"
+  ],
+  "major": "식품영양학과 (비전공)",
+  "track": "Python 반",
+  "hometown": "전북 전주",
+  "traits": {
+    "SMOKING": "NON",
+    "DRINKING": "SOMETIMES",
+    "LIFE_PATTERN": "FLEX",
+    "CONTACT_FREQ": "OFTEN",
+    "DATE_FREQ": "WEEKLY",
+    "PERSONAL_TIME": "WEEK_1_2",
+    "RELIGION": "NONE",
+    "TATTOO": "NONE",
+    "PIERCING": "NONE",
+    "CLUB": "NEVER",
+    "OPPOSITE_FRIEND": "NONE",
+    "EX_CONTACT": "NO",
+    "ONE_ON_ONE": "NOT_OK"
+  },
+  "traits_label": {
+    "흡연": "비흡연",
+    "음주": "가끔",
+    "생활 패턴": "유동적",
+    "연락 빈도": "자주",
+    "데이트 빈도": "주 1회",
+    "개인 시간": "일주일에 1~2번, 2시간 이상",
+    "종교": "무교",
+    "문신": "없음",
+    "피어싱": "없음",
+    "클럽": "안 감",
+    "여사친·남사친 유무": "없음",
+    "전 연인과 연락": "안 함",
+    "이성과 단둘이 만남": "안 괜찮음"
+  },
+  "interests": [
+    "카페",
+    "독서"
+  ],
+  "love_language": "선물",
+  "personality": "수줍지만 손재주 좋은 집사. 직접 구운 빵을 선물하는 걸로 마음을 표현한다. 고양이 이야기만 나오면 말이 많아진다.",
+  "weekend": "토요일 오전 베이킹 → 고양이 두 마리(치즈·호두) 사진 촬영 → 동네 북카페",
+  "speech": "\"ㅠㅠ\"와 고양이 이모티콘을 자주 씀",
+  "ideal_type": "고양이를 좋아하고 다정한 사람",
+  "dealbreaker": "동물에게 무심한 것",
+  "ssafy_role": "프론트엔드",
+  "project": "반려묘 건강 기록 앱",
+  "demo_note": "고양이 알레르기 있는 상대와의 가치관 갈등 사연 데모용",
+  "dummy": true
+}

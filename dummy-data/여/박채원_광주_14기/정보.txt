@@ -1,0 +1,72 @@
+{
+  "name": "박채원",
+  "gender": "FEMALE",
+  "campus": "광주",
+  "campus_code": "GWANGJU",
+  "generation": "14기",
+  "generation_num": 14,
+  "birth_year": 1999,
+  "height_cm": 162,
+  "mbti": "INFP",
+  "date_styles": [
+    "SHOW",
+    "CAFE"
+  ],
+  "hashtags": [
+    "그림",
+    "재즈"
+  ],
+  "bio": "주말엔 그림 그리고 재즈 바에 가끔 가요.",
+  "profile_image": "박채원_광주_14기_프로필.jpg",
+  "photos": [
+    "박채원_광주_14기_프로필.jpg"
+  ],
+  "major": "서양화과 (비전공)",
+  "track": "Python 반",
+  "hometown": "광주 동구",
+  "traits": {
+    "SMOKING": "NON",
+    "DRINKING": "SOMETIMES",
+    "LIFE_PATTERN": "NIGHT",
+    "CONTACT_FREQ": "MODERATE",
+    "DATE_FREQ": "WEEKLY",
+    "PERSONAL_TIME": "WEEK_3_4",
+    "RELIGION": "NONE",
+    "TATTOO": "HAS",
+    "PIERCING": "HAS",
+    "CLUB": "NEVER",
+    "OPPOSITE_FRIEND": "HAS",
+    "EX_CONTACT": "NO",
+    "ONE_ON_ONE": "OK"
+  },
+  "traits_label": {
+    "흡연": "비흡연",
+    "음주": "가끔",
+    "생활 패턴": "저녁형",
+    "연락 빈도": "적당히",
+    "데이트 빈도": "주 1회",
+    "개인 시간": "일주일에 3~4번, 2시간 이상",
+    "종교": "무교",
+    "문신": "있음",
+    "피어싱": "있음",
+    "클럽": "안 감",
+    "여사친·남사친 유무": "있음",
+    "전 연인과 연락": "안 함",
+    "이성과 단둘이 만남": "괜찮음"
+  },
+  "interests": [
+    "카페",
+    "영화",
+    "독서"
+  ],
+  "love_language": "선물",
+  "personality": "감수성이 풍부하고 자기만의 세계가 뚜렷한 예술가형. 진지한 대화를 좋아하지만 갈등 상황에선 회피하는 경향이 있다.",
+  "weekend": "오후 화실에서 유화 작업 → 동명동 재즈바 라이브 → 새벽까지 스케치",
+  "speech": "문장이 길고 비유가 많음. 그림 사진을 자주 보냄",
+  "ideal_type": "취향을 존중하고 조용히 곁에 있어 주는 사람",
+  "dealbreaker": "감정을 '예민하다'고 단정하는 것",
+  "ssafy_role": "UI/UX 디자인",
+  "project": "전시 아카이브 앱",
+  "demo_note": "임재욱과 재즈 취향 겹침 → 추천 이유('공통 관심사') 노출 데모",
+  "dummy": true
+}

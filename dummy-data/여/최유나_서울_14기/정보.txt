@@ -1,0 +1,71 @@
+{
+  "name": "최유나",
+  "gender": "FEMALE",
+  "campus": "서울",
+  "campus_code": "SEOUL",
+  "generation": "14기",
+  "generation_num": 14,
+  "birth_year": 1999,
+  "height_cm": 164,
+  "mbti": "ENTP",
+  "date_styles": [
+    "MOVIE",
+    "GAME"
+  ],
+  "hashtags": [
+    "방탈출",
+    "영화"
+  ],
+  "bio": "방탈출 성공률 높아요. 팀 구합니다!",
+  "profile_image": "최유나_서울_14기_프로필.jpg",
+  "photos": [
+    "최유나_서울_14기_프로필.jpg"
+  ],
+  "major": "심리학과 (비전공)",
+  "track": "Python 반",
+  "hometown": "서울 노원",
+  "traits": {
+    "SMOKING": "NON",
+    "DRINKING": "OFTEN",
+    "LIFE_PATTERN": "NIGHT",
+    "CONTACT_FREQ": "MODERATE",
+    "DATE_FREQ": "WEEKLY_2_3",
+    "PERSONAL_TIME": "WEEK_3_4",
+    "RELIGION": "NONE",
+    "TATTOO": "NONE",
+    "PIERCING": "HAS",
+    "CLUB": "SOMETIMES",
+    "OPPOSITE_FRIEND": "HAS",
+    "EX_CONTACT": "YES",
+    "ONE_ON_ONE": "OK"
+  },
+  "traits_label": {
+    "흡연": "비흡연",
+    "음주": "자주",
+    "생활 패턴": "저녁형",
+    "연락 빈도": "적당히",
+    "데이트 빈도": "주 2~3회",
+    "개인 시간": "일주일에 3~4번, 2시간 이상",
+    "종교": "무교",
+    "문신": "없음",
+    "피어싱": "있음",
+    "클럽": "가끔",
+    "여사친·남사친 유무": "있음",
+    "전 연인과 연락": "연락함",
+    "이성과 단둘이 만남": "괜찮음"
+  },
+  "interests": [
+    "게임",
+    "영화"
+  ],
+  "love_language": "함께하는 시간",
+  "personality": "토론을 즐기는 아이디어 뱅크. 논쟁에서 지는 걸 싫어하지만 뒤끝은 없다. 지루한 반복을 못 견딘다.",
+  "weekend": "강남 방탈출 2연속 → 영화 → 밤엔 친구들과 보드게임",
+  "speech": "\"근데 그건 반대로 생각하면~\" 질문이 많음",
+  "ideal_type": "말싸움해도 끝나면 웃을 수 있는 사람",
+  "dealbreaker": "대화를 일방적으로 끊는 것",
+  "ssafy_role": "기획 · 백엔드",
+  "project": "방탈출 후기·팀 모집 앱",
+  "demo_note": "심리학 전공 → 캐릭터 판정(싸은영 · 마음 분석) 결과에 반박하는 사용자 역할로 발표 시연",
+  "dummy": true
+}

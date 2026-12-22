@@ -1,0 +1,72 @@
+{
+  "name": "김도윤",
+  "gender": "MALE",
+  "campus": "서울",
+  "campus_code": "SEOUL",
+  "generation": "15기",
+  "generation_num": 15,
+  "birth_year": 2000,
+  "height_cm": 182,
+  "mbti": "ENFP",
+  "date_styles": [
+    "CAFE",
+    "TRAVEL"
+  ],
+  "hashtags": [
+    "러닝",
+    "필름카메라"
+  ],
+  "bio": "주말엔 한강 러닝하고 필름 카메라로 동네 사진 찍어요.",
+  "profile_image": "김도윤_서울_15기.jpg",
+  "photos": [
+    "김도윤_서울_15기.jpg"
+  ],
+  "major": "시각디자인학과 (비전공)",
+  "track": "Python 반",
+  "hometown": "서울 마포",
+  "traits": {
+    "SMOKING": "NON",
+    "DRINKING": "SOMETIMES",
+    "LIFE_PATTERN": "MORNING",
+    "CONTACT_FREQ": "OFTEN",
+    "DATE_FREQ": "WEEKLY_2_3",
+    "PERSONAL_TIME": "WEEK_1_2",
+    "RELIGION": "NONE",
+    "TATTOO": "NONE",
+    "PIERCING": "NONE",
+    "CLUB": "NEVER",
+    "OPPOSITE_FRIEND": "HAS",
+    "EX_CONTACT": "NO",
+    "ONE_ON_ONE": "OK"
+  },
+  "traits_label": {
+    "흡연": "비흡연",
+    "음주": "가끔",
+    "생활 패턴": "아침형",
+    "연락 빈도": "자주",
+    "데이트 빈도": "주 2~3회",
+    "개인 시간": "일주일에 1~2번, 2시간 이상",
+    "종교": "무교",
+    "문신": "없음",
+    "피어싱": "없음",
+    "클럽": "안 감",
+    "여사친·남사친 유무": "있음",
+    "전 연인과 연락": "안 함",
+    "이성과 단둘이 만남": "괜찮음"
+  },
+  "interests": [
+    "카페",
+    "국내여행",
+    "영화"
+  ],
+  "love_language": "함께하는 시간",
+  "personality": "처음 보는 사람과도 금방 친해지는 분위기 메이커. 아이디어가 많지만 마무리는 팀원에게 기대는 편이라 스스로 체크리스트를 쓰려고 노력 중.",
+  "weekend": "토요일 아침 한강 10km 러닝 → 망원동 카페 → 오후엔 필름 카메라 들고 골목 산책",
+  "speech": "말끝에 \"완전 좋다!\"를 자주 붙이고 이모티콘을 많이 씀",
+  "ideal_type": "같이 아침 운동할 수 있는 부지런한 사람",
+  "dealbreaker": "약속 시간에 연락 없이 늦는 것",
+  "ssafy_role": "프론트엔드 · UI 담당",
+  "project": "러닝 크루 매칭 앱",
+  "demo_note": "활발한 첫인상. 추천 카드·좋아요 데모의 '먼저 말 거는 사용자' 역할로 적합",
+  "dummy": true
+}

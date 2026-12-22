@@ -1,0 +1,71 @@
+{
+  "name": "최민재",
+  "gender": "MALE",
+  "campus": "구미",
+  "campus_code": "GUMI",
+  "generation": "14기",
+  "generation_num": 14,
+  "birth_year": 1998,
+  "height_cm": 174,
+  "mbti": "INTP",
+  "date_styles": [
+    "GAME",
+    "HOME"
+  ],
+  "hashtags": [
+    "보드게임",
+    "백엔드"
+  ],
+  "bio": "보드게임 모으는 게 취미예요. 같이 할 사람 구해요.",
+  "profile_image": "최민재_구미_14기.jpg",
+  "photos": [
+    "최민재_구미_14기.jpg"
+  ],
+  "major": "통계학과 (비전공)",
+  "track": "Java 반",
+  "hometown": "경북 구미",
+  "traits": {
+    "SMOKING": "NON",
+    "DRINKING": "SOMETIMES",
+    "LIFE_PATTERN": "NIGHT",
+    "CONTACT_FREQ": "RARE",
+    "DATE_FREQ": "WEEKLY",
+    "PERSONAL_TIME": "DAILY",
+    "RELIGION": "NONE",
+    "TATTOO": "NONE",
+    "PIERCING": "NONE",
+    "CLUB": "NEVER",
+    "OPPOSITE_FRIEND": "NONE",
+    "EX_CONTACT": "NO",
+    "ONE_ON_ONE": "OK"
+  },
+  "traits_label": {
+    "흡연": "비흡연",
+    "음주": "가끔",
+    "생활 패턴": "저녁형",
+    "연락 빈도": "가끔",
+    "데이트 빈도": "주 1회",
+    "개인 시간": "거의 매일, 2시간 이상",
+    "종교": "무교",
+    "문신": "없음",
+    "피어싱": "없음",
+    "클럽": "안 감",
+    "여사친·남사친 유무": "없음",
+    "전 연인과 연락": "안 함",
+    "이성과 단둘이 만남": "괜찮음"
+  },
+  "interests": [
+    "게임",
+    "독서"
+  ],
+  "love_language": "함께하는 시간",
+  "personality": "궁금한 건 끝까지 파고드는 탐구형. 혼자 있는 시간이 꼭 필요하고, 연락이 뜸해도 마음이 식은 건 아니라는 걸 자주 설명해야 한다.",
+  "weekend": "보드게임 카페에서 친구들과 신작 테스트 → 밤엔 혼자 백엔드 사이드 프로젝트",
+  "speech": "설명할 때 \"그러니까 정리하면\"으로 시작. 답장이 몇 시간씩 늦을 때가 있음",
+  "ideal_type": "각자 시간을 존중해 주고 같이 있을 땐 깊은 대화가 되는 사람",
+  "dealbreaker": "연락 안 된다고 의심부터 하는 것",
+  "ssafy_role": "백엔드 · DB 설계",
+  "project": "보드게임 대여 관리 시스템",
+  "demo_note": "연락 빈도 '가끔' + 개인 시간 '매일'. 연락 문제로 생기는 갈등 사연 데모에 적합",
+  "dummy": true
+}

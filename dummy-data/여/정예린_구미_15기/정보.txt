@@ -1,0 +1,71 @@
+{
+  "name": "정예린",
+  "gender": "FEMALE",
+  "campus": "구미",
+  "campus_code": "GUMI",
+  "generation": "15기",
+  "generation_num": 15,
+  "birth_year": 2000,
+  "height_cm": 160,
+  "mbti": "ESTJ",
+  "date_styles": [
+    "STUDY",
+    "WALK"
+  ],
+  "hashtags": [
+    "필라테스",
+    "다이어리"
+  ],
+  "bio": "필라테스 하고 다이어리 꾸미는 게 소소한 행복이에요.",
+  "profile_image": "정예린_구미_15기_프로필.jpg",
+  "photos": [
+    "정예린_구미_15기_프로필.jpg"
+  ],
+  "major": "경영정보학과 (전공)",
+  "track": "Java 반",
+  "hometown": "대구 수성",
+  "traits": {
+    "SMOKING": "NON",
+    "DRINKING": "SOMETIMES",
+    "LIFE_PATTERN": "MORNING",
+    "CONTACT_FREQ": "OFTEN",
+    "DATE_FREQ": "WEEKLY_2_3",
+    "PERSONAL_TIME": "WEEK_1_2",
+    "RELIGION": "NONE",
+    "TATTOO": "NONE",
+    "PIERCING": "NONE",
+    "CLUB": "NEVER",
+    "OPPOSITE_FRIEND": "NONE",
+    "EX_CONTACT": "NO",
+    "ONE_ON_ONE": "NOT_OK"
+  },
+  "traits_label": {
+    "흡연": "비흡연",
+    "음주": "가끔",
+    "생활 패턴": "아침형",
+    "연락 빈도": "자주",
+    "데이트 빈도": "주 2~3회",
+    "개인 시간": "일주일에 1~2번, 2시간 이상",
+    "종교": "무교",
+    "문신": "없음",
+    "피어싱": "없음",
+    "클럽": "안 감",
+    "여사친·남사친 유무": "없음",
+    "전 연인과 연락": "안 함",
+    "이성과 단둘이 만남": "안 괜찮음"
+  },
+  "interests": [
+    "헬스",
+    "카페"
+  ],
+  "love_language": "인정하는 말",
+  "personality": "일정 관리의 달인. 다이어리에 하루를 기록하고 약속은 무조건 지킨다. 기준이 분명해서 애매한 태도를 싫어한다.",
+  "weekend": "아침 필라테스 → 카페에서 다이어리 꾸미기 → 일요일 밤 한 주 계획",
+  "speech": "또박또박한 말투. 약속은 날짜·시간·장소까지 확정",
+  "ideal_type": "말과 행동이 같은 사람",
+  "dealbreaker": "연락 없이 약속을 바꾸는 것",
+  "ssafy_role": "백엔드 · 일정 관리",
+  "project": "팀 회의록 자동 정리 도구",
+  "demo_note": "정우성(즉흥형)과 같은 사연에 넣으면 '약속 변경' 갈등 시시비비 데모가 됨",
+  "dummy": true
+}

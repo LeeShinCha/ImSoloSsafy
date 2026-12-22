@@ -1,0 +1,71 @@
+{
+  "name": "강미경",
+  "gender": "FEMALE",
+  "campus": "구미",
+  "campus_code": "GUMI",
+  "generation": "14기",
+  "generation_num": 14,
+  "birth_year": 1998,
+  "height_cm": 157,
+  "mbti": "INTJ",
+  "date_styles": [
+    "STUDY",
+    "HOME"
+  ],
+  "hashtags": [
+    "독서",
+    "퍼즐"
+  ],
+  "bio": "추리소설 좋아하고 퍼즐 맞추는 게 취미예요.",
+  "profile_image": "강미경_구미_14기.jpg",
+  "photos": [
+    "강미경_구미_14기.jpg"
+  ],
+  "major": "문헌정보학과 (비전공)",
+  "track": "Java 반",
+  "hometown": "경북 구미",
+  "traits": {
+    "SMOKING": "NON",
+    "DRINKING": "NONE",
+    "LIFE_PATTERN": "NIGHT",
+    "CONTACT_FREQ": "RARE",
+    "DATE_FREQ": "BIWEEKLY",
+    "PERSONAL_TIME": "DAILY",
+    "RELIGION": "NONE",
+    "TATTOO": "NONE",
+    "PIERCING": "NONE",
+    "CLUB": "NEVER",
+    "OPPOSITE_FRIEND": "NONE",
+    "EX_CONTACT": "NO",
+    "ONE_ON_ONE": "OK"
+  },
+  "traits_label": {
+    "흡연": "비흡연",
+    "음주": "안 마심",
+    "생활 패턴": "저녁형",
+    "연락 빈도": "가끔",
+    "데이트 빈도": "2주에 1회",
+    "개인 시간": "거의 매일, 2시간 이상",
+    "종교": "무교",
+    "문신": "없음",
+    "피어싱": "없음",
+    "클럽": "안 감",
+    "여사친·남사친 유무": "없음",
+    "전 연인과 연락": "안 함",
+    "이성과 단둘이 만남": "괜찮음"
+  },
+  "interests": [
+    "독서",
+    "게임"
+  ],
+  "love_language": "봉사(행동)",
+  "personality": "분석적이고 독립적인 전략가. 감정보다 사실을 먼저 따지며, 신뢰가 쌓이기 전에는 마음을 잘 열지 않는다.",
+  "weekend": "도서관에서 추리소설 2권 → 1000피스 퍼즐 → 늦은 밤 혼자 넷플릭스 미스터리물",
+  "speech": "필요한 말만 정확하게. 질문엔 근거를 붙여 답함",
+  "ideal_type": "조용히 각자 책 읽다가 감상을 나눌 수 있는 사람",
+  "dealbreaker": "근거 없는 소문 이야기",
+  "ssafy_role": "백엔드 · 데이터",
+  "project": "도서 추천 알고리즘",
+  "demo_note": "프로필 완성도·자기소개로 매칭되는 사례 설명용",
+  "dummy": true
+}

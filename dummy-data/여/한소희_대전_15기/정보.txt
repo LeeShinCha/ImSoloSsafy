@@ -1,0 +1,72 @@
+{
+  "name": "한소희",
+  "gender": "FEMALE",
+  "campus": "대전",
+  "campus_code": "DAEJEON",
+  "generation": "15기",
+  "generation_num": 15,
+  "birth_year": 2001,
+  "height_cm": 161,
+  "mbti": "ISTP",
+  "date_styles": [
+    "SPORTS",
+    "TRAVEL"
+  ],
+  "hashtags": [
+    "배드민턴",
+    "캠핑"
+  ],
+  "bio": "배드민턴 동호회 다니고 가끔 캠핑 가요.",
+  "profile_image": "한소희_대전_15기_프로필.jpg",
+  "photos": [
+    "한소희_대전_15기_프로필.jpg"
+  ],
+  "major": "환경공학과 (비전공)",
+  "track": "Java 반",
+  "hometown": "대전 대덕",
+  "traits": {
+    "SMOKING": "NON",
+    "DRINKING": "SOMETIMES",
+    "LIFE_PATTERN": "MORNING",
+    "CONTACT_FREQ": "RARE",
+    "DATE_FREQ": "WEEKLY",
+    "PERSONAL_TIME": "WEEK_3_4",
+    "RELIGION": "NONE",
+    "TATTOO": "NONE",
+    "PIERCING": "NONE",
+    "CLUB": "NEVER",
+    "OPPOSITE_FRIEND": "HAS",
+    "EX_CONTACT": "NO",
+    "ONE_ON_ONE": "OK"
+  },
+  "traits_label": {
+    "흡연": "비흡연",
+    "음주": "가끔",
+    "생활 패턴": "아침형",
+    "연락 빈도": "가끔",
+    "데이트 빈도": "주 1회",
+    "개인 시간": "일주일에 3~4번, 2시간 이상",
+    "종교": "무교",
+    "문신": "없음",
+    "피어싱": "없음",
+    "클럽": "안 감",
+    "여사친·남사친 유무": "있음",
+    "전 연인과 연락": "안 함",
+    "이성과 단둘이 만남": "괜찮음"
+  },
+  "interests": [
+    "등산",
+    "국내여행",
+    "헬스"
+  ],
+  "love_language": "함께하는 시간",
+  "personality": "털털하고 독립적인 아웃도어파. 감정 표현은 적지만 함께 땀 흘리는 시간으로 친해진다.",
+  "weekend": "토요일 배드민턴 동호회 → 한 달에 한 번 계룡산 근처 캠핑",
+  "speech": "짧고 담백한 말투. \"ㅇㅋ\", \"좋아\"",
+  "ideal_type": "캠핑 장비를 같이 들어 줄 사람",
+  "dealbreaker": "자연에 쓰레기 버리는 것",
+  "ssafy_role": "백엔드 · 인프라",
+  "project": "캠핑장 빈자리 알림 서비스",
+  "demo_note": "실존 배우와 이름이 같아 발표 때 언급 주의",
+  "dummy": true
+}

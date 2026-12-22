@@ -1,0 +1,72 @@
+{
+  "name": "김하은",
+  "gender": "FEMALE",
+  "campus": "대전",
+  "campus_code": "DAEJEON",
+  "generation": "14기",
+  "generation_num": 14,
+  "birth_year": 2000,
+  "height_cm": 163,
+  "mbti": "ISFJ",
+  "date_styles": [
+    "WALK",
+    "CAFE"
+  ],
+  "hashtags": [
+    "산책",
+    "꽃"
+  ],
+  "bio": "꽃 시장 구경하고 천천히 걷는 걸 좋아해요.",
+  "profile_image": "김하은_대전_14기_프로필.jpg",
+  "photos": [
+    "김하은_대전_14기_프로필.jpg"
+  ],
+  "major": "원예학과 (비전공)",
+  "track": "Python 반",
+  "hometown": "충남 공주",
+  "traits": {
+    "SMOKING": "NON",
+    "DRINKING": "NONE",
+    "LIFE_PATTERN": "MORNING",
+    "CONTACT_FREQ": "MODERATE",
+    "DATE_FREQ": "WEEKLY",
+    "PERSONAL_TIME": "WEEK_1_2",
+    "RELIGION": "NONE",
+    "TATTOO": "NONE",
+    "PIERCING": "NONE",
+    "CLUB": "NEVER",
+    "OPPOSITE_FRIEND": "NONE",
+    "EX_CONTACT": "NO",
+    "ONE_ON_ONE": "NOT_OK"
+  },
+  "traits_label": {
+    "흡연": "비흡연",
+    "음주": "안 마심",
+    "생활 패턴": "아침형",
+    "연락 빈도": "적당히",
+    "데이트 빈도": "주 1회",
+    "개인 시간": "일주일에 1~2번, 2시간 이상",
+    "종교": "무교",
+    "문신": "없음",
+    "피어싱": "없음",
+    "클럽": "안 감",
+    "여사친·남사친 유무": "없음",
+    "전 연인과 연락": "안 함",
+    "이성과 단둘이 만남": "안 괜찮음"
+  },
+  "interests": [
+    "카페",
+    "국내여행",
+    "독서"
+  ],
+  "love_language": "봉사(행동)",
+  "personality": "차분하고 배려심 깊은 타입. 상대 기분 변화를 빨리 알아채지만 서운함은 바로 말하지 않고 쌓아 두는 편.",
+  "weekend": "아침 꽃 시장 구경 → 유림공원 산책 → 집에서 꽃꽂이",
+  "speech": "조심스러운 존댓말. \"혹시 괜찮으시면…\"",
+  "ideal_type": "다정하고 말을 예쁘게 하는 사람",
+  "dealbreaker": "큰 소리로 화내는 것",
+  "ssafy_role": "QA · 문서화",
+  "project": "반려식물 관리 알림 앱",
+  "demo_note": "서운함을 쌓아 두는 성격 → 시시비비 사연 작성자(A) 예시로 쓰기 좋음",
+  "dummy": true
+}

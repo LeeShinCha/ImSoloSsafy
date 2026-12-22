@@ -159,6 +159,40 @@ export const dualApi = {
   solo: (id: number) => post<CaseDetail>(`/cases/${id}/dual/solo`),
 };
 
+// ---------------------------------------------------------------- 커플 연결 (시시비비). 상대 계정 식별자는 어떤 응답에도 없다.
+export type CoupleNotice = { version: string; notice: { title?: string; items?: string[]; [key: string]: unknown } };
+export type CoupleLink = S['CoupleOut'];
+export type CoupleInvite = S['CoupleInviteOut'];
+export type CoupleRedeemed = S['CoupleRedeemOut'];
+export type CoupleShare = S['CoupleShareOut'];
+export type CoupleQuestion = S['CoupleQuestionOut'];
+export type CoupleAnswers = S['CoupleAnswersOut'];
+/** saved=false 는 보류(저장하지 않음): safety 안내는 입력한 사람에게만 온다. */
+export type CoupleAnswerResult = Omit<S['CoupleAnswerOut'], 'safety'> & { safety?: Safety | null };
+
+export const coupleApi = {
+  notice: () => call<CoupleNotice>('GET', '/couples/notice'),
+  /** 코드는 이 응답에서만 보인다. 화면 상태로만 들고 저장하지 않는다. */
+  issue: (noticeVersion: string) => post<CoupleInvite>('/couples/invites', { notice_version: noticeVersion }),
+  cancelInvite: (inviteId: number) => call<void>('DELETE', `/couples/invites/${inviteId}`),
+  /** confirmation_code 는 이 응답에서만 보인다 (참여한 본인 화면 상태로만). */
+  redeem: (code: string, noticeVersion: string) => post<CoupleRedeemed>('/couples/invites/redeem', { code, notice_version: noticeVersion }),
+  list: () => call<CoupleLink[]>('GET', '/couples'),
+  get: (id: number) => call<CoupleLink>('GET', `/couples/${id}`),
+  confirm: (id: number, confirmationCode: string, noticeVersion: string) =>
+    post<CoupleLink>(`/couples/${id}/confirm`, { confirmation_code: confirmationCode, notice_version: noticeVersion }),
+  decline: (id: number) => post<void>(`/couples/${id}/decline`),
+  end: (id: number) => call<void>('DELETE', `/couples/${id}`),
+  shares: (id: number) => call<CoupleShare[]>('GET', `/couples/${id}/shares`),
+  createShare: (id: number, caseId: number) => post<CoupleShare>(`/couples/${id}/shares`, { case_id: caseId, item: 'VERDICT' }),
+  approveShare: (id: number, shareId: number, approvalVersion: string) =>
+    post<CoupleShare>(`/couples/${id}/shares/${shareId}/approve`, { approval_version: approvalVersion }),
+  revokeShare: (id: number, shareId: number) => call<void>('DELETE', `/couples/${id}/shares/${shareId}`),
+  answers: (id: number) => call<CoupleAnswers>('GET', `/couples/${id}/answers`),
+  submitAnswer: (id: number, code: string, answer: string) =>
+    call<CoupleAnswerResult>('PUT', `/couples/${id}/answers/${encodeURIComponent(code)}`, { answer }),
+};
+
 export const publicApi = {
   mine: (caseId: number) => call<PublicMine>('GET', `/cases/${caseId}/public`),
   publish: (caseId: number) => post<PublicMine>(`/cases/${caseId}/publish`),

@@ -7,6 +7,8 @@ import { Button, Card, Empty, ErrorText, Loading, s } from '../../community/ui/k
 import { useLoad } from '../../community/ui/useLoad';
 import { getFeatureName } from './branding';
 import { NoticeText, useConsents } from './Consent';
+import { CoupleHome } from './CoupleHome';
+import { useCoupleEnabled } from './coupleShared';
 import { useDualEnabled } from './dualShared';
 import { listStatusLabel, participatingLabel, routeFor } from './labels';
 
@@ -43,13 +45,17 @@ export function CaseHome() {
   const part = useLoad(() => casesApi.participating(), []);
   const [manage, setManage] = useState(false);
   const dualEnabled = useDualEnabled();
+  const coupleEnabled = useCoupleEnabled();
+  const [couple, setCouple] = useState(false);
   const featureName = getFeatureName();  // useDualEnabled 가 config 를 읽어 오면 다시 그려질 때 반영된다
+  if (couple && coupleEnabled) return <CoupleHome onClose={() => setCouple(false)} />;
   return (
     <ScrollView contentContainerStyle={s.pad}>
       <Text style={s.h1}>내 사연</Text>
       <Text style={s.sub}>AI가 네 가지 관점으로 관계를 살펴 줘요. 실명 대신 A/B로 써 주세요.</Text>
       <Button title="새 사연 쓰기" testID="case-new" onPress={() => nav.push('CaseWrite')} />
       {dualEnabled ? <Button title={`${featureName} 초대 코드 입력`} kind="ghost" testID="case-join" onPress={() => nav.push('CaseJoin')} /> : null}
+      {coupleEnabled ? <Button title={`${featureName} 커플 연결`} kind="ghost" testID="couple-entry" onPress={() => setCouple(true)} /> : null}
       <ErrorText message={error} />
       {loading && !data ? <Loading /> : null}
       {data && data.length === 0 ? <Empty text="아직 쓴 사연이 없어요." /> : null}

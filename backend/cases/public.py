@@ -398,7 +398,14 @@ def submit(user_id, pc_id: int, content_version: int) -> dict:
     row = _own(user_id, pc_id)
     if not _q("SELECT user_can_use(%s, 'CASE')", [str(user_id)])[0][0]:
         raise ApiError("SANCTIONED", "사연 기능을 쓸 수 없는 상태예요", status=403, scope="CASE")
-    _ready_for_public(row["case_id"], row["case_status"])
+    try:
+        _ready_for_public(row["case_id"], row["case_status"])
+    except ApiError:
+        # _own 뒤에 사연이 지워졌다면 상태 오류(CASE_NOT_READY 등) 대신 _own 과 같은 404 (순수 읽기로만 다시 확인한다. 큐 등록은 잠금 밖에서 이미 끝났다)
+        cur = _public_row(pc_id)
+        if cur is None or str(cur["author_id"]) != str(user_id):
+            raise _not_found() from None
+        raise
     if not _has_consent(user_id, "CASE_PUBLIC"):
         raise ApiError("CONSENT_REQUIRED", "사연 공개 동의가 필요해요", status=403, kind="CASE_PUBLIC")
     err = None
@@ -511,9 +518,11 @@ def review(user, pc_id: int, decision: str, expected_content_version: int) -> di
                 _q("""UPDATE public_case SET status = 'REJECTED', reviewed_by = %s, reviewed_version = %s, reviewed_at = now()
                        WHERE id = %s""", [str(user.id), version, pc_id])
         notify(author_id, "CASE_PUBLIC_REVIEWED", "PUBLIC_CASE", pc_id)  # 내용 없이 종류·참조만
-    row = _public_row(pc_id)
-    return {"id": row["id"], "status": row["status"], "content_version": row["content_version"],
-            "vote_closes_at": row["vote_closes_at"], "published_at": row["published_at"]}
+        # 응답은 잠금을 쥔 채(커밋 전)로 만든다: 커밋 뒤에 다시 읽으면 그사이 사연이 지워졌을 때 None 을 참조한다
+        row = _public_row(pc_id)
+        out = {"id": row["id"], "status": row["status"], "content_version": row["content_version"],
+               "vote_closes_at": row["vote_closes_at"], "published_at": row["published_at"]}
+    return out
 
 
 # ---------------------------------------------------------------- 목록·상세

@@ -6,7 +6,6 @@ from django.http import HttpRequest
 from ninja import Router, Schema, Status
 from pydantic import Field
 
-from accounts import selectors as accounts
 from safety import selectors
 from safety.services import AppealService, ReportService, SafetyService
 
@@ -23,8 +22,7 @@ class BlockIn(Schema):
 
 
 class BlockedOut(Schema):
-    user_id: UUID
-    name: str | None
+    user_id: UUID  # 이름은 넣지 않는다: 익명으로 만난 사람(친구·게시판·블라인드)도 차단 목록에 있다
 
 
 @router.post("/blocks", response={204: None, 404: ErrorOut, 422: ErrorOut}, summary="차단")
@@ -41,9 +39,7 @@ def unblock(request: HttpRequest, user_id: UUID) -> Status[None]:
 
 @router.get("/blocks", response=list[BlockedOut], summary="내가 차단한 사람")
 def list_blocks(request: HttpRequest) -> list[dict[str, object]]:
-    ids = selectors.blocked_by(request.auth.id)  # type: ignore[attr-defined]
-    names = accounts.real_names(ids)
-    return [{"user_id": i, "name": names.get(i)} for i in ids]
+    return [{"user_id": i} for i in selectors.blocked_by(request.auth.id)]  # type: ignore[attr-defined]
 
 
 class ReportIn(Schema):

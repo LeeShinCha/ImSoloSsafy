@@ -6,7 +6,7 @@
 from dataclasses import dataclass, field
 from uuid import UUID
 
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 
 from accounts import selectors as accounts
@@ -127,6 +127,22 @@ class PreferenceService:
         return wanted
 
 
+def _is_couple(user_id: UUID) -> bool:
+    """커플 연결이 확정됐거나 내 정보에서 커플을 골랐나. 계정 행을 잠근 뒤 부른다 (연결 확정과 줄 세움)."""
+    from friends.blind import relationship  # friends.blind 가 이 파일을 쓰므로 여기서 불러온다
+
+    with connection.cursor() as cur:
+        return bool(relationship(cur, user_id) == "COUPLE")
+
+
+def _request_recompute(user_id: UUID) -> None:
+    """커밋 뒤의 재계산 요청. 계정 행부터 잡는다: 요청 행을 먼저 넣으면 계정 행을 잠근 저장(save 등)과 교착한다."""
+    with transaction.atomic(), connection.cursor() as cur:
+        cur.execute("SELECT 1 FROM app_user WHERE id = %s FOR KEY SHARE", [user_id])
+        if cur.fetchone():  # 그 사이 탈퇴했으면 할 일이 없다
+            emit("RECOMPUTE_NEEDED", user_id)
+
+
 class MatchSettingsService:
     @staticmethod
     def missing(user_id: UUID, want_genders: list[str]) -> list[str]:
@@ -161,6 +177,8 @@ class MatchSettingsService:
             raise _bad("없는 캠퍼스가 있습니다")
         with transaction.atomic():
             accounts.lock_user(user_id)
+            if data.mode == "MATCHING" and _is_couple(user_id):
+                raise Conflict("COUPLE_CANNOT_MATCH", "커플로 되어 있으면 연애 추천에 참여할 수 없어요")
             if data.mode == "MATCHING" and (missing := MatchSettingsService.missing(user_id, genders)):
                 raise Conflict("MATCHING_NOT_READY", "매칭에 참여하려면 아직 필요한 항목이 있어요", missing=missing)
             old = MatchSettings.objects.filter(user_id=user_id).first()
@@ -190,7 +208,9 @@ class MatchSettingsService:
                 mode="TEST_ONLY", opted_in_at=None, updated_at=timezone.now()
             )
             if n:
-                emit("RECOMPUTE_NEEDED", user_id)
+                # 커밋 뒤에 요청한다: 계정 행을 쥔 채(커플 선택·확정) 재계산 워커가 쥔 요청 행을 기다리면 교착한다.
+                # 추천에서는 커밋과 함께 빠진다 (dating_eligible 이 mode 를 본다)
+                transaction.on_commit(lambda: _request_recompute(user_id), robust=True)
 
 
 def on_consent_withdrawn(user_id: UUID, kind: str) -> None:

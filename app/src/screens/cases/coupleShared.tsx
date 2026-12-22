@@ -9,15 +9,23 @@ import { Card, Chip, s } from '../../community/ui/kit';
 import { errMsg } from '../../community/ui/useLoad';
 import { rememberFeatureName } from './branding';
 
-/** 서버의 커플 공개 스위치. 한 번만 읽고, 누락·꺼짐·오류·로딩 중에는 숨긴다 (기본 false). */
-export function useCoupleEnabled(): boolean {
-  const [on, setOn] = useState(false);
+/** 커플 화면 입구. 'open' = 서버 스위치가 켜짐(초대·참여 가능), 'manage' = 꺼졌지만 진행 중인 연결이 있음(확인·끊기만), null = 숨김(누락·꺼짐·오류·로딩 중).
+ *  스위치를 꺼도 이미 연결된 사람이 연결을 볼 수도 끊을 수도 없게 되지 않게 한다 (서버는 꺼져 있어도 조회·거절·해제를 받는다). */
+export type CoupleEntry = 'open' | 'manage' | null;
+export function useCoupleEntry(): CoupleEntry {
+  const [entry, setEntry] = useState<CoupleEntry>(null);
   useEffect(() => {
     let alive = true;
-    casesApi.config().then(c => { rememberFeatureName(c); if (alive) setOn(c?.couple_enabled === true); }).catch(() => { if (alive) setOn(false); });
+    (async () => {
+      const c = await casesApi.config().catch(() => null);
+      if (c) rememberFeatureName(c);
+      if (c?.couple_enabled === true) return 'open' as const;
+      const links = await coupleApi.list().catch(() => []);
+      return links?.some(l => l.state === 'PENDING' || l.state === 'ACTIVE') ? ('manage' as const) : null;
+    })().then(e => { if (alive) setEntry(e); }).catch(() => {});
     return () => { alive = false; };
   }, []);
-  return on;
+  return entry;
 }
 
 const code = (e: unknown) => (e instanceof ApiError ? e.code : '');
@@ -55,6 +63,8 @@ export function confirmAlert(title: string, message: string, okText: string, onO
 }
 
 export const END_WARNING = '공유한 항목과 두 분의 답변이 모두 삭제돼요. 되돌릴 수 없어요.';
+/** 확정된 연결을 끊을 때만 덧붙인다 (대기 중에는 매칭 참여가 꺼지지 않았다). */
+export const END_MATCHING_NOTE = '꺼진 연애 추천은 저절로 켜지지 않아요. 내 정보에서 다시 참여할 수 있어요.';
 
 /** 고지문을 읽고 직접 체크해야 하는 동의. 서버가 준 버전을 그대로 되돌려 보낸다. 고지문이 바뀌었다는 오류에는 refresh() 로 다시 받고 체크를 푼다. */
 export function useCoupleNotice() {

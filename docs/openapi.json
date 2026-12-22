@@ -354,17 +354,6 @@
       },
       "BlockedOut": {
         "properties": {
-          "name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
           "user_id": {
             "format": "uuid",
             "title": "User Id",
@@ -372,8 +361,7 @@
           }
         },
         "required": [
-          "user_id",
-          "name"
+          "user_id"
         ],
         "title": "BlockedOut",
         "type": "object"

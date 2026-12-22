@@ -26,6 +26,10 @@ LOCK_EXEMPT = [
     ("POST", re.compile(r"^/api/v1/gatherings/[^/]+/(withdraw|cancel)$")),
     ("POST", re.compile(r"^/api/v1/board/(appeals|mutes)$")),
     ("POST", re.compile(r"^/api/v1/public-cases/[^/]+/withdraw$")),
+    # 커플 초대 거절, 둘이 쓰는 사연에서 빠지기, 블라인드 방 나가기
+    ("POST", re.compile(r"^/api/v1/couples/[^/]+/decline$")),
+    ("POST", re.compile(r"^/api/v1/cases/[^/]+/dual/withdraw$")),
+    ("POST", re.compile(r"^/api/v1/blind/leave$")),
     ("POST", re.compile(r"^/api/v1/notifications/read$")),
 ]
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}

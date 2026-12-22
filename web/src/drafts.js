@@ -1,9 +1,10 @@
 // 현재 탭에서만 유지하고 로그아웃·계정 전환·제출 시 제거한다.
 const prefix = 'solossafy.draft.';
-export function clearDrafts() {
+/** keepGuest: 로그인 전에 푼 20문답(guest.js)만 남긴다. 이 탭에서 방금 로그인한 사람의 답이다. */
+export function clearDrafts({ keepGuest = false } = {}) {
   try {
     for (const key of Object.keys(sessionStorage)) {
-      if (key.startsWith(prefix)) sessionStorage.removeItem(key);
+      if (key.startsWith(prefix) && !(keepGuest && key.startsWith(`${prefix}guest.`))) sessionStorage.removeItem(key);
     }
   } catch { /* 저장소 없이 진행 가능 */ }
 }

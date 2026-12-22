@@ -1,5 +1,5 @@
 import { clearDrafts } from './drafts.js';
-// 나는 쏠로싸피 웹. 인트로 → 가입 → 처음 안내(유형 테스트·밸런스 게임·상태 고르기) → 광장. 앱과 같은 서버 API를 쓴다.
+// 나는 쏠로싸피 웹. 인트로 → 유형 테스트 20문항 → 가입(결과 확인) → 처음 안내(밸런스 게임·상태 고르기) → 광장. 앱과 같은 서버 API를 쓴다.
 import './style.css';
 import './layout.css';
 import './flow.css';
@@ -13,8 +13,9 @@ import { setTabGuide } from './guides.js';
 import { api, setOnAuthLost, tokens } from './api.js';
 import { loginPage } from './auth.js';
 import { privacyPage } from './privacy.js';
+import { carryOver, claimedAnswers, claimGuest, dropGuest, dropStrangers, guestAnswers, leaveGuest, loginFirst, resultUnseen } from './guest.js';
 import { introSeen, playIntro } from './intro.js';
-import { forgetJourney, journey, journeyDone, knownJourney, startPage, stopJoining } from './journey.js';
+import { forgetJourney, guestPage, journey, journeyDone, knownJourney, startPage, stopJoining } from './journey.js';
 import { mapPage } from './map.js';
 import { archivePage, balancePage, dailyPage, homePage, typePage } from './home.js';
 import { playPage } from './plays.js';
@@ -66,11 +67,11 @@ const SECTION = {
 };
 
 const signedOut = () => {
-  clearDrafts();
+  leaveGuest();
   stopJoining();
   forgetJourney();
-  if (location.hash === '#home') render();
-  else location.hash = 'home';
+  if (location.hash === '#login') render();
+  else location.hash = 'login';
 };
 setOnAuthLost(signedOut);
 const signOut = async () => {
@@ -149,22 +150,41 @@ async function render() {
     setTabGuide();
     nav.innerHTML = '';
     profile.hidden = true;
+    if (page !== 'login') {
+      if (loginFirst.get()) location.replace('#login'); // 방금 로그아웃한 탭에서는 20문답을 다시 권하지 않는다
+      else await guestPage(view);
+      return;
+    }
     await loginPage(app, async () => {
-      clearDrafts();
+      clearDrafts({ keepGuest: true });
+      claimGuest();
       forgetJourney();
       try {
         const j = await journey(true);
-        const next = journeyDone(j) ? 'home' : 'start';
+        carryOver(j.test_done);
+        const next = journeyDone(j) && !claimedAnswers() ? 'home' : 'start';
         if (location.hash === '#'+next) {
           playScene();
           render();
         } else location.replace('#'+next);
       } catch (e) { view.innerHTML = failed(e); }
+    }, {
+      waiting: Boolean(guestAnswers()),
+      onTest: () => { // 처음부터 답하기, 또는 풀던 문항으로 돌아가기
+        if (guestAnswers()) dropGuest();
+        loginFirst.set(false);
+        location.hash = 'home';
+      },
     });
     return;
   }
+  if (page === 'login') {
+    location.replace('#home');
+    return;
+  }
+  dropStrangers();
   try {
-    if (page !== 'start' && !journeyDone(await journey())) {
+    if (page !== 'start' && (!journeyDone(await journey()) || claimedAnswers() || resultUnseen.get())) {
       location.replace('#start'); // 가입한 뒤에는 처음 안내부터, 날이 바뀌면 오늘의 밸런스 게임부터
       return;
     }

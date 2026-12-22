@@ -1,9 +1,11 @@
-// 처음 안내. 가입: 유형 테스트 20문항 → 문지기 안내 → 오늘의 밸런스 게임 3개 → 솔로/커플/둘러보기
-// → 가치관 테스트 권유 → 가치관 테스트 또는 고른 화면.
+// 처음 안내. 로그인 전(guestPage): 유형 테스트 20문항 → 가입 화면.
+// 가입한 뒤(startPage): 결과 → 문지기 안내 → 오늘의 밸런스 게임 3개 → 솔로/커플/둘러보기
+// → 가치관 테스트 권유 → 가치관 테스트 또는 고른 화면. 20문항 없이 가입했으면 여기에서 먼저 푼다.
 // 기존 회원: 그날 처음 들어올 때 오늘의 밸런스 게임 3개를 고르면 바로 광장으로 간다.
 import { api, errorText, tokens } from './api.js';
+import { carryOver, claimedAnswers, dropGuest, guestStarted, resultUnseen } from './guest.js';
 import { guardHtml, talker, talkHtml } from './talk.js';
-import { runLoveTest } from './tests.js';
+import { loveResultCard, runLoveTest } from './tests.js';
 import { themeAmbient, themeImage } from './theme.js';
 import { esc } from './ui.js';
 
@@ -61,16 +63,19 @@ const go = hash => {
   location.hash = hash;
 };
 
-export async function startPage(app, sub, onSignedOut) {
+const TEST_LINE = ['먼저 연애 유형을 알아볼게요. 20문항이고, 더 마음이 가는 쪽을 고르면 돼요.', ['테스트하러 가기'], '유형 테스트'];
+
+/** 문지기가 서 있는 화면. 오른쪽 위 버튼(out)은 로그인 전에는 로그인, 뒤에는 로그아웃이다. */
+function openStage(app, out, onOut) {
   app.innerHTML = `<section class="intro gate-stage" data-phase="dialogue" aria-label="문지기 안내">
     <div class="intro-landscape" aria-hidden="true">${themeImage('interior', 'class="intro-exterior"')}</div>${themeAmbient()}
-    <div class="intro-theme"><button type="button" id="stageOut">로그아웃</button></div>
+    <div class="intro-theme"><button type="button" id="stageOut">${out}</button></div>
     ${guardHtml()}<div class="guard-near" aria-hidden="true">${themeImage('guard')}</div><div class="stage-note"></div><div class="stage-work" hidden></div>${talkHtml}</section>`;
   const stage = app.querySelector('.gate-stage');
   const work = stage.querySelector('.stage-work');
   const note = stage.querySelector('.stage-note');
   const talk = talker(stage, true);
-  stage.querySelector('#stageOut').onclick = onSignedOut;
+  stage.querySelector('#stageOut').onclick = onOut;
   const alive = () => stage.isConnected;
 
   const say = async (line, options, step, mode = 'talk') => {
@@ -89,6 +94,45 @@ export async function startPage(app, sub, onSignedOut) {
       work.hidden = false;
       run(work, { onDone: () => alive() && done(true), onExit: () => alive() && done(false) }).catch(fail);
     });
+  /** 문지기를 비키게 하고 가운데에 상자를 띄운다. 누른 버튼을 돌려준다. */
+  const card = (html, focus = 'button') =>
+    new Promise(done => {
+      stage.dataset.mode = 'work';
+      note.innerHTML = '';
+      talk.panel.hidden = true;
+      work.hidden = false;
+      work.innerHTML = html;
+      stage.scrollTop = 0;
+      work.onclick = e => {
+        const button = e.target.closest('button');
+        if (!button || !alive()) return;
+        work.onclick = null;
+        done(button);
+      };
+      work.querySelector(focus)?.focus({ preventScroll: true });
+    });
+  return { stage, work, note, talk, alive, say, test, card };
+}
+
+/** 로그인 전: 유형 테스트 20문항을 먼저 풀고 가입 화면으로 간다. 답은 이 탭에만 있다. */
+export async function guestPage(app) {
+  const toLogin = () => {
+    location.hash = 'login';
+  };
+  const { alive, say, test } = openStage(app, '이미 회원이에요', toLogin);
+  try {
+    if (!guestStarted()) await say(...TEST_LINE); // 풀던 중이면 안내를 건너뛰고 이어서 푼다
+    while (!(await test((root, on) => runLoveTest(root, 'RECEIVE', { ...on, guest: true })))) await say(...TEST_LINE);
+    toLogin();
+  } catch (e) {
+    if (!alive()) return;
+    if ((await say(errorText(e), ['다시 시도', '가입부터 하기'])) === 1) toLogin();
+    else guestPage(app);
+  }
+}
+
+export async function startPage(app, sub, onSignedOut) {
+  const { stage, work, note, talk, alive, say, test, card } = openStage(app, '로그아웃', onSignedOut);
 
   /** 문지기가 상반신이 크게 보이게 앞으로 걸어온다. 안내를 마칠 때까지 가운데에 서 있다. */
   const approach = async () => {
@@ -145,14 +189,46 @@ export async function startPage(app, sub, onSignedOut) {
     }
   };
 
+  /** 로그인 전에 푼 답을 낸다. 이미 저장된 결과가 있으면 물어보고 바꾼다. 실패하면 답을 그대로 두고 다시 시도한다. */
+  const sendGuest = async (answers, testDone) => {
+    if (testDone) {
+      const pick = await card(`<div class="box question"><small>내 20문답</small><h2>저장해 둔 결과가 있어요</h2>
+        <p>방금 답한 20문답으로 바꿀까요? 바꾸면 전에 저장한 결과는 사라져요.</p>
+        <div class="answer-list"><button type="button" data-keep>저장한 결과 그대로 두기</button><button type="button" data-replace>방금 답한 결과로 바꾸기</button></div></div>`);
+      if (pick.dataset.keep !== undefined) {
+        dropGuest();
+        return;
+      }
+    }
+    try {
+      await api.post('/assessments/love-language', { perspective: 'RECEIVE', answers });
+      resultUnseen.set(true);
+    } catch (e) {
+      if (e.status !== 422) throw e;
+      note.innerHTML = '<small>그사이 문항이 바뀌어서 이 답은 쓸 수 없어요.</small>';
+    }
+    dropGuest();
+  };
+  const result = async j => {
+    const main = (await api.get('/assessments/love-language/me')).find(r => r.perspective === 'RECEIVE');
+    if (main && alive()) await card(loveResultCard(main, j.balance_done ? '다음으로' : '오늘의 밸런스 게임 하러 가기'), 'h2');
+    resultUnseen.set(false);
+  };
+
   const flow = async () => {
     let j = await journey(true);
     if (!j.test_done) joining.set(true);
+    const answers = claimedAnswers();
+    if (answers) {
+      await sendGuest(answers, j.test_done);
+      j = await journey(true);
+    } else carryOver(j.test_done);
     while (!j.test_done) {
-      await say('먼저 연애 유형을 알아볼게요. 20문항이고, 더 마음이 가는 쪽을 고르면 돼요.', ['테스트하러 가기'], '유형 테스트');
-      await test((root, on) => runLoveTest(root, 'RECEIVE', on));
+      await say(...TEST_LINE);
+      if (await test((root, on) => runLoveTest(root, 'RECEIVE', on))) resultUnseen.set(true);
       j = await journey(true);
     }
+    if (resultUnseen.get()) await result(j);
     if (!j.balance_done) {
       await balance();
       j = await journey(true);

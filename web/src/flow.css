@@ -300,3 +300,28 @@ body:has(.gate-stage) { overflow: hidden; }
   .judge-bubble::before { left: 34px; top: -9px; transform: rotate(135deg); }
   .judge.coach .judge-bubble::before { left: 34px; top: -10px; }
 }
+
+/* 20문답을 마치고 온 가입 화면: 봉인된 결과 편지 */
+.login.has-result { text-align: center; }
+.login.has-result > form, .login.has-result > details { text-align: start; }
+.login.has-result h1 { font-size: clamp(23px, 6vw, 28px); line-height: 1.4; word-break: keep-all; }
+.login.has-result > p { word-break: keep-all; }
+.sealed-letter { display: block; width: 150px; margin: 2px auto 8px; overflow: visible; animation: letter-rise .8s cubic-bezier(.2, .8, .3, 1) backwards, letter-float 4.4s ease-in-out 1s infinite; }
+.letter-paper { fill: #fffaf3; stroke: var(--frame); animation: letter-peek 4.4s ease-in-out 1s infinite; }
+.letter-lines { fill: none; stroke: #dcc3c4; stroke-width: 3; stroke-linecap: round; animation: letter-peek 4.4s ease-in-out 1s infinite; }
+.letter-body { fill: #f9dfe2; stroke: var(--frame); }
+.letter-fold { fill: none; stroke: var(--frame); stroke-width: 1.6; stroke-linejoin: round; }
+.letter-seal { fill: #b8405e; }
+.letter-heart { fill: #ffe9ec; transform-box: fill-box; transform-origin: center; animation: letter-beat 2.2s ease-in-out infinite; }
+.entry-test { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; margin: 14px 0 6px; color: var(--muted); font-size: 14px; }
+.entry-test :is(a, button) { min-height: 36px; padding: 6px 4px; border: 0; background: none; color: var(--mint); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; box-shadow: none; }
+@keyframes letter-rise { from { opacity: 0; translate: 0 26px; } }
+@keyframes letter-float { 50% { translate: 0 -5px; } }
+@keyframes letter-peek { 50% { translate: 0 -7px; } }
+@keyframes letter-beat { 12% { scale: 1.2; } 24% { scale: 1; } 36% { scale: 1.14; } }
+
+/* 가입하고 처음 보는 결과 */
+.first-result { animation: result-open .7s cubic-bezier(.2, .8, .3, 1) backwards; }
+.first-result > img.role-emblem { animation: letter-rise .9s .15s cubic-bezier(.2, .8, .3, 1) backwards; }
+.first-result > .primary { width: 100%; margin-top: 10px; }
+@keyframes result-open { from { opacity: 0; translate: 0 30px; scale: .96; } }

@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 from django.db import IntegrityError, transaction
+from django.test import Client
 from django.utils import timezone
 
 from assessments import selectors
@@ -202,6 +203,19 @@ def test_question_api_shows_code_version_category() -> None:
     }
     love = c.get("/api/v1/assessments/love-language/questions").json()
     assert love[0]["code"] == "TL00" and love[0]["category"] is None
+
+
+def test_guest_reads_love_questions_only() -> None:
+    """가입 전에 20문답을 먼저 풀지만(Q27) 제출과 결과는 로그인해야 한다."""
+    qs, _ = make_questions(love=2, values=2)
+    guest = Client()
+    base = "/api/v1/assessments/love-language"
+    questions = guest.get(f"{base}/questions")
+    assert questions.status_code == 200 and [q["id"] for q in questions.json()] == [q.id for q in qs]
+    body = {"perspective": "RECEIVE", "answers": [{"question_id": q.id, "choice": 0} for q in qs]}
+    assert guest.post(base, body, content_type="application/json").status_code == 401
+    assert guest.get(f"{base}/me").status_code == 401
+    assert guest.get("/api/v1/assessments/values/questions").status_code == 401
 
 
 def test_one_active_version_per_code() -> None:

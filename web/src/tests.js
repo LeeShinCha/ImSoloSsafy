@@ -1,4 +1,5 @@
 import { quizDraft } from './drafts.js';
+import { GUEST_DRAFT, holdGuest } from './guest.js';
 import { questionMotion } from './motion.js';
 // 이상형 찾기(테스트 모음), 사랑의 언어 테스트·결과, 가치관 테스트·통계, 연애 사용설명서
 import { api } from './api.js';
@@ -49,9 +50,9 @@ export async function testHubPage(app) {
     ${stats.participants_total != null ? `<p class="muted">지금까지 ${stats.participants_total}명이 참여했어요.</p>` : ''}`;
 }
 
-/** 유형 테스트. 첫 문항에서 뒤로 가면 onExit, 다 풀면 onDone. */
-export async function runLoveTest(root, perspective, { onDone, onExit }) {
-  const draft = quizDraft('love.'+perspective, await api.get('/assessments/love-language/questions'));
+/** 유형 테스트. 첫 문항에서 뒤로 가면 onExit, 다 풀면 onDone. guest는 로그인 전이라 답을 내지 않고 이 탭에 둔다. */
+export async function runLoveTest(root, perspective, { onDone, onExit, guest = false }) {
+  const draft = quizDraft(guest ? GUEST_DRAFT : 'love.'+perspective, await api.get('/assessments/love-language/questions', { auth: !guest }));
   const { questions, answers } = draft;
   let step = draft.step;
   const render = () => {
@@ -92,6 +93,11 @@ export async function runLoveTest(root, perspective, { onDone, onExit }) {
         render();
         return;
       }
+      if (guest) {
+        holdGuest(questions.map(x => x.id), answers);
+        onDone();
+        return;
+      }
       busy(e.currentTarget, async () => {
         await api.post('/assessments/love-language', {
           perspective,
@@ -115,6 +121,27 @@ export async function loveTestPage(app, perspective = 'RECEIVE') {
       location.hash = 'test';
     },
   });
+}
+
+/** 가입한 뒤 처음 보여 주는 결과. 비교와 자세한 설명은 #love-result에 있다. */
+export function loveResultCard(main, next) {
+  const c = main.character && CHARACTERS[main.character];
+  const types = main.primary_types.map(t => LOVE_TYPES[t]).filter(Boolean);
+  return `<article class="box character-detail first-result"><div class="eyebrow">20문답 결과</div>
+    ${
+      c
+        ? `<img class="role-emblem" src="${art(main.character)}" alt=""><div class="tags">${esc(characterTags(main.character))}</div>
+      <h2 tabindex="-1">${characterName(main.character)}</h2><p>${characterStory(main.character, 'personality')}</p><h3>연애할 때</h3><p>${characterStory(main.character, 'traits')}</p>`
+        : `<h2 tabindex="-1">${esc(types.map(t => t.label).join(', '))} 유형</h2>`
+    }
+    <h3>받고 싶은 사랑의 언어</h3>${types.map(t => `<p><strong>${esc(t.label)}</strong> · ${esc(t.summary)}</p>`).join('')}
+    ${Object.entries(main.ratios)
+      .map(([axis, ratio]) => [axis.toUpperCase(), ratio])
+      .sort((a, b) => b[1] - a[1])
+      .map(([t, ratio]) => bar(typeLabel(t), ratio, main.primary_types.includes(t)))
+      .join('')}
+    <p class="muted">다른 사람들과의 비교까지 담은 자세한 결과는 내 프로필의 내 성향 테스트에서 언제든 볼 수 있어요.</p>
+    <button type="button" class="primary" id="resultNext">${esc(next)}</button></article>`;
 }
 
 export async function loveResultPage(app) {

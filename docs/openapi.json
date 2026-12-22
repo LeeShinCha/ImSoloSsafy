@@ -8890,11 +8890,6 @@
             "description": "OK"
           }
         },
-        "security": [
-          {
-            "UserAuth": []
-          }
-        ],
         "summary": "사랑의 언어 문항",
         "tags": [
           "assessments"

@@ -130,7 +130,8 @@ export function playIntro() {
       if (clip) URL.revokeObjectURL(clip.src);
       dialog.remove();
       window.scrollTo(0, 0);
-      (document.querySelector('#signupForm [name=email]') ?? opener)?.focus?.({ preventScroll: true });
+      const next = '.gate-stage .intro-actions:not([hidden]) button, .gate-stage .stage-work button, #signupForm [name=email]';
+      (document.querySelector(next) ?? opener)?.focus?.({ preventScroll: true });
     },
     { once: true },
   );

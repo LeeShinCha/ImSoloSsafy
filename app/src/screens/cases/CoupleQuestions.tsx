@@ -96,7 +96,7 @@ export function CoupleQuestions({ linkId, canAnswer, onGone }: { linkId: number;
                   <Text style={s.body} testID={`cq-partner-${q.code}`}>{q.partner_answer}</Text>
                 </>
               ) : (
-                <Text style={s.sub} testID={`cq-state-${q.code}`}>상대가 아직 답하지 않았어요</Text>
+                <Text style={s.sub} testID={`cq-state-${q.code}`}>{canAnswer ? '상대가 아직 답하지 않았어요' : '지금은 상대의 답을 볼 수 없어요'}</Text>
               )}
             </>
           )}

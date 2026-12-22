@@ -146,6 +146,8 @@ test('관리만 할 때 상세 화면: 서버가 받지 않는 확정·공유·�
   expect(texts(tree)).toContain('지금은 답할 수 없어요.');
   expect(has(tree, 'cq-input-Q1')).toBe(false);
   expect(has(tree, 'cq-submit-Q1')).toBe(false);
+  expect(texts(tree)).toContain('지금은 상대의 답을 볼 수 없어요');
+  expect(texts(tree)).not.toContain('상대가 아직 답하지 않았어요');
   // 확인 대기 중: 확인 번호 입력 없이 거절만 남는다
   const wait = link({ state: 'PENDING', allowed_actions: ['CONFIRM', 'DECLINE'] });
   serve(base({ 'GET /cases/config': off, 'GET /couples': [200, [wait]], 'GET /couples/7': [200, wait] }));

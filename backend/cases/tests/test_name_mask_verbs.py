@@ -126,6 +126,41 @@ def test_masked_text_passes_every_outgoing_check(text):
         assert not any(n in out for n in ("김민서", "이지은", "김갑돌"))
 
 
+# main 이 가리던 이름을 새 예외가 풀어 버렸던 것 (PR #21 재검수): 흔한 말과 꼴이 같아도 사람 문맥이면 가린다
+@pytest.mark.parametrize(("text", "names"), [
+    ("내 친구 정보라는 김민서 씨한테 먼저 연락했어", ["정보라", "김민서"]),
+    ("제 동생 이유라는 김민수 씨와 사귀어요", ["이유라", "김민수"]),
+    ("정보라는 사람이랑 사귀었어", ["정보라"]),
+    ("이유라는 말이 없었다", ["이유라"]),
+    ("고민하는 말이 없었다", ["고민하"]),
+    ("배정하는 사람이 좋다", ["배정하"]),
+    ("제 전 여자친구 이미지가 어제 저에게 연락했어요", ["이미지"]),
+    ("제 여자친구 이미지는 어제 저와 헤어졌어요", ["이미지"]),
+    ("제 여자친구 이름은 이미지가 맞아요", ["이미지"]),
+])
+def test_names_shaped_like_common_words_are_masked_on_every_path(text, names):
+    for out in (
+        send_boundary.sanitize_payload({"t": text})[0]["t"],
+        public.clean_summary(text, strict=True)[0],
+        couple_items._screen(text)[0],
+    ):
+        assert not [n for n in names if n in out], out
+
+
+@pytest.mark.parametrize(("text", "out"), [
+    ("[이름]김바다님이 어제 연락했어", "[이름][이름]이 어제 연락했어"),
+    ("[이름]민수님께 전해주세요", "[이름][이름]께 전해주세요"),
+    ("[이름]홍길동씨가 보낸 메시지야", "[이름][이름]가 보낸 메시지야"),
+])
+def test_honorific_names_next_to_a_placeholder_are_masked(text, out):
+    assert send_boundary.sanitize_payload({"t": text})[0]["t"] == out
+
+
+@pytest.mark.parametrize("text", ["프로필 이미지가 별로였어요", "첫 이미지는 차가웠어요", "정보라는 게 없었다", "이유라는 걸 몰랐다"])
+def test_common_words_with_a_clear_lead_are_kept(text):
+    _kept(text)
+
+
 def test_random_sentences_never_fail_the_send_check():
     """낱말을 섞은 문장 3천 개: 한 번 가린 글을 다시 넣어도 바뀌지 않는다 (바뀌면 멀쩡한 사연이 PII_REMAINING 으로 실패한다)."""
     rnd = random.Random(20261222)

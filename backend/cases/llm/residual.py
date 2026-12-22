@@ -105,7 +105,8 @@ _BARE_NOUNS = frozenset(
 _OR_NOUNS = frozenset("여유나 공유나 소유나 권유나 우유나 자유나 이유나".split())
 _COPULA_NOUNS = frozenset("정보라 홍보라 이유라 사유라 여유라 소유라 공유라 권유라 우유라".split())
 _OR_TAILS = ("", "도")
-_COPULA_TAILS = ("", "도", "죠", "잖아", "잖아요")  # '는' 은 뒤에 꾸미는 말이 올 때만 (정보라는 것 / 정보라는 늦었다)
+_COPULA_TAILS = ("", "도", "죠", "잖아", "잖아요")
+_COPULA_THING = re.compile(r" ?(?:것|게|거|건|걸|점)(?=[은이을를도만에의과와]|[^가-힣]|$)")  # '~라는' 은 이 말 앞에서만 (정보라는 것 / 정보라는 사람·늦었다)
 # 사전 이름이 '하' 로 끝날 때 앞 두 글자가 용언 어간이면 '~하라고·~하네·~하에' 는 용언 (지시하라고 · 이동하라는)
 _HA_STEMS = frozenset("고민 유지 이동 구성 표시 지시 제시 전시 주시 명시 예시 기준 변동 감동".split())
 
@@ -122,9 +123,9 @@ _INFLECTION_END = set("다지자라")
 _GUARDED_INFLECTIONS = frozenset({"하지", "하자", "한다"})
 _HA_FIRST = set("정전원변구심선편강연진위망안독탁권기성")  # '하다' 앞에 오는 한 글자 (정하자·전하지·심하다 …). 김하자·박하지 는 이름이다
 _PREDICATE_END = set("다요까죠네")
-# 성 글자로 시작하는 흔한 명사: 사람 조사가 붙어도 이름이 아니다. '이미지·사람과' 는 이름일 수 있거나 조사에 따라 갈려 '가·는' / '는' 만 푼다.
+# 성 글자로 시작하는 흔한 명사: 사람 조사가 붙어도 이름이 아니다. '이미지' 는 실제 이름이기도 해서 앞에 아래 말이 있을 때만 푼다.
 _NOUNS_ANY_JOSA = frozenset("사람이 나한테 강아지 배우자 지인들 전문가 사용자 서비스 기차표 선택지 백엔드 제공자 서술어 인프라".split())
-_NOUNS_SOME_JOSA = {"이미지": ("가", "는"), "사람과": ("는",)}
+_IMAGE_LEAD = tuple(f"{x} " for x in "프로필 배경 첫 좋은 나쁜 안좋은 긍정적인 부정적인 전체적인 기존 브랜드".split())
 # 이름이 될 수 없는 용언 꼴 + '는' (기다리는·예쁘다는·지키려는 …)
 _VERB_WORDS = frozenset(
     "기다리 마주치 함께하 공개하 구별되 구분하 도와주 주고받 추천받 어울리 이어지 부딪히 서성이 나타나 나타내 지키려 고맙다 예쁘다 고프다 사귀자 사귀려 나가려 나보다".split()
@@ -138,13 +139,13 @@ _RYEO_SECOND = set("치키기내우으리")
 # '~다는' 은 앞 글자가 이름에 안 쓰는 형용사 음절일 때만 푼다 (고맙다는·나쁘다는). 바다·루다 같은 이름이 있다. '~하다는' 은 뒤에 꾸미는 말이 올 때만.
 _DA_SECOND = set("맙쁘프렵럽겹습툴엽깝섭쉽덥춥")
 _MODIFIED_NOUN = re.compile(
-    r"\[|(?:것|게|거|건|걸|데|중|편|점|듯|분|곳|때|날|일|이야기|얘기|말|소리|생각|방식|방법|이유|사람|상황|시간|과정|부분|문제|모습|느낌|동안|관계|태도|행동|역할|사이|마음)(?=[은이을를도만에의과와]|[^가-힣]|$)"
+    r"(?!말[이은도]? ?(?:없|안))(?:것|게|거|건|걸|데|중|편|점|듯|분|곳|때|날|일|이야기|얘기|말|소리|생각|방식|방법|이유|사람|상황|시간|과정|부분|문제|모습|느낌|동안|관계|태도|행동|역할|사이|마음)(?=[은이을를도만에의과와]|[^가-힣]|$)"
 )
 
 
 def _before_modified(m: re.Match) -> bool:
-    """뒤에 용언이 꾸미는 명사가 오는지. 이미 가린 자리([이름] 등)도 명사로 친다:
-    'OO하는 사람이랑' 의 뒤 낱말이 가려져도 앞 낱말의 판정이 뒤집히지 않아야 두 번 돌려도 결과가 같다."""
+    """뒤에 용언이 꾸미는 명사가 오는지. 이미 가린 자리([이름])는 명사로 치지 않는다: '정보라는 [이름]한테' 의 앞도 사람이다.
+    그래서 뒤가 가려지면 앞이 다음 번에 더 가려질 수 있다. mask_names 가 더 바뀌지 않을 때까지 반복하므로 결과는 같다."""
     return bool(_MODIFIED_NOUN.match(m.string[m.end():].lstrip(" ")))
 
 
@@ -180,7 +181,7 @@ def _is_noun_suffix(m: re.Match, w: str, josa: str) -> bool:
     if w == "이유나" and josa:
         return josa in _OR_TAILS and m.string[: m.start()].endswith(_REASON_LEAD)
     if w in _COPULA_NOUNS and josa == "는":
-        return _before_modified(m)
+        return bool(_COPULA_THING.match(m.string, m.end()))
     return (w in _OR_NOUNS and josa in _OR_TAILS) or (w in _COPULA_NOUNS and josa in _COPULA_TAILS)
 
 
@@ -201,8 +202,10 @@ def _is_common(m: re.Match) -> bool:
     josa = m.group(0)[len(w):]
     if w in COMMON_WORDS or w[:2] in COMMON_WORDS or _is_noun_suffix(m, w, josa):
         return True
-    if w in _NOUNS_ANY_JOSA or josa in _NOUNS_SOME_JOSA.get(w, ()):
+    if w in _NOUNS_ANY_JOSA or (w == "사람과" and josa == "는"):
         return True
+    if w == "이미지" and josa in ("가", "는"):
+        return m.string[: m.start()].endswith(_IMAGE_LEAD)
     if josa == "는":
         if w in _VERB_WORDS:
             return True

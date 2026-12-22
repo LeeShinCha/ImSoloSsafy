@@ -70,7 +70,7 @@ def test_alert_job_content_has_no_risk_numbers(solo, api, settings):
     q("INSERT INTO case_safety_flag (case_id, kind, detected_by) VALUES (%s, 'SELF_HARM', 'RULE')", [cid])
     q("INSERT INTO case_safety_flag (case_id, kind, detected_by) VALUES (%s, 'VIOLENCE', 'RULE')", [cid])
     ps = [p[0] for p in alerts()]
-    assert len(ps) == 1 and set(ps[0]) == {"case_id", "kind", "flag_id"} and "위험 유형" not in json.dumps(ps, ensure_ascii=False)
+    assert len(ps) == 1 and set(ps[0]) == {"case_id", "kind", "flag_id", "parties"} and "위험 유형" not in json.dumps(ps, ensure_ascii=False)
 
 
 def test_dual_a_risk_numbers_only_for_a(a, b, api, fg):  # noqa: F811
@@ -512,7 +512,7 @@ def test_solo_author_moderator_deleting_case_gets_no_alert_other_moderator_does(
     other = _operator(make_user)
     cid = api(solo).post("/cases", {"title": "t", "event": "죽고 싶다는 생각이 들어요.", "own_view": "x"}).json()["id"]
     (p,) = [x[0] for x in alerts()]
-    assert "parties" not in p  # DB 트리거가 넣은 job: 삭제 API 가 당사자 스냅샷을 남긴다
+    assert [str(x) for x in p["parties"]] == [str(solo.id)]  # DB 트리거가 등록 시점에 당사자 스냅샷을 넣는다
     assert api(solo).delete(f"/cases/{cid}").status_code == 204
     assert [str(x) for x in alerts()[0][0]["parties"]] == [str(solo.id)]
     jobs.run_pending()

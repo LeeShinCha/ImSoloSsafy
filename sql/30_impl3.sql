@@ -1470,3 +1470,31 @@ UPDATE persona SET display_name = '싸장훈' WHERE code = 'REALITY'        AND 
 UPDATE persona SET display_name = '싸은영' WHERE code = 'MIND'           AND display_name = '마음 분석가';
 UPDATE persona SET display_name = '싸문철' WHERE code = 'RESPONSIBILITY' AND display_name = '책임 분석가';
 UPDATE persona SET display_name = '싸형욱' WHERE code = 'COACH'          AND display_name = '행동 코치';
+
+-- 4차 검수 반영: SOLO·DUAL A 의 자해 알림 job 도 등록 시점(트리거, 사연 행 잠금 아래)에 당사자(작성자·참여자) 스냅샷을 payload.parties(UUID 문자열 배열)에 확정한다.
+-- 사연이 지워진 뒤(삭제 API·작성자 탈퇴 CASCADE) 작업자가 이미 가져간 job 도 이 값으로 당사자를 받는 사람에서 뺄 수 있다. 되돌릴 때는 U13 표식 앞의 본문으로 복원한다.
+CREATE OR REPLACE FUNCTION case_safety_redirect() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE c relation_case;
+BEGIN
+  c := case_row_lock(NEW.case_id, TRUE);
+  IF c.id IS NULL THEN RETURN NULL; END IF;
+  IF c.status <> 'SAFETY_REDIRECT' THEN
+    UPDATE relation_case SET status = 'SAFETY_REDIRECT' WHERE id = NEW.case_id;
+  END IF;
+  IF NEW.kind = 'SELF_HARM'
+     AND NOT EXISTS (SELECT 1 FROM case_safety_flag WHERE case_id = NEW.case_id AND kind = 'SELF_HARM' AND id < NEW.id) THEN
+    INSERT INTO job (kind, payload) VALUES ('CASE_SAFETY_ALERT',
+      jsonb_build_object('case_id', NEW.case_id, 'kind', NEW.kind, 'flag_id', NEW.id,
+        'parties', (SELECT COALESCE(jsonb_agg(DISTINCT u::text), '[]'::jsonb) FROM (
+                      SELECT c.author_id AS u UNION SELECT user_id FROM case_participant WHERE case_id = NEW.case_id) x)));
+  END IF;
+  RETURN NULL;
+END $$;
+-- 이미 등록된 처리 전 알림 job 중 사연이 남아 있는 것은 스냅샷을 채운다 (사연이 이미 없는 job 은 당사자를 알 수 없어 처리기가 보내지 않고 닫는다)
+UPDATE job SET payload = payload || jsonb_build_object('parties', (
+         SELECT COALESCE(jsonb_agg(DISTINCT u::text), '[]'::jsonb) FROM (
+           SELECT author_id AS u FROM relation_case WHERE id = (job.payload->>'case_id')::bigint
+           UNION SELECT user_id FROM case_participant WHERE case_id = (job.payload->>'case_id')::bigint) x))
+ WHERE kind = 'CASE_SAFETY_ALERT' AND status IN ('PENDING', 'RUNNING') AND NOT (payload ? 'parties')
+   AND EXISTS (SELECT 1 FROM relation_case WHERE id = (job.payload->>'case_id')::bigint);

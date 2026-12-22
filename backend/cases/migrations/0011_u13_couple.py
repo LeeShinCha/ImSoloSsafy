@@ -21,7 +21,9 @@ def _reverse_sql() -> str:
     """역방향: U13 이 더한 것만 지우고 정리 함수를 U12 모양으로 되돌린다 (본문은 U12 구역에서 그대로 꺼낸다: 복사본을 따로 두지 않는다)."""
     u12 = read_sql("30_impl3.sql").split(U12_MARK, 1)[1].split(U13_MARK, 1)[0]
     old = re.search(r"CREATE OR REPLACE FUNCTION run_cases_housekeeping\(.*?END \$\$;", u12, re.S).group(0)
-    return old + """
+    before = read_sql("30_impl3.sql").split(U13_MARK, 1)[0]  # 안전 전환 트리거 함수의 U13 이전 본문 (parties 스냅샷 없는 모양)
+    redirect = re.search(r"CREATE FUNCTION case_safety_redirect\(\).*?END \$\$;", before, re.S).group(0).replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION", 1)
+    return old + "\n" + redirect + """
 DROP TRIGGER IF EXISTS case_participation_record_add_trg ON case_participant;
 DROP FUNCTION IF EXISTS case_participation_record_add();
 DROP TABLE IF EXISTS case_participation_record;

@@ -182,13 +182,7 @@ def get_case(user_id, case_id: int) -> dict:
 
 def delete_case(user_id, case_id: int) -> None:
     with db_errors(), transaction.atomic(), connection.cursor() as cur:
-        # 아직 처리 전인 안전 알림 job(DB 트리거가 넣은 것 포함)에 당사자 스냅샷을 남긴다: 사연이 지워진 뒤에도 당사자는 받는 사람에서 빠져야 한다
-        cur.execute("""UPDATE job SET payload = payload || jsonb_build_object('parties', (
-                           SELECT COALESCE(jsonb_agg(DISTINCT u::text), '[]'::jsonb) FROM (
-                             SELECT author_id AS u FROM relation_case WHERE id = %s UNION SELECT user_id FROM case_participant WHERE case_id = %s) x))
-                       WHERE kind = 'CASE_SAFETY_ALERT' AND status IN ('PENDING', 'RUNNING') AND NOT (payload ? 'parties')
-                         AND payload->>'case_id' = %s::text AND EXISTS (SELECT 1 FROM relation_case WHERE id = %s AND author_id = %s)""",
-                    [case_id, case_id, case_id, case_id, user_id])
+        # 안전 알림 job 의 당사자 스냅샷(payload.parties)은 job 을 등록하는 트리거·서비스가 이미 넣어 둔다 (U13). 여기서 따로 채우지 않는다: 작업자가 먼저 가져간 job 은 갱신이 보이지 않고, 작성자 탈퇴 CASCADE 는 이 함수를 거치지 않는다
         cur.execute("DELETE FROM relation_case WHERE id = %s AND author_id = %s", [case_id, user_id])
         if cur.rowcount == 0:
             raise _not_found()

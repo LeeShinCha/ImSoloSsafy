@@ -727,6 +727,12 @@ def on_consent_withdrawn(user_id) -> None:
              AND id IN (SELECT case_id FROM case_participant WHERE user_id = %s)""", [str(user_id)])
 
 
+def on_consent_event(user_id, kind: str) -> None:
+    """core.hooks CONSENT_WITHDRAWN 구독: 공용 동의 철회 API 경로. 사연 전용 철회 API 도 같은 함수를 부르므로 두 번 불려도 결과가 같다 (이미 끝난 비교는 dual_ended_at IS NULL 조건으로 건드리지 않는다)."""
+    if kind == "CASE_AI_PROCESSING":
+        on_consent_withdrawn(user_id)
+
+
 def start_solo(user_id, case_id: int) -> dict:
     """비교가 끝난 뒤 A 가 자기 진술로 새 SOLO 사연을 명시적으로 시작한다. B 의 진술·참여 이력은 복사하지 않는다."""
     from cases import services

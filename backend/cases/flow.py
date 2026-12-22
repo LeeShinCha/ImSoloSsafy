@@ -243,7 +243,7 @@ def get_result(user_id, case_id: int) -> dict:
             raise err
     if c.status not in ("COMPLETED", "DEFERRED") or not pipeline.safety_confirmed(case_id):  # 안전 확인 전 결과는 내보내지 않는다
         raise ApiError("CASE_NOT_READY", "아직 결과가 나오지 않았어요", status=409, case_status=c.status)
-    v = _q("""SELECT result, responsibility_a, responsibility_b, trash_a, grounds, limits, areas, rubric_version, trash_b
+    v = _q("""SELECT result, responsibility_a, responsibility_b, trash_a, grounds, limits, areas, rubric_version, trash_b, self_ground_idx
                 FROM case_verdict WHERE case_id = %s""", [case_id])
     if not v:  # 상태 전이 가드가 막지만 방어
         raise ApiError("CASE_NOT_READY", "아직 결과가 나오지 않았어요", status=409, case_status=c.status)
@@ -262,6 +262,7 @@ def get_result(user_id, case_id: int) -> dict:
             "responsibility_a": r[1] if scored else None,
             "responsibility_b": r[2] if scored else None,
             "trash_a": r[3] if scored else None,
+            "self_ground_idx": pipeline._j(r[9]) if scored else [],  # 작성자 본인 행동의 근거 번호만 (작성자 결과에만 싣는다)
             "grounds": pipeline._j(r[4]),
             "limits": r[5],
             "areas": pipeline._j(r[6]),

@@ -547,6 +547,7 @@ class VerdictOut(Schema):
     responsibility_a: int | None = None
     responsibility_b: int | None = None
     trash_a: int | None = None  # 본인(A)의 지수만. B 의 지수는 없다
+    self_ground_idx: list[int] = []  # 본인(A) 행동 점수의 바탕인 grounds 번호. B 의 행동 근거 번호는 없다
     grounds: list[GroundOut]
     limits: str
     areas: list[AreaOut]

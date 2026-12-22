@@ -27,7 +27,7 @@ const grounds = [
 const areas = AREA_ORDER.map(a => ({ area: a, assessable: a === 'ACTUAL_BEHAVIOR' || a === 'COMMUNICATION', ground_idx: a === 'ACTUAL_BEHAVIOR' ? [0] : a === 'COMMUNICATION' ? [1] : [] }));
 const result = (verdict: object) => ({
   id: 1, status: 'COMPLETED', disclaimer: DISCLAIMER, analyses: [], coaching_status: null,
-  verdict: { result: 'SCORED', responsibility_a: 60, responsibility_b: 40, trash_a: 30, limits: '약속의 예외 조건은 확인되지 않았어요.', grounds, areas, rubric_version: 'r1', ...verdict },
+  verdict: { result: 'SCORED', responsibility_a: 60, responsibility_b: 40, trash_a: 30, self_ground_idx: [0], limits: '약속의 예외 조건은 확인되지 않았어요.', grounds, areas, rubric_version: 'r1', ...verdict },
 }) as any;
 
 test('책임 비중 문구: 50~55 / 60~65 / 70~80 / 85~90 구간', () => {
@@ -64,13 +64,30 @@ test('r1 결과: 문구 + 내 행동 돌아보기 + 행동 근거 + 고정 안�
   expect(t).toContain('30점');
   expect(t).toContain('바꿔 볼 만한 행동이 있어요.');
   expect(has(tree, 'self-score-grounds')).toBe(true);
-  expect(t).toContain('“약속 시간에 30분 늦었고”'); // 실제 행동 영역의 근거
+  expect(t).toContain('“약속 시간에 30분 늦었고”'); // 본인 행동 근거
   const near = tree.root.findByProps({ testID: 'self-score-grounds' }).findAll(n => (n.type as unknown) === 'Text').map(n => [n.props.children].flat().join('')).join('|');
   expect(near).toContain('“약속 시간에 30분 늦었고”');
-  expect(near).not.toContain('“사과 없이 화를 냈어요”'); // 점수 옆에는 행동 영역이 가리키는 근거만
+  expect(near).not.toContain('“사과 없이 화를 냈어요”'); // 점수 옆에는 본인 행동 근거 번호만
   expect(t).not.toContain('내 지수');
   expect(t).toContain('실제 행동');
   expect(t).toContain('약속의 예외 조건은 확인되지 않았어요.');
+});
+
+test('내 행동 돌아보기: 상대(B)의 행동은 실제 행동 영역 근거여도 이 카드에 나오지 않고, 번호가 없으면 근거 묶음을 숨긴다', async () => {
+  const mine = { text: '내가 소리를 높였어요', basis: 'STATED', ref: 'S:own_view', quote: '저도 소리를 높였어요' };
+  const theirs = { text: 'B가 약속을 잊고 친구들과 모임에 갔어요', basis: 'STATED', ref: 'S:event', quote: '약속을 잊고 친구들 모임에 갔어요' };
+  const both = AREA_ORDER.map(a => ({ area: a, assessable: a === 'ACTUAL_BEHAVIOR', ground_idx: a === 'ACTUAL_BEHAVIOR' ? [0, 1] : [] }));
+  const near = (tree: ReactTestRenderer.ReactTestRenderer) =>
+    tree.root.findByProps({ testID: 'self-score' }).findAll(n => (n.type as unknown) === 'Text').map(n => [n.props.children].flat().join('')).join('|');
+  const tree = await render(<ResultView r={result({ grounds: [theirs, mine], areas: both, self_ground_idx: [1] })} />);
+  expect(near(tree)).toContain('“저도 소리를 높였어요”');
+  expect(near(tree)).not.toContain('모임');
+  for (const self_ground_idx of [[], undefined]) { // 옛 판정·점수 0: 영역 근거나 전체 진술로 대신하지 않는다
+    const empty = await render(<ResultView r={result({ grounds: [theirs, mine], areas: both, self_ground_idx })} />);
+    expect(has(empty, 'self-score')).toBe(true);
+    expect(has(empty, 'self-score-grounds')).toBe(false);
+    expect(near(empty)).not.toContain('모임');
+  }
 });
 
 test('r1 결과: 본인 점수가 없으면 카드를 그리지 않고, 보류에는 점수·문구가 없다', async () => {

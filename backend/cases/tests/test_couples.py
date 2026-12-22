@@ -778,7 +778,7 @@ def test_housekeeping_ends_expired_pending_and_removes_old_rows(make_user, api):
 def test_migration_0011_covers_only_u13_and_0010_stops_before():
     text = read_sql("30_impl3.sql")
     u13 = import_module("cases.migrations.0011_u13_couple").Migration.operations[0].sql
-    assert u13 == text.split("-- ========== U13 추가", 1)[1].split("\n", 1)[1]
+    assert u13 == text.split("-- ========== U13 추가", 1)[1].split("-- ========== U14 추가", 1)[0].split("\n", 1)[1]
     m10 = import_module("cases.migrations.0010_u12_housekeeping").u12_sql()
     for token in ("couple_invite", "couple_link_status_guard", "couple_child_guard", "couple_member", "case_participation_record", "couple_share_source_guard"):
         assert token in u13 and token not in m10, token

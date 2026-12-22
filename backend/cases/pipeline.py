@@ -609,10 +609,11 @@ def _statement(case_id: int) -> dict:
 def _insert_verdict(case_id: int, row: dict) -> None:
     with db_errors():
         _q(
-            """INSERT INTO case_verdict (case_id, result, responsibility_a, responsibility_b, trash_a, trash_b, grounds, limits, areas, rubric_version)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            """INSERT INTO case_verdict (case_id, result, responsibility_a, responsibility_b, trash_a, trash_b, grounds, limits, areas, rubric_version, self_ground_idx)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             [case_id, row["result"], row["responsibility_a"], row["responsibility_b"], row["trash_a"], row["trash_b"],
-             json.dumps(row["grounds"], ensure_ascii=False), row["limits"], json.dumps(row["areas"], ensure_ascii=False), row["rubric_version"]],
+             json.dumps(row["grounds"], ensure_ascii=False), row["limits"], json.dumps(row["areas"], ensure_ascii=False), row["rubric_version"],
+             json.dumps(row["self_ground_idx"])],
         )
     if row["result"] == "SCORED":
         SM.transition(case_id, "COMPLETED")
@@ -635,7 +636,7 @@ def step_verdict(case_id: int, payload: dict, token=None) -> None:
         if lock_current(case_id, VERDICT, payload, token):
             _insert_verdict(case_id, {
                 "result": "DEFERRED", "responsibility_a": None, "responsibility_b": None, "trash_a": None, "trash_b": None,
-                "grounds": [], "areas": [], "rubric_version": RUBRIC_VERSION, "limits": verdict_rules.forced_deferral_limits(missing)})
+                "grounds": [], "areas": [], "self_ground_idx": [], "rubric_version": RUBRIC_VERSION, "limits": verdict_rules.forced_deferral_limits(missing)})
         return
     src = verdict_rules.sources(stmt, turns)
     reasons: tuple[str, ...] = ()

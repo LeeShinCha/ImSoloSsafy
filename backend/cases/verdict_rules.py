@@ -8,6 +8,7 @@
     (ACTUAL_BEHAVIOR + 다른 한 영역, 서로 다른 근거에 연결; EMOTIONAL_IMPACT·SAFETY_SIGNAL 은 세지 않는다) ③ 영역·당사자별 근거는 유효한 STATED 번호만
     ④ A·B 모두 역할을 설명하는 유효 인용이 있어야 한다. 하나라도 못 채우면 교정 호출 1번(사유 코드만) 뒤에도 같으면 DEFERRED (숫자 4개 모두 null).
   - 숫자는 서버가 계산한다: 책임 비율은 기여 단계 두 개에서 (responsibility_split), 본인 행동 점수는 기본 단계 + 반복 가산 (self_behavior_score).
+  - self_ground_idx: SCORED 일 때 A(작성자)의 행동 근거 번호만 (작성자 결과의 '내 행동 돌아보기'). B 의 행동 근거는 저장하지 않는다.
   - 안전 단서 영역(SAFETY_SIGNAL)이 표시되면 점수를 매기지 않고 DEFERRED (안전 절차에 맡긴다).
 """
 
@@ -98,7 +99,7 @@ REASONS = ("BAD_QUOTE", "FEW_GROUNDS", "FEW_AREAS", "AREA_LINK", "AREAS_INCOMPLE
 
 @dataclass
 class Checked:
-    row: dict  # case_verdict 에 넣을 값 (result, responsibility_a.., grounds, limits, areas, rubric_version)
+    row: dict  # case_verdict 에 넣을 값 (result, responsibility_a.., grounds, limits, areas, rubric_version, self_ground_idx)
     needs_retry: bool
     downgraded: bool  # SCORED 였으나 근거 부족·불일치로 DEFERRED 가 됨
     reasons: tuple[str, ...] = ()  # 교정 호출에 더할 사유 코드
@@ -192,6 +193,17 @@ def _party(pa, valid: set[int], spans: list) -> tuple[bool, bool, int, bool]:
     return role_ok, beh_ok, pa.behavior_base, rep
 
 
+def _self_ground_idx(pa, valid: set[int], repetition_confirmed: bool) -> list[int]:
+    """'내 행동 돌아보기' 점수의 바탕이 된 A 의 근거 번호 (유효 STATED 만, 정렬·중복 제거). 기본점 0 이면 비운다.
+    반복 인용은 가산이 실제로 붙은 경우에만 넣는다."""
+    if pa.behavior_base == 0:
+        return []
+    idx = {i for i in pa.behavior_ground_idx if i in valid}
+    if repetition_confirmed and pa.behavior_base in REPEAT_BONUS_BASES:
+        idx.add(pa.repetition_ground_idx)
+    return sorted(idx)
+
+
 def check(out: VerdictOut, src: dict[str, str]) -> Checked:
     grounds, bad = [], False
     for gd in out.grounds:
@@ -207,7 +219,7 @@ def check(out: VerdictOut, src: dict[str, str]) -> Checked:
             grounds.append({"text": gd.text, "basis": "INFERRED", "ref": gd.ref if ref_ok else None, "quote": q if quote_ok else None})
     scored = out.result == "SCORED"
     base = {"rubric_version": RUBRIC_VERSION}
-    deferred = {**base, "result": "DEFERRED", "responsibility_a": None, "responsibility_b": None, "trash_a": None, "trash_b": None, "areas": []}
+    deferred = {**base, "result": "DEFERRED", "responsibility_a": None, "responsibility_b": None, "trash_a": None, "trash_b": None, "areas": [], "self_ground_idx": []}
     if not scored:
         return Checked(row={**deferred, "grounds": grounds, "limits": out.limits}, needs_retry=False, downgraded=False)
     # 안전 단서 보류는 어떤 교정 분기(BAD_QUOTE 등)보다 먼저 적용한다: 교정 호출로 안전 신호가 사라진 응답이 점수·이별 카드가 되지 않게
@@ -244,7 +256,8 @@ def check(out: VerdictOut, src: dict[str, str]) -> Checked:
         return Checked(row={**deferred, "grounds": grounds, "limits": INSUFFICIENT + out.limits}, needs_retry=True, downgraded=True, reasons=tuple(reasons))
     row = {**base, "result": "SCORED", "responsibility_a": split[0], "responsibility_b": split[1],
            "trash_a": self_behavior_score(pa[2], pa[3]), "trash_b": self_behavior_score(pb[2], pb[3]),
-           "grounds": grounds, "areas": areas, "limits": out.limits}
+           "grounds": grounds, "areas": areas, "limits": out.limits,
+           "self_ground_idx": _self_ground_idx(out.party_a, valid, pa[3])}
     return Checked(row=row, needs_retry=False, downgraded=False)
 
 

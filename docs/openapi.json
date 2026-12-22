@@ -7921,6 +7921,14 @@
             ],
             "title": "Rubric Version"
           },
+          "self_ground_idx": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Self Ground Idx",
+            "type": "array"
+          },
           "trash_a": {
             "anyOf": [
               {

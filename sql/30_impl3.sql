@@ -1516,3 +1516,9 @@ CREATE OR REPLACE FUNCTION case_dual_visible(p_case BIGINT, p_consent_ver TEXT) 
                                AND k.version = p_consent_ver AND k.agreed_at <= m.created_at))
   )
 $$;
+
+-- ========== U14 추가 ('내 행동 돌아보기' 근거를 작성자 본인 것으로 한정) ==========
+-- 이 구역은 마이그레이션 0013 이 따로 적용한다 (0011 은 U13 표식부터 이 표식 앞까지만 읽는다). 맨 끝에 둔다.
+--  * case_verdict.self_ground_idx: 작성자(A)의 본인 행동 점수의 바탕인 grounds 번호(0부터). DEFERRED·옛 판정은 []. 상대(B)의 행동 근거 번호는 저장하지 않는다.
+ALTER TABLE case_verdict
+  ADD COLUMN self_ground_idx JSONB NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(self_ground_idx) = 'array');

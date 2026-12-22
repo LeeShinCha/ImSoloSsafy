@@ -562,13 +562,13 @@ def test_ready_to_failed_transition_and_retry_roundtrip(user):
     assert SM.transition(c.id, "READY").status == "READY"  # FAILED→READY (재시도)는 그대로 된다
 
 
-KEYS = ("U5", "U6", "U7", "U8", "U9", "U10", "U11", "U12", "U13")
+KEYS = ("U5", "U6", "U7", "U8", "U9", "U10", "U11", "U12", "U13", "U14")
 MARKS = {k: f"-- ========== {k} 추가" for k in KEYS}
 MIGS = {
     "U5": "cases.migrations.0003_u5_columns", "U6": "cases.migrations.0004_u6", "U7": "cases.migrations.0005_u7_end_detail",
     "U8": "cases.migrations.0006_u8_error_detail", "U9": "cases.migrations.0007_u9_step_recovery",
     "U10": "cases.migrations.0008_u10_dual_invite", "U11": "cases.migrations.0009_u11_dual_compare", "U12": "cases.migrations.0010_u12_housekeeping",
-    "U13": "cases.migrations.0011_u13_couple",
+    "U13": "cases.migrations.0011_u13_couple", "U14": "cases.migrations.0013_u14_self_ground",
 }
 
 
@@ -577,7 +577,7 @@ def _section_sql(key):
 
 
 def test_migration_sql_sections_do_not_overlap_or_omit():
-    """#48: sql/30_impl3.sql 은 표식 순서대로 U5<U6<…<U13 로 나뉘고, 각 마이그레이션 RunSQL 은 정확히 자기 구역(표식 줄 다음~다음 표식 앞)이다.
+    """#48: sql/30_impl3.sql 은 표식 순서대로 U5<U6<…<U14 로 나뉘고, 각 마이그레이션 RunSQL 은 정확히 자기 구역(표식 줄 다음~다음 표식 앞)이다.
     합치면 U5 표식 이후 파일 전체와 같다 (빠지거나 두 번 들어간 줄이 없다)."""
     text = read_sql("30_impl3.sql")
     pos = [text.index(MARKS[k]) for k in KEYS]

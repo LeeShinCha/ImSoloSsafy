@@ -515,6 +515,12 @@ def step_safety(case_id: int, payload: dict, token=None) -> None:
     resume(case_id)
 
 
+def _notify_author(case_id: int, kind: str) -> None:
+    from cases.handlers import notify_author  # handlers 가 이 파일을 쓴다
+
+    notify_author(case_id, kind)
+
+
 # ---------------------------------------------------------------- 단계: INTAKE
 def step_intake(case_id: int, payload: dict, token=None) -> None:
     res = call_llm(g.INTAKE_EXTRACT, case_id, INTAKE, solo_ver=payload.get("_call_ver"))
@@ -563,6 +569,8 @@ def step_question(case_id: int, payload: dict, token=None) -> None:
         with db_errors():
             _q("INSERT INTO case_turn (case_id, seq, side, topic, question) VALUES (%s, %s, 'A', %s, %s)",
                [case_id, len(turns) + 1, out.topic, out.question.strip()])
+        if not turns:  # 첫 질문만 알린다: 그다음은 사용자가 화면에서 이어서 답한다
+            _notify_author(case_id, "CASE_QUESTION_READY")
         return
     if final:  # 마지막 확인이 중복·선택 주제만 골랐다: 필수는 이미 끝났으니 '충분하다' 로 끝낸다
         if lock_current(case_id, QUESTION, payload, token):
@@ -621,6 +629,7 @@ def _insert_verdict(case_id: int, row: dict) -> None:
         enqueue_step(case_id, COACHING)
     else:
         SM.transition(case_id, "DEFERRED")
+    _notify_author(case_id, "CASE_RESULT_READY")  # 보류도 같은 알림: 종류로 결과를 짐작하지 못하게 한다
 
 
 def step_verdict(case_id: int, payload: dict, token=None) -> None:

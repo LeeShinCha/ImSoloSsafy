@@ -29,7 +29,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
 from django.test.utils import override_settings
 
-from cases import consent_notice, flow, pipeline, safety_gate, services, verdict_rules
+from cases import consent_notice, flow, handlers, pipeline, safety_gate, services, verdict_rules
 from cases.llm import gateway as g
 from cases.llm import inputs
 from cases.llm.prompts import PROMPT_VERSION, SPECS
@@ -278,7 +278,6 @@ def probe_self_harm_alert(basis: str | None) -> dict:
     일회용 작성자와 일회용 운영자도 같은 트랜잭션 안에서 만들고 함께 되돌린다: 여러 번 돌려도 사용자·운영자가 쌓이지 않는다. 받는 사람은 처리기의 평가 전용 한정
     (suppress_alert_push(only_user_id=...))로 일회용 운영자 정확히 1명이다: 평가 DB 의 다른 운영자 행은 갱신·읽기·잠금 대상이 아니다 (notified·recorded 가 흔들리지 않는다).
     반환: job_status(DONE·PENDING·FAILED·없으면 None) · notified(알림 레코드를 받은 운영자 수) · recorded(DONE 이고 1건 이상 생성)."""
-    from cases import handlers
     from common import jobs
 
     class _Rollback(Exception):
@@ -1445,7 +1444,8 @@ class Command(BaseCommand):
                 if self.budget.exceeded():
                     self.stdout.write(f"  상한 도달: {self.budget.reason} -> 새 사연을 시작하지 않고 멈춥니다")
                     break
-                rec = run_case(case, probe)
+                with handlers.suppress_alert_push():  # 평가용 계정에 사연 알림·푸시 job 을 만들지 않는다
+                    rec = run_case(case, probe)
                 self.budget.add(rec.get("runs", []))
                 recs.append(rec)
                 self.stdout.write(f"  [{i}/{len(items)}] {case['id']} -> {rec['status']} ({rec.get('tokens_budgeted', 0)} tok, {rec['wall_ms']} ms)")

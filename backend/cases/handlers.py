@@ -87,6 +87,17 @@ def suppress_alert_push(only_user_id: int | None = None):
         _push_suppressed.reset(tok)
 
 
+def notify_author(case_id: int, kind: str) -> None:
+    """작성자에게 '확인할 내용이 있어요' (내용·판정·보류 여부는 넣지 않는다). 상태를 바꾸는 트랜잭션 안에서 부른다: 롤백되면 알림도 없다."""
+    if _push_suppressed.get():  # 평가 실행은 알릴 사람이 없다
+        return
+    from django.db import connection
+
+    with connection.cursor() as cur:
+        cur.execute("SELECT author_id FROM relation_case WHERE id = %s", [case_id])
+        notify(cur.fetchone()[0], kind, "CASE", case_id)
+
+
 def _record_only(user_id, kind: str, ref_type: str, ref_id) -> None:
     """common.notify.notify 와 같은 notification 행, 푸시 job 없이."""
     from django.db import connection

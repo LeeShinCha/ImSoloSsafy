@@ -67,6 +67,8 @@ INSERT INTO profile (user_id, bio, hide_campus) VALUES
 INSERT INTO consent (user_id, kind, version) SELECT id, 'DATING_ADULT', '2026-12-10' FROM app_user WHERE role = 'USER';
 INSERT INTO profile_photo (user_id, storage_key, is_primary, mime, bytes, exif_stripped, review_status)
 SELECT id, 'seed/' || id, TRUE, 'image/jpeg', 1, TRUE, 'APPROVED' FROM app_user WHERE role = 'USER';
+INSERT INTO profile_photo (user_id, storage_key, is_primary, sort_order, mime, bytes, exif_stripped, review_status)
+SELECT id, 'seed/' || id || '-2', FALSE, 1, 'image/jpeg', 1, TRUE, 'APPROVED' FROM app_user WHERE role = 'USER';
 INSERT INTO trait_factor (code, label, group_code, options, is_public, is_required, is_lifestyle, needs_consent, sort_order) VALUES
   ('SMOKING',  '흡연', 'LIFESTYLE',    '[{"code":"NON","label":"비흡연"},{"code":"SOMETIMES","label":"가끔"},{"code":"YES","label":"흡연"}]', TRUE, TRUE, TRUE, NULL, 1),
   ('DRINKING', '음주', 'LIFESTYLE',    '[{"code":"NONE","label":"안 마심"},{"code":"SOMETIMES","label":"가끔"},{"code":"OFTEN","label":"자주"}]', TRUE, TRUE, TRUE, NULL, 2),

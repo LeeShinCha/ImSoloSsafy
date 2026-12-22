@@ -222,7 +222,7 @@ export function FriendHome() {
   return (
     <View style={s.screen}>
       <View style={[s.row, { padding: 16, paddingBottom: 0, justifyContent: 'space-between' }]}>
-        <Text style={s.h1}>친구</Text>
+        <Button title="5대5 블라인드" onPress={() => nav.push('Blind')} />
         <Button title="내 프로필" kind="ghost" onPress={() => nav.push('FriendProfileEdit')} testID="open-profile" />
       </View>
       <ScrollView horizontal contentContainerStyle={[s.row, { padding: 16 }]} style={{ flexGrow: 0 }}>

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 from django.http import HttpResponse
 from ninja import File, Router, Schema, Status
 from ninja.files import UploadedFile
 
-from board import images
+from board import daily, images
 from board import services as svc
 from board.models import Board, Poll, Post
 
@@ -50,6 +50,25 @@ class PollOut(Schema):
     my_vote: int | None
     options: list[PollOptionOut]
     total: int | None
+
+
+class DailyPollOut(PollOut):
+    day: date
+
+
+class DailyVoteIn(Schema):
+    day: date
+    option: int
+
+
+@router.get("/board/daily-balance", response=DailyPollOut)
+def daily_game(request):
+    return daily.today_poll(request.auth.id)
+
+
+@router.post("/board/daily-balance", response=DailyPollOut)
+def daily_vote(request, body: DailyVoteIn):
+    return daily.today_poll(request.auth.id, body.day, body.option)
 
 
 class ModerationOut(Schema):

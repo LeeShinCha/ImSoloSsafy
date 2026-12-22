@@ -10,6 +10,7 @@ import {
   Body,
   Button,
   Card,
+  Choice,
   ConfirmButton,
   ErrorText,
   Group,
@@ -28,6 +29,31 @@ const load = async () => {
   ]);
   return { consents, sanctions: sanctions.filter(s => s.active), settings };
 };
+
+const loadRelationship = () => unwrap(api.GET('/api/v1/me/relationship'));
+
+function RelationshipChoice() {
+  const nav = useNav();
+  const action = useAction();
+  const { data, setData, error } = useLoad(loadRelationship);
+  return (
+    <Group label="연애 상태" hint="커플이나 나중에 선택하기를 고르면 참여 중인 블라인드 방에서 나가요.">
+      <Choice
+        options={[['SOLO', '솔로'], ['COUPLE', '커플'], ['LATER', '나중에 선택하기']] as const}
+        value={data?.status ?? null}
+        onChange={status => {
+          if (!status || action.busy) return;
+          action.run(async () => {
+            const saved = await unwrap(api.POST('/api/v1/me/relationship', { body: { status } }));
+            setData(saved);
+            if (saved.status === 'SOLO') nav.push({ name: 'profile' });
+          });
+        }}
+      />
+      <ErrorText>{error || action.error}</ErrorText>
+    </Group>
+  );
+}
 
 export function Me({ onSignedOut }: { onSignedOut: () => void }) {
   const nav = useNav();
@@ -80,6 +106,7 @@ export function Me({ onSignedOut }: { onSignedOut: () => void }) {
 
   return (
     <Screen title="내 정보">
+      <RelationshipChoice />
       {data.sanctions.map(s => (
         <Card key={s.id}>
           <Title>이용 제한 중</Title>

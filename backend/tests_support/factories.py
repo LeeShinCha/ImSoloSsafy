@@ -68,6 +68,15 @@ def make_member(
     if photo:
         ProfilePhoto.objects.create(
             user=user,
+            storage_key=f"photos/{user.id.hex}-extra",
+            sort_order=1,
+            mime="image/jpeg",
+            bytes=1,
+            exif_stripped=True,
+            review_status="APPROVED",
+        )
+        ProfilePhoto.objects.create(
+            user=user,
             storage_key=f"photos/{user.id.hex}",
             is_primary=True,
             mime="image/jpeg",

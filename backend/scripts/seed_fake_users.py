@@ -82,14 +82,16 @@ def main() -> None:
             [
                 ProfilePhoto(
                     user=u,
-                    storage_key=f"fake/{u.id.hex}",  # 실제 파일은 없다 (사진 주소는 404)
-                    is_primary=True,
+                    storage_key=f"fake/{u.id.hex}-{index}",  # 실제 파일은 없다 (사진 주소는 404)
+                    is_primary=index == 0,
+                    sort_order=index,
                     mime="image/jpeg",
                     bytes=1,
                     exif_stripped=True,
                     review_status="APPROVED",
                 )
                 for u in users
+                for index in range(2)
             ]
         )
         factors = {f.code: [o["code"] for o in f.options] for f in TraitFactor.objects.filter(needs_consent=None)}

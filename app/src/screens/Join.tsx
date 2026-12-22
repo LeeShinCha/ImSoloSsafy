@@ -18,6 +18,7 @@ export function stepFor(code: string): Step {
     WANT_GENDERS: { label: '만나고 싶은 사람 정하기', route: { name: 'preferences', tab: 'who' } },
     PROFILE: { label: '프로필 만들기', route: { name: 'profile' } },
     INTERESTS: { label: '취미 고르기', route: { name: 'profile' } },
+    SECOND_PHOTO: { label: '승인된 사진이 두 장 필요해요', route: { name: 'profile' } },
     PRIMARY_PHOTO: { label: '사진 올리기', route: { name: 'profile' } },
     PHOTO_REVIEW: { label: '사진 확인', wait: '운영자가 사진을 확인하고 있어요. 승인되면 참여할 수 있어요.' },
     LOVE_LANGUAGE: { label: '사랑의 언어 테스트', route: { name: 'loveTest', perspective: 'RECEIVE' } },

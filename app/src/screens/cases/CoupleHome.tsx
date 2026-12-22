@@ -18,8 +18,9 @@ const STATE_LABEL: Record<string, string> = { PENDING: '확인 대기 중', ACTI
 const stateLabel = (l: CoupleLink) => STATE_LABEL[l.state] ?? l.state;
 const has = (l: CoupleLink, a: string) => l.allowed_actions.includes(a);
 
-/** 연결 상세: 상태·허용 동작(allowed_actions)에 따라 버튼이 정해진다. 상대는 "상대" 로만 부른다. */
-function LinkView({ id, onBack, onGone, onDisabled }: { id: number; onBack: () => void; onGone: () => void; onDisabled: () => void }) {
+/** 연결 상세: 상태·허용 동작(allowed_actions)에 따라 버튼이 정해진다. 상대는 "상대" 로만 부른다.
+ *  canStart=false 면 서버가 확정·공유·답변을 받지 않으므로 보기·거두기·거절·끊기만 남긴다. */
+function LinkView({ id, canStart, onBack, onGone, onDisabled }: { id: number; canStart: boolean; onBack: () => void; onGone: () => void; onDisabled: () => void }) {
   const [link, setLink] = useState<CoupleLink | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [code, setCode] = useState('');
@@ -110,7 +111,7 @@ function LinkView({ id, onBack, onGone, onDisabled }: { id: number; onBack: () =
         </Card>
       ) : null}
 
-      {link?.state === 'PENDING' && has(link, 'CONFIRM') ? (
+      {link?.state === 'PENDING' && canStart && has(link, 'CONFIRM') ? (
         <>
           <Text style={s.body}>상대가 알려 주는 확인 코드를 입력하면 연결이 확정돼요.</Text>
           <ErrorText message={noticeError} />
@@ -120,8 +121,8 @@ function LinkView({ id, onBack, onGone, onDisabled }: { id: number; onBack: () =
           <Button title={busy ? '확인하는 중…' : '연결 확정하기'} testID="couple-confirm-submit" disabled={busy || !notice || !checked || !code.trim()} onPress={confirm} />
         </>
       ) : null}
-      {link?.state === 'PENDING' && !has(link, 'CONFIRM') ? (
-        <Text style={s.body} testID="couple-waiting">{link.my_role === 'B' ? '상대(A)가 확인 코드를 입력하면 연결돼요.' : '지금은 확정할 수 없어요.'}</Text>
+      {link?.state === 'PENDING' && !(canStart && has(link, 'CONFIRM')) ? (
+        <Text style={s.body} testID="couple-waiting">{canStart && link.my_role === 'B' ? '상대(A)가 확인 코드를 입력하면 연결돼요.' : '지금은 확정할 수 없어요.'}</Text>
       ) : null}
       {link?.state === 'PENDING' && has(link, 'DECLINE') ? (
         <Button title={link.my_role === 'B' ? '거절하기' : '취소하기'} kind="danger" testID="couple-decline" disabled={busy} onPress={askDecline} />
@@ -137,7 +138,10 @@ function LinkView({ id, onBack, onGone, onDisabled }: { id: number; onBack: () =
             <Button title="질문" kind={tab === 'questions' ? 'primary' : 'ghost'} testID="couple-tab-questions" onPress={() => setTab('questions')} />
             <Button title="새로고침" kind="ghost" testID="couple-refresh" onPress={refreshTab} />
           </Card>
-          {tab === 'shares' ? <CoupleShares key={`s${epoch}`} linkId={id} onGone={onGone} /> : <CoupleQuestions key={`q${epoch}`} linkId={id} onGone={onGone} />}
+          {!canStart ? <Text style={s.sub} testID="couple-view-only">지금은 새로 공유하거나 답할 수 없어요. 공유한 항목을 거두거나 연결을 끊을 수는 있어요.</Text> : null}
+          {tab === 'shares'
+            ? <CoupleShares key={`s${epoch}`} linkId={id} canAdd={canStart} onGone={onGone} />
+            : <CoupleQuestions key={`q${epoch}`} linkId={id} canAnswer={canStart} onGone={onGone} />}
         </>
       ) : null}
       {link && !live ? <Text style={s.body} testID="couple-closed">이 연결은 끝났어요. 공유한 항목과 답변은 삭제됐어요.</Text> : null}
@@ -190,7 +194,7 @@ export function CoupleHome({ onClose, canStart }: { onClose: () => void; canStar
   }
   if (view.name === 'invite') return <CoupleInvite onBack={home} onChanged={reload} onDisabled={turnedOff} />;
   if (view.name === 'join') return <CoupleJoin onBack={home} onChanged={reload} onDisabled={turnedOff} />;
-  if (view.name === 'link') return <LinkView id={view.id} onBack={home} onGone={gone} onDisabled={turnedOff} />;
+  if (view.name === 'link') return <LinkView id={view.id} canStart={canStart} onBack={home} onGone={gone} onDisabled={turnedOff} />;
 
   const liveLink = links?.some(l => l.state === 'PENDING' || l.state === 'ACTIVE') ?? false;
   return (

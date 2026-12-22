@@ -8,7 +8,7 @@ import { SafetyView } from './CaseSafety';
 import { confirmAlert, coupleMsg, isGone, useGen } from './coupleShared';
 
 /** 고정 질문: 첫 제출이 최종이다. 상대의 답은 둘 다 답한 뒤(REVEALED)에만 보인다. */
-export function CoupleQuestions({ linkId, onGone }: { linkId: number; onGone: () => void }) {
+export function CoupleQuestions({ linkId, canAnswer, onGone }: { linkId: number; canAnswer: boolean; onGone: () => void }) {
   const [data, setData] = useState<CoupleAnswers | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [safety, setSafety] = useState<Safety | null>(null);
@@ -74,7 +74,9 @@ export function CoupleQuestions({ linkId, onGone }: { linkId: number; onGone: ()
       {data?.questions.map(q => (
         <Card key={q.code} testID={`cq-${q.code}`}>
           <Text style={s.h2}>{q.text}</Text>
-          {q.state === 'OPEN' ? (
+          {q.state === 'OPEN' && !canAnswer ? (
+            <Text style={s.sub} testID={`cq-state-${q.code}`}>지금은 답할 수 없어요.</Text>
+          ) : q.state === 'OPEN' ? (
             <>
               <TextInput multiline maxLength={LIMITS.answer} value={drafts[q.code] ?? ''} placeholder="내 답"
                 placeholderTextColor={color.sub} accessibilityLabel="내 답"
@@ -94,7 +96,7 @@ export function CoupleQuestions({ linkId, onGone }: { linkId: number; onGone: ()
                   <Text style={s.body} testID={`cq-partner-${q.code}`}>{q.partner_answer}</Text>
                 </>
               ) : (
-                <Text style={s.sub} testID={`cq-state-${q.code}`}>상대가 아직 답하지 않았어요</Text>
+                <Text style={s.sub} testID={`cq-state-${q.code}`}>{canAnswer ? '상대가 아직 답하지 않았어요' : '지금은 상대의 답을 볼 수 없어요'}</Text>
               )}
             </>
           )}

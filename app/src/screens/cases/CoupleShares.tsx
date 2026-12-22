@@ -17,7 +17,7 @@ export function ShareSummary({ share }: { share: CoupleShare }) {
 }
 
 /** 항목별 공유: 내가 고른 판정 요약만, 미리보기를 확인하고 승인해야 상대에게 보인다. 승인한 뒤에도 언제든 거둘 수 있다. */
-export function CoupleShares({ linkId, onGone }: { linkId: number; onGone: () => void }) {
+export function CoupleShares({ linkId, canAdd, onGone }: { linkId: number; canAdd: boolean; onGone: () => void }) {
   const [shares, setShares] = useState<CoupleShare[] | null>(null);
   const [cases, setCases] = useState<CaseSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -97,9 +97,9 @@ export function CoupleShares({ linkId, onGone }: { linkId: number; onGone: () =>
       <ErrorText message={error} />
       {mine.map(sh => (
         <Card key={sh.share_id} testID={`share-mine-${sh.share_id}`}>
-          <Text style={s.h2}>{sh.state === 'APPROVED' ? '내가 공유 중' : '미리보기 — 승인하면 상대에게 보여요'}</Text>
+          <Text style={s.h2}>{sh.state === 'APPROVED' ? '내가 공유 중' : canAdd ? '미리보기 — 승인하면 상대에게 보여요' : '미리보기 — 상대에게 보이지 않아요'}</Text>
           <ShareSummary share={sh} />
-          {sh.state === 'PENDING' ? <Button title="이 내용으로 승인하기" testID={`share-approve-${sh.share_id}`} disabled={busy} onPress={() => approve(sh)} /> : null}
+          {canAdd && sh.state === 'PENDING' ? <Button title="이 내용으로 승인하기" testID={`share-approve-${sh.share_id}`} disabled={busy} onPress={() => approve(sh)} /> : null}
           <Button title={sh.state === 'APPROVED' ? '공유 거두기' : '미리보기 취소'} kind="danger" testID={`share-revoke-${sh.share_id}`} disabled={busy} onPress={() => revoke(sh)} />
         </Card>
       ))}
@@ -110,9 +110,9 @@ export function CoupleShares({ linkId, onGone }: { linkId: number; onGone: () =>
         </Card>
       ))}
       {shares && mine.length + theirs.length === 0 ? <Empty text="아직 공유한 항목이 없어요." /> : null}
-      <Text style={s.h2}>공유할 사연 고르기</Text>
-      {cases && eligible.length === 0 ? <Empty text="공유할 수 있는 분석 끝난 사연이 없어요." /> : null}
-      {eligible.map(c => (
+      {canAdd ? <Text style={s.h2}>공유할 사연 고르기</Text> : null}
+      {canAdd && cases && eligible.length === 0 ? <Empty text="공유할 수 있는 분석 끝난 사연이 없어요." /> : null}
+      {canAdd && eligible.map(c => (
         <Card key={c.id} testID={`share-case-${c.id}`}>
           <Text style={s.body}>{c.title ?? '제목 없는 사연'}</Text>
           <Text style={s.sub}>{c.created_at.slice(0, 10)}</Text>

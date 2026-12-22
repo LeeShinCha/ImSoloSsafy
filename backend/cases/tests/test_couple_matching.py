@@ -85,6 +85,26 @@ def test_failed_confirm_and_decline_leave_matching_untouched():
 
 
 @pytest.mark.django_db
+def test_confirm_rolls_back_everything_when_turning_matching_off_fails(monkeypatch):
+    """두 번째 사람의 참여를 끄다가 실패하면 연결도, 첫 번째 사람의 설정도 바뀌지 않는다."""
+    a, b = make_member(), make_member()
+    lid, code = _pending(a, b)
+    real, seen = MatchSettingsService.leave, []
+
+    def leave(uid):
+        seen.append(uid)
+        if len(seen) == 2:
+            raise RuntimeError("boom")
+        real(uid)
+
+    monkeypatch.setattr(MatchSettingsService, "leave", staticmethod(leave))
+    with pytest.raises(RuntimeError):
+        couples.confirm(a.id, lid, code, V)
+    assert len(seen) == 2 and (_mode(a), _mode(b)) == ("MATCHING", "MATCHING")
+    assert couples.get(a.id, lid)["state"] == "PENDING"
+
+
+@pytest.mark.django_db
 def test_existing_match_is_kept():
     a, b, other = make_member(), make_member(), make_member()
     match, _ = create_match(a.id, other.id, "LIKE")

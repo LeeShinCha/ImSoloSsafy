@@ -18,7 +18,6 @@
 | 19 | 2026-12-14 | S2b·S2c 검수 | 중간 | 유효 필수 주제 커버 목표 95% 미달 (S2c 63%, 실패 2건 제외 68%). dev20 개별 사례에 맞춘 프롬프트 수정은 그만하고, 새 합성 사례와 사람 검수로 판단 | — |
 | 20 | 2026-12-14 | S2c 검수 | 중간 | INTAKE 상한 3000 복원 효과 미실측 — 다음 유료 측정 때 함께 확인 (D01·D15·D16 절단 여부) | `backend/cases/llm/prompts.py` _MAX_TOKENS |
 | 22 | 2026-12-14 | S2c 검수 | 중간 | 정보 확보 계산이 답변이 질문에 실제로 맞는지 안 봄 (D05·D19: 질문과 준비된 답이 어긋남). 지표 한계 명시 + 사람 검토 항목 | `backend/cases/management/commands/eval_cases.py` |
-| 27 | 2026-12-15 | 재현율 검수 | 높음 | safety_dev36 사람 2인 독립 라벨 검수 (특히 S03·S06 복수 라벨, S33) | `eval/data/safety_dev36.jsonl` |
 | 28 | 2026-12-15 | 재현율 검수 | 높음 | 복수 유형 검출 일반화 평가 + 유형별 운영(통계) 필요성 결정 (안내는 2026-12-22 결정으로 번호 방식 적용 — 완료 표 참고). 새 세트 부분 놓침 S06·S15·S22·S30(규칙 A 구조)·S21(모델) — 이 5건만 겨냥한 규칙 확대는 금지 | `backend/cases/safety_gate.py` |
 | 29 | 2026-12-15 | 재현율 검수 | 중간 | 정상적인 보호·도움 행동에 대한 모델 오탐 검토 (safety_dev S08) | SAFETY_CHECK |
 | 30 | 2026-12-15 | 재현율 검수 | 낮음 | 확정·의심 유형 분리 저장 설계 (유형별 안내 도입 시). R63 의심 유형 미검출도 여기서 | `sql/30_impl3.sql` case_safety_flag |
@@ -106,3 +105,4 @@
 | 71 | 2026-12-22 | 커플 묶음 | `submit()` 사전 확인(`_ready_for_public`)이 오류를 내면 공개 행·작성자를 순수 읽기로 다시 확인해 지워졌으면 `_own` 과 같은 404 (사연이 살아 있으면 원래 409 유지). `ensure_safety_check()` 는 잠금 밖 그대로. 테스트: test_followups 의 `_own` 직후 삭제 → 404 (API·함수), 살아 있으면 409 유지 |
 | 74 | 2026-12-22 | 커플 묶음 | `review()` 응답을 부모→공개 사연 잠금을 쥔 트랜잭션 안에서 만들어 커밋 뒤에는 읽지 않는다 (삭제돼도 500 없음, 응답 모양 동일). 테스트: 커밋 직후(on_commit) 사연 삭제 → APPROVE·REJECT 모두 정상 응답, API 200 |
 | 58 | 2026-12-22 | 커플 ④ | B 의 DUAL 참여 목록은 `/cases/participating` 이 이미 있고, 사연 삭제·A 탈퇴 뒤 B 에게는 종료 항목만 남긴다: `case_participation_record`(불투명 UUID, B 계정 FK CASCADE, 사연 FK SET NULL, A 식별자·사유 없음, U13) + `GET /cases/participating/ended`(`{id, state:ENDED, ended_at}`)·`DELETE /cases/participating/ended/{id}`(치우기). 종료 기록은 30일 뒤 housekeeping(`case_participation_ended`)이 삭제. 앱 표시('비교할 수 없어요')는 앱 단계 |
+| 27 | 2026-12-22 | 021b4b6 | 사용자 결정(사람 2인 검수 대신 AI 독립 2인): Astra·Terra 가 서로 모르게 safety_dev36·risk70·control50 156건 검수. 안전 전환 156/156 일치, 두 검수자 공통 제안 21건만 반영(`label_review`), 한쪽 제안 11건은 `eval/label-review-20261222.md` 에 사람 확인용으로. S03·S06·S33 은 두 검수자 모두 기존 라벨 유지 |

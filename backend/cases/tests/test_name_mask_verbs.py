@@ -10,7 +10,6 @@ import pytest
 from cases import couple_items, public
 from cases.llm import residual, send_boundary
 from cases.llm.given_names import GIVEN_NAMES
-from cases.llm.verb_stems import HADA_VERBS
 
 
 def _kept(text):
@@ -28,11 +27,8 @@ def _masked(text, expect):
     "누가 더 양보했어야 하는지는 판단을 보류합니다",
     "결제 분담을 미리 번갈아 정하지는 않았음",
     "결제를 번갈아 정하지는 않았다",
-    "데이트 비용을 어떻게 정하자는 이야기를",
     "데이트 비용을 어떻게 정할지는 이야기를",
     "수업 중에는 연락이 안된다는 점에 대해",
-    "바뀌면 어떻게 알리고 정하자는 이야기를",
-    "미리 연락하기나 정해두는 방식처럼",
     "회의가 잘 끝나서 보낸 안심하는 것이다",
     "상대를 이해하는 마음",
     "상대의 의도를 모른다는 이유",
@@ -59,10 +55,9 @@ def test_real_names_stay_masked_mid_sentence_end_and_before_predicate(josa):
         _masked(f"내가 말한 건 {name}{josa}", "내가 말한 건 [이름]")
 
 
-# 용언 목록(verb_stems.py)과 이름에 안 쓰는 글자로 푸는 말 (공부하는·여행하는·노래하는 이 [이름] 으로 바뀌었다)
+# 이름일 수 없어 하나씩 적어 둔 말 (공부하는·기다리는 이 [이름] 으로 바뀌었다)
 @pytest.mark.parametrize("word", (
-    "공부하는 여행하는 노래하는 연결하는 장난하는 지출하는 전담하는 원망하는 연구하는 "
-    "이사하는 손해하는 경험하는 부담하는 성공하는 공유되는 지원받는 강요받는 고치려는 나가려는 고맙다는"
+    "공부하는 공감하는 함께하는 기다리는 마주치는 마음먹는 공유되는 지원받는 강요받는 고치려는 지키려는 사귀자는 고맙다는"
 ).split())
 @pytest.mark.parametrize("noun", ["사람이 있다", "게 좋다", "방식을 바꿨다"])
 def test_common_verbs_before_nouns_are_kept(word, noun):
@@ -91,10 +86,11 @@ def test_ambiguous_shapes_are_names(text, expect):
     _masked(text, expect)
 
 
-# 용언 목록에 없는 'X하는' 과 '~다는·~려는' 은 이름으로 본다 (예외를 넓히다가 이 이름들이 외부 AI 로 샜다)
+# 적어 두지 않은 'X하는' 과 '~다는·~려는' 은 이름으로 본다 (예외를 넓히다가 이 이름들이 외부 AI 로 샜다)
 @pytest.mark.parametrize("name", [
     "김바다", "이루다", "정예다", "김슬하", "박다하", "이솔하", "정새하", "최나하", "강초하", "박미려", "김가려", "강하다", "김하자", "박하지", "이민하", "정지하",
-    "정보라", "권유나", "이유라",
+    "정보라", "권유나", "이유라", "이송하", "이양하", "이완하", "신설하", "이임하", "이중하", "노래하", "반대하", "지원하", "이해하",
+    "정해두", "전우치", "김기려", "나가려", "서성이", "심하다", "정하지", "정하자",
 ])
 @pytest.mark.parametrize("tail", ["오늘 나랑 만났다", "어제 집에 갔다", "내 친구야", "나를 싫어해"])
 def test_rare_names_shaped_like_verbs_stay_masked(name, tail):
@@ -103,7 +99,7 @@ def test_rare_names_shaped_like_verbs_stay_masked(name, tail):
 
 @pytest.mark.parametrize("text", [
     "감정을 표현하는 데 서툴러요", "서운함을 표현하는 건 잘못이 아니야", "나한테는 그러지 마", "나보다는 친구가 먼저예요", "사귀자는 말", "그 사람이랑 헤어졌어",
-    "마음먹는 게 어려워", "심하다는 말을 들었다", "편하다는 생각"
+    "마음먹는 게 어려워", "저를 이해하는 사람", "서로 이해하는 사이",
 ])
 def test_everyday_phrases_are_kept(text):
     _kept(text)
@@ -186,20 +182,17 @@ def test_names_shaped_like_verbs_are_masked_before_any_word(name, tail):
     assert name not in send_boundary.sanitize_payload({"t": text})[0]["t"]
 
 
-def test_verb_list_never_frees_a_name_in_the_dictionary():
-    """용언 목록을 늘려도 이름 사전에 있는 이름은 풀리지 않는다 (원래 있던 _HADA_STEMS·COMMON_WORDS 낱말은 따로)."""
-    words = [v + "하" for v in sorted(HADA_VERBS) if v[0] in residual._SURNAMES and v[1] + "하" in GIVEN_NAMES
-             and v not in residual._HADA_STEMS and v not in residual.COMMON_WORDS]
-    assert words
-    for w in words:
-        for tail in ("이유 없이 화냈어", "사람이 많은 곳을 싫어해", "방법을 몰라", "것 같아", "어제 나를 불렀대"):
-            assert w not in residual.mask_names(f"내 친구 {w}는 {tail}")[0], (w, tail)
+def test_exception_words_are_not_dictionary_names():
+    """예외 낱말을 늘릴 때 이름 사전에 있는 이름을 넣지 않는다."""
+    words = residual._NOT_PERSON | residual._NOT_PERSON_NEUN
+    assert not [w for w in words if w[1:] in GIVEN_NAMES]
+    assert not [w for w in words if len(w) != 3 or w[0] not in residual._SURNAMES]
 
 
 def test_random_sentences_never_fail_the_send_check():
     """낱말을 섞은 문장 3천 개: 한 번 가린 글을 다시 넣어도 바뀌지 않는다 (바뀌면 멀쩡한 사연이 PII_REMAINING 으로 실패한다)."""
     rnd = random.Random(20261222)
-    names, verbs = sorted(GIVEN_NAMES) + ["바다", "루다", "슬하", "미려"], sorted(HADA_VERBS | residual._HADA_STEMS)
+    names, verbs = sorted(GIVEN_NAMES) + ["바다", "루다", "슬하", "미려"], sorted({"고민", "이동", "공부", "이해", "신청", "연기", "유지", "지원", "반대", "여행"} | residual._HADA_STEMS)
     josa = "가 는 이랑 한테 에게 은 을 와 의 한테선 인데요 때문에 씨가 님이 선배님이 후배님과 오빠가 쌤이 네".split()
     ends = "하는 하자는 하지는 한다는 하려는 되는 받는 하다는 하네".split()
     nouns = "사람이랑 사람은 말을 게 건 데 것이다 친구랑 선배님이 나한테는 우리는 늦었다 오늘 나랑 했어요. 이대로는 하는지는".split()
@@ -223,6 +216,6 @@ def test_long_runs_of_spaces_are_fast():
 
 
 def test_signals_agrees_with_mask_when_a_later_name_is_masked():
-    out, n = residual.mask_names("정하자는 김민수가 왔다")
-    assert (out, n) == ("정하자는 [이름] 왔다", 1)
+    out, n = residual.mask_names("기다리는 김민수가 왔다")
+    assert (out, n) == ("기다리는 [이름] 왔다", 1)
     assert residual.signals(out) == []

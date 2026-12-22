@@ -196,15 +196,13 @@ class MatchSettingsService:
     def leave(user_id: UUID) -> None:
         """매칭 참여 끄기 (D-7 잠금 중에도 가능). 바로 추천에서 빠지고 이미 된 매칭은 유지된다."""
         with transaction.atomic():
-            # 계정 행 → 설정 행 순서 (save·연애 상태 저장과 같게).
-            # KEY SHARE 라서 연결 확정 안에서 불러도 잠금이 세지지 않는다
-            with connection.cursor() as cur:
-                cur.execute("SELECT 1 FROM app_user WHERE id = %s FOR KEY SHARE", [user_id])
             n = MatchSettings.objects.filter(user_id=user_id, mode="MATCHING").update(
                 mode="TEST_ONLY", opted_in_at=None, updated_at=timezone.now()
             )
             if n:
-                emit("RECOMPUTE_NEEDED", user_id)
+                # 커밋 뒤에 요청한다: 계정 행을 쥔 채(커플 선택·확정) 재계산 워커가 쥔 요청 행을 기다리면 교착한다.
+                # 추천에서는 커밋과 함께 빠진다 (dating_eligible 이 mode 를 본다)
+                transaction.on_commit(lambda: emit("RECOMPUTE_NEEDED", user_id), robust=True)
 
 
 def on_consent_withdrawn(user_id: UUID, kind: str) -> None:

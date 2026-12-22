@@ -17,10 +17,13 @@ from cases.llm import gateway as g
 from cases.tests.test_dual_invite import joined
 from cases.tests.test_pipeline import DONE, intake, question, settle, submit, verdict
 from core.errors import ApiError as CoreApiError
+from core.jobs import enqueue, run_once
+from matching.services import MatchingService
 from notifications.services import PUSH_TEXT
 from preferences import selectors as preferences
 from preferences import services as preferences_services
 from preferences.services import MatchSettingsInput, MatchSettingsService
+from safety import selectors as safety
 from tests_support.factories import client_for, make_member
 
 V = consent_notice.COUPLE_NOTICE_VERSION
@@ -170,14 +173,15 @@ class _Pause:
         return out
 
 
-def _cross(first, second, pause):
-    """first 가 pause 에서 멈춘 사이 second 를 시작한다. 잠금 순서가 다르면 교착으로 한쪽이 실패한다."""
+def _cross(first, second, pause, waits=True):
+    """first 가 pause 에서 멈춘 사이 second 를 시작한다. 잠금 순서가 다르면 교착으로 한쪽이 실패한다.
+    waits: second 가 앞이 끝나길 기다려야 하면 True, 기다리든 먼저 끝나든 상관없으면 None."""
     errors: list[str] = []
     t1 = _thread(first, errors)
     assert pause.reached.wait(20)
     t2 = _thread(second, errors)
     time.sleep(1.5)  # deadlock_timeout(1초)보다 길게
-    assert t2.is_alive(), errors  # 앞이 끝나길 기다린다
+    assert waits is None or t2.is_alive(), errors  # 앞이 끝나길 기다린다
     pause.release.set()
     t1.join(30)
     t2.join(30)
@@ -187,12 +191,63 @@ def _cross(first, second, pause):
 
 @pytest.mark.django_db(transaction=True)
 def test_leaving_and_choosing_couple_at_the_same_time_do_not_deadlock(monkeypatch):
+    """매칭 그만하기는 설정 행만 잡고 커밋한 뒤에 재계산을 요청한다. 계정 행부터 잡는 커플 선택과 엇갈려도 된다."""
     u = make_member()
     q("DELETE FROM recompute_request WHERE user_id = %s RETURNING 1", [u.id])  # 새 행을 넣어야 계정 FK 를 검사한다
     pause = _Pause(preferences_services.emit)
     monkeypatch.setattr(preferences_services, "emit", pause)
-    _cross(lambda: MatchSettingsService.leave(u.id), lambda: _choose(u, "COUPLE"), pause)
+    _cross(lambda: MatchSettingsService.leave(u.id), lambda: _choose(u, "COUPLE"), pause, waits=None)
     assert _mode(u) == "TEST_ONLY"
+
+
+def _requests():
+    return {r[0] for r in q("SELECT user_id FROM recompute_request")}
+
+
+@pytest.mark.django_db(transaction=True)
+def test_choosing_couple_does_not_deadlock_with_the_recompute_worker(monkeypatch):
+    """워커가 재계산 요청 행을 지운 채 후보를 저장하려는 순간(계정 FK 검사) 그 사람이 커플을 고른다."""
+    me, other = make_member(), make_member(campus="DAEJEON")  # 같은 반이면 서로 후보가 되지 않는다
+    assert safety.is_visible(other.id, me.id)
+    q("DELETE FROM recompute_request RETURNING 1")
+    MatchingService.request_recompute(me.id)
+    pause = _Pause(MatchingService.recompute_batch)
+    monkeypatch.setattr(MatchingService, "recompute_batch", pause)
+    enqueue("RECOMPUTE", {})
+    outcomes = []
+    _cross(lambda: outcomes.append(run_once()), lambda: _choose(me, "COUPLE"), pause, waits=None)
+    assert [o.status for o in outcomes] == ["DONE"]
+    assert _mode(me) == "TEST_ONLY"
+    assert not safety.is_visible(other.id, me.id)  # 다시 계산하기 전에도 추천에 나오지 않는다
+    assert _requests() == {me.id}  # 참여를 끈 것을 다음 계산에 반영한다
+    MatchingService.recompute_batch(MatchingService.take_requests())
+    assert q("SELECT count(*) FROM match_candidate WHERE %s IN (user_id, candidate_id)", [me.id]) == [(0,)]
+    assert other.id not in _requests()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_confirming_a_couple_does_not_deadlock_with_the_recompute_worker(monkeypatch):
+    """확정은 두 사람을 번호 순서로, 워커는 요청이 쌓인 순서로 잡는다. 순서가 반대여도 서로 기다리지 않는다."""
+    a, b = make_member(), make_member()
+    lid, code = _pending(a, b)
+    first, second = sorted((a.id, b.id), key=str)
+    q("DELETE FROM recompute_request RETURNING 1")
+    MatchingService.request_recompute(second)  # 워커가 먼저 지울 행
+    MatchingService.request_recompute(first)
+    real, seen = preferences_services.emit, []
+
+    def emit(*args):
+        seen.append(args[1])
+        return (pause if len(seen) == 2 else real)(*args)  # 앞사람 요청을 고친 뒤, 뒷사람 것을 고치기 전에 멈춘다
+
+    pause = _Pause(real)
+    monkeypatch.setattr(preferences_services, "emit", emit)
+    enqueue("RECOMPUTE", {})
+    outcomes = []
+    _cross(lambda: couples.confirm(a.id, lid, code, V), lambda: outcomes.append(run_once()), pause, waits=None)
+    assert [o.status for o in outcomes] == ["DONE"]
+    assert couples.get(a.id, lid)["state"] == "ACTIVE"
+    assert (_mode(a), _mode(b)) == ("TEST_ONLY", "TEST_ONLY")
 
 
 # ---------------------------------------------------------------- 종료 잠금(D-7) 예외

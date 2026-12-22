@@ -9,7 +9,9 @@ import pytest
 
 from cases import couple_items, public
 from cases.llm import residual, send_boundary
+from cases.llm.gateway import LLMBlocked
 from cases.llm.given_names import GIVEN_NAMES
+from common.errors import ApiError
 
 
 def _kept(text):
@@ -220,6 +222,52 @@ def test_a_summary_with_a_masked_date_after_a_verb_is_not_rejected():
 
 def test_a_verb_before_an_honorific_and_a_predicate_is_masked():
     assert send_boundary.sanitize_payload({"t": "조정하는 선배님 좋아해요"})[0]["t"] == "[이름] [이름] 좋아해요"
+
+
+_EXITS = {
+    "send": lambda t: send_boundary.sanitize_payload({"t": t})[0]["t"],
+    "summary": lambda t: public.clean_summary(t)[0],
+    "own_summary": lambda t: public.clean_summary(t, strict=True)[0],
+    "answer": lambda t: couple_items._screen(t)[0],
+}
+
+
+# 연락처·계정 검사는 이름 가림과 따로 본다: 이름이 가려지며 번호가 끊겨 보이거나, 예외 낱말이 사이에 남아 새던 것 (7차 검수)
+@pytest.mark.parametrize("path", _EXITS)
+@pytest.mark.parametrize("text", [
+    "연락처는 010 [김민수] 1234-5678이라고 했어요",
+    "인스타 [김민수] abc123 계정에 사진이 올라왔어요",
+    "[12345678 김민수의 연락처]를 보고 연락했어요",
+    "카톡 지인들에게 myid_123을 알려줘서 다퉜어요",
+    "연락처는 010 지인들에게 1234-5678이라고 했어요",
+])
+def test_contacts_around_names_are_blocked(path, text):
+    with pytest.raises((LLMBlocked, ApiError)):
+        _EXITS[path](text)
+
+
+@pytest.mark.parametrize("text", [
+    "연락처는 010 [김민수] 1234-5678이라고 했어요", "카톡 지인들에게 myid_123을 알려줘서 다퉜어요",
+])
+def test_contacts_around_names_are_removed_from_model_output(text):
+    assert send_boundary._clean_text(text)[0] == send_boundary.REMOVED
+
+
+# 거꾸로, 이름이 가려졌다고 연도·금액이 계정이나 번호로 보이면 안 된다
+@pytest.mark.parametrize("path", _EXITS)
+@pytest.mark.parametrize(("text", "out"), [
+    ("카톡 김민수 2025년 대화를 다시 봤어요", "카톡 [이름] 2025년 대화를 다시 봤어요"),
+    ("오늘 회비 정산은 15000 김민수 20000 이지은 순으로 기록했어요", "오늘 회비 정산은 15000 [이름] 20000 [이름] 순으로 기록했어요"),
+])
+def test_years_and_amounts_next_to_a_name_pass(path, text, out):
+    assert _EXITS[path](text) == out
+
+
+# '~하는' 이 몇 개 이어져도 한 번에 끝난다 (횟수 제한에 걸리면 멀쩡한 글이 막혔다)
+@pytest.mark.parametrize("path", _EXITS)
+@pytest.mark.parametrize("n", [1, 11, 41, 90])
+def test_a_long_run_of_verbs_is_masked_at_once(path, n):
+    assert _EXITS[path]("사랑하는 " * n + "[사람]") == "[이름] " * n + "[사람]"
 
 
 def test_random_sentences_never_fail_the_send_check():

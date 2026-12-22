@@ -262,8 +262,9 @@ def _screen(text: str) -> tuple[str | None, dict | None]:
     gate = safety_gate.check_fields({"answer": text})
     if gate.risk_kinds or gate.hint_kinds:
         return None, {**safety_payload(), "guidance": ANSWER_GUIDANCE}
-    masked, _ = residual.mask_names(gate.masked["answer"] or "", "[이름]")
-    if residual.signals(masked):
+    base = gate.masked["answer"] or ""
+    masked, _ = residual.mask_names(base, "[이름]")
+    if residual.contact_signals(residual.contact_view(base)) or residual.mask_names(masked)[1]:
         raise ApiError("COUPLE_ANSWER_IDENTIFIABLE", "연락처·계정·번호 같은 식별 정보는 빼고 적어 주세요", status=422)
     if not masked.strip() or len(masked) > ANSWER_MAX:
         raise ApiError("VALIDATION_ERROR", "답변 길이가 올바르지 않아요", status=422, field="answer")

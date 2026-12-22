@@ -136,24 +136,30 @@ def _is_listed(m: re.Match) -> bool:
     return w in _NOT_PERSON_NEUN or (w[1] in _NEVER_NAME_SECOND and w[2] in _INFLECTION_END)
 
 
-def _before_predicate(m: re.Match) -> bool:
+def _ends_like_predicate(word: str) -> bool:
+    word = word.rstrip(".,!?~…")
+    return bool(word) and word[-1] in _PREDICATE_END
+
+
+def _next_word(rest: str) -> str:
+    return rest.lstrip(" ").split(" ", 1)[0]
+
+
+def _before_predicate(rest: str) -> bool:
     """바로 뒤 낱말이 서술어(…다/요/까/죠/네)인지. 서술어가 오면 '~하는' 은 사람이다 ('조정하는 늦었다').
     뒤 낱말에 자리표시자나 위 목록의 낱말이 있으면 그 말로는 판단할 수 없으므로 서술어가 온 것으로 친다 (모호하면 이름: '조정하는 [이름] 좋아해요')."""
-    nxt = m.string[m.end():].lstrip(" ").split(" ", 1)[0]
-    if "[" in nxt or any(_is_listed(a) for a in _NAME.finditer(nxt)):
-        return True
-    nxt = nxt.rstrip(".,!?~…")
-    return bool(nxt) and nxt[-1] in _PREDICATE_END
+    nxt = _next_word(rest)
+    return "[" in nxt or any(_is_listed(a) for a in _NAME.finditer(nxt)) or _ends_like_predicate(nxt)
 
 
-def _verb_context(m: re.Match) -> bool:
+def _verb_context(m: re.Match, rest: str) -> bool:
     """용언 어간 + '는' 꼴인지: 조사가 정확히 '는' 이고, 바로 뒤 낱말이 서술어(…다/요/까/죠/네)로 끝나지 않을 때만 용언으로 본다.
     '가·이가·한테·랑·에게' 처럼 이름 조사가 붙은 꼴과, '~하는' 뒤에 서술어가 바로 오는 꼴('조정하는 늦었다')은 이름으로 보호한다 (모호하면 이름)."""
     if m.group(0)[len(m.group("word")):] != "는":
         return False
     if m.group("y") != "하" or m.group("word") in _EXACT_COMMON_WORDS:
         return True  # 부사·활용꼴(정확히는·오히려는·서운해는 …)은 이름 글자로 쓰이지 않는다
-    return not _before_predicate(m)
+    return not _before_predicate(rest)
 
 
 def _followed_by_honorific(m: re.Match) -> bool:
@@ -181,7 +187,8 @@ def _is_common_end(w: str, josa: str) -> bool:
     return w in _END_WORDS
 
 
-def _is_common(m: re.Match) -> bool:
+def _is_common(m: re.Match, rest: str | None = None) -> bool:
+    """이름꼴이지만 일반 말로 볼 것. rest: 뒤에 이어지는 글 (이미 가린 뒤쪽을 넘기면 그것으로 판단한다)."""
     w = m.group("word")
     josa = m.group(0)[len(w):]
     if w in COMMON_WORDS or w[:2] in COMMON_WORDS or _is_noun_suffix(m, w, josa):
@@ -191,7 +198,7 @@ def _is_common(m: re.Match) -> bool:
     if m.group("y") in _NOT_NAME_END:
         return _is_common_end(w, josa)
     if w in _EXACT_COMMON_WORDS or (w[:2] in _HADA_STEMS and m.group("y") in _HADA_ENDS):
-        return _verb_context(m)
+        return _verb_context(m, m.string[m.end():] if rest is None else rest)
     return False
 
 
@@ -234,15 +241,13 @@ def _mask_once(text: str, placeholder: str) -> tuple[str, int]:
         n += 1
         return placeholder + rest
 
-    def by_shape(m: re.Match) -> str:
-        nonlocal n
-        if _is_common(m):
-            return m.group(0)
-        n += 1
-        return placeholder
-
     out = _DICT.sub(by_dict, text)
-    return _NAME.sub(by_shape, out), n
+    # 뒤에서부터 가린다: '~하는' 은 뒤 낱말이 가려졌는지에 따라 판정이 달라져, 앞에서부터 보면 한 번에 한 낱말씩만 바뀐다
+    for m in reversed(list(_NAME.finditer(out))):
+        if not _is_common(m, out[m.end():]):
+            out = out[: m.start()] + placeholder + out[m.end():]
+            n += 1
+    return out, n
 
 
 def mask_names(text: str, placeholder: str = "[이름]") -> tuple[str, int]:
@@ -257,8 +262,27 @@ def mask_names(text: str, placeholder: str = "[이름]") -> tuple[str, int]:
     return out, total
 
 
-def signals(text: str) -> list[str]:
-    s = _PLACEHOLDER.sub(" ", text or "")
+def contact_view(text: str) -> str:
+    """연락처·계정을 찾을 때 보는 글: 사람 조사가 붙은 이름꼴을 [이름] 으로 바꾼 것 ('010 지인들에게 1234-5678' 도 한 번호로 이어 본다).
+    mask_names 의 규칙과 일부러 따로 둔다. 이름 가림을 고칠 때마다 번호·아이디가 새거나('010 [[이름]] 1234-5678')
+    멀쩡한 글이 막히지('카톡 [이름] 2025년') 않게 하려는 것이다. 이름을 가리는 데에는 쓰지 않는다."""
+
+    def sub(m: re.Match) -> str:
+        w, y = m.group("word"), m.group("y")
+        if w in COMMON_WORDS or w[:2] in COMMON_WORDS or y in _NOT_NAME_END:
+            return m.group(0)
+        if w in _EXACT_COMMON_WORDS or (w[:2] in _HADA_STEMS and y in _HADA_ENDS):
+            verb = m.group(0)[len(w):] == "는" and (
+                y != "하" or w in _EXACT_COMMON_WORDS or not _ends_like_predicate(_next_word(m.string[m.end():])))
+            return m.group(0) if verb else "[이름]"
+        return "[이름]"
+
+    return _NAME.sub(sub, text or "")
+
+
+def contact_signals(view: str) -> list[str]:
+    """번호·@·링크·계정이 남았는지. contact_view() 로 만든 글(이름을 가리기 전 글에서 만든다)을 넣는다."""
+    s = _PLACEHOLDER.sub(" ", view)
     out: list[str] = []
     if _DIGITS.search(s) or any(len(re.sub(r"\D", "", m.group(0))) >= 9 for m in _SPLIT.finditer(s)):
         out.append("DIGITS")
@@ -271,9 +295,13 @@ def signals(text: str) -> list[str]:
         if re.search(r"[\d_.]", ident) or len(ident) >= 6:
             out.append("SNS_ID")
             break
-    if mask_names(text or "")[1]:  # 판정을 따로 두지 않는다: 늘 mask_names 와 같다 (자리표시자를 지우지 않은 원문으로)
-        out.append("NAME")
     return out
+
+
+def signals(text: str) -> list[str]:
+    """글 하나에 남은 식별 신호 전부. 이름을 가린 뒤의 글이 아니라 가리기 전 글로 연락처를 볼 때는 contact_signals 를 쓴다."""
+    names = ["NAME"] if mask_names(text or "")[1] else []  # 판정을 따로 두지 않는다: 늘 mask_names 와 같다
+    return contact_signals(contact_view(text)) + names
 
 
 def strings_of(obj):
@@ -288,10 +316,6 @@ def strings_of(obj):
             yield from strings_of(v)
 
 
-def find_residual(obj) -> list[str]:
-    found: list[str] = []
-    for t in strings_of(obj):
-        for k in signals(t):
-            if k not in found:
-                found.append(k)
-    return found
+def find_contacts(obj) -> list[str]:
+    """중첩된 글 전체의 contact_signals. 개인정보는 가렸고 이름은 아직 가리지 않은 글을 넣는다."""
+    return list(dict.fromkeys(k for t in strings_of(obj) for k in contact_signals(contact_view(t))))

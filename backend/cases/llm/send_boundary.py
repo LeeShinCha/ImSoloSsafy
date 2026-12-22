@@ -93,14 +93,17 @@ def _walk(obj, types: list[str], fn=_mask_text):
 def sanitize_payload(payload: dict) -> tuple[dict, list[str]]:
     """(마스킹된 payload, 이번에 새로 마스킹한 유형). 멱등이 아니거나 독립 탐지기에 걸리면 LLMBlocked('PII_REMAINING')."""
     types: list[str] = []
+    base = _walk(payload, [])  # 연락처 검사는 이름을 가리기 전 글로 한다 (residual.contact_view)
     out = payload
     for _ in range(4):  # 두 가림이 서로의 앞뒤 글자를 바꿀 수 있어 더 바뀌지 않을 때까지 돌린다 (보통 한 번이면 끝난다)
         before, out = out, _walk(_walk(out, types), types, _mask_residual_names)  # 이름꼴은 막지 않고 가린다 (오탐으로 멀쩡한 사연이 실패하지 않게)
         if out == before:
             break
-    if _walk(out, []) != out:
+    view_types: list[str] = []
+    _walk(base, view_types, lambda s: safety_gate.mask_pii(residual.contact_view(s)))
+    if view_types or _walk(out, []) != out:
         raise g.LLMBlocked("PII_REMAINING")
-    found = residual.find_residual(out)
+    found = residual.find_contacts(base) + (["NAME"] if _walk(out, [], _mask_residual_names) != out else [])
     if found:
         log.warning("llm send boundary blocked residual=%s", ",".join(found))  # 유형만
         raise g.LLMBlocked("PII_REMAINING")
@@ -197,11 +200,11 @@ def _copies_input(out_strings: list[str], grams: set[str]) -> bool:
 
 
 def _clean_text(s: str) -> tuple[str, list[str]]:
-    out, types = _mask_text(s)
-    out, n = residual.mask_names(out, NAME_PLACEHOLDER)  # 이름꼴은 가리고, 그 밖의 잔존 신호(숫자·@·URL·SNS)만 통째로 지운다
+    base, types = _mask_text(s)
+    out, n = residual.mask_names(base, NAME_PLACEHOLDER)  # 이름꼴은 가리고, 그 밖의 잔존 신호(숫자·@·URL·SNS)만 통째로 지운다
     if n and "NAME" not in types:
         types = [*types, "NAME"]
-    if residual.signals(out):
+    if residual.contact_signals(residual.contact_view(base)) or residual.mask_names(out)[1]:
         return REMOVED, [*types, "RESIDUAL"]
     return out, types
 

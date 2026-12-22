@@ -139,8 +139,8 @@ def clean_summary(text: str, strict: bool = False) -> tuple[str, list[str]]:
     strict=False(모델 요약): 비식별 규칙에 걸린 곳을 [날짜]·[장소]·[반]… 으로 가린다.
     strict=True(작성자가 직접 쓴 글): 걸리면 422 PUBLIC_SUMMARY_UNSAFE (reasons = 종류). 작성자가 일반화해서 다시 써야 한다.
     남는 식별 신호(숫자·@·URL·SNS)나 [삭제됨] 이 있으면 어느 쪽이든 422. 반환: (정리된 글, 이번에 가린 유형)"""
-    out, types = safety_gate.mask_pii((text or "").strip())
-    out, n = residual.mask_names(out)
+    base, types = safety_gate.mask_pii((text or "").strip())
+    out, n = residual.mask_names(base)
     out, kinds = deidentify(out)
     out, again = residual.mask_names(out)  # '변명하는 3월' 이 '변명하는 [날짜]' 가 되면 앞 낱말도 이름일 수 있어 다시 본다
     if n or again:
@@ -149,7 +149,7 @@ def clean_summary(text: str, strict: bool = False) -> tuple[str, list[str]]:
         raise ApiError("PUBLIC_SUMMARY_UNSAFE", "날짜·장소·반·캠퍼스처럼 누군지 알 수 있는 내용은 일반적인 표현으로 바꿔 주세요",
                        status=422, reasons=kinds)
     types = [*types, *kinds]
-    signals = residual.find_residual(out)
+    signals = residual.contact_signals(deidentify(residual.contact_view(base))[0]) + (["NAME"] if residual.mask_names(out)[1] else [])
     if REMOVED in out or signals:
         raise ApiError("PUBLIC_SUMMARY_UNSAFE", "개인을 알아볼 수 있는 내용이 남아 있어요. 요약을 고쳐 주세요", status=422,
                        reasons=signals or ["REMOVED"])

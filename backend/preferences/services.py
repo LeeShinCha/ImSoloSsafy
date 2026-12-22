@@ -196,7 +196,8 @@ class MatchSettingsService:
     def leave(user_id: UUID) -> None:
         """매칭 참여 끄기 (D-7 잠금 중에도 가능). 바로 추천에서 빠지고 이미 된 매칭은 유지된다."""
         with transaction.atomic():
-            # 계정 행 → 설정 행 순서 (save·연애 상태 저장과 같게). KEY SHARE 라서 연결 확정 안에서 불러도 잠금이 세지지 않는다
+            # 계정 행 → 설정 행 순서 (save·연애 상태 저장과 같게).
+            # KEY SHARE 라서 연결 확정 안에서 불러도 잠금이 세지지 않는다
             with connection.cursor() as cur:
                 cur.execute("SELECT 1 FROM app_user WHERE id = %s FOR KEY SHARE", [user_id])
             n = MatchSettings.objects.filter(user_id=user_id, mode="MATCHING").update(

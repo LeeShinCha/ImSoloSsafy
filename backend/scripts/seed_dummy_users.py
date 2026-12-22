@@ -8,6 +8,7 @@
 """
 
 import argparse
+import io
 import json
 import os
 import random
@@ -36,16 +37,38 @@ ONE_ON_ONE_QUESTIONS = ("V02", "V12")
 
 
 def load_people() -> list[tuple[Path, dict[str, Any]]]:
-    """(폴더, 정보). 커플 두 명이 맨 앞, 나머지는 폴더 경로 순서."""
+    """(폴더, 정보). 커플 두 명이 맨 앞, 나머지는 남녀를 번갈아 (demo.py 는 앞의 10명을 쓴다: 남 5·여 5)."""
     people = [
         (path.parent, json.loads(path.read_text(encoding="utf-8-sig"))) for path in sorted(DATA.glob("*/*/정보.txt"))
     ]
     if len(people) != COUNT:
         sys.exit(f"dummy-data의 정보.txt가 {COUNT}개가 아니라 {len(people)}개입니다")
-    people.sort(key=lambda p: COUPLE.index(p[1]["name"]) if p[1]["name"] in COUPLE else len(COUPLE))
+    turn: dict[str, int] = {}
+    order: dict[Path, tuple[int, int, str]] = {}
+    for folder, info in people:
+        if info["name"] in COUPLE:
+            order[folder] = (0, COUPLE.index(info["name"]), "")
+        else:
+            turn[info["gender"]] = turn.get(info["gender"], 0) + 1
+            order[folder] = (1, turn[info["gender"]], info["gender"])
+    people.sort(key=lambda p: order[p[0]])
     if tuple(info["name"] for _, info in people[: len(COUPLE)]) != COUPLE:
         sys.exit(f"dummy-data에 {', '.join(COUPLE)}이(가) 있어야 합니다")
     return people
+
+
+def photo_files(folder: Path, names: list[str]) -> list[bytes]:
+    """올릴 사진들. 매칭에는 사진이 2장 있어야 해서, 한 장뿐이면 같은 사진을 가까이 잘라 둘째로 쓴다."""
+    from PIL import Image
+
+    raws = [(folder / name).read_bytes() for name in names]
+    if len(raws) == 1:
+        with Image.open(io.BytesIO(raws[0])) as img:
+            w, h = img.size
+            out = io.BytesIO()
+            img.convert("RGB").crop((w * 15 // 100, 0, w * 85 // 100, h * 70 // 100)).save(out, "JPEG", quality=90)
+        raws.append(out.getvalue())
+    return raws
 
 
 def check_target(allow_remote: bool) -> None:
@@ -152,8 +175,8 @@ def seed(people: list[tuple[Path, dict[str, Any]]]) -> None:
                 old = ProfilePhoto.objects.filter(**mine)
                 replaced += list(old.values_list("storage_key", flat=True))
                 old.delete()
-                for order, filename in enumerate(info["photos"]):
-                    main, thumb = photos.process((folder / filename).read_bytes())
+                for order, raw in enumerate(photo_files(folder, info["photos"])):
+                    main, thumb = photos.process(raw)
                     key = photos.new_key()
                     written.append(key)
                     photos.store().put(key, main)

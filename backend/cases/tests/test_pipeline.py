@@ -857,7 +857,7 @@ def _turns_topics(cid):
 def test_s2_prompts_wording():
     from cases.llm.prompts import PROMPT_VERSION, SPECS
 
-    assert PROMPT_VERSION == "v6-r2"
+    assert PROMPT_VERSION == "v7-r2"
     intake_p, question_p = SPECS[g.INTAKE_EXTRACT].system, SPECS[g.QUESTION].system
     assert "'필수' 주제만" in intake_p and "보통 0~4개이며 중요한 순서" in intake_p
     assert "실제 합의 내용과 적용 범위가 명확한지" in intake_p and "일회성인지 반복되는지" in intake_p

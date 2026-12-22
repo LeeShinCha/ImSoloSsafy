@@ -5,6 +5,7 @@ import { journey } from './journey.js';
 import { CHARACTER_CODES, CHARACTERS, characterTags } from '../../app/src/content/characters.ts';
 import { DISCLAIMER } from '../../app/src/content/loveTypes.ts';
 import { art, artKey, busy, characterCard, characterPairs, characterName, characterStory, esc, failed, head } from './ui.js';
+import { fillShelf, lovetestShelf } from './lovetests.js';
 import { testTiles } from './plays.js';
 
 const SLIDE_MS = 5000;
@@ -61,6 +62,8 @@ export async function homePage(app) {
     <div class="home-ledger">
       <section class="home-tests" aria-labelledby="homeTests">
         <div class="home-section-heading"><h2 id="homeTests">다양한 테스트</h2><a href="#play">전체 보기 <span aria-hidden="true">↗</span></a></div>
+        ${lovetestShelf()}
+        <h3 class="tests-more">나를 알아보는 테스트</h3>
         ${testTiles()}
       </section>
       <section class="home-roster" aria-labelledby="homeArchive">
@@ -70,6 +73,7 @@ export async function homePage(app) {
     </div>
   </div>`;
   startSlider(app.querySelector('.home-slider'));
+  fillShelf(app, 'home');
 }
 
 /** 5초마다 다음 장으로 넘어간다. 화살표·점·끌기로 직접 넘길 수 있고, 직접 움직이면 그때부터 다시 5초를 센다. */

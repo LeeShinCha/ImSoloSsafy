@@ -8,6 +8,7 @@ import { blind } from './plays/blind.js';
 import { debate } from './plays/debate.js';
 import { joseon } from './plays/joseon.js';
 import { love } from './plays/love.js';
+import { fillShelf, lovetestShelf } from './lovetests.js';
 import { themeArt } from './theme.js';
 import { bar, esc, head } from './ui.js';
 
@@ -104,7 +105,8 @@ function resultOf(concept, answers) {
 export function playPage(app, [id, conceptId, gender] = []) {
   const play = PLAYS.find(p => p.id === id);
   if (!play) {
-    app.innerHTML = `${head('Love tests', '다양한 테스트', link('#home', '광장'))}${testTiles()}`;
+    app.innerHTML = `${head('Love tests', '다양한 테스트', link('#home', '광장'))}${lovetestShelf()}<h3 class="tests-more">나를 알아보는 테스트</h3>${testTiles()}`;
+    fillShelf(app, 'play');
     return;
   }
   const concept = play.concepts.find(c => c.id === conceptId);

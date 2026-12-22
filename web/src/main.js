@@ -8,6 +8,7 @@ import './plays.css';
 import './lantern.css';
 import './palace-loading.css';
 import './motion.css';
+import './lovetest/lovetest.css';
 import { setTabGuide } from './guides.js';
 import { api, setOnAuthLost, tokens } from './api.js';
 import { loginPage } from './auth.js';
@@ -17,6 +18,7 @@ import { forgetJourney, journey, journeyDone, knownJourney, startPage, stopJoini
 import { mapPage } from './map.js';
 import { archivePage, balancePage, dailyPage, homePage, typePage } from './home.js';
 import { playPage } from './plays.js';
+import { lovetestPage } from './lovetests.js';
 import { leaveCommunity, showCommunity } from './community.js';
 import { refreshNews } from './news.js';
 import { compatPage, feedPage, feedTabs, matchesPage, matchPage, sentPage } from './people.js';
@@ -49,6 +51,7 @@ const SECTION = {
   daily: 'home',
   balance: 'home',
   play: 'home',
+  lovetest: 'home',
   match: 'matches',
   sent: 'matches',
   report: 'matches',
@@ -94,6 +97,7 @@ const ROUTES = {
   daily: ([number]) => dailyPage(app, number),
   balance: () => balancePage(app),
   play: args => playPage(app, args),
+  lovetest: ([id]) => lovetestPage(app, id),
   feed: async ([sub]) => {
     const view = app;
     const couple = (await journey()).relation === 'COUPLE';

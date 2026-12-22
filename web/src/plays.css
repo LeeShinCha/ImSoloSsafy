@@ -32,6 +32,27 @@
 .play-tile strong { display: block; font-size: 17px; line-height: 1.35; }
 .play-tile small { display: block; margin-top: 3px; line-height: 1.45; }
 
+/* 연애테스트 6종 목록: 묶음마다 세 장. 표지 그림이 카드의 절반을 차지한다 */
+.lt-shelf { display: grid; gap: 22px; }
+.lt-shelf h3, .tests-more { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 0 0 10px; font-size: 20px; }
+.lt-shelf h3 small { font: 13px/1.5 system-ui, sans-serif; }
+.tests-more { margin-top: 30px; }
+.lt-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.lt-card { position: relative; display: flex; flex-direction: column; min-height: 246px; overflow: hidden; border: 1px solid var(--line); border-radius: 18px 18px 18px 6px; background: var(--paper); box-shadow: 0 3px 15px var(--site-shadow); transition: translate .2s, border-color .2s; }
+.lt-card:hover, .lt-card:focus-visible { translate: 0 -4px; border-color: var(--focus); }
+.lt-cover { position: relative; display: block; overflow: hidden; aspect-ratio: 16 / 9; background: #4a333d; }
+.lt-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lt-cover em { position: absolute; right: 9px; bottom: 9px; padding: 2px 10px; border-radius: 12px; background: #38222fd9; color: #fff4e7; font: 12px/1.6 system-ui, sans-serif; }
+.lt-about { display: flex; flex: 1; flex-direction: column; gap: 4px; padding: 12px 14px 13px; word-break: keep-all; }
+.lt-about strong { font: 700 17px/1.35 'Nanum Myeongjo', 'Noto Serif CJK KR', Batang, Georgia, serif; }
+.lt-about > span { font-size: 13px; line-height: 1.5; }
+.lt-about small { margin-top: auto; padding-top: 4px; font-size: 12px; }
+.lt-card[data-state=doing] small, .lt-card[data-state=done] small { color: var(--mint); font-weight: 700; }
+.lt-card[data-state=doing] small::before { content: "▸ "; }
+.lt-card[data-state=done] small::before { content: "✓ "; }
+.lt-blank { background: linear-gradient(100deg, var(--paper) 35%, var(--lavender) 50%, var(--paper) 65%) 0 0 / 300% 100%; animation: lt-wait 1.4s linear infinite; }
+@keyframes lt-wait { from { background-position-x: 100%; } to { background-position-x: 0; } }
+
 /* 세부 컨셉 고르기와 문항 */
 .play-choices { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); max-width: 1180px; }
 .play-choice .portrait { height: auto; aspect-ratio: 1.15; object-fit: cover !important; object-position: 50% 15% !important; }
@@ -67,6 +88,13 @@
   .slide-controls { left: 0; right: 0; justify-content: center; }
 }
 @media (max-width: 560px) {
+  .lt-cards { grid-template-columns: 1fr; gap: 9px; }
+  .lt-card { flex-direction: row; min-height: 112px; }
+  .lt-cover { flex: 0 0 41%; aspect-ratio: auto; }
+  .lt-cover img { position: absolute; inset: 0; }
+  .lt-cover em { right: auto; left: 7px; bottom: 7px; }
+  .lt-about { padding: 11px 13px; }
+  .lt-about strong { font-size: 16px; }
   .play-tiles { gap: 8px; }
   .play-tile { grid-template-columns: 1fr; align-content: start; gap: 0; padding: 0 0 11px; }
   .play-tile-art { width: 100%; height: 96px; min-height: 0; }

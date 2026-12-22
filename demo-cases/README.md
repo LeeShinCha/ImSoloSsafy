@@ -38,3 +38,8 @@ python demo-cases/build.py
 
 `vite.config.mjs`는 `app/demo/vite.config.js`를 그대로 쓰되 `app/tsconfig.json`만 읽지 않는다
 (그 파일이 상속하는 패키지가 `app/node_modules`에만 있어서).
+
+`alert.js`는 브라우저용 확인 창이다. `react-native-web`의 `Alert`는 아무 일도 하지 않아서, 이것이 없으면 커플 답 제출·연결
+끊기·삭제처럼 확인을 거치는 버튼이 반응하지 않는다. `app/demo`에 통합할 때 같이 옮긴다.
+
+AI 단계는 `demo.py`가 같이 띄우는 워커가 처리한다(`JOBS_EAGER=off`). 개발 기본값이면 판정이 끝날 때까지 답변 화면이 멈춘다.

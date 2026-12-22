@@ -39,6 +39,9 @@
 | 82 | 2026-12-22 | 커플 브랜치 Astra 5차 검수 (후속) | 낮음 | 배포 검증 보강: 0011 적용 **전에** 기존 워커의 job 선점을 멈추고 처리 중(RUNNING) 작업을 끝낸 뒤 적용한다 (0011 의 알림 백필은 이미 워커 메모리에 들어간 payload 에는 닿지 않는다). 선택: 0010→0011 알림 백필(`parties` 채움)과 0011 역방향 적용 뒤 트리거 동작을 직접 검증하는 테스트 추가 | 배포 절차 · `sql/30_impl3.sql` U13 구역 · `backend/cases/migrations/0011_u13_couple.py` |
 | 83 | 2026-12-22 | 커플 브랜치 Astra 6차 검수 (후속) | 중간 | cases: 고지문 **문구 갱신에 따른 재동의**와 **명시적 철회·공용 경로의 동의 교체**를 구분하는 정책. 지금은 `grant_consent` 가 현재 버전 동의가 없던 모든 경우(버전 갱신 포함)에 제출한 DUAL 을 종료하고 B 진술·비교 결과를 지우므로, 문구만 바뀌는 고지 갱신에서도 사용자가 기존 결과를 잃는다. 그 전까지 재동의 화면(`Consent.tsx`)이 동의 버튼 앞에서 '다시 동의하면 진행 중 비교가 종료되고 상대 진술과 결과가 삭제될 수 있다'고 안내한다 | cases/services.py `grant_consent` · cases/dual.py `on_consent_renewed` · app/src/screens/cases/Consent.tsx |
 | 84 | 2026-12-22 | SMH 결정 (체험 화면) | 중간 | 최신 화면(시시비비·캐릭터 이름·커플)을 담은 체험 묶음을 `demo-cases/` 와 `backend/scripts/demo_cases.py` 로 따로 둔다. 담당 팀원의 `app/demo/` 는 건드리지 않는다. 나중에 팀과 협의해 `app/demo` 로 통합하고 따로 둔 것은 지운다 | `demo-cases/`, `backend/scripts/demo_cases.py`, `app/demo/` (다른 팀원) |
+| 85 | 2026-12-22 | 실제 Haiku 체험 확인 | 높음 | **코칭 과제 내용이 비어 있음**: `coaching_template` 9종이 모두 `DRAFT`·`steps=[]` 라 실제 서비스와 체험에서는 항상 '보여 드릴 코칭 과제가 없어요'(NONE_APPROVED)로 끝난다. 평가 DB 만 `approve_coaching_templates()` 가 임시 문구로 승인해 측정에서는 드러나지 않았다. 9종 과제 문구 작성 + 사용자 검수 승인 + 적용 마이그레이션 필요 | `sql/30_impl3.sql` coaching_template |
+| 86 | 2026-12-22 | 실제 Haiku 체험 확인 | 낮음 | 브라우저 체험에서 `Alert` 가 빈 함수라 확인을 거치는 버튼이 반응하지 않는다. `demo-cases/alert.js` 로 우리 묶음만 고쳤다. `app/demo` 통합(#84) 때 같이 옮긴다 (휴대폰 앱은 영향 없음) | `demo-cases/alert.js` |
+| 87 | 2026-12-22 | 실제 Haiku 체험 확인 | 낮음 | 커플 공유 미리보기 중에는 유일한 사연이 목록에서 빠져 '공유할 수 있는 분석 끝난 사연이 없어요' 가 함께 보인다 — 미리보기 중에는 이 문구를 숨긴다 | `app/src/screens/cases/CoupleShares.tsx` |
 
 ## 완료
 

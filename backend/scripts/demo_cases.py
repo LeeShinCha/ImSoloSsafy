@@ -50,6 +50,9 @@ def main() -> None:
         apply_ai_env(args.live)
         ai = "실제 Claude Haiku 예요 (사연 1건에 약 $0.01)." if args.live else "가짜 응답이에요 (비용 없음)."
         print(f"AI: {ai}", flush=True)
+    # AI 단계는 같이 뜨는 워커가 처리한다. 개발 기본값(commit)이면 판정이 끝날 때까지 답변 화면이 40초 넘게 멈춘다
+    os.environ.setdefault("JOBS_EAGER", "off")
+    os.environ.setdefault("JOB_POLL_INTERVAL_SECONDS", "0.5")
     demo.WEB = demo.BACKEND.parent / "demo-cases" / "dist"
     if not (demo.WEB / "app.js").is_file():
         sys.exit("demo-cases/dist 가 없어요. demo-cases/README.md 를 보고 만들어 주세요.")

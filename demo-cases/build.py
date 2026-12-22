@@ -33,7 +33,8 @@ def main() -> None:
     try:
         # 설정 파일은 아직 커밋 전이어도 되도록 지금 것을 옮겨 쓴다
         (work / "demo-cases").mkdir(exist_ok=True)
-        shutil.copy(HERE / "vite.config.mjs", work / "demo-cases" / "vite.config.mjs")
+        for name in ("vite.config.mjs", "alert.js"):
+            shutil.copy(HERE / name, work / "demo-cases" / name)
         demo = work / "app" / "demo"
         run("npm", "ci", cwd=demo)
         run("npx", "vite", "build", "--config", "../../demo-cases/vite.config.mjs", "--outDir", str(out),

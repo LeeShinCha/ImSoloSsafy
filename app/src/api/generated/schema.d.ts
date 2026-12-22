@@ -922,6 +922,143 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/couples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Couple List */
+        get: operations["cases_api_couple_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/couples/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Couple Issue Invite */
+        post: operations["cases_api_couple_issue_invite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/couples/invites/redeem": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Couple Redeem */
+        post: operations["cases_api_couple_redeem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/couples/invites/{invite_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Couple Cancel Invite */
+        delete: operations["cases_api_couple_cancel_invite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/couples/notice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Couple Notice */
+        get: operations["cases_api_couple_notice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/couples/{link_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Couple Detail */
+        get: operations["cases_api_couple_detail"];
+        put?: never;
+        post?: never;
+        /** Couple End */
+        delete: operations["cases_api_couple_end"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/couples/{link_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Couple Confirm */
+        post: operations["cases_api_couple_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/couples/{link_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Couple Decline */
+        post: operations["cases_api_couple_decline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/daily-question": {
         parameters: {
             query?: never;
@@ -2621,6 +2758,11 @@ export interface components {
         };
         /** CaseConfigOut */
         CaseConfigOut: {
+            /**
+             * Couple Enabled
+             * @default false
+             */
+            couple_enabled: boolean;
             /** Dual Enabled */
             dual_enabled: boolean;
         };
@@ -2911,6 +3053,68 @@ export interface components {
             contact_note: string | null;
             /** Real Name */
             real_name: string | null;
+        };
+        /** CoupleConfirmIn */
+        CoupleConfirmIn: {
+            /** Confirmation Code */
+            confirmation_code: string;
+            /** Notice Version */
+            notice_version: string;
+        };
+        /** CoupleInviteIn */
+        CoupleInviteIn: {
+            /** Notice Version */
+            notice_version: string;
+        };
+        /** CoupleInviteOut */
+        CoupleInviteOut: {
+            /** Code */
+            code: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Invite Id */
+            invite_id: number;
+        };
+        /** CoupleNoticeOut */
+        CoupleNoticeOut: {
+            /** Notice */
+            notice: {
+                [key: string]: unknown;
+            };
+            /** Version */
+            version: string;
+        };
+        /** CoupleOut */
+        CoupleOut: {
+            /** Allowed Actions */
+            allowed_actions: string[];
+            /** Expires At */
+            expires_at?: string | null;
+            /** Id */
+            id: number;
+            /** My Role */
+            my_role: string;
+            /** State */
+            state: string;
+        };
+        /** CoupleRedeemIn */
+        CoupleRedeemIn: {
+            /** Code */
+            code: string;
+            /** Notice Version */
+            notice_version: string;
+        };
+        /** CoupleRedeemOut */
+        CoupleRedeemOut: {
+            /** Confirmation Code */
+            confirmation_code: string;
+            /** Link Id */
+            link_id: number;
+            /** State */
+            state: string;
         };
         /** DailyQuestionOut */
         DailyQuestionOut: {
@@ -6498,6 +6702,202 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ConnectionOut"];
                 };
+            };
+        };
+    };
+    cases_api_couple_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoupleOut"][];
+                };
+            };
+        };
+    };
+    cases_api_couple_issue_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoupleInviteIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoupleInviteOut"];
+                };
+            };
+        };
+    };
+    cases_api_couple_redeem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoupleRedeemIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoupleRedeemOut"];
+                };
+            };
+        };
+    };
+    cases_api_couple_cancel_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invite_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cases_api_couple_notice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoupleNoticeOut"];
+                };
+            };
+        };
+    };
+    cases_api_couple_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoupleOut"];
+                };
+            };
+        };
+    };
+    cases_api_couple_end: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cases_api_couple_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoupleConfirmIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoupleOut"];
+                };
+            };
+        };
+    };
+    cases_api_couple_decline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

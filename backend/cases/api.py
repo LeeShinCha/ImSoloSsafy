@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from django.http import HttpResponse
 from ninja import Field, Router, Schema, Status
 
-from cases import dual, flow, public, services
+from cases import couples, dual, flow, public, services
 from common import reports
 
 router = Router(tags=["cases"])
@@ -73,11 +74,12 @@ class CaseConsentOut(Schema):
 
 class CaseConfigOut(Schema):
     dual_enabled: bool  # 둘이 함께(DUAL) 기능 공개 여부. 꺼져 있으면 앱은 혼자/둘이 선택·초대 코드 입력을 숨긴다
+    couple_enabled: bool = False  # 커플 연결 기능 공개 여부 (CASES_COUPLE_ENABLED). 앱은 누락을 false 로 본다 (구버전 서버)
 
 
 @router.get("/cases/config", response=CaseConfigOut)
 def case_config(request):
-    return {"dual_enabled": dual.enabled()}
+    return {"dual_enabled": dual.enabled(), "couple_enabled": couples.enabled()}
 
 
 @router.get("/cases/consents", response=list[CaseConsentOut])
@@ -99,6 +101,105 @@ def withdraw_consent(request, kind: str):
 @router.post("/cases", response={201: CaseOut})
 def create_case(request, body: CaseIn):
     return Status(201, services.submit_case(request.auth.id, body.dict()))
+
+
+# ---------------------------------------------------------------- 커플 연결 (T3-12 커플 ①): 초대·수락·확인·거절·해제
+# 코드·계정 id·제목은 URL 에 두지 않는다 (코드는 요청·응답 본문에만). 민감한 응답(코드·연결 상태)은 Cache-Control: no-store.
+# /couples/{id} 보다 고정 경로(notice·invites)를 먼저 등록한다.
+def _no_store(response: HttpResponse) -> None:
+    response["Cache-Control"] = "no-store"
+
+
+class CoupleNoticeOut(Schema):
+    version: str
+    notice: dict
+
+
+class CoupleInviteIn(Schema):
+    notice_version: str = Field(..., min_length=1, max_length=20)  # 서버가 정한 현재 커플 고지문 버전 (아니면 422 CONSENT_VERSION_INVALID)
+
+
+class CoupleInviteOut(Schema):
+    invite_id: int
+    code: str  # 이 응답에서만 볼 수 있다 (DB 에는 검증값만). 다시 보려면 재발급(이전 코드는 무효)
+    expires_at: datetime
+
+
+class CoupleRedeemIn(Schema):
+    code: str = Field(..., min_length=1, max_length=40)
+    notice_version: str = Field(..., min_length=1, max_length=20)
+
+
+class CoupleRedeemOut(Schema):
+    link_id: int
+    state: str  # PENDING
+    confirmation_code: str  # 참여한 본인에게만, 이 응답에서만. 초대한 사람에게 이미 아는 채널로 직접 알려 주세요
+
+
+class CoupleConfirmIn(Schema):
+    confirmation_code: str = Field(..., min_length=1, max_length=20)
+    notice_version: str = Field(..., min_length=1, max_length=20)
+
+
+class CoupleOut(Schema):
+    id: int
+    state: str  # PENDING | ACTIVE | DECLINED | ENDED (종착 상태는 되살아나지 않는다)
+    my_role: str  # A(초대한 사람) | B(참여한 사람)
+    allowed_actions: list[str]  # CONFIRM | DECLINE | END (스위치가 꺼지면 CONFIRM 은 없다)
+    expires_at: datetime | None = None  # PENDING 일 때 확인 기한
+
+
+@router.get("/couples/notice", response=CoupleNoticeOut)
+def couple_notice(request, response: HttpResponse):
+    return couples.notice()
+
+
+@router.post("/couples/invites", response={201: CoupleInviteOut})
+def couple_issue_invite(request, response: HttpResponse, body: CoupleInviteIn):
+    _no_store(response)
+    return Status(201, couples.issue_invite(request.auth.id, body.notice_version))
+
+
+@router.post("/couples/invites/redeem", response=CoupleRedeemOut)
+def couple_redeem(request, response: HttpResponse, body: CoupleRedeemIn):
+    _no_store(response)
+    return couples.redeem(request.auth.id, body.code, body.notice_version)
+
+
+@router.delete("/couples/invites/{invite_id}", response={204: None})
+def couple_cancel_invite(request, invite_id: int):
+    couples.cancel_invite(request.auth.id, invite_id)
+    return Status(204, None)
+
+
+@router.get("/couples", response=list[CoupleOut])
+def couple_list(request, response: HttpResponse):
+    _no_store(response)
+    return couples.list_mine(request.auth.id)
+
+
+@router.get("/couples/{link_id}", response=CoupleOut)
+def couple_detail(request, response: HttpResponse, link_id: int):
+    _no_store(response)
+    return couples.get(request.auth.id, link_id)
+
+
+@router.post("/couples/{link_id}/confirm", response=CoupleOut)
+def couple_confirm(request, response: HttpResponse, link_id: int, body: CoupleConfirmIn):
+    _no_store(response)
+    return couples.confirm(request.auth.id, link_id, body.confirmation_code, body.notice_version)
+
+
+@router.post("/couples/{link_id}/decline", response={204: None})
+def couple_decline(request, link_id: int):
+    couples.decline(request.auth.id, link_id)
+    return Status(204, None)
+
+
+@router.delete("/couples/{link_id}", response={204: None})
+def couple_end(request, link_id: int):
+    couples.end(request.auth.id, link_id)
+    return Status(204, None)
 
 
 # ---------------------------------------------------------------- 양측 진술 (DUAL) 초대·참여·철회 (T3-12 1단계)

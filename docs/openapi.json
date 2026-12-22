@@ -671,6 +671,11 @@
       },
       "CaseConfigOut": {
         "properties": {
+          "couple_enabled": {
+            "default": false,
+            "title": "Couple Enabled",
+            "type": "boolean"
+          },
           "dual_enabled": {
             "title": "Dual Enabled",
             "type": "boolean"
@@ -1630,6 +1635,174 @@
           "contact_note"
         ],
         "title": "ContactOut",
+        "type": "object"
+      },
+      "CoupleConfirmIn": {
+        "properties": {
+          "confirmation_code": {
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Confirmation Code",
+            "type": "string"
+          },
+          "notice_version": {
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Notice Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "confirmation_code",
+          "notice_version"
+        ],
+        "title": "CoupleConfirmIn",
+        "type": "object"
+      },
+      "CoupleInviteIn": {
+        "properties": {
+          "notice_version": {
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Notice Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "notice_version"
+        ],
+        "title": "CoupleInviteIn",
+        "type": "object"
+      },
+      "CoupleInviteOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "invite_id": {
+            "title": "Invite Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "invite_id",
+          "code",
+          "expires_at"
+        ],
+        "title": "CoupleInviteOut",
+        "type": "object"
+      },
+      "CoupleNoticeOut": {
+        "properties": {
+          "notice": {
+            "additionalProperties": true,
+            "title": "Notice",
+            "type": "object"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "notice"
+        ],
+        "title": "CoupleNoticeOut",
+        "type": "object"
+      },
+      "CoupleOut": {
+        "properties": {
+          "allowed_actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "my_role": {
+            "title": "My Role",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "my_role",
+          "allowed_actions"
+        ],
+        "title": "CoupleOut",
+        "type": "object"
+      },
+      "CoupleRedeemIn": {
+        "properties": {
+          "code": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "notice_version": {
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Notice Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "notice_version"
+        ],
+        "title": "CoupleRedeemIn",
+        "type": "object"
+      },
+      "CoupleRedeemOut": {
+        "properties": {
+          "confirmation_code": {
+            "title": "Confirmation Code",
+            "type": "string"
+          },
+          "link_id": {
+            "title": "Link Id",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "link_id",
+          "state",
+          "confirmation_code"
+        ],
+        "title": "CoupleRedeemOut",
         "type": "object"
       },
       "DailyQuestionOut": {
@@ -10033,6 +10206,310 @@
         "summary": "Act Connection",
         "tags": [
           "friends"
+        ]
+      }
+    },
+    "/api/v1/couples": {
+      "get": {
+        "operationId": "cases_api_couple_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CoupleOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Couple List",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/couples/invites": {
+      "post": {
+        "operationId": "cases_api_couple_issue_invite",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoupleInviteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoupleInviteOut"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Couple Issue Invite",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/couples/invites/redeem": {
+      "post": {
+        "operationId": "cases_api_couple_redeem",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoupleRedeemIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoupleRedeemOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Couple Redeem",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/couples/invites/{invite_id}": {
+      "delete": {
+        "operationId": "cases_api_couple_cancel_invite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invite_id",
+            "required": true,
+            "schema": {
+              "title": "Invite Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Couple Cancel Invite",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/couples/notice": {
+      "get": {
+        "operationId": "cases_api_couple_notice",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoupleNoticeOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Couple Notice",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/couples/{link_id}": {
+      "delete": {
+        "operationId": "cases_api_couple_end",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Couple End",
+        "tags": [
+          "cases"
+        ]
+      },
+      "get": {
+        "operationId": "cases_api_couple_detail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoupleOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Couple Detail",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/couples/{link_id}/confirm": {
+      "post": {
+        "operationId": "cases_api_couple_confirm",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoupleConfirmIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoupleOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Couple Confirm",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/couples/{link_id}/decline": {
+      "post": {
+        "operationId": "cases_api_couple_decline",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Couple Decline",
+        "tags": [
+          "cases"
         ]
       }
     },

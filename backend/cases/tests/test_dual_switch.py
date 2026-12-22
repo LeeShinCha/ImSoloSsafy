@@ -30,11 +30,11 @@ def test_config_follows_switch_and_defaults_off(client, a, api, settings, monkey
     monkeypatch.delenv("CASES_DUAL_ENABLED", raising=False)
     if hasattr(settings, "CASES_DUAL_ENABLED"):
         del settings.CASES_DUAL_ENABLED
-    assert api(a).get("/cases/config").json() == {"dual_enabled": False}  # 기본 꺼짐
+    assert api(a).get("/cases/config").json()["dual_enabled"] is False  # 기본 꺼짐
     on(settings)
-    assert api(a).get("/cases/config").json() == {"dual_enabled": True}
+    assert api(a).get("/cases/config").json()["dual_enabled"] is True
     off(settings)
-    assert api(a).get("/cases/config").json() == {"dual_enabled": False}
+    assert api(a).get("/cases/config").json()["dual_enabled"] is False
     assert client.get("/api/v1/cases/config").status_code in (401, 403)  # 로그인 필요
 
 
@@ -42,9 +42,9 @@ def test_env_var_is_used_when_settings_not_defined(a, api, settings, monkeypatch
     if hasattr(settings, "CASES_DUAL_ENABLED"):
         del settings.CASES_DUAL_ENABLED
     monkeypatch.setenv("CASES_DUAL_ENABLED", "1")
-    assert api(a).get("/cases/config").json() == {"dual_enabled": True}
+    assert api(a).get("/cases/config").json()["dual_enabled"] is True
     monkeypatch.setenv("CASES_DUAL_ENABLED", "0")
-    assert api(a).get("/cases/config").json() == {"dual_enabled": False}
+    assert api(a).get("/cases/config").json()["dual_enabled"] is False
 
 
 # ---------------------------------------------------------------- 꺼짐: 새 DUAL 만 막는다

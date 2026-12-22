@@ -78,3 +78,17 @@ def draft_send_allowed() -> bool:
     import os
 
     return bool(getattr(settings, "LLM_ALLOW_DRAFT_NOTICE", False)) or os.environ.get("LLM_ALLOW_DRAFT_NOTICE") == "1"
+
+
+# ---------------------------------------------------------------- 커플 연결 고지 (T3-12 커플)
+# 새 공통 동의 종류(consent.kind)가 아니다: 커플 연결(couple_link)에 양쪽의 고지 버전·동의 시각을 따로 기록한다.
+# 버전이 "draft" 로 시작하면 고지 내용이 아직 확정되지 않은 것이다 (커플 기능은 외부 AI 를 부르지 않는다).
+COUPLE_NOTICE_VERSION = "draft-1"
+COUPLE_NOTICE = {
+    "title": "커플 연결 동의",
+    "purpose": "두 사람이 서로 연결되어, 이후 내가 직접 고른 항목만 상대에게 보여 주고 같은 질문에 각자 답하기 위해서예요.",
+    "items": ["연결 여부(대기·연결됨·종료)", "내가 직접 승인한 항목만 상대에게 보여요", "두 사람이 모두 답한 뒤에야 서로의 답이 보여요"],
+    "no_automatic": "연결만으로는 내 사연이나 분석 결과가 상대에게 보이지 않아요.",
+    "ending": "언제든 연결을 끊을 수 있어요. 끊거나 상대가 나를 차단하거나 한쪽이 탈퇴하면 공유한 항목과 답변은 모두 삭제돼요.",
+    "limit": "이미 상대가 본 화면이나 캡처는 되돌릴 수 없어요.",
+}

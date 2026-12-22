@@ -10,7 +10,7 @@ import { CoupleJoin } from './CoupleJoin';
 import { CoupleQuestions } from './CoupleQuestions';
 import { CoupleShares } from './CoupleShares';
 import {
-  confirmAlert, CoupleConsent, coupleMsg, END_WARNING, isDisabled, isGone, isNoticeError, useCoupleNotice, useGen,
+  confirmAlert, CoupleConsent, coupleMsg, END_MATCHING_NOTE, END_WARNING, isDisabled, isGone, isNoticeError, useCoupleNotice, useGen,
 } from './coupleShared';
 import { fmtTime } from './dualShared';
 
@@ -94,7 +94,7 @@ function LinkView({ id, onBack, onGone, onDisabled }: { id: number; onBack: () =
     }
   });
   const askDecline = () => confirmAlert('연결 거절·취소', `연결을 닫아요. ${END_WARNING}`, '닫기', () => { leave('decline'); });
-  const askEnd = () => confirmAlert('연결 끊기', `연결을 끊어요. ${END_WARNING}`, '끊기', () => { leave('end'); });
+  const askEnd = () => confirmAlert('연결 끊기', `연결을 끊어요. ${END_WARNING} ${END_MATCHING_NOTE}`, '끊기', () => { leave('end'); });
 
   const live = link && (link.state === 'PENDING' || link.state === 'ACTIVE');
   return (
@@ -149,8 +149,9 @@ function LinkView({ id, onBack, onGone, onDisabled }: { id: number; onBack: () =
 
 type View_ = { name: 'home' } | { name: 'invite' } | { name: 'join' } | { name: 'link'; id: number };
 
-/** 커플 연결 홈(CaseHome 안에서 전환). 연결 목록·초대·참여. 코드와 상대 콘텐츠는 이동 params 에 넣지 않는다. */
-export function CoupleHome({ onClose }: { onClose: () => void }) {
+/** 커플 연결 홈(CaseHome 안에서 전환). 연결 목록·초대·참여. 코드와 상대 콘텐츠는 이동 params 에 넣지 않는다.
+ *  canStart=false: 서버 스위치가 꺼져 새 연결은 만들 수 없고, 있는 연결을 보고 끊는 것만 된다. */
+export function CoupleHome({ onClose, canStart }: { onClose: () => void; canStart: boolean }) {
   const name = getFeatureName();
   const [view, setView] = useState<View_>({ name: 'home' });
   const [links, setLinks] = useState<CoupleLink[] | null>(null);
@@ -206,8 +207,9 @@ export function CoupleHome({ onClose }: { onClose: () => void }) {
           <Text style={s.sub}>{l.my_role === 'A' ? '내가 초대했어요' : '내가 참여했어요'} · 상대</Text>
         </Card>
       ))}
-      {!liveLink ? <Button title="상대 초대하기" testID="couple-invite" onPress={() => setView({ name: 'invite' })} /> : null}
-      {!liveLink ? <Button title="초대 코드 입력" kind="ghost" testID="couple-join" onPress={() => setView({ name: 'join' })} /> : null}
+      {!canStart ? <Text style={s.sub} testID="couple-manage-only">지금은 새로 연결할 수 없어요. 있는 연결을 확인하거나 끊을 수는 있어요.</Text> : null}
+      {canStart && !liveLink ? <Button title="상대 초대하기" testID="couple-invite" onPress={() => setView({ name: 'invite' })} /> : null}
+      {canStart && !liveLink ? <Button title="초대 코드 입력" kind="ghost" testID="couple-join" onPress={() => setView({ name: 'join' })} /> : null}
       <Button title="새로고침" kind="ghost" testID="couple-reload" onPress={reload} />
       <Button title="돌아가기" kind="ghost" testID="couple-close" onPress={onClose} />
     </ScrollView>

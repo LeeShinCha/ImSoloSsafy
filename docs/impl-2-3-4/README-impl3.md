@@ -185,6 +185,15 @@ cd backend
 - **켜는 조건**: DEFERRED #59(B 위험 알림 정책)·#65(운영 모델 평가)·#67(DUAL 비용 검증)이 정리된 뒤에만 켠다. (#66 연결 확인값 키 순환 절차는 아래 문서화·구현 완료.)
 - 테스트: `cases/tests/conftest.py` 가 `test_dual_*` 모듈에서만 스위치를 켠다. 꺼짐 동작은 `test_dual_switch.py`.
 
+### 커플 연결과 연애 매칭 (2026-12-22, 서비스 통합)
+
+- A 가 확인 번호로 연결을 확정하면(`couples.confirm`) 같은 트랜잭션에서 두 사람의 연애 매칭 참여를 끈다. `preferences.services.MatchSettingsService.leave()` (앱의 '매칭 그만하기'와 같은 동작)를 그대로 부른다. 대기(PENDING)만으로는 바꾸지 않는다.
+- 이미 이어진 매칭은 그대로 둔다. 연결을 끊어도 참여를 저절로 켜지 않는다. 블라인드 소개팅은 `friends/blind.py` 가 연결 상태를 읽어 막고, 대기 자리는 다음 사람이 들어올 때 비워진다.
+- 잠금 순서: 쌍 잠금 → 두 계정 행(정렬, KEY SHARE) → 연결 행. 재계산 요청이 계정 행을 참조해서, 계정 행을 먼저 잡지 않으면 탈퇴와 교착한다(테스트로 확인).
+- 고지문은 `COUPLE_NOTICE_VERSION = "v2-20261222"` (`matching` 항목 추가). 옛 버전으로 만든 초대·대기 연결은 다시 초대해야 한다.
+- 앱: 커플 스위치(`CASES_COUPLE_ENABLED`)가 꺼져도 진행 중인 연결이 있으면 '커플 연결 관리' 입구를 남긴다(초대·참여 버튼은 숨김, 확인·끊기만).
+- 테스트: `cases/tests/test_couple_matching.py`, `app/__tests__/cases/Couple.test.tsx`.
+
 ### 앱·동의 (U8) 정해 둔 것
 
 - 앱은 `impl-3/app` (impl-2-4/app 구조 복제). 합칠 때 `src/screens/cases/`, `src/api/cases.ts`, `src/ui/{poll,Disclaimer,...}` 와 errors 문구를 옮긴다. 체크리스트는 `impl-3/app/README.md`.

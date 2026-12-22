@@ -190,7 +190,8 @@ def test_final_notice_has_no_placeholders_and_real_backend_not_blocked_by_notice
         assert re.match(r"^[A-Za-z0-9._-]{1,20}$", consent_notice.current_version(k))
     blob = str(consent_notice.NOTICE) + str(consent_notice.COUPLE_NOTICE)
     assert "<확정 필요>" not in blob and "확정 후 안내" not in blob and "<" not in blob
-    assert consent_notice.COUPLE_NOTICE_VERSION == "v1-20261222" and "AI 분석에 보내지 않" in consent_notice.COUPLE_NOTICE["ai"]
+    assert consent_notice.COUPLE_NOTICE_VERSION == "v2-20261222" and "AI 분석에 보내지 않" in consent_notice.COUPLE_NOTICE["ai"]
+    assert "연애 추천" in consent_notice.COUPLE_NOTICE["matching"] and "저절로 다시 켜지지 않아요" in consent_notice.COUPLE_NOTICE["matching"]  # 연결의 결과를 동의 전에 알린다
     from cases.branding import SERVICE_NAME
 
     assert SERVICE_NAME in consent_notice.COUPLE_NOTICE["title"]

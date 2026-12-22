@@ -106,6 +106,36 @@ test('진입: couple_enabled 가 false 이거나 없으면 버튼이 없고, tru
   expect(texts(tree)).toContain('이름바뀜 커플 연결');
 });
 
+test('진입: 스위치가 꺼져도 진행 중인 연결이 있으면 관리만 할 수 있다 (초대·참여 없음, 끊기 가능)', async () => {
+  const off: [number, unknown] = [200, { dual_enabled: true, couple_enabled: false, feature_name: '이름바뀜' }];
+  const calls = serve(base({ 'GET /cases/config': off, 'GET /couples': [200, [link()]], 'GET /couples/7': [200, link()], 'GET /couples/7/shares': [200, []], 'GET /couples/7/questions': [200, []], 'DELETE /couples/7': [204, null] }));
+  let tree = await render(home());
+  expect(texts(tree)).toContain('이름바뀜 커플 연결 관리');
+  await press(tree, 'couple-entry');
+  expect(has(tree, 'couple-manage-only')).toBe(true);
+  await press(tree, 'couple-7');
+  const shown = stubAlert('ok');
+  await press(tree, 'couple-end');
+  expect(shown[0].message).toContain('저절로 켜지지 않아요');
+  expect(sent(calls, 'DELETE /couples/7')).toHaveLength(1);
+  // 끝난 연결만 있으면 입구가 없고, 목록이 실패해도 숨긴다
+  serve(base({ 'GET /cases/config': off, 'GET /couples': [200, [link({ state: 'ENDED', allowed_actions: [] })]] }));
+  tree = await render(home());
+  expect(has(tree, 'couple-entry')).toBe(false);
+  serve(base({ 'GET /cases/config': off, 'GET /couples': [500, { code: 'X', message: '오류' }] }));
+  tree = await render(home());
+  expect(has(tree, 'couple-entry')).toBe(false);
+});
+
+test('관리만 할 때는 연결이 끝나도 초대·참여 버튼이 생기지 않는다', async () => {
+  serve(base({ 'GET /cases/config': [200, { couple_enabled: false }], 'GET /couples': [200, [link()]] }));
+  const tree = await render(home());
+  serve(base({ 'GET /cases/config': [200, { couple_enabled: false }], 'GET /couples': [200, []] }));
+  await press(tree, 'couple-entry');
+  expect(has(tree, 'couple-invite')).toBe(false);
+  expect(has(tree, 'couple-join')).toBe(false);
+});
+
 test('서비스 이름은 config 의 feature_name 을 제목에 쓴다', async () => {
   serve(base());
   const tree = await render(home());

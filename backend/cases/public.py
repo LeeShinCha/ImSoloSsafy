@@ -33,6 +33,7 @@ from cases import consent_notice, pipeline, safety_gate
 from cases.flow import _locked, _writable
 from cases.llm import gateway as g
 from cases.llm import ledger, residual
+from cases.llm.schemas import PUBLIC_SUMMARY_MAX
 from cases.llm.send_boundary import REMOVED, call_llm
 from cases.safety_info import DISCLAIMER, safety_payload
 from common import moderation
@@ -310,7 +311,17 @@ def _generate_summary(case_id: int, ver: int) -> tuple[str, list[str]]:
         raise ApiError(e.code if status != 503 else "PUBLIC_SUMMARY_FAILED", "공개 요약을 만들 수 없어요", status=status) from None
     except g.LLMError as e:
         raise ApiError("PUBLIC_SUMMARY_FAILED", "공개 요약을 만들지 못했어요. 잠시 뒤 다시 시도해 주세요", status=503, reason=e.code) from None
-    return clean_summary(res.data.summary)
+    text, masked = clean_summary(res.data.summary)
+    if res.aliases is None:
+        return text, masked
+    text, names = res.aliases.anonymize(text)  # 처음 저장되기 전에 이름을 지운다
+    signals = residual.find_residual(text)
+    if signals or len(text) > PUBLIC_SUMMARY_MAX:
+        raise ApiError("PUBLIC_SUMMARY_UNSAFE", "개인을 알아볼 수 있는 내용이 남아 있어요. 요약을 고쳐 주세요", status=422,
+                       reasons=signals or ["LENGTH"])
+    if names and "NAME" not in masked:
+        masked = [*masked, "NAME"]
+    return text, masked
 
 
 def _moderate(pc_id: int, version: int, summary: str) -> ApiError | None:

@@ -76,6 +76,8 @@ class LLMResult:
     latency_ms: int
     masked: list[str] = field(default_factory=list)  # 전송 직전 경계에서 다시 마스킹한 유형 (원문 없음)
     output_masked: list[str] = field(default_factory=list)  # 출력에서 마스킹·삭제한 유형
+    # 가명 대응표(pseudonym.Aliases). 공개 요약·비교에만 달고, 저장 전 '아무개' 치환에만 쓴다. 로그·저장·응답에 넣지 않는다
+    aliases: Any = field(default=None, repr=False, compare=False)
 
 
 class LLMGateway(Protocol):

@@ -221,10 +221,19 @@ def grant_consent(user_id, kind: str, version: str) -> dict:
         raise ApiError("CONSENT_VERSION_INVALID", "현재 고지문 버전에 동의해 주세요", status=422,
                        current_version=consent_notice.current_version(kind))
     with transaction.atomic(), connection.cursor() as cur:
-        cur.execute("UPDATE consent SET withdrawn_at = now() WHERE user_id = %s AND kind = %s AND withdrawn_at IS NULL AND version <> %s",
+        # 공용 동의 변경(accounts ConsentService)과 같은 순서: 계정 행 FOR UPDATE → 동의 행 → (사연 행)
+        cur.execute("SELECT 1 FROM app_user WHERE id = %s FOR UPDATE", [str(user_id)])
+        cur.execute("SELECT 1 FROM consent WHERE user_id = %s AND kind = %s AND withdrawn_at IS NULL AND version = %s",
                     [str(user_id), kind, version])
-        cur.execute("INSERT INTO consent (user_id, kind, version) VALUES (%s, %s, %s) "
-                    "ON CONFLICT (user_id, kind) WHERE withdrawn_at IS NULL DO NOTHING", [str(user_id), kind, version])
+        if cur.fetchone() is None:  # 현재 버전의 살아 있는 동의가 없었다: 새 행을 넣는다
+            cur.execute("UPDATE consent SET withdrawn_at = now() WHERE user_id = %s AND kind = %s AND withdrawn_at IS NULL AND version <> %s",
+                        [str(user_id), kind, version])
+            cur.execute("INSERT INTO consent (user_id, kind, version) VALUES (%s, %s, %s) "
+                        "ON CONFLICT (user_id, kind) WHERE withdrawn_at IS NULL DO NOTHING", [str(user_id), kind, version])
+            if kind == "CASE_AI_PROCESSING":  # 이미 진술을 낸 참여자의 기존 비교는 끝낸다 (공용 POST 로 동의 행이 교체됐다가 돌아온 경우에도 이전 결과가 되살아나지 않는다)
+                from cases import dual
+
+                dual.on_consent_renewed(user_id)
     return next(c for c in get_consents(user_id) if c["kind"] == kind)
 
 
@@ -232,6 +241,7 @@ def withdraw_consent(user_id, kind: str) -> None:
     """동의 철회(withdrawn_at 기록). 살아 있는 동의가 없어도 오류 없이 끝난다(멱등)."""
     _check_kind(kind)
     with transaction.atomic(), connection.cursor() as cur:
+        cur.execute("SELECT 1 FROM app_user WHERE id = %s FOR UPDATE", [str(user_id)])  # 공용 철회와 같은 순서: 계정 행 먼저
         cur.execute("UPDATE consent SET withdrawn_at = now() WHERE user_id = %s AND kind = %s AND withdrawn_at IS NULL",
                     [str(user_id), kind])
         if kind == "CASE_AI_PROCESSING":  # 진행 중인 양측 진술 비교에서 빠진다 (철회자의 진술·산출물은 종료 트리거가 지운다)

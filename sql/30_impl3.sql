@@ -1498,3 +1498,20 @@ UPDATE job SET payload = payload || jsonb_build_object('parties', (
            UNION SELECT user_id FROM case_participant WHERE case_id = (job.payload->>'case_id')::bigint) x))
  WHERE kind = 'CASE_SAFETY_ALERT' AND status IN ('PENDING', 'RUNNING') AND NOT (payload ? 'parties')
    AND EXISTS (SELECT 1 FROM relation_case WHERE id = (job.payload->>'case_id')::bigint);
+
+-- 5차 검수 반영(읽는 순간의 방어): 저장된 비교 결과는 '결과가 만들어질 때 이미 살아 있던' 동의 행이 지금도 그대로 살아 있을 때만 보인다.
+-- 공용 POST /me/consents 가 CONSENT_WITHDRAWN 없이 동의 행을 교체했다가 같은 버전으로 다시 동의해도(동의 행의 agreed_at 이 결과 생성 뒤) 이전 결과가 되살아나지 않는다.
+-- 되돌릴 때는 U13 표식 앞의 본문으로 복원한다.
+CREATE OR REPLACE FUNCTION case_dual_visible(p_case BIGINT, p_consent_ver TEXT) RETURNS BOOLEAN
+  LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM relation_case c
+      JOIN case_comparison m ON m.case_id = c.id AND m.gen = c.run_gen AND m.input_ver = c.input_ver
+     WHERE c.id = p_case AND case_dual_sendable(c.id, c.input_ver, p_consent_ver)
+       AND NOT EXISTS (
+         SELECT 1 FROM case_participant p
+          WHERE p.case_id = c.id
+            AND NOT EXISTS (SELECT 1 FROM consent k WHERE k.user_id = p.user_id AND k.kind = 'CASE_AI_PROCESSING' AND k.withdrawn_at IS NULL
+                               AND k.version = p_consent_ver AND k.agreed_at <= m.created_at))
+  )
+$$;

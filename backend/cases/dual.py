@@ -607,6 +607,9 @@ def submit_statement(user_id, case_id: int, data: dict) -> dict:
 
     started: list[int] = []
     with db_errors(), transaction.atomic():
+        # 잠금 순서(공용 동의 철회와 같다): 계정 행 → 사연 행. 공용 철회는 app_user FOR UPDATE 를 잡은 뒤 종료 훅에서 사연 행을 갱신한다.
+        # 사연 행을 먼저 잡고 case_statement.author_id FK 검사로 계정 KEY SHARE 를 나중에 받으면 철회와 서로 기다려 교착한다 → 계정 KEY SHARE 를 먼저 잡는다
+        _q("SELECT 1 FROM app_user WHERE id = %s FOR KEY SHARE", [str(user_id)])
         c, me, parts = _context(user_id, case_id, lock=True)
         if _is_ended(c, parts, _live_invite(case_id)):
             raise _ended()
@@ -725,6 +728,15 @@ def on_consent_withdrawn(user_id) -> None:
     _q("""UPDATE relation_case SET dual_ended_at = now()
            WHERE mode = 'DUAL' AND dual_ended_at IS NULL
              AND id IN (SELECT case_id FROM case_participant WHERE user_id = %s)""", [str(user_id)])
+
+
+def on_consent_renewed(user_id) -> None:
+    """AI 처리 동의를 새로 기록할 때(현재 버전의 살아 있는 동의가 없었다) 이미 진술을 제출한 참여자의 진행 중 비교를 종료한다.
+    그 진술을 승인한 동의 행은 닫혔거나 바뀌었다 (공용 POST /me/consents 가 CONSENT_WITHDRAWN 없이 행을 교체했을 수 있다).
+    참여만 하고 아직 제출하지 않은 B(처음 동의하는 흐름)는 영향이 없다. 호출자는 계정 행을 FOR UPDATE 로 잡은 트랜잭션 안이다 (공용 동의 변경과 같은 순서)."""
+    _q("""UPDATE relation_case SET dual_ended_at = now()
+           WHERE mode = 'DUAL' AND dual_ended_at IS NULL
+             AND id IN (SELECT case_id FROM case_participant WHERE user_id = %s AND status = 'SUBMITTED')""", [str(user_id)])
 
 
 def on_consent_event(user_id, kind: str) -> None:

@@ -52,6 +52,38 @@
 
 @keyframes castle-exit { from, 84% { opacity: 1; } to { opacity: 0; } }
 
+/* 문지기를 따라 들어가는 영상: 허리 아래는 보이지 않게 화면 맨 아래에 붙인다 */
+.intro[data-phase="opening"] { pointer-events: none; }
+.intro-landscape .intro-clip {
+  inset: auto 0 0;
+  height: min(100%, 160vw);
+  object-position: 50% 100%;
+  animation: clip-in .6s ease both;
+}
+.intro:is([data-phase="following"], [data-phase="arriving"]) .intro-landscape { background: linear-gradient(#35110d, #7c2b20 60%); }
+.intro:is([data-phase="following"], [data-phase="arriving"])::before { opacity: 0; transition: opacity .5s; }
+.intro:is([data-phase="following"], [data-phase="arriving"]) .intro-exterior { animation: gate-approach .6s ease-in both; }
+.intro:is([data-phase="following"], [data-phase="arriving"]) :is(.intro-theme, .intro-heading, .intro-guard, .intro-dialogue) {
+  animation: castle-controls .35s ease both;
+}
+.intro[data-phase="arriving"] { animation: clip-out .65s ease both; }
+.intro .intro-clip-skip {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  padding: 8px 16px;
+  border: 1px solid #ffe7c98c;
+  background: #1a1018a6;
+  color: #fff4df;
+  font-size: 14px;
+}
+.intro .intro-clip-skip:hover { background: #3a1b22d9; }
+@media (max-aspect-ratio: 5/8) {
+  .intro-landscape .intro-clip { -webkit-mask-image: linear-gradient(transparent, #000 22%); mask-image: linear-gradient(transparent, #000 22%); }
+}
+@keyframes clip-in { from { opacity: 0; transform: scale(1.06); } to { opacity: 1; transform: none; } }
+@keyframes clip-out { from { opacity: 1; filter: none; } to { opacity: 0; filter: brightness(1.7); } }
+
 /* 처음 안내: 메뉴를 가리고 화면 전체를 쓴다 */
 .gate-stage {
   position: fixed;

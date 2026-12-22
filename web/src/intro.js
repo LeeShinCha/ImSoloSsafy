@@ -1,4 +1,5 @@
 // 첫 화면: 성문 앞에서 문지기와 두 가지를 이야기하고, 문이 열리면 문지기를 따라 안으로 들어간다.
+import { clipImage, prepareClip } from './guide-clip.js';
 import { guardHtml, talker, talkHtml } from './talk.js';
 import { themeAmbient, themeImage } from './theme.js';
 
@@ -40,10 +41,14 @@ export function playIntro() {
     </div>
     ${themeAmbient()}
     <div class="intro-heading"><span class="intro-crest" aria-hidden="true">◇</span><h1 id="introTitle">나는 쏠로싸피</h1></div>
-    ${guardHtml()}${talkHtml}`;
+    ${guardHtml()}${talkHtml}
+    <button type="button" class="intro-clip-skip" hidden>바로 입장하기 <span aria-hidden="true">»</span></button>`;
   document.body.append(dialog);
+  if (!motion.matches) prepareClip();
   const talk = talker(dialog);
   const answers = [];
+  const clipSkip = dialog.querySelector('.intro-clip-skip');
+  let clipTimer;
 
   const finish = () => {
     try {
@@ -69,10 +74,35 @@ export function playIntro() {
       finish();
       return;
     }
-    dialog.dataset.phase = 'walking';
     talk.panel.inert = true;
+    dialog.dataset.phase = 'opening'; // 영상을 여는 동안에는 답을 되돌리지 않는다
+    const clip = await clipImage();
+    if (!dialog.open) return;
+    if (clip) {
+      follow(clip);
+      return;
+    }
+    dialog.dataset.phase = 'walking';
     talk.status.textContent = '문지기와 함께 문 앞으로 가는 중';
   };
+
+  // 문지기 뒤를 따라 문을 지나 궁궐로 들어간다. 언제든 바로 입장할 수 있다.
+  const follow = ({ img, length }) => {
+    dialog.querySelector('.intro-landscape').append(img);
+    dialog.dataset.phase = 'following';
+    talk.status.textContent = '문지기를 따라 궁궐로 들어가는 중';
+    clipSkip.hidden = false;
+    clipSkip.focus({ preventScroll: true });
+    clipTimer = setTimeout(enter, length - 550);
+  };
+  const enter = () => {
+    clearTimeout(clipTimer);
+    if (dialog.dataset.phase !== 'following') return;
+    dialog.dataset.phase = 'arriving';
+    clipSkip.hidden = true;
+    clipTimer = setTimeout(finish, 700); // 화면이 밝아지며 닫힌다
+  };
+  clipSkip.onclick = enter;
 
   dialog.addEventListener('animationend', event => {
     if (event.animationName === 'guide-walk') {
@@ -84,7 +114,9 @@ export function playIntro() {
   });
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
-    if (dialog.dataset.phase === 'dialogue' && answers.length) {
+    if (dialog.dataset.phase === 'following') {
+      enter();
+    } else if (dialog.dataset.phase === 'dialogue' && answers.length) {
       answers.pop();
       next();
     }
@@ -93,6 +125,9 @@ export function playIntro() {
     'close',
     () => {
       talk.stop();
+      clearTimeout(clipTimer);
+      const clip = dialog.querySelector('.intro-clip');
+      if (clip) URL.revokeObjectURL(clip.src);
       dialog.remove();
       window.scrollTo(0, 0);
       (document.querySelector('#signupForm [name=email]') ?? opener)?.focus?.({ preventScroll: true });

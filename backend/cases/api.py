@@ -539,12 +539,19 @@ class CoachingStatusOut(Schema):
     code: str | None = None
 
 
+class BreakupAdviceOut(Schema):
+    persona_code: str
+    display_name: str
+    message: str  # 서버 고정 문구 (모델이 쓴 글이 아니다)
+
+
 class ResultOut(Schema):
     id: int
     status: str
     verdict: VerdictOut | None = None
     analyses: list[AnalysisOut] | None = None
     coaching_status: CoachingStatusOut | None = None
+    breakup_advice: BreakupAdviceOut | None = None  # 싸장훈의 이별 고려 안내 (조건 충족 시에만, 작성자 SOLO 결과에서만)
     safety: SafetyOut | None = None
     disclaimer: str
 

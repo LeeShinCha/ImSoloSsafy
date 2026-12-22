@@ -58,9 +58,10 @@ export type Analysis = {
   body: { headline: string; points: { claim: string; basis: string; evidence?: string | null }[]; advice: string; limits: string };
 };
 export type CoachingStatus = { status: 'PENDING' | 'READY' | 'NONE_APPROVED' | 'FAILED' | 'NOT_APPLICABLE' | string; code?: string | null };
+export type BreakupAdvice = { persona_code: string; display_name: string; message: string };
 export type CaseResult = {
   id: number; status: CaseStatus; verdict?: Verdict | null; analyses?: Analysis[] | null;
-  coaching_status?: CoachingStatus | null; safety?: Safety | null; disclaimer: string;
+  coaching_status?: CoachingStatus | null; breakup_advice?: BreakupAdvice | null; safety?: Safety | null; disclaimer: string;
 };
 
 export type Plan = {

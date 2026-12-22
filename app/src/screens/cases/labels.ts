@@ -11,6 +11,17 @@ export const STATUS_LABEL: Record<CaseStatus, string> = {
   SAFETY_REDIRECT: '안전 안내',
 };
 
+/** 판정 캐릭터의 역할 이름 (표시 이름은 서버가 준다: 싸장훈·싸은영·싸문철·싸형욱). 캐릭터 이름 옆에 역할을 함께 보여 준다. */
+export const PERSONA_ROLE: Record<string, string> = {
+  REALITY: '현실 판단가', MIND: '마음 분석가', RESPONSIBILITY: '책임 분석가', COACH: '행동 코치',
+};
+
+/** "싸장훈 · 현실 판단가" (알 수 없는 코드는 이름만). */
+export function personaLabel(code: string, displayName: string): string {
+  const role = PERSONA_ROLE[code];
+  return role ? `${displayName} · ${role}` : displayName;
+}
+
 export const VOTE_LABEL: Record<string, string> = {
   A_MORE: 'A가 더', B_MORE: 'B가 더', BOTH: '둘 다', UNSURE: '판단하기 어려워요',
 };

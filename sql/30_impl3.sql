@@ -40,10 +40,10 @@ CREATE TABLE persona (
   sort_order     SMALLINT    NOT NULL DEFAULT 0
 );
 INSERT INTO persona (code, display_name, reference_note, rubric, prompt_version, sort_order) VALUES
-  ('REALITY',        '현실 판단가', '상식·책임감·현실·합리화',          '{"focus":["상식","책임감","현실","합리화"]}',          'v0', 1),
-  ('MIND',           '마음 분석가', '공감·감정·의사소통·갈등 원인',      '{"focus":["공감","감정","의사소통","갈등 원인"]}',    'v0', 2),
-  ('RESPONSIBILITY', '책임 분석가', '사건 전후·행동별 책임·근거',        '{"focus":["사건 전후","행동별 책임","근거"]}',        'v0', 3),
-  ('COACH',          '행동 코치',   '반복 행동·습관·실천 개선',          '{"focus":["반복 행동","습관","실천 개선"]}',          'v0', 4);
+  ('REALITY',        '싸장훈', '상식·책임감·현실·합리화',          '{"focus":["상식","책임감","현실","합리화"]}',          'v0', 1),
+  ('MIND',           '싸은영', '공감·감정·의사소통·갈등 원인',      '{"focus":["공감","감정","의사소통","갈등 원인"]}',    'v0', 2),
+  ('RESPONSIBILITY', '싸문철', '사건 전후·행동별 책임·근거',        '{"focus":["사건 전후","행동별 책임","근거"]}',        'v0', 3),
+  ('COACH',          '싸형욱',   '반복 행동·습관·실천 개선',          '{"focus":["반복 행동","습관","실천 개선"]}',          'v0', 4);
 
 -- ========== 사연 ==========
 CREATE TABLE relation_case (
@@ -1458,3 +1458,9 @@ CREATE TRIGGER case_participation_record_add_trg AFTER INSERT ON case_participan
   FOR EACH ROW WHEN (NEW.side = 'B') EXECUTE FUNCTION case_participation_record_add();
 INSERT INTO case_participation_record (user_id, case_id, created_at)
   SELECT user_id, case_id, created_at FROM case_participant WHERE side = 'B' ON CONFLICT (case_id) DO NOTHING;
+
+-- 판정 캐릭터 표시 이름 (2026-12-22 사용자 결정, 코드는 그대로). 이미 만들어진 DB 용 멱등 갱신: 옛 이름일 때만 바꾼다
+UPDATE persona SET display_name = '싸장훈' WHERE code = 'REALITY'        AND display_name = '현실 판단가';
+UPDATE persona SET display_name = '싸은영' WHERE code = 'MIND'           AND display_name = '마음 분석가';
+UPDATE persona SET display_name = '싸문철' WHERE code = 'RESPONSIBILITY' AND display_name = '책임 분석가';
+UPDATE persona SET display_name = '싸형욱' WHERE code = 'COACH'          AND display_name = '행동 코치';

@@ -49,6 +49,10 @@ DELETE FROM case_invite_attempt WHERE kind IN ('C_ISSUE','C_REDEEM','C_CONFIRM')
 ALTER TABLE case_invite_attempt DROP CONSTRAINT IF EXISTS case_invite_attempt_kind_check;
 ALTER TABLE case_invite_attempt ADD CONSTRAINT case_invite_attempt_kind_check CHECK (kind IN ('ISSUE','REDEEM','CONFIRM','RENEW'));
 DROP TABLE IF EXISTS couple_invite;
+UPDATE persona SET display_name = '현실 판단가' WHERE code = 'REALITY' AND display_name = '싸장훈';
+UPDATE persona SET display_name = '마음 분석가' WHERE code = 'MIND' AND display_name = '싸은영';
+UPDATE persona SET display_name = '책임 분석가' WHERE code = 'RESPONSIBILITY' AND display_name = '싸문철';
+UPDATE persona SET display_name = '행동 코치' WHERE code = 'COACH' AND display_name = '싸형욱';
 DROP INDEX IF EXISTS couple_link_pending_exp_idx;
 ALTER TABLE couple_link DROP CONSTRAINT IF EXISTS couple_link_consent_pair_check;
 ALTER TABLE couple_link

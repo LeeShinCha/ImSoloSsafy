@@ -443,6 +443,29 @@
         "title": "BoardOut",
         "type": "object"
       },
+      "BreakupAdviceOut": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "persona_code": {
+            "title": "Persona Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "persona_code",
+          "display_name",
+          "message"
+        ],
+        "title": "BreakupAdviceOut",
+        "type": "object"
+      },
       "CardActivity": {
         "properties": {
           "code": {
@@ -6842,6 +6865,16 @@
               }
             ],
             "title": "Analyses"
+          },
+          "breakup_advice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BreakupAdviceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "coaching_status": {
             "anyOf": [

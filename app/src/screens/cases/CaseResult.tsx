@@ -8,7 +8,7 @@ import { Disclaimer, Bar } from '../../community/ui/Disclaimer';
 import { Button, Card, Chip, ErrorText, Loading, s, color } from '../../community/ui/kit';
 import { errMsg } from '../../community/ui/useLoad';
 import { SafetyView } from './CaseSafety';
-import { AREA_LABEL, AREA_ORDER, isLegacyRubric, responsibilityText, SELF_SCORE_TITLE, selfScoreText } from './labels';
+import { AREA_LABEL, AREA_ORDER, isLegacyRubric, personaLabel, responsibilityText, SELF_SCORE_TITLE, selfScoreText } from './labels';
 
 const BASIS: Record<string, string> = { STATED: '진술', INFERRED: '추정' };
 
@@ -42,7 +42,7 @@ function PersonaTabs({ analyses }: { analyses: Analysis[] }) {
     <View style={{ gap: 8 }}>
       <View style={s.wrap}>
         {analyses.map((p, i) => (
-          <Chip key={p.persona_code} label={p.display_name} selected={i === idx} testID={`tab-${p.persona_code}`} onPress={() => setIdx(i)} />
+          <Chip key={p.persona_code} label={personaLabel(p.persona_code, p.display_name)} selected={i === idx} testID={`tab-${p.persona_code}`} onPress={() => setIdx(i)} />
         ))}
       </View>
       <Card testID="persona-body">
@@ -142,6 +142,12 @@ export function ResultView({ r, onCoaching, onPublish }: { r: Result; onCoaching
           {v.trash_a != null ? (
             <Text style={s.body} testID="trash-a">내 지수: {v.trash_a}점 (나의 행동만 돌아보는 참고 값이에요)</Text>
           ) : null}
+        </Card>
+      ) : null}
+      {r.breakup_advice ? (
+        <Card testID="breakup-advice">
+          <Text style={s.h2}>{r.breakup_advice.display_name}의 한마디</Text>
+          <Text style={s.body} testID="breakup-advice-text">{r.breakup_advice.message}</Text>
         </Card>
       ) : null}
       {r.analyses && r.analyses.length > 0 ? <PersonaTabs analyses={r.analyses} /> : null}

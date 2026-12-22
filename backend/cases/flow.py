@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from django.db import connection, transaction
 
-from cases import pipeline, safety_gate
+from cases import advice, pipeline, safety_gate
 from cases.handlers import ensure_registered
 from cases.models import RelationCase
 from cases.safety_info import DISCLAIMER, block_message, safety_payload
@@ -243,7 +243,7 @@ def get_result(user_id, case_id: int) -> dict:
             raise err
     if c.status not in ("COMPLETED", "DEFERRED") or not pipeline.safety_confirmed(case_id):  # 안전 확인 전 결과는 내보내지 않는다
         raise ApiError("CASE_NOT_READY", "아직 결과가 나오지 않았어요", status=409, case_status=c.status)
-    v = _q("""SELECT result, responsibility_a, responsibility_b, trash_a, grounds, limits, areas, rubric_version
+    v = _q("""SELECT result, responsibility_a, responsibility_b, trash_a, grounds, limits, areas, rubric_version, trash_b
                 FROM case_verdict WHERE case_id = %s""", [case_id])
     if not v:  # 상태 전이 가드가 막지만 방어
         raise ApiError("CASE_NOT_READY", "아직 결과가 나오지 않았어요", status=409, case_status=c.status)
@@ -269,8 +269,22 @@ def get_result(user_id, case_id: int) -> dict:
         },
         "analyses": [{"persona_code": a[0], "display_name": a[1], "body": pipeline._j(a[2])} for a in analyses],
         "coaching_status": coaching_status(case_id, c.status),
+        "breakup_advice": _breakup_advice(c, r),
         "disclaimer": DISCLAIMER,
     }
+
+
+def _breakup_advice(c: RelationCase, v) -> dict | None:
+    """싸장훈(REALITY)의 이별 고려 안내 카드. 서버가 정한 고정 문구, 저장된 값으로 읽을 때 계산한다 (B 의 점수는 내보내지 않는다).
+    안전 표시가 하나라도 있거나 완료가 아니면 없다 (안전 안내가 우선)."""
+    if c.status != "COMPLETED" or not advice.breakup_eligible(v[0], v[7], v[2], v[8]):
+        return None
+    if _q("SELECT 1 FROM case_safety_flag WHERE case_id = %s", [c.id]) or _q("SELECT 1 FROM case_side_safety WHERE case_id = %s AND result <> 'SAFE'", [c.id]):
+        return None
+    p = _q("SELECT display_name FROM persona WHERE code = %s", [advice.BREAKUP_PERSONA_CODE])
+    if not p:
+        return None
+    return {"persona_code": advice.BREAKUP_PERSONA_CODE, "display_name": p[0][0], "message": advice.BREAKUP_MESSAGE}
 
 
 # ---------------------------------------------------------------- 코칭

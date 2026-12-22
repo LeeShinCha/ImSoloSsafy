@@ -126,7 +126,7 @@ def test_all_tables_functions_triggers_from_sql_file_exist():
 
 def test_persona_seed_has_four_own_characters():
     rows = dict(q("SELECT code, display_name FROM persona"))
-    assert rows == {"REALITY": "현실 판단가", "MIND": "마음 분석가", "RESPONSIBILITY": "책임 분석가", "COACH": "행동 코치"}
+    assert rows == {"REALITY": "싸장훈", "MIND": "싸은영", "RESPONSIBILITY": "싸문철", "COACH": "싸형욱"}
 
 
 def test_coaching_template_seed_has_nine_behaviors():

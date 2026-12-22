@@ -2808,6 +2808,15 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** BreakupAdviceOut */
+        BreakupAdviceOut: {
+            /** Display Name */
+            display_name: string;
+            /** Message */
+            message: string;
+            /** Persona Code */
+            persona_code: string;
+        };
         /** CardActivity */
         CardActivity: {
             /** Code */
@@ -4958,6 +4967,7 @@ export interface components {
         ResultOut: {
             /** Analyses */
             analyses?: components["schemas"]["AnalysisOut"][] | null;
+            breakup_advice?: components["schemas"]["BreakupAdviceOut"] | null;
             coaching_status?: components["schemas"]["CoachingStatusOut"] | null;
             /** Disclaimer */
             disclaimer: string;

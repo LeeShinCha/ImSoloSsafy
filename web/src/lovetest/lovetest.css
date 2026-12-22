@@ -8,3 +8,6 @@
 
 /* 화면 낭독기에게만 들리는 글 */
 .lt-show .sr-only { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* 화면 폭을 다 쓰는 테스트가 Windows의 세로 스크롤 막대 폭만큼 옆으로 밀리지 않게 */
+body:has(.lt-show) { overflow-x: clip; }

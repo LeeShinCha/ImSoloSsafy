@@ -29,7 +29,7 @@
   text-align: center;
   animation: palace-in .3s calc(var(--hold) + var(--was)) ease-out backwards;
 }
-#app > .palace-loading .palace-lantern, #app > .palace-loading .palace-text span { display: none; }
+#app > .palace-loading .palace-lantern, #app > .palace-loading .palace-text > span { display: none; }
 #app > .palace-loading .palace-text strong {
   display: block;
   font: 800 clamp(22px, 3vw, 30px)/1.4 'Nanum Myeongjo', 'Batang', Georgia, serif;

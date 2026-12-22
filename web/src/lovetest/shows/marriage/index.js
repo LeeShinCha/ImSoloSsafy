@@ -86,7 +86,7 @@ export default function show(game) {
           <button class="mr-btn">${begun ? `${step + 1}번째 장면부터 이어서` : '문 열고 식탁 받기'}</button>
         </form>
         <p class="mr-teaser">${esc(work.teaser)}</p>
-        <p class="mr-small">${esc(work.length)} · ${esc(work.note)}</p>
+        <p class="mr-small">${esc([work.length, work.note].filter(Boolean).join(' · '))}</p>
         <p class="mr-links">${begun ? '<button type="button" data-again>처음부터 다시</button>' : ''}<button type="button" data-exit>다른 테스트 보기</button></p>
       </div>`);
     const form = section.querySelector('form');
@@ -374,7 +374,6 @@ export default function show(game) {
         </div>
         <p class="mr-state" role="status" data-status></p>
         <textarea data-manual hidden readonly aria-label="공유 문구"></textarea>
-        <p class="mr-small">${esc(game.work.note)}</p>
         <p class="mr-links"><button type="button" data-exit>다른 테스트 보기</button></p>
       </div>`, 'h1');
     section.querySelector('[data-retry]').onclick = () => { game.retry(); house(); scene(true); };

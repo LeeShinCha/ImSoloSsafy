@@ -870,6 +870,23 @@ export interface paths {
         patch: operations["board_api_edit_comment"];
         trace?: never;
     };
+    "/api/v1/comments/{comment_id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Comment Image */
+        get: operations["board_api_get_comment_image"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/comments/{comment_id}/like": {
         parameters: {
             query?: never;
@@ -2002,6 +2019,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/posts/{post_id}/comments/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Media Comment
+         * @description 사진 또는 GIF 한 장과 선택적 본문. 검사 완료 전까지 비공개.
+         */
+        post: operations["board_api_create_media_comment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/posts/{post_id}/image": {
         parameters: {
             query?: never;
@@ -2796,6 +2833,7 @@ export interface components {
             deleted: boolean;
             /** Id */
             id: number;
+            image?: components["schemas"]["ImageOut"] | null;
             /** Is Mine */
             is_mine: boolean;
             /** Like Count */
@@ -6416,6 +6454,26 @@ export interface operations {
             };
         };
     };
+    board_api_get_comment_image: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                comment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     board_api_like_comment: {
         parameters: {
             query?: never;
@@ -8679,6 +8737,45 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CommentIn"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyCommentOut"];
+                };
+            };
+        };
+    };
+    board_api_create_media_comment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Body
+                     * @default
+                     */
+                    body?: string;
+                    /**
+                     * Image
+                     * Format: binary
+                     */
+                    image: string;
+                    /** Parent Id */
+                    parent_id?: number | null;
+                };
             };
         };
         responses: {

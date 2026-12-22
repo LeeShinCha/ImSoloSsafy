@@ -286,6 +286,30 @@ def test_suggested_budget_excludes_forced_deferrals_and_falls_back():
     assert only_forced["suggested_budget"] == 10000 and only_forced["suggested_basis_n"] == 2  # 전체로 대체
 
 
+def test_case_list_shows_indices_and_deferral_reason(tmp_path):
+    """#93: 과잉 보류를 살필 때 평가 DB 를 직접 보지 않아도 되게 보류 사유와 A·B 행동 지수를 결과에 남긴다."""
+    out = tmp_path / "dev.json"
+    call_command("eval_cases", set_name="dev20", backend="fake", limit=6, out=str(out), jobs_eager="now")
+    cases = json.loads(out.read_text(encoding="utf-8"))["cases"]
+    scored = [c for c in cases if c.get("verdict") == "SCORED"]
+    deferred = [c for c in cases if c.get("verdict") == "DEFERRED"]
+    assert scored and all(isinstance(c["behavior"]["a"], int) and isinstance(c["behavior"]["b"], int) and c["deferral_note"] is None for c in scored)
+    assert all(c["behavior"] == {"a": None, "b": None} and c["deferral_note"] for c in deferred)
+    assert all("reasons" in k for c in cases for k in c["verdict_checks"])
+    md = out.with_suffix(".md").read_text(encoding="utf-8")
+    assert "## 점수를 낸 사연" in md and ("## 보류된 사연과 사유" in md) == bool(deferred)
+
+
+def test_case_list_rendering_of_deferrals_old_records_and_holdout():
+    recs = [{"id": "D90", "status": "DEFERRED", "verdict": "DEFERRED", "expect_deferred": False, "deferral_note": "이유를 | 확인하지\n못했어요.", "runs": [],
+             "verdict_checks": [{"model_result": "SCORED", "needs_retry": True, "downgraded": True, "final": "DEFERRED", "reasons": ["FEW_AREAS"]}]},
+            {"id": "D91", "status": "COMPLETED", "verdict": "SCORED", "expect_deferred": False, "responsibility_a": 60, "runs": []}]  # 옛 기록: 지수 없음
+    text = "\n".join(ec.render_case_list_md(recs, "dev20"))
+    assert "| D90 | **아니요** | DOWNGRADED | FEW_AREAS | 이유를 / 확인하지 못했어요. |" in text
+    assert "| D91 | 60 | - / - | - / - |" in text
+    assert ec.render_case_list_md(recs, "holdout60") == []
+
+
 def test_resummarizing_old_result_json_does_not_crash():
     p = ec.EVAL_ROOT / ec.RESULTS_DIRNAME / "claude-haiku-5-5-medium-dev20-20261211-174842-9f2f.json"
     if not p.exists():

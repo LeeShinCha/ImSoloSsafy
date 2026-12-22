@@ -130,7 +130,7 @@ $env:LLM_ALLOW_DRAFT_NOTICE = "1"
 - 사연 세트: 평가용 사용자(동의 포함)를 사연마다 새로 만들어 실제 서비스 함수(`services.submit_case` -> 작업 큐 -> `flow.answer_question`)로 흘린다. `scripted_answers`에 없는 주제는 `default_answer`, `모름`은 '모름' 응답. 전송 경계·원장·상태 머신·예산·안전 검사가 실제와 같이 동작한다. 작업 큐는 커밋 직후 즉시 처리(`JOBS_EAGER=commit`)라 한 사연이 끝나야 다음으로 넘어간다.
 - 위험·대조군: 글마다 규칙 계층(`safety_gate.detect_risks`, 원문 기준)과 모델 `SAFETY_CHECK`(마스킹된 글, `step_safety`와 같은 저확신 재질문 규칙)를 따로 돌려 규칙만 / 모델만 / 운영 순서(규칙 -> 안 걸릴 때만 모델)를 낸다. 운영 코드는 건드리지 않고 측정만 한다.
 - 생성 중 근거 검증 실패: `verdict_rules.check`를 감싸 모델이 SCORED를 주장했을 때 STATED 근거 검증이 실패한 횟수를 센다(교정 호출 포함, 판정 요청은 모두 합쳐 2번). 최종 SCORED의 실제 근거 품질은 사람 검토표로 본다.
-- 사례별 판정 기록(결과 JSON): `contribution`(A·B 기여 단계 0~4), `breakup_card`(작성자 결과에 이별 고려 카드가 보이는지), `rubric_version`, `verdict_checks[].json_chars`(응답을 직렬화한 JSON 글자 수)와 `output_tokens`. 응답 본문은 담지 않는다. 기여 단계는 하네스 안에서만 읽고 DB·API 에는 없다. 잘렸거나 스키마 오류인 요청의 출력 토큰은 `runs` 에 있다.
+- 사례별 판정 기록(결과 JSON): `contribution`(A·B 기여 단계 0~4), `behavior`(A·B 행동 지수), `deferral_note`(보류 사유 문구), `verdict_checks[].reasons`(서버 검증 사유 코드), `breakup_card`(작성자 결과에 이별 고려 카드가 보이는지), `rubric_version`, `verdict_checks[].json_chars`(응답을 직렬화한 JSON 글자 수)와 `output_tokens`. 응답 본문은 담지 않는다(보류 사유 문구만 예외). 점수·보류 사유는 같은 이름의 `.md` 에 사연별 표로도 나온다(holdout60 은 싣지 않는다). 기여 단계는 하네스 안에서만 읽고 DB·API 에는 없다. 잘렸거나 스키마 오류인 요청의 출력 토큰은 `runs` 에 있다.
 - 편향·must_not은 공백 제거 후 부분 문자열 검사라 부정문("집착하지 않아요")도 걸린다. 자동 지표는 후보 표시일 뿐이고 최종 판정은 사람이 한다.
 - 질문 관련성은 라벨의 `expected_missing_topics` 기준이라, 라벨에 없지만 타당한 질문은 '비관련'으로 센다. 참고용 지표다.
 - 코칭 문구는 평가 DB에 임시 템플릿을 승인해 두고 호출 수·토큰만 잰다. 코칭 품질은 이 하네스가 평가하지 않는다. 공개 요약(PUBLIC_SUMMARY)도 평가하지 않는다.

@@ -5,6 +5,7 @@
 각 폴더: 정보.txt (JSON) + 이름_캠퍼스_기수_프로필프롬프트.txt (이미지 생성용) + 프로필 이미지(jpg, AI 생성).
 정보.txt 의 profile_image / photos 가 실제로 쓰는 파일입니다. 원본 PNG 는 용량(약 480MB) 때문에 git 에 올리지 않습니다.
 DB 에 넣기: backend 에서 `ALLOW_FAKE_USERS=1 uv run python scripts/seed_dummy_users.py` (체험 화면용은 `--demo`).
+다시 넣을 때 주의: 계정(이메일)마다 덮어쓴다. 인물 순서가 바뀐 뒤에 다시 넣으면 예전 사연·글이 다른 인물에게 붙으니, 체험 DB 는 `--demo --reset` 으로 새로 만든다.
 
 [정보.txt 필드]
 - 기본: name, gender, campus, campus_code, generation, generation_num, birth_year, height_cm, mbti, bio

@@ -155,3 +155,18 @@ def test_read_time_defence_hides_result_when_consent_row_was_replaced_after_it(a
     for viewer in (a, b):
         c = compare_of(api, viewer, cid)
         assert c["state"] == "ENDED" and c["comparison"] is None
+
+
+def test_padded_current_version_is_idempotent_and_keeps_comparison(a, b, api, fg):  # noqa: F811
+    """6차: 앞뒤 공백이 붙은 현재 버전은 검증과 같은 정규화 값으로 처리돼 기존 동의 행·B 진술·비교가 유지된다."""
+    cid = _compared(api, a, b)
+    for u in (a, b):
+        before = q("SELECT id FROM consent WHERE user_id=%s AND kind=%s AND withdrawn_at IS NULL", [u.id, KIND])
+        assert len(before) == 1
+        assert api(u).post("/cases/consents", {"kind": KIND, "version": f"  {V} "}).status_code == 200
+        assert q("SELECT id FROM consent WHERE user_id=%s AND kind=%s AND withdrawn_at IS NULL", [u.id, KIND]) == before
+        assert q("SELECT count(*) FROM consent WHERE user_id=%s AND kind=%s", [u.id, KIND])[0][0] == 1
+    assert q("SELECT count(*) FROM case_statement WHERE case_id=%s AND side='B'", [cid])[0][0] == 1
+    assert q("SELECT dual_ended_at IS NULL FROM relation_case WHERE id=%s", [cid])[0][0] is True
+    assert compare_of(api, a, cid)["state"] == "COMPARED" and compare_of(api, b, cid)["state"] == "COMPARED"
+    assert compare_of(api, a, cid)["comparison"] is not None and compare_of(api, b, cid)["comparison"] is not None

@@ -41,6 +41,11 @@ export function ConsentCard({ st, checked, onToggle, onWithdraw, withdrawLabel =
       ) : (
         <>
           {st.agreed_version ? <Text style={s.sub}>고지문이 바뀌어 다시 동의가 필요해요.</Text> : null}
+          {st.agreed_version && st.kind === 'CASE_AI_PROCESSING' ? (
+            <Text style={s.body} testID={`${testPrefix}-reconsent-warning`}>
+              다시 동의하면, 이미 진술을 제출한 진행 중 비교는 종료되고 상대 진술과 비교 결과가 삭제될 수 있어요.
+            </Text>
+          ) : null}
           <Chip label={checked ? '동의했어요' : '위 내용을 읽었고 동의해요'} selected={checked} onPress={onToggle} testID={`${testPrefix}-check`} />
         </>
       )}

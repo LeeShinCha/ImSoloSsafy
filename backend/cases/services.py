@@ -217,7 +217,8 @@ def grant_consent(user_id, kind: str, version: str) -> dict:
     """동의 기록. version 은 서버가 정한 현재 버전이어야 한다. 현재 버전 동의가 이미 있으면 그대로(멱등).
     옛 버전 동의가 살아 있으면 철회로 닫아 이력을 남기고 새 행을 넣는다."""
     _check_kind(kind)
-    if (version or "").strip() != consent_notice.current_version(kind):
+    version = (version or "").strip()  # 검증과 이후 모든 SQL 이 같은 정규화 값을 쓴다
+    if version != consent_notice.current_version(kind):
         raise ApiError("CONSENT_VERSION_INVALID", "현재 고지문 버전에 동의해 주세요", status=422,
                        current_version=consent_notice.current_version(kind))
     with transaction.atomic(), connection.cursor() as cur:

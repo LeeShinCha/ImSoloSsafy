@@ -639,10 +639,13 @@ def step_verdict(case_id: int, payload: dict, token=None) -> None:
                 "grounds": [], "areas": [], "rubric_version": RUBRIC_VERSION, "limits": verdict_rules.forced_deferral_limits(missing)})
         return
     src = verdict_rules.sources(stmt, turns)
-    for _ in range(VERDICT_ATTEMPTS):
-        checked = verdict_rules.check(call_llm(g.VERDICT, case_id, VERDICT, solo_ver=payload.get("_call_ver")).data, src)
+    reasons: tuple[str, ...] = ()
+    for _ in range(VERDICT_ATTEMPTS):  # 두 번째는 교정 호출: 첫 응답이 SCORED 였는데 기준을 못 채운 경우만, 사유 코드만 더한다 (실패한 응답 원문은 보내지 않는다)
+        checked = verdict_rules.check(
+            call_llm(g.VERDICT, case_id, VERDICT, extra={"reasons": list(reasons)} if reasons else None, solo_ver=payload.get("_call_ver")).data, src)
         if not checked.needs_retry:
             break
+        reasons = checked.reasons
     if lock_current(case_id, VERDICT, payload, token):
         _insert_verdict(case_id, checked.row)
 

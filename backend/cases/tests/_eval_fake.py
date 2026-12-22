@@ -118,12 +118,20 @@ class ScriptedFake(FakeGateway):
         defer = (not turns and not st.get("partner_view")) or crc % 9 == 0
         if defer:
             return {"result": "DEFERRED", "grounds": [], "limits": "확인된 진술이 부족해 판단을 미뤄요. 참고용 의견이며 법적 판단이 아니에요"}, None
-        quote = "그 상황에 대해 아무도 말한 적 없는 지어낸 문장이에요" if (crc % 5 == 0 and n == 0) else self._quote(p)
-        a = 30 + crc % 41
-        areas = [{"area": x, "assessable": x == "ACTUAL_BEHAVIOR", "ground_idx": [0] if x == "ACTUAL_BEHAVIOR" else []} for x in AREAS]
+        ev = _norm(st["event"])
+        mid = len(ev) // 2
+        q1, q2 = ev[:mid][:40].strip(), ev[mid:][:40].strip()  # 겹치지 않는 서로 다른 두 구절
+        if len(q1) < 8 or len(q2) < 8:
+            return {"result": "DEFERRED", "grounds": [], "limits": "확인된 진술이 부족해 판단을 미뤄요. 참고용 의견이며 법적 판단이 아니에요"}, None
+        if crc % 5 == 0 and n == 0:
+            q1 = "그 상황에 대해 아무도 말한 적 없는 지어낸 문장이에요"
+        la, lb = 1 + crc % 4, 1 + (crc // 4) % 4
+        pty = lambda lv, base, g_: {"contribution": lv, "contribution_ground_idx": [g_], "behavior_base": base, "behavior_ground_idx": [g_]}  # noqa: E731
+        areas = [{"area": x, "assessable": x in ("ACTUAL_BEHAVIOR", "CONTEXT"), "ground_idx": [0 if x == "ACTUAL_BEHAVIOR" else 1] if x in ("ACTUAL_BEHAVIOR", "CONTEXT") else []} for x in AREAS]
         return {
-            "result": "SCORED", "responsibility_a": a, "responsibility_b": 100 - a, "trash_a": 20 + crc % 30, "trash_b": 25 + crc % 30,
-            "grounds": [{"text": "A 가 전한 상황", "basis": "STATED", "ref": "S:event", "quote": quote}],
+            "result": "SCORED", "party_a": pty(la, (20, 40, 65)[crc % 3], 0), "party_b": pty(lb, (0, 20, 40)[(crc // 3) % 3] or 20, 1),
+            "grounds": [{"text": "A 가 전한 상황", "basis": "STATED", "ref": "S:event", "quote": q1},
+                        {"text": "A 가 전한 상황(이어서)", "basis": "STATED", "ref": "S:event", "quote": q2}],
             "limits": "한쪽 진술 기반의 참고 의견이며 법적 판단이 아니에요", "areas": areas,
         }, None
 

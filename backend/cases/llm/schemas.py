@@ -94,7 +94,7 @@ class AnalysisOut(BaseModel):
 REF_PATTERN = r"^(?:S:(?:event|own_view|partner_view|background)|T:[1-7])$"
 QUOTE_MIN, QUOTE_MAX = 8, 79
 
-# 평가 영역 9개 (F3-04). 영역 이름은 설계서에 없어 임시안이다 — 확정 대기. 바꾸면 RUBRIC_VERSION 을 올린다.
+# 평가 영역 9개 (F3-04). r1 에서 코드·순서는 그대로 두고 화면 이름·판단 가능 기준을 확정했다 (프롬프트 AREA_GUIDE, 앱 labels.ts).
 AREAS = (
     "PRIOR_AGREEMENT", "ACTUAL_BEHAVIOR", "REPETITION", "PARTNER_RESPONSE", "CONTEXT",
     "COMMUNICATION", "EMOTIONAL_IMPACT", "ACCOUNTABILITY", "SAFETY_SIGNAL",
@@ -103,7 +103,9 @@ AreaCode = Literal[
     "PRIOR_AGREEMENT", "ACTUAL_BEHAVIOR", "REPETITION", "PARTNER_RESPONSE", "CONTEXT",
     "COMMUNICATION", "EMOTIONAL_IMPACT", "ACCOUNTABILITY", "SAFETY_SIGNAL",
 ]
-RUBRIC_VERSION = "r0-draft"  # VARCHAR(20)
+RUBRIC_VERSION = "r1"  # VARCHAR(20). 이전 결과는 r0-draft 로 남고 다시 계산하지 않는다
+BEHAVIOR_BASES = (0, 20, 40, 65, 90)  # 본인 행동 점수의 기본 단계
+BehaviorBase = Literal[0, 20, 40, 65, 90]
 
 
 class Ground(BaseModel):
@@ -121,30 +123,41 @@ class AreaAssessment(BaseModel):
     ground_idx: list[int] = Field(default_factory=list, max_length=8)
 
 
+class PartyAssessment(BaseModel):
+    """판정 모델이 당사자 한 명에 대해 내는 값 (모델 전용 중간값: DB·API 에 싣지 않는다). 숫자 4개는 서버가 여기서 계산한다.
+    contribution: 이 사건의 갈등을 만들거나 키운 행동의 기여 단계 0~4 (근거: contribution_ground_idx).
+    behavior_base: 본인 행동 점수의 기본 단계 0/20/40/65/90 (근거: behavior_ground_idx). repetition: 같은 행동의 반복이 별도 인용으로 확인되나 (근거: repetition_ground_idx)."""
+
+    contribution: int = Field(ge=0, le=4)
+    contribution_ground_idx: list[int] = Field(default_factory=list, max_length=4)
+    behavior_base: BehaviorBase
+    behavior_ground_idx: list[int] = Field(default_factory=list, max_length=4)
+    repetition: bool = False
+    repetition_ground_idx: int | None = Field(default=None, ge=0, le=7)
+
+
 class VerdictOut(BaseModel):
-    """VERDICT: case_verdict 와 같은 규칙 (SCORED: 합 100·각 0~100, DEFERRED: 숫자 없음, limits 필수)."""
+    """VERDICT (r1): 모델은 숫자 4개를 직접 내지 않는다. SCORED 면 당사자별 기여 단계·행동 기본 단계·반복 여부와 근거 번호를 낸다.
+    책임 비율·본인 행동 점수는 서버(verdict_rules)가 계산한다. DEFERRED 면 당사자 값은 없다."""
 
     result: Literal["SCORED", "DEFERRED"]
-    responsibility_a: int | None = Field(default=None, ge=0, le=100)
-    responsibility_b: int | None = Field(default=None, ge=0, le=100)
-    trash_a: int | None = Field(default=None, ge=0, le=100)
-    trash_b: int | None = Field(default=None, ge=0, le=100)
+    party_a: PartyAssessment | None = None
+    party_b: PartyAssessment | None = None
     grounds: list[Ground] = Field(max_length=8)
     limits: str = Field(max_length=300)
     areas: list[AreaAssessment] = Field(default_factory=list, max_length=9)  # SCORED 면 9개 영역 모두 (서버가 확인)
 
     @model_validator(mode="after")
     def _check(self):
-        # SCORED 의 근거 최소 요건(유효한 ref 를 가진 STATED 1개 이상)은 스키마가 아니라 서버(verdict_rules)가 판단한다:
-        # 못 채우면 오류로 버리지 않고 DEFERRED 로 내린다.
+        # SCORED 의 근거 최소 요건(서로 다른 유효 STATED 2개, 판단 가능 영역 2개 등)은 스키마가 아니라 서버(verdict_rules)가 판단한다:
+        # 못 채우면 오류로 버리지 않고 교정 호출 뒤 DEFERRED 로 내린다.
         if not self.limits.strip():
             raise ValueError("limits_required")
-        nums = (self.responsibility_a, self.responsibility_b, self.trash_a, self.trash_b)
         if self.result == "SCORED":
-            if any(n is None for n in nums) or self.responsibility_a + self.responsibility_b != 100:
-                raise ValueError("verdict_numbers")
-        elif any(n is not None for n in nums):
-            raise ValueError("deferred_has_numbers")
+            if self.party_a is None or self.party_b is None:
+                raise ValueError("verdict_parties")
+        elif self.party_a is not None or self.party_b is not None:
+            raise ValueError("deferred_has_parties")
         return self
 
 

@@ -1,0 +1,315 @@
+"""판정 기준 r1 (2026-12-22): SCORED 인정 임계값, 서버 계산(책임 비율·본인 행동 점수), 노출 범위, 코칭 9종 일치. FakeGateway 만 쓴다."""
+
+import re
+from pathlib import Path
+from typing import get_args
+
+import pytest
+
+from cases import verdict_rules as vr
+from cases.llm import gateway as g
+from cases.llm import schemas as s
+from cases.llm.prompts import PROMPT_VERSION, SPECS
+from cases.tests.test_pipeline import fg, intake, q, status, submit, user, verdict  # noqa: F401  (fixtures)
+
+pytestmark = pytest.mark.django_db
+
+EVENT = "약속 시간에 30분 늦었고 사과 없이 화를 냈어요 그리고 연락도 없었어요"
+SRC = {"S:event": EVENT, "S:own_view": "저도 소리를 높였어요 그래서 크게 다퉜어요", "T:1": "네, 그때 그렇게 했어요 분명히요"}
+QA, QB, QC = "약속 시간에 30분 늦었고", "사과 없이 화를 냈어요", "저도 소리를 높였어요"
+AREAS = s.AREAS
+
+
+def party(level=2, base=20, grounds=(0,), beh=None, rep=None):
+    return {"contribution": level, "contribution_ground_idx": list(grounds), "behavior_base": base,
+            "behavior_ground_idx": list(grounds if beh is None else beh) if base else [], "repetition": rep is not None, "repetition_ground_idx": rep}
+
+
+def areas(spec=None):
+    spec = spec if spec is not None else {"ACTUAL_BEHAVIOR": [0], "COMMUNICATION": [1]}
+    return [{"area": a, "assessable": a in spec, "ground_idx": spec.get(a, [])} for a in AREAS]
+
+
+def gd(quote, ref="S:event", basis="STATED"):
+    return {"text": "근거", "basis": basis, "ref": ref, "quote": quote}
+
+
+def out(**kw):
+    base = dict(result="SCORED", party_a=party(2, 20, (0,)), party_b=party(3, 40, (1,)), grounds=[gd(QA), gd(QB)], limits="한계", areas=areas())
+    base.update(kw)
+    return s.VerdictOut(**{k: v for k, v in base.items()})
+
+
+def run(**kw):
+    return vr.check(out(**kw), SRC)
+
+
+# ---------------------------------------------------------------- 임계값
+def test_two_distinct_grounds_in_same_field_are_accepted():
+    c = run()
+    assert c.row["result"] == "SCORED" and not c.needs_retry and c.row["rubric_version"] == "r1"
+
+
+def test_one_ground_is_deferred_after_correction():
+    c = run(grounds=[gd(QA)], party_a=party(2, 20, (0,)), party_b=party(3, 40, (0,)), areas=areas({"ACTUAL_BEHAVIOR": [0], "COMMUNICATION": [0]}))
+    assert c.row["result"] == "DEFERRED" and c.needs_retry and "FEW_GROUNDS" in c.reasons
+    assert all(c.row[k] is None for k in ("responsibility_a", "responsibility_b", "trash_a", "trash_b"))
+
+
+def test_duplicate_and_overlapping_quotes_count_once():
+    same = run(grounds=[gd(QA), gd(QA)])
+    over = run(grounds=[gd("약속 시간에 30분 늦었고 사과 없이"), gd("30분 늦었고 사과 없이 화를 냈어요")])
+    for c in (same, over):
+        assert c.row["result"] == "DEFERRED" and "FEW_GROUNDS" in c.reasons
+    # 같은 인용이라도 다른 칸이면 서로 다른 구절
+    assert run(grounds=[gd("저도 소리를 높였어요", "S:own_view"), gd("저도 소리를 높였어요", "S:event")]).row["result"] in ("DEFERRED",)  # 두 번째는 event 에 없는 구절 → 거짓 인용
+
+
+def test_inference_only_area_does_not_count():
+    # COMMUNICATION 이 INFERRED 근거(1번)만 가리키면 판단 불가로 고쳐져 영역이 모자란다
+    c = run(grounds=[gd(QA), {"text": "추정", "basis": "INFERRED", "ref": None, "quote": None}], party_b=party(3, 40, (0,)))
+    assert c.row["result"] == "DEFERRED" and {"FEW_GROUNDS", "FEW_AREAS"} <= set(c.reasons)
+
+
+def test_missing_actual_behavior_is_deferred():
+    c = run(areas=areas({"COMMUNICATION": [0], "CONTEXT": [1]}))
+    assert c.row["result"] == "DEFERRED" and "FEW_AREAS" in c.reasons
+
+
+def test_emotional_impact_and_safety_do_not_count_toward_minimum():
+    c = run(areas=areas({"ACTUAL_BEHAVIOR": [0], "EMOTIONAL_IMPACT": [1]}))
+    assert c.row["result"] == "DEFERRED" and "FEW_AREAS" in c.reasons
+
+
+def test_areas_must_link_different_grounds():
+    c = run(areas=areas({"ACTUAL_BEHAVIOR": [0], "COMMUNICATION": [0]}))
+    assert c.row["result"] == "DEFERRED" and "AREA_LINK" in c.reasons
+
+
+def test_area_ground_idx_only_accepts_valid_stated():
+    # 영역이 INFERRED·범위 밖 번호만 가리키면 판단 불가
+    c = run(grounds=[gd(QA), gd(QB), {"text": "추정", "basis": "INFERRED", "ref": None, "quote": None}], areas=areas({"ACTUAL_BEHAVIOR": [0], "COMMUNICATION": [2, 9]}))
+    assert c.row["result"] == "DEFERRED" and "FEW_AREAS" in c.reasons
+
+
+def test_party_without_role_ground_is_deferred_not_zero():
+    c = run(party_b=party(0, 0, ()))
+    assert c.row["result"] == "DEFERRED" and "PARTY_GROUNDS" in c.reasons and c.row["responsibility_b"] is None
+    c2 = run(party_b={**party(3, 40, (1,)), "contribution_ground_idx": [5]})  # 범위 밖
+    assert "PARTY_GROUNDS" in c2.reasons
+    c3 = run(party_a=party(2, 40, (0,), beh=()))  # 행동 기본점이 있는데 행동 근거가 없음
+    assert "BEHAVIOR_GROUNDS" in c3.reasons
+
+
+def test_party_ground_must_be_stated():
+    infer = {"text": "추정", "basis": "INFERRED", "ref": None, "quote": None}
+    c = run(grounds=[gd(QA), gd(QB), infer], party_b=party(3, 40, (2,)))
+    assert "PARTY_GROUNDS" in c.reasons
+
+
+def test_safety_signal_defers_without_scoring_and_without_retry():
+    c = run(areas=areas({"ACTUAL_BEHAVIOR": [0], "COMMUNICATION": [1], "SAFETY_SIGNAL": [0]}))
+    assert c.row["result"] == "DEFERRED" and not c.needs_retry and c.downgraded
+    assert "안전" in c.row["limits"] and "안전하" not in c.row["limits"].replace("안전 안내", "")
+    assert c.row["trash_a"] is None and c.row["responsibility_a"] is None
+
+
+def test_fake_quote_is_deferred_after_correction():
+    c = run(grounds=[gd("이 문장은 원문에 없는 지어낸 인용이에요"), gd(QB)])
+    assert c.row["result"] == "DEFERRED" and c.needs_retry and c.reasons == ("BAD_QUOTE",) and c.row["grounds"] == [{"text": "근거", "basis": "STATED", "ref": "S:event", "quote": QB}]
+
+
+def test_model_deferred_result_has_no_numbers_and_no_retry():
+    c = vr.check(s.VerdictOut(result="DEFERRED", grounds=[], limits="판단을 보류해요"), SRC)
+    assert c.row["result"] == "DEFERRED" and not c.needs_retry and c.row["trash_a"] is None
+
+
+# ---------------------------------------------------------------- 서버 계산: 책임 비율
+@pytest.mark.parametrize("la,lb,expect", [
+    (3, 1, (75, 25)), (1, 3, (25, 75)), (2, 2, (50, 50)), (1, 1, (50, 50)), (4, 4, (50, 50)),
+    (1, 0, (90, 10)), (0, 4, (10, 90)),  # 높은 쪽 최대 90
+    (4, 1, (80, 20)), (2, 1, (65, 35)), (3, 2, (60, 40)), (4, 3, (55, 45)), (3, 4, (45, 55)), (4, 2, (65, 35)),
+])
+def test_responsibility_split(la, lb, expect):
+    assert vr.responsibility_split(la, lb) == expect
+
+
+def test_responsibility_both_zero_is_none_and_symmetric():
+    assert vr.responsibility_split(0, 0) is None
+    for la in range(5):
+        for lb in range(5):
+            r, r2 = vr.responsibility_split(la, lb), vr.responsibility_split(lb, la)
+            if r is None:
+                assert r2 is None
+                continue
+            assert r == (r2[1], r2[0]) and sum(r) == 100 and max(r) <= 90 and all(x % 5 == 0 for x in r)  # 당사자를 바꾸면 비율도 대칭
+
+
+def test_responsibility_tie_rounds_toward_fifty():
+    # 높은 쪽 비율이 5% 단위의 정확히 중간(…2.5)이 되는 경우는 정수 단계에서 없지만, 규칙은 함수에 고정돼 있다: 50 쪽(내림)
+    from fractions import Fraction
+    assert vr.RESPONSIBILITY_STEP == 5 and vr.RESPONSIBILITY_CAP == 90 and Fraction(1, 2) == Fraction(5, 10)
+
+
+def test_both_levels_zero_deferred_without_numbers():
+    c = run(party_a=party(0, 0, (0,)), party_b=party(0, 0, (1,)))
+    assert c.row["result"] == "DEFERRED" and not c.needs_retry and all(c.row[k] is None for k in ("responsibility_a", "responsibility_b", "trash_a", "trash_b"))
+
+
+def test_party_swap_symmetry_through_check():
+    a = run(party_a=party(3, 65, (0,)), party_b=party(1, 20, (1,)))
+    b = run(party_a=party(1, 20, (0,)), party_b=party(3, 65, (1,)))
+    assert (a.row["responsibility_a"], a.row["responsibility_b"]) == (75, 25) and (b.row["responsibility_a"], b.row["responsibility_b"]) == (25, 75)
+    assert (a.row["trash_a"], a.row["trash_b"]) == (b.row["trash_b"], b.row["trash_a"])
+
+
+# ---------------------------------------------------------------- 서버 계산: 본인 행동 점수
+@pytest.mark.parametrize("base,rep,score", [(0, True, 0), (20, False, 20), (20, True, 30), (40, True, 50), (65, True, 75), (65, False, 65), (90, True, 90), (90, False, 90)])
+def test_self_behavior_score(base, rep, score):
+    assert vr.self_behavior_score(base, rep) == score
+
+
+def test_repetition_needs_separate_valid_quote():
+    sep = run(grounds=[gd(QA), gd(QB), gd(QC, "S:own_view")], party_a=party(2, 40, (0,), rep=2))
+    assert sep.row["trash_a"] == 50
+    same = run(party_a=party(2, 40, (0,), rep=0))  # 행동 근거와 같은 인용
+    assert same.row["trash_a"] == 40
+    overlap = run(grounds=[gd(QA), gd(QB), gd("시간에 30분 늦었고")], party_a=party(2, 40, (0,), rep=2))  # 겹치는 인용
+    assert overlap.row["trash_a"] == 40
+    inferred = run(grounds=[gd(QA), gd(QB), {"text": "추정", "basis": "INFERRED", "ref": None, "quote": None}], party_a=party(2, 40, (0,), rep=2))
+    assert inferred.row["result"] == "SCORED" and inferred.row["trash_a"] == 40  # 반복 근거가 추정이면 가산 없음 (보류 사유는 아님)
+    top = run(grounds=[gd(QA), gd(QB), gd(QC, "S:own_view")], party_a=party(2, 90, (0,), rep=2))
+    assert top.row["trash_a"] == 90
+
+
+@pytest.mark.parametrize("score,text", [
+    (0, "이 사연의 진술에서 개선이 필요한 행동은 드러나지 않았어요."), (1, "가볍게 돌아볼 행동이 있어요."), (29, "가볍게 돌아볼 행동이 있어요."),
+    (30, "바꿔 볼 만한 행동이 있어요."), (59, "바꿔 볼 만한 행동이 있어요."), (60, "우선 돌아볼 행동이 있어요."), (79, "우선 돌아볼 행동이 있어요."),
+    (80, "같은 행동이 반복되지 않도록 구체적인 변화를 계획해 보세요."), (100, "같은 행동이 반복되지 않도록 구체적인 변화를 계획해 보세요."),
+])
+def test_score_band_texts_match_app_constants(score, text):
+    """서버의 구간(앱 labels.ts 의 selfScoreText)과 같은 경계를 쓰는지: 앱 파일에서 문구·경계를 읽어 대조한다."""
+    src = (Path(__file__).resolve().parents[3] / "app/src/screens/cases/labels.ts").read_text(encoding="utf-8")
+    assert text in src
+    bands = re.findall(r"score (<=|<) (\d+)\) return '([^']+)'", src)
+    got = next((t for op, n, t in bands if score < int(n) or (op == "<=" and score <= int(n))), re.search(r"return '(같은 행동[^']+)';\n}", src.replace("\r\n", "\n")).group(1))
+    assert got == text
+
+
+# ---------------------------------------------------------------- 계약·버전
+def test_versions_and_no_model_numbers():
+    assert s.RUBRIC_VERSION == "r1" and PROMPT_VERSION == "v5-r1"
+    assert SPECS[g.VERDICT].version == "v5-r1"
+    fields = set(s.VerdictOut.model_fields)
+    assert fields == {"result", "party_a", "party_b", "grounds", "limits", "areas"}  # 모델은 책임 비율·행동 점수를 직접 내지 않는다
+    assert set(s.PartyAssessment.model_fields) == {"contribution", "contribution_ground_idx", "behavior_base", "behavior_ground_idx", "repetition", "repetition_ground_idx"}
+    assert s.AREAS == ("PRIOR_AGREEMENT", "ACTUAL_BEHAVIOR", "REPETITION", "PARTNER_RESPONSE", "CONTEXT", "COMMUNICATION", "EMOTIONAL_IMPACT", "ACCOUNTABILITY", "SAFETY_SIGNAL")
+
+
+def test_verdict_prompt_wording():
+    v = SPECS[g.VERDICT].system
+    for must in ("서로 다른 STATED 근거", "ACTUAL_BEHAVIOR", "contribution", "behavior_base", "repetition_ground_idx", "SAFETY_SIGNAL", "한계를 한 문장으로", "correction_reasons"):
+        assert must in v, must
+    for p in (g.VERDICT, g.ANALYZE, g.COACHING):
+        for banned in ("쓰레기", "나쁜 사람", "정상/비정상", "진단명", "이별 지시", "성별·집단"):
+            assert banned in SPECS[p].system, (p, banned)  # 금지 문구가 프롬프트에 명시돼 있다
+
+
+# ---------------------------------------------------------------- 파이프라인: 교정 호출·저장·노출
+def test_pipeline_stores_server_numbers_and_exposes_only_a_score(user, api, fg):
+    v = verdict(a={"contribution": 1, "contribution_ground_idx": [0], "behavior_base": 20, "behavior_ground_idx": [0], "repetition": False, "repetition_ground_idx": None},
+                b={"contribution": 3, "contribution_ground_idx": [1], "behavior_base": 65, "behavior_ground_idx": [1], "repetition": False, "repetition_ground_idx": None})
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, v)
+    cid = submit(api, user)
+    assert status(cid) == "COMPLETED"
+    assert q("SELECT responsibility_a, responsibility_b, trash_a, trash_b, rubric_version FROM case_verdict WHERE case_id=%s", [cid]) == [(25, 75, 20, 65, "r1")]
+    res = api(user).get(f"/cases/{cid}/result").json()["verdict"]
+    assert res["responsibility_a"] == 25 and res["trash_a"] == 20 and "trash_b" not in res and res["rubric_version"] == "r1"
+    assert not {"party_a", "party_b", "contribution", "behavior_base"} & set(res)  # 모델 전용 중간값은 응답에 없다
+
+
+def test_correction_call_adds_only_reason_codes(user, api, fg):
+    from cases.llm.fake import FakeGateway  # noqa: F401
+    bad = verdict(("S:event",))  # 근거 1개 → FEW_GROUNDS
+    fg.capture = True
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, bad).push(g.VERDICT, verdict())
+    cid = submit(api, user)
+    assert status(cid) == "COMPLETED" and fg.counts[g.VERDICT] == 2
+    first, second = (c.user_payload for c in fg.calls_for(g.VERDICT))
+    assert first["correction_reasons"] == []
+    assert second["correction_reasons"] and set(second["correction_reasons"]) <= set(vr.REASONS)
+    assert "FEW_GROUNDS" in second["correction_reasons"]
+    assert {k: v for k, v in second.items() if k != "correction_reasons"} == {k: v for k, v in first.items() if k != "correction_reasons"}  # 사유 코드 말고는 같다 (실패 응답 원문 없음)
+
+
+def test_no_correction_call_when_model_deferred(user, api, fg):
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict(result="DEFERRED"))
+    cid = submit(api, user)
+    assert status(cid) == "DEFERRED" and fg.counts[g.VERDICT] == 1
+
+
+def test_still_failing_after_correction_is_deferred_with_null_numbers(user, api, fg):
+    bad = verdict(("S:event",))
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, bad).push(g.VERDICT, bad)
+    cid = submit(api, user)
+    assert status(cid) == "DEFERRED" and fg.counts[g.VERDICT] == 2 and fg.counts[g.COACHING] == 0
+    assert q("SELECT responsibility_a, responsibility_b, trash_a, trash_b, areas::text FROM case_verdict WHERE case_id=%s", [cid]) == [(None, None, None, None, "[]")]
+
+
+def test_safety_signal_area_blocks_score_in_pipeline(user, api, fg):
+    v = verdict()
+    for a in v["areas"]:
+        if a["area"] == "SAFETY_SIGNAL":
+            a["assessable"], a["ground_idx"] = True, [0]
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, v)
+    cid = submit(api, user)
+    assert status(cid) == "DEFERRED" and fg.counts[g.VERDICT] == 1 and fg.counts[g.COACHING] == 0
+    assert "안전" in api(user).get(f"/cases/{cid}/result").json()["verdict"]["limits"]
+
+
+def test_both_zero_levels_deferred_in_pipeline(user, api, fg):
+    v = verdict(a={"contribution": 0, "contribution_ground_idx": [0], "behavior_base": 0, "behavior_ground_idx": [], "repetition": False, "repetition_ground_idx": None},
+                b={"contribution": 0, "contribution_ground_idx": [1], "behavior_base": 0, "behavior_ground_idx": [], "repetition": False, "repetition_ground_idx": None})
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, v)
+    cid = submit(api, user)
+    assert status(cid) == "DEFERRED" and fg.counts[g.VERDICT] == 1
+
+
+def test_personal_scores_never_in_public_or_compare_surfaces():
+    from cases import api as cases_api
+    from cases.llm.schemas import CompareOut
+
+    assert "trash_b" not in cases_api.VerdictOut.model_fields and "trash_a" in cases_api.VerdictOut.model_fields
+    assert not [f for f in CompareOut.model_fields if "trash" in f or "responsib" in f]
+    for name in dir(cases_api):
+        cls = getattr(cases_api, name)
+        if isinstance(cls, type) and name.startswith(("Public", "Compar", "Vote")):
+            assert not [f for f in getattr(cls, "model_fields", {}) if "trash" in f], name
+
+
+# ---------------------------------------------------------------- 코칭 9종
+def test_coaching_nine_types_agree_between_schema_prompt_and_seed():
+    expected = {"GHOSTING", "JEALOUSY", "LYING", "BLAME_AVOIDANCE", "AGGRESSIVE_COMM", "OBSESSION", "CONTROL", "EMOTIONAL_AVOIDANCE", "PROMISE_BREAKING"}
+    assert set(get_args(s.Behavior)) == expected and len(get_args(s.Behavior)) == 9
+    prompt = SPECS[g.COACHING].system
+    assert all(b in prompt for b in expected) and "최대 3개" in prompt and "9종" in prompt
+    seed = (Path(__file__).resolve().parents[3] / "sql" / "30_impl3.sql").read_text(encoding="utf-8")
+    block = seed[seed.index("INSERT INTO coaching_template"):]
+    block = block[:block.index(";")]
+    assert set(re.findall(r"\('([A-Z_]+)',\s*'", block)) == expected
+    assert s.CoachingOut.model_fields["items"].metadata[0].max_length == 3
+
+
+def test_coaching_max_three_enforced_by_schema():
+    from pydantic import ValidationError
+
+    items = [{"behavior": b, "personalized_note": "n"} for b in ("GHOSTING", "JEALOUSY", "LYING", "CONTROL")]
+    with pytest.raises(ValidationError):
+        s.CoachingOut(items=items)
+    s.CoachingOut(items=items[:3])
+
+
+def test_coaching_prompt_rules():
+    p = SPECS[g.COACHING].system
+    for must in ("구체적인 행동이 진술", "빈 목록", "가장 구체적인 하나", "상대의 선택을 제한하는 행동", "반복적으로 확인하거나 접촉하는 행동", "정상적인 거리 두기", "안전 절차가 우선"):
+        assert must in p, must

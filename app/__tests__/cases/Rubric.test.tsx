@@ -1,0 +1,98 @@
+/**
+ * 판정 기준 r1 결과 화면: 책임 비중 문구 구간, '내 행동 돌아보기', r0-draft 예전 표시
+ * @format
+ */
+import ReactTestRenderer, { act } from 'react-test-renderer';
+
+import { DISCLAIMER } from '../../src/api/cases';
+import { ResultView } from '../../src/screens/cases/CaseResult';
+import { AREA_LABEL, AREA_ORDER, isLegacyRubric, responsibilityText, selfScoreText } from '../../src/screens/cases/labels';
+
+jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
+
+const texts = (tree: ReactTestRenderer.ReactTestRenderer) =>
+  tree.root.findAll(n => typeof n.type === 'string' && (n.type as unknown) === 'Text').map(n => [n.props.children].flat().join('')).join('|');
+const has = (tree: ReactTestRenderer.ReactTestRenderer, testID: string) => tree.root.findAllByProps({ testID }).length > 0;
+async function render(el: React.ReactElement) {
+  let tree: ReactTestRenderer.ReactTestRenderer;
+  await act(async () => { tree = ReactTestRenderer.create(el); });
+  return tree!;
+}
+
+const grounds = [
+  { text: '약속 시간에 늦었어요', basis: 'STATED', ref: 'S:event', quote: '약속 시간에 30분 늦었고' },
+  { text: '사과 없이 화를 냈어요', basis: 'STATED', ref: 'S:event', quote: '사과 없이 화를 냈어요' },
+  { text: '추정', basis: 'INFERRED', ref: null, quote: null },
+];
+const areas = AREA_ORDER.map(a => ({ area: a, assessable: a === 'ACTUAL_BEHAVIOR' || a === 'COMMUNICATION', ground_idx: a === 'ACTUAL_BEHAVIOR' ? [0] : a === 'COMMUNICATION' ? [1] : [] }));
+const result = (verdict: object) => ({
+  id: 1, status: 'COMPLETED', disclaimer: DISCLAIMER, analyses: [], coaching_status: null,
+  verdict: { result: 'SCORED', responsibility_a: 60, responsibility_b: 40, trash_a: 30, limits: '약속의 예외 조건은 확인되지 않았어요.', grounds, areas, rubric_version: 'r1', ...verdict },
+}) as any;
+
+test('책임 비중 문구: 50~55 / 60~65 / 70~80 / 85~90 구간', () => {
+  expect(responsibilityText(50, 50)).toBe('이 사건에서 두 사람의 책임 비중이 비슷해 보여요.');
+  expect(responsibilityText(55, 45)).toBe('이 사건에서 두 사람의 책임 비중이 비슷해 보여요.');
+  expect(responsibilityText(45, 55)).toBe('이 사건에서 두 사람의 책임 비중이 비슷해 보여요.');
+  expect(responsibilityText(60, 40)).toBe('이 사건에서 A 쪽 책임 비중이 조금 더 커 보여요.');
+  expect(responsibilityText(35, 65)).toBe('이 사건에서 B 쪽 책임 비중이 조금 더 커 보여요.');
+  expect(responsibilityText(70, 30)).toBe('이 사건에서 A 쪽 책임 비중이 더 커 보여요.');
+  expect(responsibilityText(20, 80)).toBe('이 사건에서 B 쪽 책임 비중이 더 커 보여요.');
+  expect(responsibilityText(85, 15)).toBe('작성자의 진술을 기준으로, 이 사건의 주된 책임은 A 쪽에 있어 보여요.');
+  expect(responsibilityText(10, 90)).toBe('작성자의 진술을 기준으로, 이 사건의 주된 책임은 B 쪽에 있어 보여요.');
+});
+
+test('내 행동 돌아보기 구간: 0 / 1~29 / 30~59 / 60~79 / 80~100', () => {
+  expect(selfScoreText(0)).toBe('이 사연의 진술에서 개선이 필요한 행동은 드러나지 않았어요.');
+  for (const n of [1, 20, 29]) expect(selfScoreText(n)).toBe('가볍게 돌아볼 행동이 있어요.');
+  for (const n of [30, 50, 59]) expect(selfScoreText(n)).toBe('바꿔 볼 만한 행동이 있어요.');
+  for (const n of [60, 65, 79]) expect(selfScoreText(n)).toBe('우선 돌아볼 행동이 있어요.');
+  for (const n of [80, 90, 100]) expect(selfScoreText(n)).toBe('같은 행동이 반복되지 않도록 구체적인 변화를 계획해 보세요.');
+});
+
+test('영역 이름 9개가 서버 코드 순서대로 있다', () => {
+  expect(AREA_ORDER).toHaveLength(9);
+  expect(AREA_ORDER.every(a => !!AREA_LABEL[a])).toBe(true);
+  expect(AREA_LABEL.PARTNER_RESPONSE).toContain('A가 전한');
+});
+
+test('r1 결과: 문구 + 내 행동 돌아보기 + 행동 근거 + 고정 안내, 예전 "내 지수"는 없다', async () => {
+  const tree = await render(<ResultView r={result({})} />);
+  const t = texts(tree);
+  expect(t).toContain('이 사건에서 A 쪽 책임 비중이 조금 더 커 보여요.');
+  expect(t).toContain('내 행동 돌아보기');
+  expect(t).toContain('30점');
+  expect(t).toContain('바꿔 볼 만한 행동이 있어요.');
+  expect(has(tree, 'self-score-grounds')).toBe(true);
+  expect(t).toContain('“약속 시간에 30분 늦었고”'); // 실제 행동 영역의 근거
+  const near = tree.root.findByProps({ testID: 'self-score-grounds' }).findAll(n => (n.type as unknown) === 'Text').map(n => [n.props.children].flat().join('')).join('|');
+  expect(near).toContain('“약속 시간에 30분 늦었고”');
+  expect(near).not.toContain('“사과 없이 화를 냈어요”'); // 점수 옆에는 행동 영역이 가리키는 근거만
+  expect(t).not.toContain('내 지수');
+  expect(t).toContain('실제 행동');
+  expect(t).toContain('약속의 예외 조건은 확인되지 않았어요.');
+});
+
+test('r1 결과: 본인 점수가 없으면 카드를 그리지 않고, 보류에는 점수·문구가 없다', async () => {
+  const none = await render(<ResultView r={result({ trash_a: null })} />);
+  expect(has(none, 'self-score')).toBe(false);
+  const deferred = await render(<ResultView r={{ ...result({ result: 'DEFERRED', responsibility_a: null, responsibility_b: null, trash_a: null }), status: 'DEFERRED' }} />);
+  expect(has(deferred, 'deferred')).toBe(true);
+  expect(has(deferred, 'responsibility')).toBe(false);
+  expect(has(deferred, 'self-score')).toBe(false);
+});
+
+test('r0-draft(또는 버전 없음) 결과는 예전 표시를 그대로 쓴다', async () => {
+  expect(isLegacyRubric('r0-draft')).toBe(true);
+  expect(isLegacyRubric(null)).toBe(true);
+  expect(isLegacyRubric(undefined)).toBe(true);
+  expect(isLegacyRubric('r1')).toBe(false);
+  for (const rubric_version of ['r0-draft', undefined]) {
+    const tree = await render(<ResultView r={result({ rubric_version, responsibility_a: 40, responsibility_b: 60, trash_a: 35 })} />);
+    const t = texts(tree);
+    expect(t).toContain('A(나) 40%');
+    expect(t).toContain('내 지수: 35점');
+    expect(t).not.toContain('내 행동 돌아보기');
+    expect(t).not.toContain('책임 비중이');
+  }
+});

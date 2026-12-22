@@ -5,13 +5,13 @@
 .intro-actions[data-count="1"] { grid-template-columns: 1fr; }
 .intro-actions[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
-/* 뒷모습은 허리에서 자르고 화면 아래에 붙인다. 작아져도 잘린 선이 화면 끝에 머물러 다리가 보이지 않는다. */
+/* 뒷모습은 엉덩이 아래(손끝까지)에서 자르고 화면 아래에 붙인다. 작아져도 잘린 선이 화면 끝에 머문다. */
 .intro-walk {
   position: absolute;
   left: 50%;
   bottom: 0;
-  height: min(56dvh, 530px);
-  aspect-ratio: 324 / 285;
+  height: min(72dvh, 690px);
+  aspect-ratio: 324 / 440;
   overflow: hidden;
   opacity: 0;
   transform: translateX(-50%);
@@ -74,6 +74,7 @@ body:has(.gate-stage) { overflow: hidden; }
 /* 안내와 질문은 기다리지 않게 바로 나타난다 */
 .gate-stage :is(.intro-dialogue, .intro-guard, .intro-actions) { animation: none; }
 .gate-stage[data-mode="work"] .intro-guard { display: none; }
+.gate-stage .intro-guard { transform-origin: 50% 100%; }
 .stage-work { width: min(680px, 100%); position: relative; z-index: 2; }
 .stage-work .box { background: var(--paper); box-shadow: 0 12px 44px var(--shadow); }
 .stage-note:not(:empty) {
@@ -145,7 +146,7 @@ body:has(.gate-stage) { overflow: hidden; }
 @media (max-width: 650px) {
   .intro-actions[data-count="3"] { grid-template-columns: 1fr; }
   .gate-stage .intro-guard { bottom: 210px; }
-  .intro-walk { height: 42dvh; }
+  .intro-walk { height: 56dvh; }
   .versus-choices { gap: 7px; }
 }
 .activity-entry img.guard-art { object-position: 50% 8%; }

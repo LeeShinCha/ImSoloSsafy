@@ -229,7 +229,7 @@ def test_eval_meta_records_max_tokens_and_retry_policy(tmp_path, settings):
     rep = json.loads(out.read_text(encoding="utf-8"))
     m = rep["meta"]
     assert m["max_tokens_by_purpose"] == {p: SPECS[p].max_tokens for p in SPECS}
-    assert m["llm_schema_retries"] == 2 and m["truncation_retry_policy"] == "same_as_schema"
+    assert m["llm_schema_retries"] == 2 and m["truncation_retry_policy"] == "same_as_schema_verdict_adds_concise_note" and m["verdict_max_requests"] == 2
     from cases.llm.prompts import PROMPT_VERSION
 
     assert m["prompt_version"] == PROMPT_VERSION  # 버전은 올리지 않는다

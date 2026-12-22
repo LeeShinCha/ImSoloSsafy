@@ -9,12 +9,13 @@ from django.db.migrations.exceptions import IrreversibleError
 from common.sqlfile import read_sql
 
 U12_MARK = "-- ========== U12 추가"
-U13_MARK = "-- ========== U13 추가"  # U13 구역은 파일 맨 끝 (0010 은 이 표식 앞까지만 읽는다)
+U13_MARK = "-- ========== U13 추가"  # U13 구역은 U14 표식 앞에서 끝난다 (0010 은 이 표식 앞까지만 읽는다)
+U14_MARK = "-- ========== U14 추가"  # U14 는 0013
 
 
 def u13_sql() -> str:
-    """sql/30_impl3.sql 의 'U13 추가' 구역 (표식 줄 다음부터 파일 끝까지)."""
-    return read_sql("30_impl3.sql").split(U13_MARK, 1)[1].split("\n", 1)[1]
+    """sql/30_impl3.sql 의 'U13 추가' 구역 (표식 줄 다음부터 U14 표식 앞까지)."""
+    return read_sql("30_impl3.sql").split(U13_MARK, 1)[1].split(U14_MARK, 1)[0].split("\n", 1)[1]
 
 
 def _reverse_sql() -> str:
@@ -87,7 +88,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        # sql/30_impl3.sql 의 'U13 추가' 구역 (표식 줄 다음부터 파일 끝까지)
+        # sql/30_impl3.sql 의 'U13 추가' 구역 (표식 줄 다음부터 U14 표식 앞까지)
         migrations.RunSQL(u13_sql(), reverse_sql=_reverse_sql()),
         # 관리되지 않는 모델(managed=False)이라 DB 는 건드리지 않고 모델 상태만 맞춘다
         migrations.CreateModel(

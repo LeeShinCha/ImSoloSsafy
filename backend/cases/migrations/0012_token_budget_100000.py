@@ -1,0 +1,18 @@
+"""사연당 토큰 예산 기본값 70000 → 100000 (사용자 결정 2026-12-22, r2: VERDICT 출력 상한 9000 x 요청 2회까지 들어가게)."""
+
+from django.db import migrations
+
+
+class Migration(migrations.Migration):
+
+    dependencies = [
+        ('cases', '0011_u13_couple'),
+    ]
+
+    operations = [
+        # 새 DB 는 sql/30_impl3.sql 의 시드가 이미 100000 이다. 기존 DB 는 옛 기본값 그대로일 때만 올린다 (운영자가 바꾼 값은 두고, 여러 번 실행해도 같다)
+        migrations.RunSQL(
+            "UPDATE service_config SET value = '100000' WHERE key = 'CASE_TOKEN_BUDGET' AND value #>> '{}' = '70000'",
+            reverse_sql="UPDATE service_config SET value = '70000' WHERE key = 'CASE_TOKEN_BUDGET' AND value #>> '{}' = '100000'",
+        ),
+    ]

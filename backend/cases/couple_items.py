@@ -32,37 +32,41 @@ from django.db import DatabaseError, transaction
 
 from cases import consent_notice, couples, safety_gate
 from cases.llm import residual
-from cases.safety_info import safety_payload
+from cases.safety_info import ANSWER_GUIDANCE, safety_payload
 from common.errors import ApiError, db_errors
 from core.locks import pair_lock
 
 _q = couples._q
 
-SUMMARY_RULE_VERSION = "v1"
+SUMMARY_RULE_VERSION = "v2"  # 표시 내용(영역 이름·한계 문구)을 바꾸면 올린다. v2 (2026-12-22): 한계 문구·영역 이름(PARTNER_RESPONSE) 확정 → v1 때의 미리보기·승인은 보이지 않고 새로 승인해야 한다
 ITEM_VERDICT = "VERDICT"
 # 공유 요약에 쓸 수 있는 영역 이름 (SAFETY_SIGNAL 은 안전 정보라 어떤 경우에도 넣지 않는다)
 AREA_NAMES = {
     "PRIOR_AGREEMENT": "미리 한 약속",
     "ACTUAL_BEHAVIOR": "실제 행동",
     "REPETITION": "반복된 일",
-    "PARTNER_RESPONSE": "상대의 반응",
+    "PARTNER_RESPONSE": "갈등에 대한 반응",  # 받는 사람에게는 '상대'가 누구인지 헷갈려서 누구의 반응인지 적지 않는다
     "CONTEXT": "당시 상황",
     "COMMUNICATION": "소통 방식",
     "EMOTIONAL_IMPACT": "감정에 미친 영향",
     "ACCOUNTABILITY": "책임을 돌아보는 태도",
 }
-SHARE_LIMITS = ("AI 가 정리한 참고용 요약이에요. 한쪽의 이야기를 바탕으로 해서 실제와 다를 수 있고, "
-                "누가 옳은지 가리거나 법적 판단·심리 진단을 대신하지 않아요.")
+# 받는 사람도 보는 문구다: 주제 이름만 보고 지적으로 읽지 않게 뜻을 밝히고, 책임 비율·안전 정보는 '없다'고도 적지 않는다 (있다는 사실을 알리거나 캐묻게 만들 수 있다)
+SHARE_LIMITS = ("한 사람의 이야기를 바탕으로 AI가 정리한 참고용 요약이라 실제와 다를 수 있어요. "
+                "적힌 주제는 이야기에서 살펴본 부분일 뿐, 누가 옳은지나 누구의 잘못인지를 뜻하지 않아요. "
+                "법률이나 심리 전문가의 조언을 대신하지도 않아요.")
 
 ANSWER_MAX = 500  # 한 답의 길이 (입력·마스킹 뒤 모두)
-QUESTIONS = (  # 서버 고정 질문 (짧고 중립적인 소통 취향). 코드는 30자 이하
+# 서버 고정 질문 (짧고 중립적인 소통 취향). 코드는 30자 이하. 답은 코드로 저장되므로 뜻이 바뀌면 새 코드를 쓴다 (옛 코드의 답은 목록에 나오지 않는다).
+# 내 취향·경험만 묻는다: 잘잘못, 상대 평가, 화해·용서를 전제로 한 질문은 넣지 않는다 (그래서 HELPFUL '마음이 풀리는 행동'을 FEEL_HEARD 로 바꿨다, 2026-12-22)
+QUESTIONS = (
     ("TALK_TIME", "속상한 일을 이야기하기 좋은 때는 언제인가요?"),
-    ("COOL_DOWN", "다툼이 있을 때 이야기 전에 필요한 것은 무엇인가요?"),
-    ("HELPFUL", "다툰 뒤 마음이 풀리는 행동은 어떤 것인가요?"),
+    ("COOL_DOWN", "감정이 격해졌을 때, 이야기하기 전에 나에게 필요한 것은 무엇인가요?"),
+    ("FEEL_HEARD", "어떤 말이나 태도에서 내 이야기를 잘 들어준다고 느끼나요?"),
     ("THANKS", "요즘 상대에게 고마웠던 일이 있다면 무엇인가요?"),
 )
 _QUESTION_TEXT = dict(QUESTIONS)
-ANSWER_NOTICE = "두 사람이 모두 답하면 서로의 답이 보여요. 한 번 낸 답은 고칠 수 없어요."
+ANSWER_NOTICE = "답하고 싶은 질문에만 답해도 돼요. 같은 질문에 두 사람이 모두 답하면 서로의 답이 보여요. 한 번 낸 답은 고칠 수 없어요."
 
 # 공유할 수 있는 원본 사연 조건 (relation_case = c): 완료된 SOLO + 현재 글까지 안전 확인 + 안전 기록 없음. 목록·승인·생성이 모두 이 한 곳을 쓴다
 _SHARABLE = """c.mode = 'SOLO' AND c.status = 'COMPLETED' AND c.input_ver > 0 AND c.safety_ver = c.input_ver
@@ -257,7 +261,7 @@ def _screen(text: str) -> tuple[str | None, dict | None]:
     """(저장할 마스킹본, None) 또는 (None, 입력자에게만 줄 안전 안내). 위험(A)·모델 확인이 필요한 힌트(B)는 저장·공개를 보류한다."""
     gate = safety_gate.check_fields({"answer": text})
     if gate.risk_kinds or gate.hint_kinds:
-        return None, safety_payload()
+        return None, {**safety_payload(), "guidance": ANSWER_GUIDANCE}
     masked, _ = residual.mask_names(gate.masked["answer"] or "", "[이름]")
     if residual.signals(masked):
         raise ApiError("COUPLE_ANSWER_IDENTIFIABLE", "연락처·계정·번호 같은 식별 정보는 빼고 적어 주세요", status=422)

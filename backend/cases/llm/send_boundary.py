@@ -12,9 +12,9 @@ payload 는 호출자가 주지 않는다. 경계가 inputs.build_payload() 로 
   3) ledger.reserve(): 사연 존재·안전 전환 아님·동의·예산을 원자적 조건부 UPDATE 로 확인하며 추정 토큰을 예약
   4) 게이트웨이 호출 → 출력 위생(마스킹·잔존 탐지·원문 통째 복사 거부)
   5) ledger.settle(): 실제 토큰으로 보정 + llm_run 메타. 정산 때 안전 전환·동의 철회가 보이면 결과를 버리고 LLMBlocked.
-  스키마 오류(LLM_BAD_OUTPUT)만 settings.LLM_SCHEMA_RETRIES(2)회 다시. 타임아웃·거절·한도는 재시도하지 않는다 (HTTP 재시도는 SDK 몫).
+  스키마 오류(LLM_BAD_OUTPUT)만 settings.LLM_SCHEMA_RETRIES(2)회 다시. VERDICT 는 교정 호출까지 합쳐 한 단계에 요청 VERDICT_MAX_REQUESTS(2)번 (RequestQuota). 타임아웃·거절·한도는 재시도하지 않는다 (HTTP 재시도는 SDK 몫).
 
-토큰 추정(예약): 글자 수 / 2 (한국어는 토큰당 1~2자 안팎이라 보수적) + max_tokens x LLM_OUTPUT_ESTIMATE_RATIO(기본 0.5).
+토큰 추정(예약): 글자 수 / 2 (한국어는 토큰당 1~2자 안팎이라 보수적) + max_tokens x LLM_OUTPUT_ESTIMATE_RATIO(기본 0.5). VERDICT 는 max_tokens 전액.
 
 실명 휴리스틱의 한계: '김민수 씨', '민수님' 처럼 이름 뒤에 씨/님이 붙은 꼴만 [이름] 으로 바꾼다. 호칭 없는 이름·별명·영문 이름은 못 잡고,
   일반 명사+님은 오탐할 수 있다(선생님·사장님 등은 제외 목록). residual.NAME 이 '성+이름+조사' 꼴 일부를 막지만 역시 불완전하다.
@@ -36,7 +36,7 @@ from cases import consent_notice as cn
 from cases import safety_gate
 from cases.llm import _get_gateway, inputs, ledger, residual
 from cases.llm import gateway as g
-from cases.llm.prompts import SPECS
+from cases.llm.prompts import SPECS, VERDICT_CONCISE_RETRY
 
 log = logging.getLogger(__name__)
 
@@ -104,11 +104,26 @@ def sanitize_payload(payload: dict) -> tuple[dict, list[str]]:
     return out, types
 
 
-def estimate_tokens(system: str, payload: dict, max_tokens: int) -> int:
+# VERDICT 는 출력 상한 전액을 예약한다 (전역 비율은 그대로): 절반만 잡으면 긴 응답의 정산이 예산을 넘기거나 다음 예약이 뒤늦게 거절된다 (r2)
+FULL_OUTPUT_PURPOSES = frozenset({g.VERDICT})
+# VERDICT 한 단계의 모델 요청 총 상한: 스키마 재시도·절단 재시도·근거 교정 호출이 함께 나눠 쓴다
+VERDICT_MAX_REQUESTS = 2
+
+
+class RequestQuota:
+    """한 판정 단계에서 쓸 수 있는 모델 요청 수. 단계(pipeline.step_verdict)가 하나 만들어 첫 호출과 교정 호출에 같이 넘긴다.
+    truncated: 직전 요청이 출력 상한에서 잘렸다 → 다음 요청에는 '더 간결하게' 지시를 덧붙인다."""
+
+    def __init__(self, limit: int = VERDICT_MAX_REQUESTS):
+        self.left = limit
+        self.truncated = False
+
+
+def estimate_tokens(system: str, payload: dict, max_tokens: int, output_ratio: float | None = None) -> int:
     import json
 
     chars = len(system) + len(json.dumps(payload, ensure_ascii=False))
-    ratio = float(getattr(settings, "LLM_OUTPUT_ESTIMATE_RATIO", 0.5))
+    ratio = float(getattr(settings, "LLM_OUTPUT_ESTIMATE_RATIO", 0.5)) if output_ratio is None else output_ratio
     return math.ceil(chars / 2) + math.ceil(max_tokens * ratio)
 
 
@@ -223,9 +238,11 @@ def call_llm(
     max_tokens: int | None = None,
     dual_ver: int | None = None,
     solo_ver: int | None = None,
+    quota: RequestQuota | None = None,
 ) -> g.LLMResult:
     """외부(또는 가짜) LLM 호출. 오류는 LLMBlocked / LLMError(코드만) / ApiError(CASE_BUDGET_EXCEEDED).
     gateway·max_tokens 는 테스트용 주입 지점이다.
+    quota: VERDICT 전용. 첫 호출과 교정 호출이 요청 수(VERDICT_MAX_REQUESTS)를 함께 쓴다. 없으면 이 호출 하나의 quota 를 만든다. 다른 목적에는 쓰지 않는다.
     dual_ver: 양측 진술(DUAL) 호출의 입력 버전. COMPARE 와 참여자별 안전 검사(extra={"side": "A"|"B"})는 반드시 주고, 그 밖의 호출은 주지 않는다.
     DUAL 호출은 모든 시도(스키마 재시도 포함) 직전에 ledger.reserve 가 양쪽 현재 동의·제재·차단·미종료·연결 확인·입력 버전과 시도 상한(COMPARE 는 READY·양쪽 SAFE 도)을 한 문장으로 확인하고,
     호출 뒤 ledger.settle 이 다시 확인해 어긋났으면 결과를 버린다 (LLMBlocked DUAL_NOT_SENDABLE). 저장 직전의 부모 행 잠금 재확인은 호출자(dual_pipeline)가 한다.
@@ -246,23 +263,35 @@ def call_llm(
     gateway = gateway or _get_gateway()
     max_tokens = max_tokens or spec.max_tokens
     attempts = 1 + max(0, int(getattr(settings, "LLM_SCHEMA_RETRIES", 2)))
+    if purpose != g.VERDICT:
+        quota = None
+    else:
+        quota = quota or RequestQuota()
+        if quota.left <= 0:
+            raise g.LLMError(g.LLM_BAD_OUTPUT)  # 남은 요청이 없다: 모델을 부르지 않는다 (호출자가 quota.left 를 먼저 본다)
+        attempts = min(attempts, quota.left)
 
     for attempt in range(1, attempts + 1):
         payload, masked = sanitize_payload(inputs.build_payload(purpose, case_id, extra))
         if masked:  # 접수 단계 마스킹을 빠져나온 것이 있었다는 신호. 유형만 남긴다
             log.warning("llm send boundary re-masked purpose=%s case=%s types=%s", purpose, case_id, ",".join(masked))
-        est = estimate_tokens(spec.system, payload, max_tokens)
+        system = spec.system + VERDICT_CONCISE_RETRY if quota and quota.truncated else spec.system
+        est = estimate_tokens(system, payload, max_tokens, 1.0 if purpose in FULL_OUTPUT_PURPOSES else None)
         budgeted = purpose not in g.UNBUDGETED or is_dual  # DUAL 은 안전 검사 둘과 비교를 한 예산(+시도 상한)에 센다
         ledger.reserve(case_id, est if budgeted else 0, dual_ver, compare=purpose == g.COMPARE, solo_ver=solo_ver)  # 매 시도마다 사연·동의·예산(DUAL 은 양쪽 조건·시도 상한)을 다시 본다
         in_strings = list(residual.strings_of(payload))
+        if quota:  # 예약이 된 요청만 센다 (예약에서 막히면 모델을 부르지 않는다)
+            quota.left -= 1
         try:
-            res = clean_output(gateway.run(purpose, case_id, spec.system, payload, spec.schema, max_tokens), in_strings)
+            res = clean_output(gateway.run(purpose, case_id, system, payload, spec.schema, max_tokens), in_strings)
         except g.LLMError as e:
             known = (e.input_tokens + e.output_tokens) > 0
             ledger.settle(case_id, purpose, e.model or getattr(settings, "LLM_MODEL", ""), spec.version, est,
                           e.input_tokens, e.output_tokens, known, _STATUS.get(e.code, "ERROR"), None, budgeted,
                           error_detail=e.detail if e.code == g.LLM_BAD_OUTPUT else None, dual_ver=dual_ver)
             log.warning("llm failed purpose=%s case=%s code=%s detail=%s attempt=%s", purpose, case_id, e.code, e.detail, attempt)
+            if quota:
+                quota.truncated = e.detail == g.DETAIL_TRUNCATED
             if e.code == g.LLM_BAD_OUTPUT and attempt < attempts:
                 continue
             raise g.LLMError(e.code, e.input_tokens, e.output_tokens, e.model, e.detail) from None
@@ -279,5 +308,7 @@ def call_llm(
                 err.late_risks = list(getattr(res.data, "risks", None) or [])  # 종류만 (DUAL B 자해 알림용). 호출한 쪽이 조건을 다시 확인해서만 쓴다
             raise err
         res.masked = masked
+        if quota:
+            quota.truncated = False
         return res
     raise g.LLMError(g.LLM_BAD_OUTPUT)  # 도달하지 않음

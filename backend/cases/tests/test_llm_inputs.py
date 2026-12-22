@@ -106,6 +106,7 @@ def test_missing_extraction_blocks(user, fake):
 
 
 def test_all_purposes_build(case, fake):
+    q("UPDATE relation_case SET token_budget = 70000 WHERE id = %s", [case.id])  # VERDICT 는 출력 상한(9000) 전액을 예약한다 (r2)
     solo = [p for p in g.PURPOSES if p != g.COMPARE]  # COMPARE 는 DUAL 전용 (test_dual_compare.py)
     for p in solo:
         call_llm(p, case.id, extra=PERSONA if p == g.ANALYZE else None, gateway=fake)

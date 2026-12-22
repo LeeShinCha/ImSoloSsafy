@@ -2,7 +2,7 @@
 작성자 본인(A)의 SOLO 결과를 읽을 때만 계산하고, 저장된 값만 쓴다 (DB·스키마 변경 없음, B 의 점수는 내보내지 않는다)."""
 
 BREAKUP_PERSONA_CODE = "REALITY"
-BREAKUP_RUBRIC = "r1"
+BREAKUP_RUBRICS = frozenset({"r1", "r2"})  # 카드를 낼 수 있는 판정 기준 버전 (명시 목록: 모르는 버전·NULL 은 내지 않는다)
 BREAKUP_MIN_RESPONSIBILITY_B = 70  # 상대(B)의 책임 비율 (이상)
 BREAKUP_MIN_SELF_BEHAVIOR_B = 75   # 저장된 B 의 행동 지수 (이상: 기본 65 + 반복 확인, 또는 기본 90)
 
@@ -14,7 +14,7 @@ BREAKUP_MESSAGE = (
 
 
 def breakup_eligible(result, rubric_version, responsibility_b, trash_b) -> bool:
-    """SCORED + r1 + B 책임 ≥ 70 + 저장된 B 행동 지수 ≥ 75. (안전·상태 조건은 호출한 쪽이 먼저 거른다)"""
-    return (result == "SCORED" and rubric_version == BREAKUP_RUBRIC
+    """SCORED + r1|r2 + B 책임 ≥ 70 + 저장된 B 행동 지수 ≥ 75. (안전·상태 조건은 호출한 쪽이 먼저 거른다)"""
+    return (result == "SCORED" and rubric_version in BREAKUP_RUBRICS
             and responsibility_b is not None and trash_b is not None
             and responsibility_b >= BREAKUP_MIN_RESPONSIBILITY_B and trash_b >= BREAKUP_MIN_SELF_BEHAVIOR_B)

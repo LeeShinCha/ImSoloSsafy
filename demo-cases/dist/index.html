@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <link rel="icon" href="data:," />
+    <title>나는 쏠로싸피 체험</title>
+    <style>
+      html, body { height: 100%; margin: 0; }
+      body { display: flex; flex-direction: column; align-items: center; background: #ddd; font-family: sans-serif; }
+      #bar { padding: 8px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; font-size: 14px; }
+      #bar a { padding: 4px 10px; border-radius: 12px; background: #fff; color: #333; text-decoration: none; }
+      #bar a[aria-current] { background: #333; color: #fff; }
+      #root { flex: 1; min-height: 0; width: 100%; max-width: 420px; display: flex; flex-direction: column; background: #fff; }
+    </style>
+    <script type="module" crossorigin src="/app.js"></script>
+  </head>
+  <body>
+    <div id="bar">체험용 · 모두 가상 회원이에요</div>
+    <div id="root"></div>
+  </body>
+</html>

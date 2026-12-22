@@ -1,0 +1,72 @@
+{
+  "name": "정우성",
+  "gender": "MALE",
+  "campus": "광주",
+  "campus_code": "GWANGJU",
+  "generation": "15기",
+  "generation_num": 15,
+  "birth_year": 2000,
+  "height_cm": 176,
+  "mbti": "ESTP",
+  "date_styles": [
+    "SPORTS",
+    "MOVIE"
+  ],
+  "hashtags": [
+    "축구",
+    "영화"
+  ],
+  "bio": "주말 조기축구 나가고 저녁엔 영화 한 편씩 봐요.",
+  "profile_image": "정우성_광주_15기.jpg",
+  "photos": [
+    "정우성_광주_15기.jpg"
+  ],
+  "major": "체육교육과 (비전공)",
+  "track": "Python 반",
+  "hometown": "광주 북구",
+  "traits": {
+    "SMOKING": "SOMETIMES",
+    "DRINKING": "OFTEN",
+    "LIFE_PATTERN": "MORNING",
+    "CONTACT_FREQ": "OFTEN",
+    "DATE_FREQ": "WEEKLY_4PLUS",
+    "PERSONAL_TIME": "WEEK_1_2",
+    "RELIGION": "NONE",
+    "TATTOO": "NONE",
+    "PIERCING": "NONE",
+    "CLUB": "SOMETIMES",
+    "OPPOSITE_FRIEND": "HAS",
+    "EX_CONTACT": "YES",
+    "ONE_ON_ONE": "OK"
+  },
+  "traits_label": {
+    "흡연": "가끔",
+    "음주": "자주",
+    "생활 패턴": "아침형",
+    "연락 빈도": "자주",
+    "데이트 빈도": "주 4회 이상",
+    "개인 시간": "일주일에 1~2번, 2시간 이상",
+    "종교": "무교",
+    "문신": "없음",
+    "피어싱": "없음",
+    "클럽": "가끔",
+    "여사친·남사친 유무": "있음",
+    "전 연인과 연락": "연락함",
+    "이성과 단둘이 만남": "괜찮음"
+  },
+  "interests": [
+    "헬스",
+    "영화",
+    "야구"
+  ],
+  "love_language": "스킨십",
+  "personality": "직진형 행동파. 결정이 빠르고 리액션이 커서 같이 있으면 즐겁지만, 즉흥적인 약속 변경이 잦다.",
+  "weekend": "일요일 아침 조기축구 → 점심 국밥 → 저녁에 영화 한 편",
+  "speech": "\"ㄱㄱ\", \"콜\" 같은 짧은 답. 전화를 문자보다 선호",
+  "ideal_type": "같이 몸 쓰는 활동을 즐기는 밝은 사람",
+  "dealbreaker": "말 없이 꽁해 있는 것",
+  "ssafy_role": "프론트엔드",
+  "project": "풋살장 예약 앱",
+  "demo_note": "실존 배우와 이름이 같아 발표 때 언급 주의. 전 연인과 연락 = 연락함 → 가치관 차이 데모 재료",
+  "dummy": true
+}

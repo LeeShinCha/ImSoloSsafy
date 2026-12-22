@@ -1,0 +1,9 @@
+[PROMPT]
+a very beautiful Korean woman, delicate refined features, luminous natural skin, soft gentle smile, elegant and graceful, the kind of face that stands out immediately, around 25 years old, wearing a cream cardigan, long straight hair, holding a latte by a sunlit window, soft smile toward the camera, photo taken in Seoul, South Korea, everyday Korean surroundings.
+Candid lifestyle photo, looks like it was taken casually by a friend on a smartphone, not posed for a studio. Photorealistic, real person, natural skin texture with visible pores, no heavy retouching, no beauty filter. Slightly warm, soft natural light with a gentle film-like mood (subtle grain, muted tones) — a little emotional, but still believable as a real snapshot. Shallow depth of field, eye level, half-body or upper-body framing, vertical 4:5 profile photo.
+
+[NEGATIVE PROMPT]
+illustration, anime, 3d render, CGI, plastic skin, airbrushed, over-smoothed face, heavy makeup filter, studio backdrop, fashion editorial, extreme symmetry, distorted hands, extra fingers, text, watermark, logo, non-Korean ethnicity, celebrity likeness
+
+[메모]
+서지민 / FEMALE / 서울 캠퍼스 / 15기 / 발표용 가상 인물(실존 인물 아님)

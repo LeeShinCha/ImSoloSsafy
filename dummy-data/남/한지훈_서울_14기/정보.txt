@@ -1,0 +1,72 @@
+{
+  "name": "한지훈",
+  "gender": "MALE",
+  "campus": "서울",
+  "campus_code": "SEOUL",
+  "generation": "14기",
+  "generation_num": 14,
+  "birth_year": 1999,
+  "height_cm": 172,
+  "mbti": "ISFP",
+  "date_styles": [
+    "CAFE",
+    "SHOW"
+  ],
+  "hashtags": [
+    "전시회",
+    "베이킹"
+  ],
+  "bio": "전시회 다니는 거 좋아하고 가끔 쿠키 구워요.",
+  "profile_image": "한지훈_서울_14기.jpg",
+  "photos": [
+    "한지훈_서울_14기.jpg"
+  ],
+  "major": "경영학과 (비전공)",
+  "track": "Python 반",
+  "hometown": "경기 성남",
+  "traits": {
+    "SMOKING": "NON",
+    "DRINKING": "SOMETIMES",
+    "LIFE_PATTERN": "FLEX",
+    "CONTACT_FREQ": "MODERATE",
+    "DATE_FREQ": "WEEKLY",
+    "PERSONAL_TIME": "WEEK_3_4",
+    "RELIGION": "CATHOLIC",
+    "TATTOO": "NONE",
+    "PIERCING": "NONE",
+    "CLUB": "NEVER",
+    "OPPOSITE_FRIEND": "HAS",
+    "EX_CONTACT": "NO",
+    "ONE_ON_ONE": "OK"
+  },
+  "traits_label": {
+    "흡연": "비흡연",
+    "음주": "가끔",
+    "생활 패턴": "유동적",
+    "연락 빈도": "적당히",
+    "데이트 빈도": "주 1회",
+    "개인 시간": "일주일에 3~4번, 2시간 이상",
+    "종교": "천주교",
+    "문신": "없음",
+    "피어싱": "없음",
+    "클럽": "안 감",
+    "여사친·남사친 유무": "있음",
+    "전 연인과 연락": "안 함",
+    "이성과 단둘이 만남": "괜찮음"
+  },
+  "interests": [
+    "카페",
+    "독서",
+    "영화"
+  ],
+  "love_language": "선물",
+  "personality": "조용하지만 감성이 풍부한 타입. 상대 취향을 기억해 두었다가 작은 선물로 챙긴다. 갈등이 생기면 말을 아끼는 편.",
+  "weekend": "성수동 전시 관람 → 집에서 쿠키 굽기 → 구운 쿠키는 스터디원에게 나눔",
+  "speech": "부드러운 존댓말. 긴 문장으로 정성스럽게 답장",
+  "ideal_type": "소소한 것에도 고마워할 줄 아는 사람",
+  "dealbreaker": "무례한 농담",
+  "ssafy_role": "기획 · 디자인",
+  "project": "전시회 일정 큐레이션 서비스",
+  "demo_note": "섬세한 성격. 크러시(익명 호감) 데모의 '조용한 인기' 역할",
+  "dummy": true
+}

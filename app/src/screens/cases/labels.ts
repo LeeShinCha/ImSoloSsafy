@@ -51,8 +51,9 @@ export function listStatusLabel(c: Pick<CaseSummary, 'status' | 'safety_check' |
 }
 
 // ---------------------------------------------------------------- 판정 기준 r1 (2026-12-22) 표시 상수
-// 결과의 rubric_version 에 따라 표시를 가른다. r0-draft(또는 버전 없음) 결과는 예전 표시를 그대로 쓴다 (다시 계산하지 않는다).
-export const isLegacyRubric = (version?: string | null): boolean => !version || version.startsWith('r0');
+// 결과의 rubric_version 에 따라 표시를 가른다. r1·r2 만 지금 표시를 쓰고, r0-draft·버전 없음·모르는 버전은 예전 표시를 그대로 쓴다 (다시 계산하지 않는다).
+const CURRENT_RUBRICS: readonly string[] = ['r1', 'r2'];
+export const isLegacyRubric = (version?: string | null): boolean => !version || !CURRENT_RUBRICS.includes(version);
 
 /** 평가 영역 9개: 화면 이름과 판단 가능 기준 (코드·순서는 서버 AREAS 와 같다). */
 export const AREA_ORDER = [

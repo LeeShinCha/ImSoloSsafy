@@ -18,7 +18,7 @@
 -- ========== 설정 기본값 ==========
 INSERT INTO service_config (key, value) VALUES
   ('CASE_DAILY_LIMIT',   '2'),       -- 하루 사연 접수 수 (Asia/Seoul 날짜 기준)
-  ('CASE_TOKEN_BUDGET',  '70000'),   -- 사연당 토큰 예산 (relation_case.token_budget 기본값은 서비스가 이 값으로 채운다)
+  ('CASE_TOKEN_BUDGET',  '100000'),   -- 사연당 토큰 예산 (relation_case.token_budget 기본값은 서비스가 이 값으로 채운다)
   ('CASE_MAX_QUESTIONS', '7'),       -- 추가 질문 상한 (DB CHECK 는 7 고정, 설정은 더 낮출 때만)
   ('CASE_VOTE_DAYS',     '7')        -- 공개 후 투표 기간 (vote_closes_at 을 비워 두고 공개하면 이 값으로 채운다)
 ON CONFLICT (key) DO NOTHING;
@@ -1403,6 +1403,7 @@ BEGIN
 END $$;
 
 -- 사용자 결정 2026-12-22 (#12): 사연당 토큰 예산 기본값 12000 → 70000. 기존 DB 는 옛 기본값 그대로일 때만 올린다 (운영자가 바꾼 값은 두고, 여러 번 실행해도 같다)
+-- 같은 날 다시 70000 → 100000 (r2): 시드는 100000, 이미 70000 인 DB 는 cases 0012 가 올린다. 아래 줄은 0011 을 적용한 DB 와 같도록 그대로 둔다
 UPDATE service_config SET value = '70000' WHERE key = 'CASE_TOKEN_BUDGET' AND value #>> '{}' = '12000';
 
 -- 사용자 결정 2026-12-22 (#59·#63): 양측 진술(DUAL)에서 B 의 위험이 자해(SELF_HARM)면 A 와 같이 운영자 알림 job 을 등록한다.
@@ -1515,3 +1516,58 @@ CREATE OR REPLACE FUNCTION case_dual_visible(p_case BIGINT, p_consent_ver TEXT) 
                                AND k.version = p_consent_ver AND k.agreed_at <= m.created_at))
   )
 $$;
+
+-- ========== U14 추가 ('내 행동 돌아보기' 근거를 작성자 본인 것으로 한정) ==========
+-- 이 구역은 마이그레이션 0013 이 따로 적용한다 (0011 은 U13 표식부터 이 표식 앞까지만 읽는다). 맨 끝에 둔다.
+--  * case_verdict.self_ground_idx: 작성자(A)의 본인 행동 점수의 바탕인 grounds 번호(0부터). DEFERRED·옛 판정은 []. 상대(B)의 행동 근거 번호는 저장하지 않는다.
+ALTER TABLE case_verdict
+  ADD COLUMN self_ground_idx JSONB NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(self_ground_idx) = 'array');
+
+-- ========== U15 추가 (코칭 과제 9종 문구·제목 확정) ==========
+-- 이 구역은 마이그레이션 0014 가 따로 적용한다 (0013 은 U14 표식부터 이 표식 앞까지만 읽는다). 맨 끝에 둔다.
+-- 사용자 승인 2026-12-22 (#85): 유형마다 과제 3개를 넣고 APPROVED 로 바꾼다. 화면 제목은 낙인으로 읽히지 않게 행동 표현으로 바꾼다 (코드는 그대로).
+-- 운영자가 이미 채우거나 바꾼 값은 두고, 옛 시드 그대로인 것만 바꾼다. 문구 설명: docs/impl-2-3-4/COACHING-DRAFT-impl3.md
+WITH v(behavior, old_label, new_label, steps) AS (VALUES
+  ('GHOSTING', '잠수', '말없이 연락 끊기', $c$[
+      "답하기 어려울 때 보낼 문장을 미리 써 두기. 예: \"지금은 생각할 시간이 필요해. 내일 저녁에 연락할게.\"",
+      "연락을 쉬고 싶어지면, 쉬고 싶다는 것과 언제 다시 연락할지를 먼저 알리기",
+      "알린 때가 되면 내가 먼저 연락하기. 시간이 더 필요하면 언제까지인지 다시 알리기"]$c$),
+  ('JEALOUSY', '과도한 질투', '질투가 커질 때', $c$[
+      "질투가 났던 순간 하나를 골라 '실제로 본 것'과 '내가 짐작한 것'을 나눠 적기",
+      "바로 따지거나 확인하고 싶어지면, 20분 동안 산책처럼 다른 일을 한 뒤에 말할지 정하기",
+      "캐묻는 대신 내 감정부터 말하기. 예: \"그 얘기를 듣고 조금 불안했어. 잠깐 이야기할 수 있을까?\""]$c$),
+  ('LYING', '반복 거짓말', '사실과 다르게 말하기', $c$[
+      "최근에 사실과 다르게 말한 일 하나를 골라, 무엇이 걱정돼서 그랬는지 적기",
+      "답하기 곤란한 질문을 받으면 지어내지 않기. 예: \"지금은 말하기 어려워. 정리해서 내일 말할게.\"",
+      "사실과 다르게 말한 것 중 상대가 알아야 할 일이 있다면, 변명보다 사실을 먼저 말해 바로잡기"]$c$),
+  ('BLAME_AVOIDANCE', '책임 회피', '책임을 미루는 말', $c$[
+      "이번 일에서 내가 한 행동을 \"내가 ~했다\"로 한 문장 적기. '하지만'과 '네가'는 빼기",
+      "그 행동 때문에 상대가 겪었을 불편을 한 가지 적기",
+      "사과할 때 내가 잘못한 점과 앞으로 할 행동 하나를 함께 말하기. 용서해 달라고 재촉하지 않기"]$c$),
+  ('AGGRESSIVE_COMM', '공격적 의사소통', '거칠어지는 말', $c$[
+      "말이 거칠어지기 직전에 나타나는 내 신호를 두 가지 적기. 예: 목소리가 커진다, 심장이 빨리 뛴다",
+      "신호가 오면 다시 이야기할 시간을 정하고 20분 이상 쉬기. 쉬는 동안 할 말을 곱씹지 않기",
+      "\"너는 항상\" 대신 '나는'으로 시작하기. 예: \"나는 연락이 없어서 걱정됐어. 늦으면 알려 줄 수 있어?\""]$c$),
+  ('OBSESSION', '집착', '거듭 확인하고 연락하기', $c$[
+      "하루 동안 상대에게 연락하거나 확인하고 싶었던 때를 적고, 정말 급한 일이었는지 표시하기",
+      "보낸 연락에 답이 없으면 더 보내지 않기. 기다리는 동안 할 일을 하나 정해 두기",
+      "상대가 편하다고 한 연락 시간과 횟수를 그대로 따르기. 연락을 원하지 않는다고 했다면 멈추기"]$c$),
+  ('CONTROL', '통제', '상대의 선택을 막기', $c$[
+      "상대의 친구, 옷, 일정, 휴대폰에 대해 내가 정하거나 확인하려 했던 일을 하나 적기",
+      "그 일이 상대가 스스로 정할 일이라면, 내가 했던 요구를 거두기",
+      "부탁할 때 \"싫으면 거절해도 괜찮아\"라고 덧붙이기. 거절하면 따지거나 다시 조르지 않기"]$c$),
+  ('EMOTIONAL_AVOIDANCE', '감정 회피', '감정 이야기 피하기', $c$[
+      "3일 동안 하루에 한 번, 그날 느낀 감정을 한 단어로 적고 이유를 한 줄 덧붙이기",
+      "\"괜찮아\", \"몰라\"로 넘기고 싶을 때 아는 만큼만 말하기. 예: \"아직 정리가 안 됐는데, 조금 서운한 것 같아.\"",
+      "이야기를 미룰 때는 언제 다시 이야기할지 정하고, 그때 내가 먼저 꺼내기"]$c$),
+  ('PROMISE_BREAKING', '약속 위반', '지키지 못한 약속', $c$[
+      "지금 상대와 한 약속을 모두 적고, 지키기 어려운 것에 표시하기",
+      "지키기 어려운 약속은 약속한 때가 되기 전에 알리고, 가능한 시간이나 방법을 다시 제안하기",
+      "자주 놓치는 약속 하나를 \"언제가 되면 무엇을 한다\"로 적고 알림 맞추기. 예: \"금요일 6시가 되면 출발한다\""]$c$)
+)
+UPDATE coaching_template t SET
+  label       = CASE WHEN t.label = v.old_label THEN v.new_label ELSE t.label END,
+  steps       = CASE WHEN t.status = 'DRAFT' AND t.steps = '[]' THEN v.steps::jsonb ELSE t.steps END,
+  reviewed_at = CASE WHEN t.status = 'DRAFT' AND t.steps = '[]' THEN now() ELSE t.reviewed_at END,
+  status      = CASE WHEN t.status = 'DRAFT' AND t.steps = '[]' THEN 'APPROVED' ELSE t.status END
+FROM v WHERE v.behavior = t.behavior;

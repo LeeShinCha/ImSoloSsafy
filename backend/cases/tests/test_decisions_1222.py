@@ -257,13 +257,13 @@ def test_config_exposes_feature_name(a, api):
     assert SERVICE_NAME == "시시비비" and r["feature_name"] == SERVICE_NAME
 
 
-def test_token_budget_default_is_70000():
+def test_token_budget_default_is_100000():
     with connection.cursor() as cur:
         cur.execute("SELECT value #>> '{}' FROM service_config WHERE key = 'CASE_TOKEN_BUDGET'")
-        assert cur.fetchone()[0] == "70000"
+        assert cur.fetchone()[0] == "100000"
     from cases import services
 
-    assert 'CASE_TOKEN_BUDGET", 70000' in open(services.__file__, encoding="utf-8").read()  # 서비스 기본값도 같다
+    assert 'CASE_TOKEN_BUDGET", 100000' in open(services.__file__, encoding="utf-8").read()  # 서비스 기본값도 같다
 
 
 def test_u13_budget_update_only_raises_the_old_default():
@@ -281,6 +281,19 @@ def test_u13_budget_update_only_raises_the_old_default():
         cur.execute(update)
         cur.execute("SELECT value #>> '{}' FROM service_config WHERE key = 'CASE_TOKEN_BUDGET'")
         assert cur.fetchone()[0] == "50000"
+
+
+def test_0012_budget_update_only_raises_the_70000_default():
+    from importlib import import_module
+
+    op = import_module("cases.migrations.0012_token_budget_100000").Migration.operations[0]
+    with connection.cursor() as cur:
+        for before, sql, after in (("70000", op.sql, "100000"), ("100000", op.sql, "100000"), ("50000", op.sql, "50000"),  # 운영자가 바꾼 값은 그대로
+                                   ("100000", op.reverse_sql, "70000"), ("50000", op.reverse_sql, "50000")):
+            cur.execute("UPDATE service_config SET value = %s WHERE key = 'CASE_TOKEN_BUDGET'", [before])
+            cur.execute(sql)
+            cur.execute("SELECT value #>> '{}' FROM service_config WHERE key = 'CASE_TOKEN_BUDGET'")
+            assert cur.fetchone()[0] == after
 
 
 # ---------------------------------------------------------------- Cache-Control: no-store (위험 번호·이별 카드·안전 안내가 담기는 응답)

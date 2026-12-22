@@ -1,0 +1,71 @@
+{
+  "name": "오세훈",
+  "gender": "MALE",
+  "campus": "대전",
+  "campus_code": "DAEJEON",
+  "generation": "15기",
+  "generation_num": 15,
+  "birth_year": 2001,
+  "height_cm": 177,
+  "mbti": "ENTJ",
+  "date_styles": [
+    "STUDY",
+    "WALK"
+  ],
+  "hashtags": [
+    "독서",
+    "자전거"
+  ],
+  "bio": "자전거 타고 갑천 따라 달리는 게 낙이에요.",
+  "profile_image": "오세훈_대전_15기.jpg",
+  "photos": [
+    "오세훈_대전_15기.jpg"
+  ],
+  "major": "산업공학과 (비전공)",
+  "track": "Java 반",
+  "hometown": "대전 서구",
+  "traits": {
+    "SMOKING": "NON",
+    "DRINKING": "NONE",
+    "LIFE_PATTERN": "MORNING",
+    "CONTACT_FREQ": "MODERATE",
+    "DATE_FREQ": "WEEKLY",
+    "PERSONAL_TIME": "WEEK_3_4",
+    "RELIGION": "NONE",
+    "TATTOO": "NONE",
+    "PIERCING": "NONE",
+    "CLUB": "NEVER",
+    "OPPOSITE_FRIEND": "NONE",
+    "EX_CONTACT": "NO",
+    "ONE_ON_ONE": "NOT_OK"
+  },
+  "traits_label": {
+    "흡연": "비흡연",
+    "음주": "안 마심",
+    "생활 패턴": "아침형",
+    "연락 빈도": "적당히",
+    "데이트 빈도": "주 1회",
+    "개인 시간": "일주일에 3~4번, 2시간 이상",
+    "종교": "무교",
+    "문신": "없음",
+    "피어싱": "없음",
+    "클럽": "안 감",
+    "여사친·남사친 유무": "없음",
+    "전 연인과 연락": "안 함",
+    "이성과 단둘이 만남": "안 괜찮음"
+  },
+  "interests": [
+    "독서",
+    "국내여행"
+  ],
+  "love_language": "봉사(행동)",
+  "personality": "목표 지향적인 리더형. 효율을 중시해 데이트 코스도 동선을 짜 오지만, 가끔 상대 기분보다 계획을 먼저 챙긴다.",
+  "weekend": "새벽 갑천 자전거 30km → 도서관에서 경제 서적 → 저녁엔 다음 주 목표 점검",
+  "speech": "결론부터 말하는 스타일. \"그래서 결론은?\"이 입버릇",
+  "ideal_type": "자기계발에 진심이고 대화가 논리적인 사람",
+  "dealbreaker": "술자리 위주의 데이트",
+  "ssafy_role": "팀장 · PM",
+  "project": "자전거 코스 추천 서비스",
+  "demo_note": "음주 '안 마심' + 계획형. 생활 방식 점수 차이 데모에 적합",
+  "dummy": true
+}

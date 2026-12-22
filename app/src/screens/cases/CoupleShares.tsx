@@ -92,7 +92,7 @@ export function CoupleShares({ linkId, onGone }: { linkId: number; onGone: () =>
   return (
     <View style={{ gap: 12 }} testID="couple-shares">
       <Text style={s.h2}>공유하기</Text>
-      <Text style={s.sub}>내가 승인한 항목만 상대에게 보여요. 판정 요약은 범주 이름과 한계 문구만 담겨요.</Text>
+      <Text style={s.sub}>내가 승인한 항목만 상대에게 보여요. 판정 요약에는 살펴본 주제 이름과 안내 문구만 담기고, 사연 내용은 담기지 않아요.</Text>
       {!shares ? <Loading /> : null}
       <ErrorText message={error} />
       {mine.map(sh => (

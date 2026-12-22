@@ -1,0 +1,72 @@
+{
+  "name": "강동석",
+  "gender": "MALE",
+  "campus": "부울경",
+  "campus_code": "BUSAN",
+  "generation": "14기",
+  "generation_num": 14,
+  "birth_year": 1998,
+  "height_cm": 170,
+  "mbti": "ISTP",
+  "date_styles": [
+    "MOVIE",
+    "HOME"
+  ],
+  "hashtags": [
+    "낚시",
+    "야구"
+  ],
+  "bio": "롯데 팬이고 시즌 끝나면 낚시 다녀요.",
+  "profile_image": "강동석_부울경_14기.jpg",
+  "photos": [
+    "강동석_부울경_14기.jpg",
+    "강동석_카페.jpg"
+  ],
+  "major": "전자공학과 (전공)",
+  "track": "임베디드 반",
+  "hometown": "부산 사하",
+  "traits": {
+    "SMOKING": "YES",
+    "DRINKING": "OFTEN",
+    "LIFE_PATTERN": "MORNING",
+    "CONTACT_FREQ": "RARE",
+    "DATE_FREQ": "BIWEEKLY",
+    "PERSONAL_TIME": "WEEK_3_4",
+    "RELIGION": "BUDDHIST",
+    "TATTOO": "HAS",
+    "PIERCING": "NONE",
+    "CLUB": "NEVER",
+    "OPPOSITE_FRIEND": "NONE",
+    "EX_CONTACT": "NO",
+    "ONE_ON_ONE": "OK"
+  },
+  "traits_label": {
+    "흡연": "흡연",
+    "음주": "자주",
+    "생활 패턴": "아침형",
+    "연락 빈도": "가끔",
+    "데이트 빈도": "2주에 1회",
+    "개인 시간": "일주일에 3~4번, 2시간 이상",
+    "종교": "불교",
+    "문신": "있음",
+    "피어싱": "없음",
+    "클럽": "안 감",
+    "여사친·남사친 유무": "없음",
+    "전 연인과 연락": "안 함",
+    "이성과 단둘이 만남": "괜찮음"
+  },
+  "interests": [
+    "야구",
+    "영화"
+  ],
+  "love_language": "봉사(행동)",
+  "personality": "무뚝뚝하지만 행동으로 챙기는 타입. 말보다 고장 난 걸 고쳐 주는 걸로 마음을 표현한다. 표현이 서툴러 오해를 사기도 한다.",
+  "weekend": "사직구장 직관(시즌 중) / 비시즌엔 다대포 새벽 낚시 → 동네 카페에서 커피",
+  "speech": "짧고 무뚝뚝한 경상도 말투. \"됐다\", \"알았다\"",
+  "ideal_type": "야구장 같이 가 줄 수 있는 털털한 사람",
+  "dealbreaker": "야구 경기 중에 말 거는 것 (반쯤 농담)",
+  "ssafy_role": "임베디드",
+  "project": "낚시 조황 기록 디바이스",
+  "demo_note": "흡연·문신 있음 → 추천 카드 공개 항목(흡연) 노출 데모. 사진 2장(프로필 + 카페)",
+  "dummy": true
+}

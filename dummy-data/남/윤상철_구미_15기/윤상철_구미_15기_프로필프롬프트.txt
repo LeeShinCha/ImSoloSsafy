@@ -1,0 +1,9 @@
+[PROMPT]
+a plain, not conventionally attractive Korean man, slightly awkward expression, a bit unkempt hair, small eyes, some uneven skin texture, slightly outdated casual clothes, honest everyday look, around 29 years old, wearing a slightly wrinkled plaid flannel shirt and thick glasses, sitting in a dim small room, awkward half-smile, photo taken in Gumi, South Korea, everyday Korean surroundings.
+Candid lifestyle photo, looks like it was taken casually by a friend on a smartphone, not posed for a studio. Photorealistic, real person, natural skin texture with visible pores, no heavy retouching, no beauty filter. Slightly warm, soft natural light with a gentle film-like mood (subtle grain, muted tones) — a little emotional, but still believable as a real snapshot. Shallow depth of field, eye level, half-body or upper-body framing, vertical 4:5 profile photo.
+
+[NEGATIVE PROMPT]
+illustration, anime, 3d render, CGI, plastic skin, airbrushed, over-smoothed face, heavy makeup filter, studio backdrop, fashion editorial, extreme symmetry, distorted hands, extra fingers, text, watermark, logo, non-Korean ethnicity, celebrity likeness
+
+[메모]
+윤상철 / MALE / 구미 캠퍼스 / 15기 / 발표용 가상 인물(실존 인물 아님)

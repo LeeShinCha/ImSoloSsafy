@@ -1,0 +1,72 @@
+{
+  "name": "이수아",
+  "gender": "FEMALE",
+  "campus": "부울경",
+  "campus_code": "BUSAN",
+  "generation": "15기",
+  "generation_num": 15,
+  "birth_year": 2001,
+  "height_cm": 167,
+  "mbti": "ESFP",
+  "date_styles": [
+    "TRAVEL",
+    "SPORTS"
+  ],
+  "hashtags": [
+    "요가",
+    "여행"
+  ],
+  "bio": "요가 하고 바다 보러 자주 가요. 여행 계획 짜는 거 좋아해요.",
+  "profile_image": "이수아_부울경_15기_프로필.jpg",
+  "photos": [
+    "이수아_부울경_15기_프로필.jpg"
+  ],
+  "major": "관광경영학과 (비전공)",
+  "track": "Python 반",
+  "hometown": "부산 수영",
+  "traits": {
+    "SMOKING": "NON",
+    "DRINKING": "OFTEN",
+    "LIFE_PATTERN": "FLEX",
+    "CONTACT_FREQ": "OFTEN",
+    "DATE_FREQ": "WEEKLY_4PLUS",
+    "PERSONAL_TIME": "WEEK_1_2",
+    "RELIGION": "NONE",
+    "TATTOO": "HAS",
+    "PIERCING": "HAS",
+    "CLUB": "SOMETIMES",
+    "OPPOSITE_FRIEND": "HAS",
+    "EX_CONTACT": "NO",
+    "ONE_ON_ONE": "OK"
+  },
+  "traits_label": {
+    "흡연": "비흡연",
+    "음주": "자주",
+    "생활 패턴": "유동적",
+    "연락 빈도": "자주",
+    "데이트 빈도": "주 4회 이상",
+    "개인 시간": "일주일에 1~2번, 2시간 이상",
+    "종교": "무교",
+    "문신": "있음",
+    "피어싱": "있음",
+    "클럽": "가끔",
+    "여사친·남사친 유무": "있음",
+    "전 연인과 연락": "안 함",
+    "이성과 단둘이 만남": "괜찮음"
+  },
+  "interests": [
+    "헬스",
+    "국내여행",
+    "카페"
+  ],
+  "love_language": "함께하는 시간",
+  "personality": "에너지가 넘치고 즉흥 여행을 사랑하는 자유로운 영혼. 기분이 얼굴에 바로 드러나고 화해도 빠르다.",
+  "weekend": "아침 요가 → 기장 바닷가 드라이브 → 다음 여행지 숙소 검색",
+  "speech": "\"헐 대박\", \"가자가자!\" 텐션 높은 말투",
+  "ideal_type": "갑자기 떠나자고 해도 따라와 주는 사람",
+  "dealbreaker": "계획이 틀어졌다고 하루 종일 기분 나빠하는 것",
+  "ssafy_role": "프론트엔드",
+  "project": "여행 일정 공유 앱",
+  "demo_note": "박서진과 커플 데모 추천. 데이트 빈도 '주 4회 이상' vs 상대 '주 2~3회' 차이로 갈등 사연 구성",
+  "dummy": true
+}

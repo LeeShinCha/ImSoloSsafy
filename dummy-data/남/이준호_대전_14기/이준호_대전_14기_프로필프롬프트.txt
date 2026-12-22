@@ -1,0 +1,9 @@
+[PROMPT]
+a strikingly handsome Korean man, well-defined jawline, clear skin, bright natural smile, effortlessly stylish, the kind of face people notice in a crowd, around 27 years old, wearing a navy overshirt over a white tee, walking and turning toward the camera with a relaxed smile, photo taken in Daejeon, South Korea, everyday Korean surroundings.
+Candid lifestyle photo, looks like it was taken casually by a friend on a smartphone, not posed for a studio. Photorealistic, real person, natural skin texture with visible pores, no heavy retouching, no beauty filter. Slightly warm, soft natural light with a gentle film-like mood (subtle grain, muted tones) — a little emotional, but still believable as a real snapshot. Shallow depth of field, eye level, half-body or upper-body framing, vertical 4:5 profile photo.
+
+[NEGATIVE PROMPT]
+illustration, anime, 3d render, CGI, plastic skin, airbrushed, over-smoothed face, heavy makeup filter, studio backdrop, fashion editorial, extreme symmetry, distorted hands, extra fingers, text, watermark, logo, non-Korean ethnicity, celebrity likeness
+
+[메모]
+이준호 / MALE / 대전 캠퍼스 / 14기 / 발표용 가상 인물(실존 인물 아님)

@@ -1,0 +1,72 @@
+{
+  "name": "임재욱",
+  "gender": "MALE",
+  "campus": "광주",
+  "campus_code": "GWANGJU",
+  "generation": "14기",
+  "generation_num": 14,
+  "birth_year": 1999,
+  "height_cm": 171,
+  "mbti": "INTJ",
+  "date_styles": [
+    "STUDY",
+    "GAME"
+  ],
+  "hashtags": [
+    "코딩테스트",
+    "PC게임"
+  ],
+  "bio": "코테 문제 풀고 밤엔 PC게임 조금 해요.",
+  "profile_image": "임재욱_광주_14기.jpg",
+  "photos": [
+    "임재욱_광주_14기.jpg",
+    "임재욱_재즈바.jpg"
+  ],
+  "major": "수학과 (비전공)",
+  "track": "Java 반",
+  "hometown": "전남 순천",
+  "traits": {
+    "SMOKING": "NON",
+    "DRINKING": "SOMETIMES",
+    "LIFE_PATTERN": "NIGHT",
+    "CONTACT_FREQ": "RARE",
+    "DATE_FREQ": "WEEKLY",
+    "PERSONAL_TIME": "DAILY",
+    "RELIGION": "NONE",
+    "TATTOO": "NONE",
+    "PIERCING": "HAS",
+    "CLUB": "NEVER",
+    "OPPOSITE_FRIEND": "NONE",
+    "EX_CONTACT": "NO",
+    "ONE_ON_ONE": "OK"
+  },
+  "traits_label": {
+    "흡연": "비흡연",
+    "음주": "가끔",
+    "생활 패턴": "저녁형",
+    "연락 빈도": "가끔",
+    "데이트 빈도": "주 1회",
+    "개인 시간": "거의 매일, 2시간 이상",
+    "종교": "무교",
+    "문신": "없음",
+    "피어싱": "있음",
+    "클럽": "안 감",
+    "여사친·남사친 유무": "없음",
+    "전 연인과 연락": "안 함",
+    "이성과 단둘이 만남": "괜찮음"
+  },
+  "interests": [
+    "게임",
+    "독서"
+  ],
+  "love_language": "함께하는 시간",
+  "personality": "겉으론 시니컬하지만 관심 분야에서는 말이 많아지는 반전형. 밤에 집중력이 높아 생활 리듬이 늦다.",
+  "weekend": "오후 늦게 기상 → 코테 3문제 → 밤엔 재즈바에서 혼자 한 잔 또는 PC게임",
+  "speech": "반말·존댓말 섞인 건조한 말투. 새벽 2시에 답장 옴",
+  "ideal_type": "새벽 대화가 잘 통하는 사람",
+  "dealbreaker": "자기 시간을 계속 침범하는 것",
+  "ssafy_role": "알고리즘 · 백엔드",
+  "project": "코딩테스트 오답노트 앱",
+  "demo_note": "사진 2장(프로필 + 재즈바). 저녁형·연락 가끔 → 아침형 상대와 궁합 차이 데모",
+  "dummy": true
+}

@@ -27,13 +27,13 @@
 | 53 | 2026-12-15 | PR #7 병합 재검수 | 중간 | 상대를 향한 공격적 발언('죽어버려' 등, 이번에 COERCION 자해 협박 꼴에서 빠짐)을 문맥 의존 THREAT B 로 볼지 평가 | `backend/cases/safety_gate.py` |
 | 55 | 2026-12-22 | 정리 묶음 (#25)·최종 검수 | 낮음 | 이름 마스킹 잔여 겹침: 용언 예외(`_HADA_STEMS`·`_EXACT_COMMON_WORDS`)는 조사가 정확히 '는' 일 때만 적용하고, 어간+하 꼴은 '는' 바로 뒤에 서술어(…다/요/까/죠/네)가 오면 이름 주제 표지로 보아 가린다. 가·이가·한테·랑·에게가 붙은 꼴은 항상 가린다 (조정하가·전화하랑 등 보호). 남는 한계: 이름+는 뒤에 서술어가 아닌 낱말이 오면('조정하는 사람이…') 용언으로 보아 그대로 두고, 예외에 넣지 않은 낱말(고민하는·유지하는 …)은 계속 [이름] 으로 바뀐다. 사전 없이 구분 불가 — 형태소 분석 검토 | `backend/cases/llm/residual.py` |
 | 56 | 2026-12-21 | T3-12 1단계 | 높음 | DUAL 2단계: 양측 SAFETY(각 진술 분리)·COMPARE 목적·비교 결과 테이블·전송 경계/원장의 양쪽 동의·차단·연결 확인(`link_confirmed_at`)·입력 버전 재확인. 지금은 DUAL 이 어떤 모델에도 안 나간다 (handlers 가 DUAL job 무시, recovery 스캔이 DUAL 제외) | `backend/cases/{pipeline,recovery,handlers}.py`, `llm/` |
-| 58 | 2026-12-21 | T3-12 1단계 | 중간 | B 의 DUAL 사연 목록(`GET /cases/dual` 류)과 A 계정 삭제 뒤 B 의 '비교할 수 없어요' 표시 — 지금은 redeem 응답의 case_id 를 앱이 기억해야 하고, A 삭제 시 B 는 404 | `backend/cases/dual.py`, 앱 |
 | 61 | 2026-12-21 | T3-12 1단계 | 낮음 | 앱 화면(작성·코드 입력·대기·철회)·커플 링크/공유/질문(T3-12 나머지)·A 본인 진술만 삭제하는 철회(지금 A 철회는 비교 종료, 진술 삭제는 사연 삭제) | `app/src/screens/cases/` |
 | 64 | 2026-12-22 | T3-12 2단계 | 낮음 | 동의를 다시 하거나 차단·제재를 풀어도 이미 끝난 비교는 되살리지 않는다(새 비교는 새 사연으로). 되살림 정책 필요 시 별도 설계 | dual.py |
 | 65 | 2026-12-22 | T3-12 2단계 | 낮음 | 비교 결과 화면·연결 확인값 재발급 UI·CHECKING/COMPARED/HELD 상태 표시는 앱 커밋 3 에서. 운영 모델 `COMPARE`·`SAFETY_CHECK_DUAL` 프롬프트(v1-dual)는 실제 모델 평가 전(가짜 모델로만 검증) | app/, llm/prompts.py |
 | 67 | 2026-12-22 | T3-12 2단계 검수 | 중간 | 출시 전 DUAL 비용 검증: 최대 길이 입력·JSON 이스케이프가 많은 입력·사용량을 아는 정산(settle)·타임아웃이 섞인 시도에서 `dual_token_budget()`(안전 6회·비교 4회 기준 예약 추정×1.15)과 시도 상한 10(목적 구분 없는 게이트웨이 예약 총합, SDK 내부 HTTP 재시도 미포함)이 실제 사용량과 맞는지 실측 | llm/send_boundary.py, llm/ledger.py |
 | 75 | 2026-12-22 | 사용자 결정 반영 | 낮음 | `eval_cases.py` 의 `TOKEN_BUDGET = 12000` 은 설계 메모 상수(실제 막는 값은 DB 설정)라 서비스 기본 70000 과 어긋남 — 다음에 이 파일을 고칠 때 70000 으로 맞추기 | `backend/cases/management/commands/eval_cases.py` |
 | 76 | 2026-12-22 | 사용자 결정 반영 | 낮음 | `test_llm.py`·`test_pipeline.py` 가 동의 행을 `'draft-1'` 로 하드코딩 → `tests/conftest.py` 의 `_legacy_draft_consent` 가 이 모듈들(과 이 파일의 fixture 를 가져다 쓰는 모듈)에서만 현재 버전을 draft-1 로 되돌려 둠. 두 파일이 `consent_notice.current_version()` 을 쓰도록 바뀌면 그 fixture 삭제 | `backend/cases/tests/` |
+| 77 | 2026-12-22 | 커플 ②③ | 낮음 | 공유는 `VERDICT`(판정 요약) 한 종류만: `ANALYSIS`·`COACHING` 공유와 연결당 공유 건수 상한은 후속. 스위치가 꺼지면 두 답이 모두 있어도 상대 답은 `WAITING` 으로 보인다(앱은 꺼짐 안내를 따로). 질문 4개 문구·공유 한계 문구(`couple_items.SHARE_LIMITS`)는 사용자 확정 대기 | `backend/cases/couple_items.py` |
 
 ## 완료
 
@@ -105,3 +105,4 @@
 | 72 | 2026-12-22 | PR14 잠금 순서 | 공개 사연 변경 경로의 잠금 순서를 부모 사연 → 공개 사연으로 통일 (DB 가드 트리거 `public_case_guard` 가 부모를 다시 잠그므로 거꾸로 잡으면 철회와 검수가 교착해 500). `review()` 는 case_id 를 잠금 없이 읽고 부모를 잠근 뒤 공개 행을 잠그며 없으면 404, `report_resolver` 의 `hide()` 는 부모 잠금 뒤 UPDATE, `_sweep()` 은 `FOR UPDATE OF c SKIP LOCKED` 로 잠긴 사연은 건너뛰고 나중 읽기에서 정리한다. 나머지(publish_case·edit_summary·submit·withdraw)는 이미 부모 먼저, 투표는 공개 행 FOR SHARE 만 잡고 부모를 잠그지 않는다. 두 연결 교착 회귀 테스트 `test_followups.py` |
 | 71 | 2026-12-22 | 커플 묶음 | `submit()` 사전 확인(`_ready_for_public`)이 오류를 내면 공개 행·작성자를 순수 읽기로 다시 확인해 지워졌으면 `_own` 과 같은 404 (사연이 살아 있으면 원래 409 유지). `ensure_safety_check()` 는 잠금 밖 그대로. 테스트: test_followups 의 `_own` 직후 삭제 → 404 (API·함수), 살아 있으면 409 유지 |
 | 74 | 2026-12-22 | 커플 묶음 | `review()` 응답을 부모→공개 사연 잠금을 쥔 트랜잭션 안에서 만들어 커밋 뒤에는 읽지 않는다 (삭제돼도 500 없음, 응답 모양 동일). 테스트: 커밋 직후(on_commit) 사연 삭제 → APPROVE·REJECT 모두 정상 응답, API 200 |
+| 58 | 2026-12-22 | 커플 ④ | B 의 DUAL 참여 목록은 `/cases/participating` 이 이미 있고, 사연 삭제·A 탈퇴 뒤 B 에게는 종료 항목만 남긴다: `case_participation_record`(불투명 UUID, B 계정 FK CASCADE, 사연 FK SET NULL, A 식별자·사유 없음, U13) + `GET /cases/participating/ended`(`{id, state:ENDED, ended_at}`)·`DELETE /cases/participating/ended/{id}`(치우기). 종료 기록은 30일 뒤 housekeeping(`case_participation_ended`)이 삭제. 앱 표시('비교할 수 없어요')는 앱 단계 |

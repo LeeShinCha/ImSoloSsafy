@@ -740,7 +740,7 @@ def test_migration_0011_covers_only_u13_and_0010_stops_before():
     u13 = import_module("cases.migrations.0011_u13_couple").Migration.operations[0].sql
     assert u13 == text.split("-- ========== U13 추가", 1)[1].split("\n", 1)[1]
     m10 = import_module("cases.migrations.0010_u12_housekeeping").u12_sql()
-    for token in ("couple_invite", "couple_link_status_guard", "couple_child_guard", "couple_member"):
+    for token in ("couple_invite", "couple_link_status_guard", "couple_child_guard", "couple_member", "case_participation_record", "couple_share_source_guard"):
         assert token in u13 and token not in m10, token
 
 
@@ -753,10 +753,11 @@ def test_migration_0011_reverse_refused_with_data_and_roundtrips_without(a, api)
     api(a).delete(f"/couples/invites/{inv['invite_id']}")
     try:
         MigrationExecutor(connection).migrate([("cases", "0010_u12_housekeeping")])
-        assert one("SELECT count(*) FROM information_schema.tables WHERE table_name IN ('couple_invite','couple_member')") == 0
+        assert one("SELECT count(*) FROM information_schema.tables WHERE table_name IN ('couple_invite','couple_member','case_participation_record')") == 0
+        assert one("SELECT count(*) FROM information_schema.columns WHERE table_name = 'couple_share' AND column_name = 'approval_digest'") == 0
         assert one("SELECT count(*) FROM information_schema.columns WHERE table_name = 'couple_link' AND column_name = 'a_notice_ver'") == 0
         assert [r[0] for r in q("SELECT item FROM run_cases_housekeeping()")][-3:] == ["case_invite_settled", "case_invite", "case_invite_attempt"]
-        assert not q("SELECT 1 FROM pg_trigger WHERE tgname IN ('couple_share_guard_trg','ab_couple_link_status_trg','couple_member_add_trg')")
+        assert not q("SELECT 1 FROM pg_trigger WHERE tgname IN ('couple_share_guard_trg','couple_share_source_trg','ab_couple_link_status_trg','couple_member_add_trg','case_participation_record_add_trg')")
         q("INSERT INTO case_invite_attempt (user_id, kind) VALUES (%s, 'REDEEM')", [a.id])
         with pytest.raises(DatabaseError):
             with transaction.atomic():

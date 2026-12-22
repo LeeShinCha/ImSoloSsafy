@@ -20,6 +20,7 @@ import json
 import os
 import re
 import secrets
+import uuid
 from datetime import timedelta
 
 from django.conf import settings
@@ -651,6 +652,22 @@ def list_participating(user_id) -> list[dict]:
             continue  # 목록을 만드는 사이 사연이 지워졌거나 내 참여가 없어졌다: 그 항목만 건너뛴다
         out.append({"case_id": cid, "created_at": created, "state": _state(c, parts, _live_invite(cid))})
     return out
+
+
+def list_ended_participations(user_id) -> list[dict]:
+    """#58: 사연이 지워져(작성자 삭제·A 탈퇴) 종료된 내 B 참여 기록. 불투명한 기록 id 와 종료 시각뿐이다 (A 식별자·사유·사연 번호는 남지 않는다).
+    살아 있는 참여는 list_participating 이 그대로 맡는다. 종료 기록은 30일 뒤 housekeeping 이 지운다."""
+    rows = _q("SELECT id, ended_at FROM case_participation_record WHERE user_id = %s AND case_id IS NULL ORDER BY ended_at DESC, id", [str(user_id)])
+    return [{"id": str(r[0]), "state": "ENDED", "ended_at": r[1]} for r in rows]
+
+
+def dismiss_ended_participation(user_id, record_id: str) -> None:
+    """종료 기록을 목록에서 치운다 (내 것·종료된 것만. 없거나 형식이 틀리거나 남의 것이면 아무 일도 없다)."""
+    try:
+        rid = str(uuid.UUID(str(record_id)))
+    except ValueError:
+        return
+    _q("DELETE FROM case_participation_record WHERE id = %s AND user_id = %s AND case_id IS NULL", [rid, str(user_id)])
 
 
 def get_status(user_id, case_id: int) -> dict:

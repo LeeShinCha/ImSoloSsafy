@@ -314,10 +314,23 @@ class CoupleShare(models.Model):
     status = models.CharField(max_length=10, default="PENDING")
     decided_at = models.DateTimeField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    approval_digest = models.CharField(max_length=64, null=True)  # U13: 소유자가 본 미리보기를 묶는 HMAC (원본·표시 내용·동의가 달라지면 맞지 않는다). 불변
 
     class Meta:
         managed = False
         db_table = "couple_share"
+
+
+class CaseParticipationRecord(models.Model):  # U13 #58: B 의 DUAL 참여 최소 기록. 사연이 지워지면 case 가 NULL(종료). A 식별자·사유는 두지 않는다
+    id = models.UUIDField(primary_key=True)
+    user = models.ForeignKey(AppUser, on_delete=models.DO_NOTHING, related_name="+")
+    case = models.OneToOneField(RelationCase, null=True, on_delete=models.DO_NOTHING, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    ended_at = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "case_participation_record"
 
 
 class CoupleAnswer(models.Model):

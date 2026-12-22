@@ -1212,7 +1212,7 @@ CREATE INDEX case_invite_attempt_created_idx ON case_invite_attempt (created_at)
 
 -- ========== U13 추가 (T3-12 커플: 연결·동의·파기) ==========
 -- 이 구역은 마이그레이션 0011 이 따로 적용한다 (0010 은 U12 표식부터 이 표식 앞까지만 읽는다). 맨 끝에 둔다.
--- 단계 ① (연결 수명주기·고지 동의·파기 기반). 공유(couple_share)·답변(couple_answer)의 서비스는 다음 단계가 같은 구역 끝에 덧붙인다.
+-- 단계 ① (연결 수명주기·고지 동의·파기 기반) + 단계 ②③④ (항목별 공유·고정 질문·B 종료 참여 기록: 이 구역 맨 끝).
 --  * couple_link: 양쪽의 커플 고지 버전·동의 시각(a_/b_notice_ver·consented_at), B 가 받은 일회용 확인값의 검증값(confirm_digest·키 버전·오답 수)과
 --    확인 기한(confirm_expires_at). 새 공통 consent.kind 는 만들지 않는다. 기존 행(동의 기록 없음)을 소급해 동의한 것으로 바꾸지 않는다 (NULL 그대로)
 --  * couple_invite: 커플 초대 코드. HMAC 검증값만 둔다 (코드 원문 없음. DUAL case_invite 와 키·용도가 다르다). 계정당 살아 있는(미사용) 초대는 하나.
@@ -1262,9 +1262,9 @@ CREATE TRIGGER aa_couple_link_immutable_trg BEFORE UPDATE ON couple_link
 CREATE TRIGGER aa_couple_invite_immutable_trg BEFORE UPDATE ON couple_invite
   FOR EACH ROW EXECUTE FUNCTION case_key_immutable('inviter_id', 'created_at', 'key_ver', 'notice_ver', 'consented_at');
 CREATE TRIGGER aa_couple_share_immutable_trg BEFORE UPDATE ON couple_share
-  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('link_id', 'owner_id', 'case_id', 'item');
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('link_id', 'owner_id', 'case_id', 'item', 'approval_digest', 'created_at');
 CREATE TRIGGER aa_couple_answer_immutable_trg BEFORE UPDATE ON couple_answer
-  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('link_id', 'user_id', 'question_code');
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('link_id', 'user_id', 'question_code', 'body', 'created_at');   -- 첫 제출은 확정: 본문도 바꿀 수 없다 (커플 ③)
 
 -- 링크 상태 전이 (서비스는 pair 잠금 → 링크 행 잠금 아래에서 바꾼다). 이름이 aa_ 불변 트리거 뒤, couple_link_end_trg 앞에서 돈다
 CREATE FUNCTION couple_link_status_guard() RETURNS trigger
@@ -1389,6 +1389,11 @@ BEGIN
   DELETE FROM couple_invite WHERE id IN (
     SELECT id FROM couple_invite WHERE expires_at < p_now - INTERVAL '1 day' OR consumed_at < p_now - INTERVAL '1 day' FOR UPDATE SKIP LOCKED);
   GET DIAGNOSTICS n = ROW_COUNT; item := 'couple_invite'; affected := n; RETURN NEXT;
+
+  -- #58: 사연이 지워져 종료된 B 의 참여 기록은 30일 뒤 지운다 (잠긴 행은 건너뛴다)
+  DELETE FROM case_participation_record WHERE id IN (
+    SELECT id FROM case_participation_record WHERE case_id IS NULL AND ended_at < p_now - INTERVAL '30 days' FOR UPDATE SKIP LOCKED);
+  GET DIAGNOSTICS n = ROW_COUNT; item := 'case_participation_ended'; affected := n; RETURN NEXT;
 END $$;
 
 -- 사용자 결정 2026-12-22 (#12): 사연당 토큰 예산 기본값 12000 → 70000. 기존 DB 는 옛 기본값 그대로일 때만 올린다 (운영자가 바꾼 값은 두고, 여러 번 실행해도 같다)
@@ -1397,3 +1402,59 @@ UPDATE service_config SET value = '70000' WHERE key = 'CASE_TOKEN_BUDGET' AND va
 -- 사용자 결정 2026-12-22 (#59·#63): 양측 진술(DUAL)에서 B 의 위험이 자해(SELF_HARM)면 A 와 같이 운영자 알림 job 을 등록한다.
 -- B 쪽 기록(case_side_safety, 참여자 단위)에 '자해였는가' 하나만 남긴다 (다른 종류·원문 없음). 사연 전체(case_safety_flag)는 만들지 않는다 → A 에게는 아무것도 보이지 않는다.
 ALTER TABLE case_side_safety ADD COLUMN self_harm BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- ---------- 단계 ② 항목별 공유 · ③ 고정 질문 · ④ #58 B 종료 참여 기록 (2026-12-22) ----------
+--  * couple_share.approval_digest: 소유자가 본 미리보기를 묶는 값(HMAC: 연결·사연·입력 버전·세대·요약 규칙 버전·표시 내용·소유자의 현재 AI 동의 행 id).
+--    승인은 같은 값을 다시 계산해 맞을 때만, 조회도 맞는 행만 보인다 → 원본·표시·동의가 달라지면 새 미리보기와 승인이 필요하다. 요약 본문은 복제하지 않는다. 불변
+--  * 공유 INSERT 가드(couple_share_source_guard): 원본 사연을 FOR SHARE 로 잠가 '작성자 = 소유자 · SOLO' 를 확인한다 (연결 가드가 먼저 돈다: 이름 순)
+--  * couple_answer: 첫 제출은 확정 (본문·작성 시각 불변). 질문 목록·길이·마스킹은 서비스가 정한다 (질문 코드는 DB 가 제한하지 않는다)
+--  * case_participation_record (#58): B 가 참여한 DUAL 사연의 최소 기록. 불투명한 UUID · B 계정 FK CASCADE · 사연 FK ON DELETE SET NULL.
+--    사연(또는 A 계정)이 지워지면 case_id 가 NULL 이 되고 ended_at 이 찍힌다 → 앱은 '비교할 수 없어요' 만 보인다. A 식별자·삭제 사유·삭제된 사연 id 는 남지 않는다.
+--    종료 기록은 30일 뒤 housekeeping 이 지운다. 기존 B 참여는 이 구역에서 채운다
+ALTER TABLE couple_share ADD COLUMN approval_digest CHAR(64) CHECK (approval_digest ~ '^[0-9a-f]{64}$');
+
+CREATE FUNCTION couple_share_source_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE c relation_case%ROWTYPE;
+BEGIN
+  SELECT * INTO c FROM relation_case WHERE id = NEW.case_id FOR SHARE;
+  IF NOT FOUND OR c.author_id <> NEW.owner_id OR c.mode <> 'SOLO' THEN
+    RAISE EXCEPTION 'CASE_BAD_TRANSITION' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER couple_share_source_trg BEFORE INSERT ON couple_share
+  FOR EACH ROW EXECUTE FUNCTION couple_share_source_guard();
+
+CREATE TABLE case_participation_record (
+  id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id    UUID        NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  case_id    BIGINT      UNIQUE REFERENCES relation_case(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  ended_at   TIMESTAMPTZ,
+  CHECK ((case_id IS NULL) = (ended_at IS NOT NULL))
+);
+CREATE INDEX case_participation_record_user_idx ON case_participation_record (user_id);
+CREATE INDEX case_participation_record_ended_idx ON case_participation_record (ended_at) WHERE case_id IS NULL;
+CREATE FUNCTION case_participation_record_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.user_id <> OLD.user_id OR NEW.created_at <> OLD.created_at OR (OLD.case_id IS NULL AND NEW.case_id IS NOT NULL)
+     OR (OLD.case_id IS NOT NULL AND NEW.case_id IS NOT NULL AND NEW.case_id <> OLD.case_id) THEN
+    RAISE EXCEPTION 'CASE_IMMUTABLE_FIELD' USING ERRCODE = 'check_violation';
+  END IF;
+  IF OLD.case_id IS NOT NULL AND NEW.case_id IS NULL THEN NEW.ended_at := COALESCE(NEW.ended_at, now()); END IF;   -- 사연이 지워졌다 (FK SET NULL)
+  RETURN NEW;
+END $$;
+CREATE TRIGGER case_participation_record_guard_trg BEFORE UPDATE ON case_participation_record
+  FOR EACH ROW EXECUTE FUNCTION case_participation_record_guard();
+CREATE FUNCTION case_participation_record_add() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO case_participation_record (user_id, case_id) VALUES (NEW.user_id, NEW.case_id) ON CONFLICT (case_id) DO NOTHING;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER case_participation_record_add_trg AFTER INSERT ON case_participant
+  FOR EACH ROW WHEN (NEW.side = 'B') EXECUTE FUNCTION case_participation_record_add();
+INSERT INTO case_participation_record (user_id, case_id, created_at)
+  SELECT user_id, case_id, created_at FROM case_participant WHERE side = 'B' ON CONFLICT (case_id) DO NOTHING;

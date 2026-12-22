@@ -22,6 +22,13 @@ def _reverse_sql() -> str:
     u12 = read_sql("30_impl3.sql").split(U12_MARK, 1)[1].split(U13_MARK, 1)[0]
     old = re.search(r"CREATE OR REPLACE FUNCTION run_cases_housekeeping\(.*?END \$\$;", u12, re.S).group(0)
     return old + """
+DROP TRIGGER IF EXISTS case_participation_record_add_trg ON case_participant;
+DROP FUNCTION IF EXISTS case_participation_record_add();
+DROP TABLE IF EXISTS case_participation_record;
+DROP FUNCTION IF EXISTS case_participation_record_guard();
+DROP TRIGGER IF EXISTS couple_share_source_trg ON couple_share;
+DROP FUNCTION IF EXISTS couple_share_source_guard();
+ALTER TABLE couple_share DROP COLUMN IF EXISTS approval_digest;
 ALTER TABLE case_side_safety DROP COLUMN IF EXISTS self_harm;
 UPDATE service_config SET value = '12000' WHERE key = 'CASE_TOKEN_BUDGET' AND value #>> '{}' = '70000';
 DROP TRIGGER IF EXISTS couple_member_drop_trg ON couple_link;
@@ -53,14 +60,15 @@ ALTER TABLE couple_link
 
 
 def refuse_if_couple_data(apps, schema_editor):
-    """역방향 가드 (되돌리기 전에 가장 먼저 돈다): 이 단계로 만든 커플 데이터(초대, 동의 기록이 있는 연결)가 있으면 거절한다.
+    """역방향 가드 (되돌리기 전에 가장 먼저 돈다): 이 단계로 만든 커플 데이터(초대, 동의 기록이 있는 연결, 종료된 B 참여 기록)가 있으면 거절한다.
     되돌리면 동의 기록이 사라져 '동의 없는 활성 연결'이 남기 때문이다. 조용히 지우지 않는다."""
     with connection.cursor() as cur:
         cur.execute("""SELECT (SELECT count(*) FROM couple_invite),
-                              (SELECT count(*) FROM couple_link WHERE a_consented_at IS NOT NULL OR b_consented_at IS NOT NULL)""")
-        invites, links = cur.fetchone()
-    if invites or links:
-        raise IrreversibleError(f"커플 연결 데이터가 있어 0011 을 되돌릴 수 없어요 (초대 {invites}, 연결 {links}). 먼저 삭제하거나 별도 보존 절차를 거치세요")
+                              (SELECT count(*) FROM couple_link WHERE a_consented_at IS NOT NULL OR b_consented_at IS NOT NULL),
+                              (SELECT count(*) FROM case_participation_record WHERE case_id IS NULL)""")
+        invites, links, ended = cur.fetchone()
+    if invites or links or ended:
+        raise IrreversibleError(f"커플 연결 데이터가 있어 0011 을 되돌릴 수 없어요 (초대 {invites}, 연결 {links}, 종료된 참여 기록 {ended}). 먼저 삭제하거나 별도 보존 절차를 거치세요")
 
 
 class Migration(migrations.Migration):
@@ -96,6 +104,18 @@ class Migration(migrations.Migration):
         migrations.AddField(model_name='couplelink', name='confirm_key_ver', field=models.SmallIntegerField(null=True)),
         migrations.AddField(model_name='couplelink', name='confirm_wrong', field=models.SmallIntegerField(default=0)),
         migrations.AddField(model_name='couplelink', name='confirm_expires_at', field=models.DateTimeField(null=True)),
+        migrations.AddField(model_name='coupleshare', name='approval_digest', field=models.CharField(max_length=64, null=True)),
+        migrations.CreateModel(
+            name='CaseParticipationRecord',
+            fields=[
+                ('id', models.UUIDField(primary_key=True, serialize=False)),
+                ('created_at', models.DateTimeField(auto_now_add=True)),
+                ('ended_at', models.DateTimeField(null=True)),
+                ('case', models.OneToOneField(null=True, on_delete=django.db.models.deletion.DO_NOTHING, related_name='+', to='cases.relationcase')),
+                ('user', models.ForeignKey(on_delete=django.db.models.deletion.DO_NOTHING, related_name='+', to='common.appuser')),
+            ],
+            options={'db_table': 'case_participation_record', 'managed': False},
+        ),
         migrations.AddField(model_name='casesidesafety', name='self_harm', field=models.BooleanField(default=False)),
         # 맨 마지막 = 역방향에서 가장 먼저: 커플 데이터가 있으면 아무것도 바꾸기 전에 거절한다 (정방향은 아무 일도 안 한다)
         migrations.RunPython(migrations.RunPython.noop, reverse_code=refuse_if_couple_data),

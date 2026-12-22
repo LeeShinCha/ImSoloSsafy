@@ -7,7 +7,7 @@ from datetime import datetime
 from django.http import HttpResponse
 from ninja import Field, Router, Schema, Status
 
-from cases import couples, dual, flow, public, services
+from cases import couple_items, couples, dual, flow, public, services
 from cases.branding import SERVICE_NAME
 from common import reports
 
@@ -206,6 +206,97 @@ def couple_end(request, link_id: int):
     return Status(204, None)
 
 
+# ---------------------------------------------------------------- 커플 ②③: 항목별 공유(판정 요약)·고정 질문 (couple_items.py)
+# 비구성원은 404. 상대 계정 id·이메일·원본 사연 번호는 수신자 응답에 없다. 모두 Cache-Control: no-store.
+class CoupleShareAreaOut(Schema):
+    code: str
+    name: str
+
+
+class CoupleShareSummaryOut(Schema):
+    areas: list[CoupleShareAreaOut]  # 검토 가능했던 갈등 영역의 범주 이름 (책임 비율·점수·근거·사연 본문 없음)
+    limits: str  # 서버 고정 한계 문구
+
+
+class CoupleShareCreateIn(Schema):
+    case_id: int
+    item: str = Field("VERDICT", max_length=10)  # 지금은 VERDICT(판정 요약) 하나
+
+
+class CoupleShareApproveIn(Schema):
+    approval_version: str = Field(..., min_length=1, max_length=64)  # 미리보기에서 받은 값
+
+
+class CoupleShareOut(Schema):
+    share_id: int
+    item: str
+    state: str  # PENDING(내 승인 대기) | APPROVED
+    mine: bool  # 내가 공유한 것인가
+    case_id: int | None = None  # 내가 공유한 것에만
+    approval_version: str | None = None  # 내 승인 대기 항목에만 (승인에 되돌려 보낸다)
+    summary: CoupleShareSummaryOut
+    decided_at: datetime | None = None
+
+
+class CoupleQuestionOut(Schema):
+    code: str
+    text: str
+    state: str  # OPEN(아직 안 냄) | WAITING(냈고 상대 답이 공개 전) | REVEALED
+    my_answer: str | None = None
+    partner_answer: str | None = None  # REVEALED 일 때만
+
+
+class CoupleAnswersOut(Schema):
+    notice: str
+    questions: list[CoupleQuestionOut]
+
+
+class CoupleAnswerIn(Schema):
+    answer: str = Field(..., min_length=1, max_length=500)
+
+
+class CoupleAnswerOut(Schema):
+    question_code: str
+    saved: bool  # false = 보류 (저장하지 않음. safety 안내는 입력자에게만)
+    safety: dict | None = None
+
+
+@router.post("/couples/{link_id}/shares", response={201: CoupleShareOut})
+def couple_create_share(request, response: HttpResponse, link_id: int, body: CoupleShareCreateIn):
+    _no_store(response)
+    return Status(201, couple_items.create_share(request.auth.id, link_id, body.case_id, body.item))
+
+
+@router.get("/couples/{link_id}/shares", response=list[CoupleShareOut])
+def couple_list_shares(request, response: HttpResponse, link_id: int):
+    _no_store(response)
+    return couple_items.list_shares(request.auth.id, link_id)
+
+
+@router.post("/couples/{link_id}/shares/{share_id}/approve", response=CoupleShareOut)
+def couple_approve_share(request, response: HttpResponse, link_id: int, share_id: int, body: CoupleShareApproveIn):
+    _no_store(response)
+    return couple_items.approve_share(request.auth.id, link_id, share_id, body.approval_version)
+
+
+@router.delete("/couples/{link_id}/shares/{share_id}", response={204: None})
+def couple_revoke_share(request, link_id: int, share_id: int):
+    couple_items.revoke_share(request.auth.id, link_id, share_id)
+    return Status(204, None)
+
+
+@router.get("/couples/{link_id}/answers", response=CoupleAnswersOut)
+def couple_list_answers(request, response: HttpResponse, link_id: int):
+    _no_store(response)
+    return couple_items.list_answers(request.auth.id, link_id)
+
+
+@router.put("/couples/{link_id}/answers/{question_code}", response=CoupleAnswerOut)
+def couple_submit_answer(request, response: HttpResponse, link_id: int, question_code: str, body: CoupleAnswerIn):
+    _no_store(response)
+    return couple_items.submit_answer(request.auth.id, link_id, question_code, body.answer)
+
+
 # ---------------------------------------------------------------- 양측 진술 (DUAL) 초대·참여·철회 (T3-12 1단계)
 # 코드·계정 id·제목·본문은 URL 에 두지 않는다 (코드는 요청·응답 본문에만). 응답은 각자의 동작과 공통 진행 상태만 준다.
 class InviteOut(Schema):
@@ -301,6 +392,25 @@ class ParticipatingOut(Schema):
 def participating_cases(request):
     """내가 참여자(B)인 둘이 쓰는 사연: 제목 없이 id·생성 시각·공통 상태만. /cases/{case_id} 보다 먼저 등록해야 한다."""
     return dual.list_participating(request.auth.id)
+
+
+class EndedParticipationOut(Schema):
+    id: str  # 불투명한 기록 id (사연 번호·상대 정보 없음)
+    state: str  # ENDED: 사연이 지워져 더는 비교할 수 없어요
+    ended_at: datetime
+
+
+@router.get("/cases/participating/ended", response=list[EndedParticipationOut])
+def participating_ended(request, response: HttpResponse):
+    """사연이 지워져 종료된 내 참여 기록 (30일 뒤 사라진다). 기존 /cases/participating 응답은 그대로다."""
+    _no_store(response)
+    return dual.list_ended_participations(request.auth.id)
+
+
+@router.delete("/cases/participating/ended/{record_id}", response={204: None})
+def dismiss_participation_ended(request, record_id: str):
+    dual.dismiss_ended_participation(request.auth.id, record_id)
+    return Status(204, None)
 
 
 @router.get("/cases", response=list[CaseSummaryOut])

@@ -1642,6 +1642,72 @@
         "title": "ContactOut",
         "type": "object"
       },
+      "CoupleAnswerIn": {
+        "properties": {
+          "answer": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Answer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "title": "CoupleAnswerIn",
+        "type": "object"
+      },
+      "CoupleAnswerOut": {
+        "properties": {
+          "question_code": {
+            "title": "Question Code",
+            "type": "string"
+          },
+          "safety": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safety"
+          },
+          "saved": {
+            "title": "Saved",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "question_code",
+          "saved"
+        ],
+        "title": "CoupleAnswerOut",
+        "type": "object"
+      },
+      "CoupleAnswersOut": {
+        "properties": {
+          "notice": {
+            "title": "Notice",
+            "type": "string"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/CoupleQuestionOut"
+            },
+            "title": "Questions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "notice",
+          "questions"
+        ],
+        "title": "CoupleAnswersOut",
+        "type": "object"
+      },
       "CoupleConfirmIn": {
         "properties": {
           "confirmation_code": {
@@ -1765,6 +1831,51 @@
         "title": "CoupleOut",
         "type": "object"
       },
+      "CoupleQuestionOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "my_answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "My Answer"
+          },
+          "partner_answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partner Answer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "text",
+          "state"
+        ],
+        "title": "CoupleQuestionOut",
+        "type": "object"
+      },
       "CoupleRedeemIn": {
         "properties": {
           "code": {
@@ -1808,6 +1919,145 @@
           "confirmation_code"
         ],
         "title": "CoupleRedeemOut",
+        "type": "object"
+      },
+      "CoupleShareApproveIn": {
+        "properties": {
+          "approval_version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Approval Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approval_version"
+        ],
+        "title": "CoupleShareApproveIn",
+        "type": "object"
+      },
+      "CoupleShareAreaOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "CoupleShareAreaOut",
+        "type": "object"
+      },
+      "CoupleShareCreateIn": {
+        "properties": {
+          "case_id": {
+            "title": "Case Id",
+            "type": "integer"
+          },
+          "item": {
+            "default": "VERDICT",
+            "maxLength": 10,
+            "title": "Item",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id"
+        ],
+        "title": "CoupleShareCreateIn",
+        "type": "object"
+      },
+      "CoupleShareOut": {
+        "properties": {
+          "approval_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Version"
+          },
+          "case_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Case Id"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "share_id": {
+            "title": "Share Id",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/CoupleShareSummaryOut"
+          }
+        },
+        "required": [
+          "share_id",
+          "item",
+          "state",
+          "mine",
+          "summary"
+        ],
+        "title": "CoupleShareOut",
+        "type": "object"
+      },
+      "CoupleShareSummaryOut": {
+        "properties": {
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/CoupleShareAreaOut"
+            },
+            "title": "Areas",
+            "type": "array"
+          },
+          "limits": {
+            "title": "Limits",
+            "type": "string"
+          }
+        },
+        "required": [
+          "areas",
+          "limits"
+        ],
+        "title": "CoupleShareSummaryOut",
         "type": "object"
       },
       "DailyQuestionOut": {
@@ -2212,6 +2462,30 @@
           "partner"
         ],
         "title": "DualStatusOut",
+        "type": "object"
+      },
+      "EndedParticipationOut": {
+        "properties": {
+          "ended_at": {
+            "format": "date-time",
+            "title": "Ended At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "ended_at"
+        ],
+        "title": "EndedParticipationOut",
         "type": "object"
       },
       "ErrorOut": {
@@ -9206,6 +9480,68 @@
         ]
       }
     },
+    "/api/v1/cases/participating/ended": {
+      "get": {
+        "description": "사연이 지워져 종료된 내 참여 기록 (30일 뒤 사라진다). 기존 /cases/participating 응답은 그대로다.",
+        "operationId": "cases_api_participating_ended",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EndedParticipationOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Participating Ended",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/cases/participating/ended/{record_id}": {
+      "delete": {
+        "operationId": "cases_api_dismiss_participation_ended",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "title": "Record Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Dismiss Participation Ended",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
     "/api/v1/cases/{case_id}": {
       "delete": {
         "operationId": "cases_api_delete_case",
@@ -10460,6 +10796,99 @@
         ]
       }
     },
+    "/api/v1/couples/{link_id}/answers": {
+      "get": {
+        "operationId": "cases_api_couple_list_answers",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoupleAnswersOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Couple List Answers",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/couples/{link_id}/answers/{question_code}": {
+      "put": {
+        "operationId": "cases_api_couple_submit_answer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "question_code",
+            "required": true,
+            "schema": {
+              "title": "Question Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoupleAnswerIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoupleAnswerOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Couple Submit Answer",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
     "/api/v1/couples/{link_id}/confirm": {
       "post": {
         "operationId": "cases_api_couple_confirm",
@@ -10532,6 +10961,187 @@
           }
         ],
         "summary": "Couple Decline",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/couples/{link_id}/shares": {
+      "get": {
+        "operationId": "cases_api_couple_list_shares",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CoupleShareOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Couple List Shares",
+        "tags": [
+          "cases"
+        ]
+      },
+      "post": {
+        "operationId": "cases_api_couple_create_share",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoupleShareCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoupleShareOut"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Couple Create Share",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/couples/{link_id}/shares/{share_id}": {
+      "delete": {
+        "operationId": "cases_api_couple_revoke_share",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "title": "Share Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Couple Revoke Share",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/couples/{link_id}/shares/{share_id}/approve": {
+      "post": {
+        "operationId": "cases_api_couple_approve_share",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "title": "Share Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoupleShareApproveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoupleShareOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Couple Approve Share",
         "tags": [
           "cases"
         ]

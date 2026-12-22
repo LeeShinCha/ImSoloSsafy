@@ -512,6 +512,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cases/participating/ended": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Participating Ended
+         * @description 사연이 지워져 종료된 내 참여 기록 (30일 뒤 사라진다). 기존 /cases/participating 응답은 그대로다.
+         */
+        get: operations["cases_api_participating_ended"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/participating/ended/{record_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Dismiss Participation Ended */
+        delete: operations["cases_api_dismiss_participation_ended"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cases/{case_id}": {
         parameters: {
             query?: never;
@@ -1025,6 +1062,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/couples/{link_id}/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Couple List Answers */
+        get: operations["cases_api_couple_list_answers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/couples/{link_id}/answers/{question_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Couple Submit Answer */
+        put: operations["cases_api_couple_submit_answer"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/couples/{link_id}/confirm": {
         parameters: {
             query?: never;
@@ -1053,6 +1124,58 @@ export interface paths {
         put?: never;
         /** Couple Decline */
         post: operations["cases_api_couple_decline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/couples/{link_id}/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Couple List Shares */
+        get: operations["cases_api_couple_list_shares"];
+        put?: never;
+        /** Couple Create Share */
+        post: operations["cases_api_couple_create_share"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/couples/{link_id}/shares/{share_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Couple Revoke Share */
+        delete: operations["cases_api_couple_revoke_share"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/couples/{link_id}/shares/{share_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Couple Approve Share */
+        post: operations["cases_api_couple_approve_share"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3059,6 +3182,29 @@ export interface components {
             /** Real Name */
             real_name: string | null;
         };
+        /** CoupleAnswerIn */
+        CoupleAnswerIn: {
+            /** Answer */
+            answer: string;
+        };
+        /** CoupleAnswerOut */
+        CoupleAnswerOut: {
+            /** Question Code */
+            question_code: string;
+            /** Safety */
+            safety?: {
+                [key: string]: unknown;
+            } | null;
+            /** Saved */
+            saved: boolean;
+        };
+        /** CoupleAnswersOut */
+        CoupleAnswersOut: {
+            /** Notice */
+            notice: string;
+            /** Questions */
+            questions: components["schemas"]["CoupleQuestionOut"][];
+        };
         /** CoupleConfirmIn */
         CoupleConfirmIn: {
             /** Confirmation Code */
@@ -3105,6 +3251,19 @@ export interface components {
             /** State */
             state: string;
         };
+        /** CoupleQuestionOut */
+        CoupleQuestionOut: {
+            /** Code */
+            code: string;
+            /** My Answer */
+            my_answer?: string | null;
+            /** Partner Answer */
+            partner_answer?: string | null;
+            /** State */
+            state: string;
+            /** Text */
+            text: string;
+        };
         /** CoupleRedeemIn */
         CoupleRedeemIn: {
             /** Code */
@@ -3120,6 +3279,53 @@ export interface components {
             link_id: number;
             /** State */
             state: string;
+        };
+        /** CoupleShareApproveIn */
+        CoupleShareApproveIn: {
+            /** Approval Version */
+            approval_version: string;
+        };
+        /** CoupleShareAreaOut */
+        CoupleShareAreaOut: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+        };
+        /** CoupleShareCreateIn */
+        CoupleShareCreateIn: {
+            /** Case Id */
+            case_id: number;
+            /**
+             * Item
+             * @default VERDICT
+             */
+            item: string;
+        };
+        /** CoupleShareOut */
+        CoupleShareOut: {
+            /** Approval Version */
+            approval_version?: string | null;
+            /** Case Id */
+            case_id?: number | null;
+            /** Decided At */
+            decided_at?: string | null;
+            /** Item */
+            item: string;
+            /** Mine */
+            mine: boolean;
+            /** Share Id */
+            share_id: number;
+            /** State */
+            state: string;
+            summary: components["schemas"]["CoupleShareSummaryOut"];
+        };
+        /** CoupleShareSummaryOut */
+        CoupleShareSummaryOut: {
+            /** Areas */
+            areas: components["schemas"]["CoupleShareAreaOut"][];
+            /** Limits */
+            limits: string;
         };
         /** DailyQuestionOut */
         DailyQuestionOut: {
@@ -3247,6 +3453,18 @@ export interface components {
             /** Pii Masked */
             pii_masked?: string[] | null;
             safety?: components["schemas"]["SafetyOut"] | null;
+            /** State */
+            state: string;
+        };
+        /** EndedParticipationOut */
+        EndedParticipationOut: {
+            /**
+             * Ended At
+             * Format: date-time
+             */
+            ended_at: string;
+            /** Id */
+            id: string;
             /** State */
             state: string;
         };
@@ -6115,6 +6333,46 @@ export interface operations {
             };
         };
     };
+    cases_api_participating_ended: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EndedParticipationOut"][];
+                };
+            };
+        };
+    };
+    cases_api_dismiss_participation_ended: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     cases_api_case_detail: {
         parameters: {
             query?: never;
@@ -6867,6 +7125,55 @@ export interface operations {
             };
         };
     };
+    cases_api_couple_list_answers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoupleAnswersOut"];
+                };
+            };
+        };
+    };
+    cases_api_couple_submit_answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: number;
+                question_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoupleAnswerIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoupleAnswerOut"];
+                };
+            };
+        };
+    };
     cases_api_couple_confirm: {
         parameters: {
             query?: never;
@@ -6910,6 +7217,102 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    cases_api_couple_list_shares: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoupleShareOut"][];
+                };
+            };
+        };
+    };
+    cases_api_couple_create_share: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoupleShareCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoupleShareOut"];
+                };
+            };
+        };
+    };
+    cases_api_couple_revoke_share: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: number;
+                share_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cases_api_couple_approve_share: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: number;
+                share_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoupleShareApproveIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoupleShareOut"];
+                };
             };
         };
     };

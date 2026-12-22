@@ -8,13 +8,20 @@
   AT        '@'
   URL       http / www. / .com .kr .net .co 등 도메인 꼴
   SNS_ID    카톡·인스타 등 + 영문·숫자 아이디 (숫자·_·. 가 있거나 6자 이상)
-  NAME      (전송 경계는 막지 않고 [이름] 으로 바꾼다 — mask_names)  흔한 성(姓) + 한글 2자 + 사람 조사(가·는·한테·랑·에게…), 낱말 앞이 공백·문장 시작인 위치.
-            '에/게/서/로/도' 로 끝나는 3음절(이번에는, 최근에는 …)은 제외한다. 이름 탐지는 어차피 불완전하다.
+  NAME      (전송 경계는 막지 않고 [이름] 으로 바꾼다 — mask_names) 낱말 앞이 한글이 아닌 위치에서 두 규칙:
+            1) 흔한 성(姓, 두 글자 성 포함) + 흔한 이름 사전(given_names.py): 뒤에 조사가 무엇이든, 조사가 없어도 가린다.
+            2) 흔한 성 + 아무 한글 2자 + 사람 조사(가·는·한테·랑·에게…): 사전에 없는 이름용.
+            2)에서 '에/게/로/도/은/는/의' 로 끝나는 3음절은 조사가 '는' 일 때 제외한다(이번에는, 최근에는 …). '서' 는 '에서·해서' 꼴만 제외한다.
+            한계: 성 없이 쓴 이름(민준이가), 사전에도 없고 사람 조사도 안 붙은 이름(…은·의·를), 성과 이름을 띄어 쓴 것, 외자·세 글자 이름,
+            영문 이름은 못 가린다. 일반 낱말과 겹쳐 뺀 말(_NOT_NAMES·_BARE_NOUNS)과 같은 이름도 일부 경우에 남는다.
+            용언 활용형(하는지는·정하자는·안된다는 …)은 둘째·끝 글자를 함께 보고 '는' 에만 푼다 (_NEVER_NAME_SECOND, _GUARDED_INFLECTIONS).
 """
 
 from __future__ import annotations
 
 import re
+
+from cases.llm.given_names import GIVEN_NAMES
 
 _PLACEHOLDER = re.compile(r"\[[^\]\n]{1,12}\]")
 _DIGITS = re.compile(r"\d{7,}|(?<!\d)\d{2,4}[\s.-]\d{3,4}[\s.-]\d{4}(?!\d)")
@@ -31,6 +38,15 @@ _NAME = re.compile(
     rf"(?<![가-힣])(?P<word>[{_SURNAMES}][가-힣](?P<y>[가-힣]))(?:이가|이는|이한테|이랑|이에게|가|는|한테|랑|에게)(?![가-힣])"
 )
 _NOT_NAME_END = set("에게서로도은는의")
+# '~서' 로 끝나는 말은 둘째 글자가 이 음절(안에서·좋아해서·하면서·여기서 …)일 때만 일반 말이다. 이름(민서·윤서·준서·현서 …)의 앞 글자는 넣지 않는다.
+_SEO_SECOND = set("에면해라래어아여와워져려봐돼줘써커러쳐켜셔며기디나가제뤄뻐빠겨혀펴꿔퍼떠로서")
+# 위 규칙으로 안 걸리는 '~서' 문서·장소 낱말
+_SEO_WORDS = frozenset(
+    "지원서 신청서 이력서 고지서 안내서 설명서 진술서 소개서 진단서 기획서 반성서 성명서 송장서 주문서 연설서 지시서 경위서 사유서 설문서 "
+    "공문서 명세서 제안서 제출서 선언서 진정서 지침서 전문서 인문서 소견서 양식서 추천서 성적서 전부서 이순서 현장서 부산서 인천서".split()
+)
+# '~가/한테/랑' 이 붙어도 일반 말인 '에·게·로·도' 끝 낱말 (이대로가, 어떻게랑 …)
+_END_WORDS = frozenset("이대로 제대로 정반대 이정도 어느정도 어떻게 이렇게 이번에 마음에 주제로 성격도 연락도 문자도".split())
 # 성 글자로 시작하는 흔한 3음절 낱말 (+ 조사). 이름으로 오탐하지 않는다. 이름 탐지는 어차피 불완전하다 — 이 목록은 자주 쓰는 말만 덮는다.
 COMMON_WORDS = frozenset(
     "연락처 이야기 나머지 어머니 전화기 선생님 사장님 부모님 어머님 아버님 할머님 교수님 고객님 간호사 소개팅 주인공 "
@@ -48,14 +64,94 @@ _HADA_STEMS = frozenset(
     "공유 관찰 구속 금지 기억 대화 대답 도발 동의 동정 만족 무시 문의 반박 반응 방치 배려 배신 변명 보고 복수 부탁 분노 비교 비난 사용 상담 "
     "선호 설정 소리 속상 수용 심각 안심 암시 약속 양보 억울 연애 예상 외면 용서 우려 위로 의존 의심 이별 입장 자랑 자책 작성 재촉 저장 적응 "
     "전환 전송 제외 제한 제공 제시 조사 주목 중단 증명 진행 진심 질투 차단 참여 책임 처리 청구 체크 초대 취소 치료 포함 표시 해석 행동 "
-    "협조 호응 확신 활용 회피 훼손".split()
+    "협조 호응 확신 활용 회피 훼손 이해 공감 지속 지각".split()
 )
 _HADA_ENDS = set("하히해")
+# ---- 사전 이름 규칙 (성 + GIVEN_NAMES) ----
+_COMPOUND_SURNAMES = "남궁|황보|제갈|선우|독고|사공|서문"
+_JOSA = (
+    "에게서|한테서|에서|한텐|였던|였어|였는데|였고|였지만|였지|이었던|이었는데|이었어|인지|라니|라면|이라면|더러|보고|"
+    "이라고|이라는|이라서|이었다|이에요|께서|부터|까지|보다|처럼|하고|한테|에게|마저|조차|밖에|이나|이랑|이야|라고|라는|라서|"
+    "였다|이다|예요|인데|이고|이며|이란|만큼|따라|같이|끼리|대로|으로|이|은|는|가|와|과|를|을|도|의|만|야|아|랑|께|나|란|뿐|로|에|씨|님|군|양|네"
+)
+# 이름에 붙여 쓰는 말 (가릴 때 그대로 남긴다)
+_SUFFIX = (
+    "입니다|이죠|죠|임|잖아요|잖아|거든요|거든|였습니다|이었습니다|라던데|때문에|때문|땜에|쪽|꺼|네집|랑은|"
+    "오빠|언니|누나|형|동생|선배|후배|쌤|선생님|팀장|대리|과장|부장|사원"
+)
+_DICT = re.compile(
+    rf"(?<![가-힣])(?P<word>(?:{_COMPOUND_SURNAMES}|[{_SURNAMES}라])(?P<given>{"|".join(sorted(GIVEN_NAMES))}))(?P<josa>(?:{_SUFFIX}|{_JOSA}){{0,4}})(?![가-힣])"
+)
+# 가려도 조사를 남기지 않고 함께 지우는 꼴 (_NAME 과 같은 모양)
+_EATEN_JOSA = frozenset("이가 이는 이한테 이랑 이에게 가 는 한테 랑 에게".split())
+# '성 + 사전 이름' 이 흔한 말인 것: 사전 규칙에서는 늘 건드리지 않는다 (사람 조사가 붙으면 2)번 규칙이 전처럼 본다)
+# 낱말 전체가 흔한 말이라 사전 규칙에서 빼는 것 (가·는·한테 등이 붙으면 2)번 규칙이 전처럼 본다)
+_NOT_NAMES = frozenset(
+    "이나라 하소연 이태리 기준서 표준서 공연서 사진서 구성원 국정원 고시원 국민주 인민주 서민주 반민주 안정화 인정화 공정화 진정인 함정원 "
+    "표현주 소유주 현재성 현재인 부재인 사태인 우승기 나아진 모아진 모여진 인하율 여주연 남주연 여성미 남성미 구성미 지정석 고정석 "
+    "백수인 한정식 고정식 방지용 유지용 금지용 소지용 지지용 표지용 편지용 공지용 반지용".split()
+)
+# 조사 없이 끝나면 일반 말로 보는 것 ('씨·님' 이 뒤따르거나 조사가 붙으면 이름). '~은' 은 명사 + 은, '~한' 은 용언, '~하나' 는 '편하나(만)' 꼴
+_BARE_NOUNS = frozenset(
+    "여성은 남성은 이성은 인성은 지성은 구성은 본성은 조성은 반성은 양성은 모성은 천성은 기성은 편성은 명성은 신성은 정성은 "
+    "인정은 안정은 진정은 고정은 국정은 조정은 추정은 심정은 설정은 표정은 사정은 부정은 긍정은 여정은 선정은 지정은 공정은 예정은 "
+    "우정은 모정은 함정은 보정은 배정은 방정은 원정은 주정은 정정은 한정은 "
+    "반영은 공영은 국영은 방영은 안경은 변경은 배경은 신경은 구경은 전경은 서정은 우승은 연승은 전승은 반승은 "
+    "마주한 편하나 원하나 변하나 선하나 전하나 구하나 심하나".split()
+)
+# '낱말 + 나' · '낱말 + 라' 꼴(여유나 · 정보라는): 조사가 아래일 때만 일반 말. '가·한테·랑·씨' 가 붙으면 이름이다
+_OR_NOUNS = frozenset("여유나 공유나 소유나 권유나 우유나 자유나 이유나".split())
+_COPULA_NOUNS = frozenset("정보라 홍보라 이유라 사유라 여유라 소유라 공유라 권유라 우유라".split())
+_OR_TAILS = ("", "는", "도")
+_COPULA_TAILS = ("", "는", "도", "죠", "잖아", "잖아요")
+# 사전 이름이 '하' 로 끝날 때 앞 두 글자가 용언 어간이면 '~하라고·~하네·~하에' 는 용언 (지시하라고 · 이동하라는)
+_HA_STEMS = frozenset("고민 유지 이동 구성 표시 지시 제시 전시 주시 명시 예시 기준 변동 감동".split())
+
+# '이유나' 는 흔한 실제 이름이라 '는·도' 는 앞에 이런 말이 있을 때만 '이유 + 나' 로 본다 (그 이유나 …)
+_REASON_LEAD = ("그 ", "무슨 ", "어떤 ", "딱히 ", "별 ", "아무 ")
 # 이름 글자 조합과 겹치는 몇몇 예외 낱말(고민하·유지하·이유하 …)은 위 목록에 넣지 않았다. 그 밖의 3음절 용언 어간+는(소리치는·기억나는·오히려는 …)은 낱말 그대로 적는다.
-_EXACT_COMMON_WORDS = frozenset("오히려 기억나 소리치 신경쓰 서운해 서운하 한심해".split())
+_EXACT_COMMON_WORDS = frozenset("오히려 기억나 소리치 신경쓰 서운해 서운하 한심해 정해두".split())
 
-
+# 문법으로 용언임이 드러나는 3음절 + '는' (하는지는·정할지는·안된다는·모른다는 …). 낱말 목록이 아니라 '둘째 글자 + 끝 글자'로 본다.
+# 둘째 글자가 이름에 쓰이지 않는 활용 음절일 때만 그대로 푼다. 끝 글자(지·자·다·라)만으로는 풀지 않는다 (민지·영자·유나·소라는 이름).
+_NEVER_NAME_SECOND = set("는른되된될할했됐였었았겠있없")
+_INFLECTION_END = set("다지자라")
+# '하·한'은 이름 글자라(하나·구하라·한솔) 뒤 음절까지 정확히 볼 때만 푼다. 뒤에 서술어가 오면 _verb_context 가 이름으로 본다.
+_GUARDED_INFLECTIONS = frozenset({"하지", "하자", "한다"})
 _PREDICATE_END = set("다요까죠네")
+# 성 글자로 시작하는 흔한 명사: 사람 조사가 붙어도 이름이 아니다. '이미지·사람과' 는 이름일 수 있거나 조사에 따라 갈려 '가·는' / '는' 만 푼다.
+_NOUNS_ANY_JOSA = frozenset("강아지 배우자 지인들 전문가 사용자 서비스 기차표 선택지 백엔드 제공자 서술어 인프라".split())
+_NOUNS_SOME_JOSA = {"이미지": ("가", "는"), "사람과": ("는",)}
+# 이름이 될 수 없는 용언 꼴 + '는' (기다리는·예쁘다는·지키려는 …)
+_VERB_WORDS = frozenset(
+    "기다리 마주치 함께하 공개하 구별되 구분하 도와주 주고받 추천받 어울리 이어지 부딪히 서성이 나타나 나타내 지키려 고맙다 예쁘다 고프다".split()
+)
+# '하' 로 끝나는 이름의 앞 글자 (민하·지하·연하 …). 여기 없는 'X하는'(공부하는·여행하는·지원하는)은 이름이 아니라 용언으로 본다.
+_HA_NAME_SECOND = set("민은지승정윤인연주시진도유서영건태경동준세재수현소보규채예로루단선성희상청기율")
+# 이름 끝 글자로 쓰이지 않는 용언 음절 (공유되는·지원받는·마주치는·고치려는 …)
+_NEVER_NAME_END = set("되받키치쓰끼싶려")
+# 뒤 두 글자가 이름이기도 한 용언('고+민하'·'연+기하'·'반+영하'): '는' 뒤에 용언이 꾸미는 말이 올 때만 푼다 ('유지하는 건 …' 은 가린다)
+_NAMELIKE_VERBS = frozenset(
+    "고민하 유지하 연기하 반영하 공지하 방지하 고지하 인지하 정지하 지지하 제지하 지정하 진정하 고정하 한정하 선정하 부정하 추정하 안정하 배정하 "
+    "지연하 권유하 소유하 유인하 용인하 오인하 부인하 명시하 제시하 전시하 주시하 지도하 유도하 기도하 주도하 인도하 안도하 고수하 인수하 사수하 "
+    "연주하 안주하 추진하 변경하 구경하 공경하 이동하 선동하 구성하 반성하 육성하 연상하 구상하 배상하 홍보하 제보하 주선하 위조하 원조하 이민하 "
+    "공연하 구현하 표현하 예시하 경시하 심사하 손상하 임용하 연구하 포기하 제기하 신청하 진단하 고소하 차지하 정정하 예민하 경청하 제재하 맹세하 "
+    "금주하 금연하 도청하 우선하 인상하 마주하 봉인하 엄수하 연민하 편승하 조율하".split()
+)
+_MODIFIED_NOUN = re.compile(
+    r"(?:것|게|거|중|편|점|듯|분|곳|때|이야기|말|방식|방법|이유|사람|상황|시간|과정|부분|문제|모습|느낌|동안|관계|태도|행동|역할|사이|마음)(?=[은이을를도만에의과와]|[^가-힣]|$)"
+)
+
+
+def _before_predicate(m: re.Match) -> bool:
+    """바로 뒤 낱말이 서술어(…다/요/까/죠/네)인지. 용언 뒤에만 오는 말은 서술어로 치지 않는다:
+    '것이다/것입니다'(안심하는 것이다), 그리고 '~지는' 뒤의 '않·못하'(정하지는 않았다).
+    '못' 만으로는 풀지 않는다 — 'OO는 못 온대요' 처럼 이름 뒤에 흔히 온다."""
+    rest = m.string[m.end():].lstrip(" ")
+    if rest.startswith(("것이", "것입")) or (m.group("y") == "지" and rest.startswith(("않", "못하", "못했", "못한", "못할"))):
+        return False
+    nxt = rest.split(" ", 1)[0].rstrip(".,!?~…")
+    return bool(nxt) and nxt[-1] in _PREDICATE_END
 
 
 def _verb_context(m: re.Match) -> bool:
@@ -65,31 +161,113 @@ def _verb_context(m: re.Match) -> bool:
         return False
     if m.group("y") != "하" or m.group("word") in _EXACT_COMMON_WORDS:
         return True  # 부사·활용꼴(정확히는·오히려는·서운해는 …)은 이름 글자로 쓰이지 않는다
-    nxt = m.string[m.end():].lstrip(" ").split(" ", 1)[0].rstrip(".,!?~…")
-    return not (nxt and nxt[-1] in _PREDICATE_END)
+    return not _before_predicate(m)
+
+
+def _followed_by_honorific(m: re.Match) -> bool:
+    return m.string[m.end():].lstrip().startswith(("씨", "님"))
+
+
+def _is_noun_suffix(m: re.Match, w: str, josa: str) -> bool:
+    """'여유 + 나' · '정보 + 라는' 처럼 낱말 뒤에 말이 붙은 것인지. 두 규칙이 같이 쓴다."""
+    if _followed_by_honorific(m):
+        return False
+    if w == "이유나" and josa:
+        return josa in _OR_TAILS and m.string[: m.start()].endswith(_REASON_LEAD)
+    return (w in _OR_NOUNS and josa in _OR_TAILS) or (w in _COPULA_NOUNS and josa in _COPULA_TAILS)
+
+
+def _is_common_end(w: str, josa: str) -> bool:
+    """'에·게·서·로·도·은·는·의' 로 끝나는 3음절이 일반 말인지. 이 끝 글자를 가진 이름(민서·지은 …)이 있으므로 조사를 보고 좁게 푼다."""
+    y = w[2]
+    if y == "서":
+        return w[1] in _SEO_SECOND or w in _SEO_WORDS
+    if josa == "는":
+        return True
+    if josa == "가" and y in "은는":
+        return True  # '-은가·-는가' 물음. 받침 있는 이름 뒤에는 '가' 가 아니라 '이가' 가 온다
+    return w in _END_WORDS
 
 
 def _is_common(m: re.Match) -> bool:
     w = m.group("word")
-    if w in COMMON_WORDS or w[:2] in COMMON_WORDS or m.group("y") in _NOT_NAME_END:
+    josa = m.group(0)[len(w):]
+    if w in COMMON_WORDS or w[:2] in COMMON_WORDS or _is_noun_suffix(m, w, josa):
         return True
+    if w in _NOUNS_ANY_JOSA or josa in _NOUNS_SOME_JOSA.get(w, ()):
+        return True
+    if josa == "는":
+        if w in _VERB_WORDS:
+            return True
+        if w in _NAMELIKE_VERBS:
+            return bool(_MODIFIED_NOUN.match(m.string[m.end():].lstrip(" ")))
+        if w[2] in _NEVER_NAME_END:
+            return True
+        if (w[2] == "다" and w[1] not in _NEVER_NAME_SECOND) or (w[2] == "하" and w[1] not in _HA_NAME_SECOND):  # 고맙다는·공부하는: 뒤가 서술어면(…는 늦었다) 이름으로 본다
+            return not _before_predicate(m)
+    if m.group("y") in _NOT_NAME_END:
+        return _is_common_end(w, josa)
     if w in _EXACT_COMMON_WORDS or (w[:2] in _HADA_STEMS and m.group("y") in _HADA_ENDS):
         return _verb_context(m)
+    if m.group(0)[len(w):] != "는":
+        return False  # 활용형 예외는 '는' 에만. '가·이가·한테·랑·에게' 는 항상 이름
+    if w[1] in _NEVER_NAME_SECOND and w[2] in _INFLECTION_END:
+        return True
+    if w[1:] in _GUARDED_INFLECTIONS:
+        return not _before_predicate(m)
     return False
 
 
+def _is_common_dict(m: re.Match) -> bool:
+    """사전 이름 꼴인데 일반 말로 볼 것."""
+    w, josa = m.group("word"), m.group("josa")
+    if w in COMMON_WORDS or w in _NOT_NAMES or w in _SEO_WORDS:
+        return True
+    if _is_noun_suffix(m, w, josa):
+        return True
+    if not josa and w in _BARE_NOUNS:
+        return not _followed_by_honorific(m)
+    if m.group("given").endswith("하"):
+        if josa == "나":
+            return True  # '고민하나 …' 같은 용언
+        if w[:2] in _HA_STEMS and josa.startswith(("라", "네", "에")):
+            return True
+    if josa == "는" and len(w) == 3 and w[2] not in _NOT_NAME_END:  # 용언 예외만 2)번과 똑같이 (끝 글자 예외는 사전 이름에 안 쓴다)
+        old = _NAME.match(m.string, m.start())
+        return bool(old) and w[:2] not in COMMON_WORDS and _is_common(old)  # 앞 두 글자 일치(장소·연락 …)는 사전 이름에 안 쓴다
+    return False
+
+
+def _sub_dict(m: re.Match) -> str | None:
+    """가릴 때의 대체문 (자리표시자는 호출자가 채운다). 안 가리면 None."""
+    if _is_common_dict(m):
+        return None
+    josa = m.group("josa")
+    return "" if josa in _EATEN_JOSA else josa
+
+
 def mask_names(text: str, placeholder: str = "[이름]") -> tuple[str, int]:
-    """이름꼴(성+이름+조사)을 자리표시자로 바꾼다. 흔한 낱말은 건드리지 않는다. 조사까지 한 덩어리로 바뀐다 ('김민수가 늦었다' → '[이름] 늦었다')."""
+    """이름꼴을 자리표시자로 바꾼다. 흔한 낱말은 건드리지 않는다.
+    가·는·한테·랑·에게 류 조사는 함께 바뀌고('김민수가 늦었다' → '[이름] 늦었다'), 그 밖의 조사는 남는다('김민수의' → '[이름]의')."""
     n = 0
 
-    def sub(m: re.Match) -> str:
+    def by_dict(m: re.Match) -> str:
+        nonlocal n
+        rest = _sub_dict(m)
+        if rest is None:
+            return m.group(0)
+        n += 1
+        return placeholder + rest
+
+    def by_shape(m: re.Match) -> str:
         nonlocal n
         if _is_common(m):
             return m.group(0)
         n += 1
         return placeholder
 
-    return _NAME.sub(sub, text or ""), n
+    out = _DICT.sub(by_dict, text or "")
+    return _NAME.sub(by_shape, out), n
 
 
 def signals(text: str) -> list[str]:
@@ -106,10 +284,8 @@ def signals(text: str) -> list[str]:
         if re.search(r"[\d_.]", ident) or len(ident) >= 6:
             out.append("SNS_ID")
             break
-    for m in _NAME.finditer(s):
-        if not _is_common(m):
-            out.append("NAME")
-            break
+    if mask_names(text or "")[1]:  # 판정을 따로 두지 않는다: 늘 mask_names 와 같다 (자리표시자를 지우지 않은 원문으로)
+        out.append("NAME")
     return out
 
 

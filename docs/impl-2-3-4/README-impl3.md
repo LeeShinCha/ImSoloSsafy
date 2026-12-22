@@ -201,7 +201,7 @@ cd backend
 - 탭 화면 위 머리줄(`app/src/ui/AppHeader.tsx`)에 홈·알림·내 정보가 있다. '내 정보'는 아래 탭에서 머리줄로 옮겼다(아래 탭은 7개 그대로).
 - 알림함(`app/src/screens/Notifications.tsx`)은 네 서비스의 알림을 한곳에 모은다. 종류별 문구와 갈 곳은 `app/src/navigation/notificationTargets.ts` 한 곳에 있다. 알림 종류를 더하면 `notifications/services.py` 의 `PUSH_TEXT` 와 이 표를 함께 고친다. 모르는 종류는 '새로운 알림이 있어요'로 보이고 이동하지 않는다.
 - 사연 알림: 첫 질문(`CASE_QUESTION_READY`)과 결과(`CASE_RESULT_READY`, 보류 포함)를 작성자에게 한 번씩 보낸다. 푸시 문구는 둘 다 '확인할 내용이 있어요'로, 연인이 잠금 화면을 봐도 사연 이야기인지 알 수 없다. 안전 안내로 바뀐 사연은 알리지 않는다. 평가 실행은 `handlers.suppress_alert_push()` 안에서 돌아 알림을 만들지 않는다.
-- 잠금 순서: 계정 행(KEY SHARE) → 사연 행. 알림·코칭 저장이 계정 FK 를 검사하고 탈퇴는 계정 행부터 잠그므로, 반대로 잡으면 교착한다(`pipeline.lock_current`). 매칭 참여 끄기(`MatchSettingsService.leave`)의 재계산 요청은 커밋한 뒤에 넣는다: 계정 행을 쥔 채 재계산 워커가 쥔 요청 행을 기다리면 교착한다. 요청이 늦어도 추천에서는 커밋과 함께 빠진다(`dating_eligible` 이 참여 상태를 직접 본다).
+- 잠금 순서: 계정 행(KEY SHARE) → 사연 행. 알림·코칭 저장이 계정 FK 를 검사하고 탈퇴는 계정 행부터 잠그므로, 반대로 잡으면 교착한다(`pipeline.lock_current`). 매칭 참여 끄기(`MatchSettingsService.leave`)의 재계산 요청은 커밋한 뒤에, 새 트랜잭션에서 계정 행(KEY SHARE) → 요청 행 순서로 넣는다. 계정 행을 `FOR UPDATE` 로 쥔 채 요청 행을 기다리면 재계산 워커와, 요청 행을 먼저 넣으면 계정 행부터 잠그는 저장(매칭 설정·프로필)과 교착한다. 요청이 늦어도 추천에서는 커밋과 함께 빠진다(`dating_eligible` 이 참여 상태를 직접 본다).
 - 서비스가 끝난 뒤(`ENDED`·`PURGE`) 홈은 종료 안내만 보인다. 다른 탭은 서버의 410 안내를 보여 준다.
 - 종료 잠금(D-7) 중에도 커플 초대 거절·둘이 쓰는 사연에서 빠지기·블라인드 방 나가기는 된다(`lifecycle/middleware.py`).
 - 차단 목록(`GET /blocks`)은 사용자 id 만 준다. 이용 제한 중에도 '내 정보'(제재 사유·동의 철회·탈퇴)는 열린다.

@@ -250,6 +250,33 @@ def test_confirming_a_couple_does_not_deadlock_with_the_recompute_worker(monkeyp
     assert (_mode(a), _mode(b)) == ("TEST_ONLY", "TEST_ONLY")
 
 
+@pytest.mark.django_db(transaction=True)
+def test_recompute_request_after_commit_does_not_deadlock_with_saving_settings(monkeypatch):
+    """커플 선택을 커밋하고 재계산을 요청하려는 순간 같은 사람이 매칭 설정을 저장한다 (계정 행 → 요청 행 순서)."""
+    u = make_member()
+    q("DELETE FROM recompute_request RETURNING 1")  # 둘 다 새 행을 넣는다
+    first, second = _Pause(preferences_services.emit), _Pause(preferences_services.emit)
+    calls, errors = [], []
+
+    def emit(*args):
+        calls.append(args)
+        return (first if len(calls) == 1 else second)(*args)
+
+    monkeypatch.setattr(preferences_services, "emit", emit)
+    t1 = _thread(lambda: _choose(u, "COUPLE"), errors)
+    assert first.reached.wait(20)
+    t2 = _thread(lambda: MatchSettingsService.save(u.id, MatchSettingsInput(mode="TEST_ONLY")), errors)
+    second.reached.wait(1.5)  # 계정 행에서 기다리면 여기까지 오지 못한다
+    first.release.set()
+    time.sleep(1)
+    second.release.set()
+    t1.join(30)
+    t2.join(30)
+    assert errors == [] and not t1.is_alive() and not t2.is_alive()
+    assert len(first.done) == len(second.done) == 1  # 커밋 뒤 요청은 실패해도 오류를 내지 않으므로 끝까지 갔는지 본다
+    assert _requests() == {u.id}
+
+
 # ---------------------------------------------------------------- 종료 잠금(D-7) 예외
 @pytest.mark.django_db
 def test_lock_allows_leaving_but_not_starting(settings):

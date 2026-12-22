@@ -135,6 +135,14 @@ def _is_couple(user_id: UUID) -> bool:
         return bool(relationship(cur, user_id) == "COUPLE")
 
 
+def _request_recompute(user_id: UUID) -> None:
+    """커밋 뒤의 재계산 요청. 계정 행부터 잡는다: 요청 행을 먼저 넣으면 계정 행을 잠근 저장(save 등)과 교착한다."""
+    with transaction.atomic(), connection.cursor() as cur:
+        cur.execute("SELECT 1 FROM app_user WHERE id = %s FOR KEY SHARE", [user_id])
+        if cur.fetchone():  # 그 사이 탈퇴했으면 할 일이 없다
+            emit("RECOMPUTE_NEEDED", user_id)
+
+
 class MatchSettingsService:
     @staticmethod
     def missing(user_id: UUID, want_genders: list[str]) -> list[str]:
@@ -202,7 +210,7 @@ class MatchSettingsService:
             if n:
                 # 커밋 뒤에 요청한다: 계정 행을 쥔 채(커플 선택·확정) 재계산 워커가 쥔 요청 행을 기다리면 교착한다.
                 # 추천에서는 커밋과 함께 빠진다 (dating_eligible 이 mode 를 본다)
-                transaction.on_commit(lambda: emit("RECOMPUTE_NEEDED", user_id), robust=True)
+                transaction.on_commit(lambda: _request_recompute(user_id), robust=True)
 
 
 def on_consent_withdrawn(user_id: UUID, kind: str) -> None:

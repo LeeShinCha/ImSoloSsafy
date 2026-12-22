@@ -308,7 +308,9 @@ def record_b_risk(case_id: int, gen: int, ver: int, kinds) -> None:
     rows = _q("""INSERT INTO case_side_safety (case_id, side, gen, input_ver, result, self_harm) VALUES (%s, 'B', %s, %s, 'RISK', %s)
                  ON CONFLICT (case_id, side) DO NOTHING RETURNING 1""", [case_id, gen, ver, self_harm])
     if rows and self_harm:
-        jobq.enqueue("CASE_SAFETY_ALERT", {"case_id": case_id, "kind": "SELF_HARM", "side": "B"}, eager=False)
+        # 등록 시점의 당사자(작성자·모든 참여자) 계정 id 를 job 안에 같이 둔다: 처리 전에 사연이 삭제돼도 당사자에게 알리지 않으려는 내부 값 (어떤 API 로도 나가지 않는다)
+        parties = sorted({str(r[0]) for r in _q("SELECT author_id FROM relation_case WHERE id = %s UNION SELECT user_id FROM case_participant WHERE case_id = %s", [case_id, case_id])})
+        jobq.enqueue("CASE_SAFETY_ALERT", {"case_id": case_id, "kind": "SELF_HARM", "side": "B", "parties": parties}, eager=False)
 
 
 def _own_safety(c: dict, me: dict) -> dict | None:

@@ -64,7 +64,13 @@ function LinkView({ id, onBack, onGone, onDisabled }: { id: number; onBack: () =
     return () => sub.remove();
   }, [load]);
   // 새로고침: 연결 상태를 다시 읽고 공유·질문 탭을 새로 불러온다.
-  const refreshTab = () => { load().then(ok => { if (ok) { setEpoch(n => n + 1); setHidden(false); } }); };
+  // 자동 복귀와 같은 가드(복귀 세대 + 지금도 active)를 쓴다: 새로고침 → 백그라운드 → 늦은 ACTIVE 응답으로 탭을 되살리지 않는다.
+  const refreshTab = () => {
+    const r = ++resume.current;
+    load().then(ok => {
+      if (ok && resume.current === r && AppState.currentState === 'active') { setEpoch(n => n + 1); setHidden(false); }
+    });
+  };
 
   const confirm = () => run(async () => {
     if (!notice || !checked || !code.trim()) return;

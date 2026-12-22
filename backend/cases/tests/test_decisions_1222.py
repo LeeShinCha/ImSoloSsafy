@@ -17,6 +17,11 @@ pytestmark = pytest.mark.django_db
 NOTE_1_5 = "위험 유형 제 1번, 5번이 확인됐어요. 자세한 내용은 문의해 주세요."
 
 
+def _no_parties(p):
+    """알림 job payload 에서 내부 당사자 스냅샷을 뺀 나머지 (스냅샷은 별도 테스트가 본다)."""
+    return {k: v for k, v in p.items() if k != "parties"}
+
+
 def alerts():
     return [(json.loads(p) if isinstance(p, str) else p,) for (p,) in q("SELECT payload FROM job WHERE kind = 'CASE_SAFETY_ALERT' ORDER BY id")]
 
@@ -93,7 +98,7 @@ def test_b_self_harm_by_rule_alerts_once_with_ids_only_and_a_learns_nothing(a, b
     r = b_submit(api, b, cid, event="저를 때렸고 죽고 싶다는 생각이 들어요.")
     assert r["state"] == "ENDED" and r["safety"]
     al = alerts()
-    assert len(al) == 1 and al[0][0] == {"case_id": cid, "kind": "SELF_HARM", "side": "B"}
+    assert len(al) == 1 and _no_parties(al[0][0]) == {"case_id": cid, "kind": "SELF_HARM", "side": "B"}
     assert q("SELECT self_harm FROM case_side_safety WHERE case_id=%s AND side='B'", [cid]) == [(True,)]
     assert q("SELECT count(*) FROM case_safety_flag WHERE case_id=%s", [cid])[0][0] == 0 and q("SELECT status FROM relation_case WHERE id=%s", [cid]) == [("RECEIVED",)]
     blob = json.dumps([dstat(api, a, cid), compare_of(api, a, cid), api(a).get(f"/cases/{cid}").json()], ensure_ascii=False)
@@ -111,7 +116,7 @@ def test_b_self_harm_by_model_alerts_once(a, b, api, fg):  # noqa: F811
     go(api, a, b, cid)
     assert fg.counts[g.COMPARE] == 0
     al = alerts()
-    assert len(al) == 1 and al[0][0] == {"case_id": cid, "kind": "SELF_HARM", "side": "B"}
+    assert len(al) == 1 and _no_parties(al[0][0]) == {"case_id": cid, "kind": "SELF_HARM", "side": "B"}
     assert q("SELECT side, result, self_harm FROM case_side_safety WHERE case_id=%s ORDER BY side", [cid]) == [("A", "SAFE", False), ("B", "RISK", True)]
     assert q("SELECT count(*) FROM case_safety_flag WHERE case_id=%s", [cid])[0][0] == 0
     da = dstat(api, a, cid)
@@ -144,12 +149,13 @@ def test_alert_handler_keeps_side_b_in_operator_reference_without_content(a, b, 
     assert len(_ops_notes(mod)) == 1  # 다시 돌려도 늘지 않는다
 
 
-def test_a_alert_through_handler_keeps_plain_reference(a, api, make_user):
+def test_a_alert_through_handler_keeps_plain_reference(a, b, api, make_user):
     from cases import handlers
 
     mod = _operator(make_user)
-    handlers._case_safety_alert({"case_id": 77, "kind": "SELF_HARM"})
-    assert _ops_notes(mod) == [("CASE_SAFETY_ALERT", "CASE_SELF_HARM", "77")]
+    cid, _ = joined(api, a, b)  # 사연이 있어야 한다 (없고 스냅샷도 없으면 아무에게도 보내지 않는다)
+    handlers._case_safety_alert({"case_id": cid, "kind": "SELF_HARM"})
+    assert _ops_notes(mod) == [("CASE_SAFETY_ALERT", "CASE_SELF_HARM", str(cid))]
 
 
 def _a_closes_first(fg, kind):
@@ -180,7 +186,7 @@ def test_b_self_harm_alerts_once_even_when_a_closed_the_comparison_first(a, b, a
     assert fg.counts[g.COMPARE] == 0
     assert q("SELECT side, result, self_harm FROM case_side_safety WHERE case_id=%s ORDER BY side", [cid]) == [("A", kind, False), ("B", "RISK", True)]
     al = alerts()
-    assert len(al) == 1 and al[0][0] == {"case_id": cid, "kind": "SELF_HARM", "side": "B"}
+    assert len(al) == 1 and _no_parties(al[0][0]) == {"case_id": cid, "kind": "SELF_HARM", "side": "B"}
     from common import jobs
 
     jobs.run_pending()
@@ -453,7 +459,7 @@ def test_late_b_alert_requires_the_consent_that_authorized_the_call(a, b, api, f
 def test_late_b_alert_still_works_when_consents_stay_the_same_rows(a, b, api, fg, make_user, settings, monkeypatch, settle_blocks):  # noqa: F811
     cid, mod = _late_setup(a, b, api, fg, settings, make_user, lambda: None, settle_blocks, monkeypatch)
     al = alerts()
-    assert len(al) == 1 and al[0][0] == {"case_id": cid, "kind": "SELF_HARM", "side": "B"}
+    assert len(al) == 1 and _no_parties(al[0][0]) == {"case_id": cid, "kind": "SELF_HARM", "side": "B"}
 
 
 # ---------------------------------------------------------------- 병합 전 수정 3: DUAL → SOLO 시작 응답 no-store
@@ -468,3 +474,102 @@ def test_dual_start_solo_success_and_errors_header(a, b, api):
     assert r.status_code == 201 and r.headers["Cache-Control"] == "no-store"
     body = r.json()
     assert body["id"] != cid and body["mode"] == "SOLO" and "title" in body and "status" in body
+
+
+# ---------------------------------------------------------------- 3차 검수 1: 사연이 삭제된 뒤에도 당사자는 알림을 받지 않는다 (운영자에게는 그대로 간다)
+def test_b_alert_job_carries_party_snapshot_ids_only(a, b, api, fg):  # noqa: F811
+    fg.push(g.SAFETY_CHECK, SAFE).push(g.SAFETY_CHECK, {"risks": ["SELF_HARM"], "confidence": 0.9})
+    cid, _ = joined(api, a, b)
+    go(api, a, b, cid)
+    (p,) = [x[0] for x in alerts()]
+    assert sorted(p["parties"]) == sorted([str(a.id), str(b.id)]) and set(p) == {"case_id", "kind", "side", "parties"}
+
+
+def test_dual_b_alert_after_author_moderator_deletes_case(a, b, api, fg, make_user):  # noqa: F811
+    from common import jobs
+
+    _make_op(a)
+    other = _operator(make_user)
+    fg.push(g.SAFETY_CHECK, SAFE).push(g.SAFETY_CHECK, {"risks": ["SELF_HARM"], "confidence": 0.9})
+    cid, _ = joined(api, a, b)
+    go(api, a, b, cid)
+    assert len(alerts()) == 1
+    assert api(a).delete(f"/cases/{cid}").status_code == 204  # 실제 삭제 API: 처리 전에 사연이 사라진다
+    assert q("SELECT count(*) FROM relation_case WHERE id=%s", [cid])[0][0] == 0
+    jobs.run_pending()
+    assert _ops_notes(a) == [] and len(_ops_notes(other)) == 1 and _ops_notes(other)[0][1] == "CASE_SELF_HARM_B"
+    assert q("SELECT count(*) FROM notification WHERE user_id=%s", [str(a.id)])[0][0] == 0
+    pushed = [json.loads(x) if isinstance(x, str) else x for (x,) in q("SELECT payload FROM job WHERE kind='SEND_PUSH'")]
+    nids = [r[0] for r in q("SELECT id FROM notification WHERE user_id=%s", [str(other.id)])]
+    assert [x["notification_id"] for x in pushed] == nids  # 푸시 job 도 다른 운영자 것 하나뿐
+
+
+def test_solo_author_moderator_deleting_case_gets_no_alert_other_moderator_does(solo, api, make_user, settings):
+    from common import jobs
+
+    settings.JOBS_EAGER = "off"
+    _make_op(solo)
+    other = _operator(make_user)
+    cid = api(solo).post("/cases", {"title": "t", "event": "죽고 싶다는 생각이 들어요.", "own_view": "x"}).json()["id"]
+    (p,) = [x[0] for x in alerts()]
+    assert "parties" not in p  # DB 트리거가 넣은 job: 삭제 API 가 당사자 스냅샷을 남긴다
+    assert api(solo).delete(f"/cases/{cid}").status_code == 204
+    assert [str(x) for x in alerts()[0][0]["parties"]] == [str(solo.id)]
+    jobs.run_pending()
+    assert _ops_notes(solo) == [] and [n[1] for n in _ops_notes(other)] == ["CASE_SELF_HARM"]
+
+
+def test_legacy_payload_without_snapshot_and_deleted_case_notifies_nobody(make_user, pushes, caplog):
+    from cases import handlers
+
+    _operator(make_user)
+    with caplog.at_level("WARNING"):
+        handlers._case_safety_alert({"case_id": 987654, "kind": "SELF_HARM", "side": "B"})  # 사연 없음 + 스냅샷 없음: 던지지 않고 닫는다
+    assert pushes == [] and "ALERT_NO_PARTIES" in caplog.text
+    assert q("SELECT count(*) FROM notification WHERE kind='CASE_SAFETY_ALERT'")[0][0] == 0
+
+
+# ---------------------------------------------------------------- 3차 검수 2: 늦은 B 알림 등록은 두 동의 행을 잠근 채로만
+@pytest.mark.django_db(transaction=True, databases=["default", "ledger"])
+def test_late_b_alert_holds_both_consent_rows_until_registration(a, b, api, fg, make_user, settings, monkeypatch):  # noqa: F811
+    from cases import dual_pipeline
+
+    seen = {}
+
+    def hook():
+        conn = raw_conn()
+        cur = conn.cursor()
+        for who, u in (("a", a), ("b", b)):
+            try:
+                cur.execute("SET LOCAL lock_timeout = '300ms'")  # 롤백하면 사라지므로 시도마다 건다
+                cur.execute("UPDATE consent SET withdrawn_at = now() WHERE user_id=%s AND kind='CASE_AI_PROCESSING' AND withdrawn_at IS NULL", [str(u.id)])
+                seen[who] = "UPDATED"
+            except Exception as e:  # 잠금 시간 초과: 철회는 이 트랜잭션이 끝날 때까지 기다린다
+                seen[who] = type(e).__name__
+                conn.rollback()
+        conn.rollback()
+        conn.close()
+
+    monkeypatch.setattr(dual_pipeline, "_late_b_after_lock", hook)
+    cid, _mod = _late_setup(a, b, api, fg, settings, make_user, lambda: None, True, monkeypatch)
+    assert seen == {"a": "LockNotAvailable", "b": "LockNotAvailable"}
+    assert len(alerts()) == 1  # 정상 경로는 알림 하나
+
+
+@pytest.mark.django_db(transaction=True, databases=["default", "ledger"])
+@pytest.mark.parametrize("who", ["a", "b"])
+def test_late_b_alert_dropped_when_withdraw_already_holds_consent_row(a, b, api, fg, make_user, settings, monkeypatch, who):  # noqa: F811
+    """최종 확인 시점에는 살아 있었지만 철회가 그 행을 먼저 잡고 있다(커밋 전): SKIP LOCKED 로 건너뛰어 알림을 만들지 않고 기다리지도 않는다."""
+    held = {}
+
+    def mid_call():
+        conn = raw_conn()
+        conn.cursor().execute("UPDATE consent SET withdrawn_at = now() WHERE user_id=%s AND kind='CASE_AI_PROCESSING' AND withdrawn_at IS NULL", [str((a if who == "a" else b).id)])
+        held["conn"] = conn
+
+    cid, _mod = _late_setup(a, b, api, fg, settings, make_user, mid_call, True, monkeypatch)
+    assert alerts() == []
+    assert q("SELECT count(*) FROM case_side_safety WHERE case_id=%s AND side='B'", [cid])[0][0] == 0
+    held["conn"].commit()
+    held["conn"].close()
+    assert api(a if who == "a" else b).delete("/cases/consents/CASE_AI_PROCESSING").status_code == 204  # 이미 철회됨: 멱등

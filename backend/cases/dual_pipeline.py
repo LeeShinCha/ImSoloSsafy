@@ -123,6 +123,10 @@ def _consent_ids(case_id: int) -> dict[str, int]:
     return {r[0]: r[1] for r in rows}
 
 
+def _late_b_after_lock() -> None:
+    """동의 행을 잠근 직후·기록 직전의 자리 (테스트가 이 사이의 경쟁을 만들 수 있게 하는 빈 함수)."""
+
+
 def _late_b_self_harm(case_id: int, payload: dict, consents: dict[str, int] | None = None) -> bool:
     """호출한 쪽이 사연 행을 잠근 상태. 동시에 도는 A 검사가 위험·불확실로 비교를 먼저 닫은 경우에만, 이미 마친 B 검사의 자해 결과를 기록하고 운영자 알림 job 을 한 번 등록한다.
     조건: 같은 (gen, 입력 버전)에서 A 의 기록이 RISK/UNCERTAIN 이고(그래서 닫혔다), B 의 기록이 아직 없고, B 참여가 철회·거절·삭제되지 않았고, B·A 의 현재 동의·제재·차단이 그대로.
@@ -147,11 +151,16 @@ def _late_b_self_harm(case_id: int, payload: dict, consents: dict[str, int] | No
             or not _can_use(ua) or not _can_use(ub) or _q("SELECT is_blocked_between(%s::uuid, %s::uuid)", [ua, ub])[0][0]):
         return False
     cv = consent_notice.current_version("CASE_AI_PROCESSING")
-    for side, uid in (("A", ua), ("B", ub)):
-        cid_ = (consents or {}).get(side)
-        if cid_ is None or not _q("SELECT 1 FROM consent WHERE id = %s AND user_id = %s::uuid AND kind = 'CASE_AI_PROCESSING' AND withdrawn_at IS NULL AND version = %s",
-                                  [cid_, uid, cv]):
-            return False
+    want = {"A": ((consents or {}).get("A"), ua), "B": ((consents or {}).get("B"), ub)}
+    if any(v[0] is None for v in want.values()):
+        return False
+    # 호출을 허용한 두 동의 행을 이 트랜잭션에서 공유 잠금으로 붙든다 (철회 UPDATE 는 이 잠금이 풀릴 때까지 기다린다). 철회가 이미 잠가 뒀거나 커밋했다면 SKIP LOCKED 로 행이 안 잡혀 버린다.
+    # 대기하지 않으므로 철회 API(동의 행 → 사연 행)와 서로 기다리는 일이 없다 (우리는 사연 행을 먼저 잡았지만 동의 행은 기다리지 않고 건너뛴다)
+    got = _q("""SELECT id, user_id FROM consent WHERE id = ANY(%s) AND kind = 'CASE_AI_PROCESSING' AND withdrawn_at IS NULL AND version = %s
+                ORDER BY id FOR SHARE SKIP LOCKED""", [[want["A"][0], want["B"][0]], cv])
+    if {(r[0], str(r[1])) for r in got} != {(want["A"][0], want["A"][1]), (want["B"][0], want["B"][1])}:
+        return False
+    _late_b_after_lock()
     dual.record_b_risk(case_id, gen, ver, ["SELF_HARM"])
     log.warning("dual safety flagged (late) case=%s", case_id)
     return True

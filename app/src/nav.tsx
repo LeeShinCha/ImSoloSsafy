@@ -10,6 +10,7 @@ import {
 import { BackHandler } from 'react-native';
 
 export type Tab =
+  | 'home'
   | 'tests'
   | 'feed'
   | 'matches'
@@ -35,7 +36,8 @@ export type Route =
   | { name: 'daily' }
   | { name: 'balance' }
   | { name: 'priorities' }
-  | { name: 'manual' };
+  | { name: 'manual' }
+  | { name: 'notifications' };
 
 type Nav = {
   route: Route;
@@ -52,7 +54,7 @@ const NavContext = createContext<Nav | null>(null);
 
 export function NavProvider({ children }: { children: ReactNode }) {
   const [stack, setStack] = useState<Route[]>([{ name: 'tabs' }]);
-  const [tab, setTab] = useState<Tab>('tests');
+  const [tab, setTab] = useState<Tab>('home');
   const depth = stack.length;
   const nav = useMemo<Nav>(
     () => ({

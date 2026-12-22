@@ -21,23 +21,26 @@ import {
   Title,
 } from '../ui/kit';
 
+// 이용 제한 중에는 403 이다. 그래도 제재 사유·동의 철회·탈퇴는 열려야 해서 null 로 받는다
+const loadSettings = () => unwrap(api.GET('/api/v1/me/match-settings')).catch(() => null);
+
 const load = async () => {
   const [consents, sanctions, settings] = await Promise.all([
     unwrap(api.GET('/api/v1/me/consents')),
     unwrap(api.GET('/api/v1/me/sanctions')),
-    unwrap(api.GET('/api/v1/me/match-settings')),
+    loadSettings(),
   ]);
   return { consents, sanctions: sanctions.filter(s => s.active), settings };
 };
 
 const loadRelationship = () => unwrap(api.GET('/api/v1/me/relationship'));
 
-function RelationshipChoice() {
+function RelationshipChoice({ onSaved }: { onSaved: () => Promise<void> }) {
   const nav = useNav();
   const action = useAction();
   const { data, setData, error } = useLoad(loadRelationship);
   return (
-    <Group label="연애 상태" hint="커플이나 나중에 선택하기를 고르면 참여 중인 블라인드 방에서 나가요.">
+    <Group label="연애 상태" hint="커플이나 나중에 선택하기를 고르면 참여 중인 블라인드 방에서 나가요. 커플을 고르면 연애 추천 참여도 꺼져요. 이미 이어진 매칭은 그대로예요.">
       <Choice
         options={[['SOLO', '솔로'], ['COUPLE', '커플'], ['LATER', '나중에 선택하기']] as const}
         value={data?.status ?? null}
@@ -47,6 +50,7 @@ function RelationshipChoice() {
             const saved = await unwrap(api.POST('/api/v1/me/relationship', { body: { status } }));
             setData(saved);
             if (saved.status === 'SOLO') nav.push({ name: 'profile' });
+            else await onSaved();
           });
         }}
       />
@@ -101,12 +105,19 @@ export function Me({ onSignedOut }: { onSignedOut: () => void }) {
       await tokens.clear();
       onSignedOut();
     });
-  const status =
-    data.settings.mode !== 'MATCHING' ? '참여 안 함' : data.settings.paused ? '쉬는 중' : '참여 중';
+  const { settings } = data;
+  const status = !settings
+    ? '지금은 확인할 수 없어요'
+    : settings.mode !== 'MATCHING' ? '참여 안 함' : settings.paused ? '쉬는 중' : '참여 중';
+  // 처음 로딩 화면으로 돌아가지 않게 매칭 상태만 다시 읽는다
+  const reloadSettings = async () => {
+    const next = await loadSettings();
+    setData(d => d && { ...d, settings: next });
+  };
 
   return (
     <Screen title="내 정보">
-      <RelationshipChoice />
+      <RelationshipChoice onSaved={reloadSettings} />
       {data.sanctions.map(s => (
         <Card key={s.id}>
           <Title>이용 제한 중</Title>
@@ -118,7 +129,7 @@ export function Me({ onSignedOut }: { onSignedOut: () => void }) {
           </Hint>
         </Card>
       ))}
-      {data.settings.mode !== 'MATCHING' && (
+      {settings && settings.mode !== 'MATCHING' && (
         <Button label="매칭 참여하기" onPress={() => nav.push({ name: 'join' })} />
       )}
       <Hint>매칭: {status}</Hint>

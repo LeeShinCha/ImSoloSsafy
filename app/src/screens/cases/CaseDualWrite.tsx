@@ -5,6 +5,7 @@ import { dualApi, consentApi, DualStatementInput, LIMITS } from '../../api/cases
 import { useNav } from '../../community/Stack';
 import { Button, Card, ErrorText, Field, Loading, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
+import { getFeatureName } from './branding';
 import { ConsentCard, useConsents } from './Consent';
 import { dualMsg, isDenied, isEnded, useDualStatus } from './dualShared';
 
@@ -13,6 +14,7 @@ const count = (v: string, max: number) => `${v.length}/${max}자`;
 /** 참여한 사람(B)이 자기 입장만 쓰는 화면. 상대가 쓴 내용은 어디에도 보이지 않는다. */
 export function CaseDualWrite({ params }: { params: { caseId: number } }) {
   const nav = useNav();
+  const name = getFeatureName();
   const caseId = params.caseId;
   const st0 = useDualStatus(caseId);
   const [f, setF] = useState({ event: '', own_view: '', partner_view: '', background: '', question: '' });
@@ -44,7 +46,7 @@ export function CaseDualWrite({ params }: { params: { caseId: number } }) {
 
   return (
     <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
-      <Text style={s.h1}>내 입장 쓰기</Text>
+      <Text style={s.h1}>{name} · 내 입장 쓰기</Text>
       {st0.loading && !st0.data ? <Loading /> : null}
       <ErrorText message={st0.error} />
       {st0.data && !canSubmit ? (

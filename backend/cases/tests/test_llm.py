@@ -13,6 +13,7 @@ from django.db import connection
 from pydantic import ValidationError
 
 from cases import handlers
+from cases.consent_notice import current_version
 from cases.llm import gateway as g
 from cases.llm import _get_gateway, _reset_fake
 from cases.llm import schemas as s
@@ -40,7 +41,7 @@ def q(sql, params=None):
 @pytest.fixture
 def user(make_user):
     u = make_user()
-    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'draft-1')", [u.id])
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', %s)", [u.id, current_version('CASE_AI_PROCESSING')])
     return u
 
 
@@ -97,15 +98,20 @@ def test_topics_match_db_check():
 
 
 def test_verdict_schema_rules():
-    ok = dict(result="SCORED", responsibility_a=30, responsibility_b=70, trash_a=10, trash_b=50, grounds=[], limits="한계")
+    pa = dict(contribution=2, contribution_ground_idx=[0], behavior_base=20, behavior_ground_idx=[0])
+    ok = dict(result="SCORED", party_a=pa, party_b={**pa, "contribution": 3, "behavior_base": 40}, grounds=[], limits="한계")
     s.VerdictOut(**ok)
     for bad in (
-        {**ok, "responsibility_b": 60},  # 합 != 100
-        {**ok, "trash_a": 101},
-        {**ok, "trash_b": None},
+        {**ok, "party_b": None},  # SCORED 인데 당사자 값 없음
+        {**ok, "party_a": {**pa, "contribution": 5}},  # 기여 단계 0~4
+        {**ok, "party_a": {**pa, "behavior_base": 30}},  # 기본 단계는 0/20/40/65/90
+        {**ok, "responsibility_a": 40},  # 모델은 숫자를 직접 내지 않는다 (없는 필드는 무시되므로 아래에서 따로 확인)
         {**ok, "limits": "  "},
-        {**ok, "result": "DEFERRED"},  # 숫자가 남아 있음
+        {**ok, "result": "DEFERRED"},  # 당사자 값이 남아 있음
     ):
+        if "responsibility_a" in bad:
+            assert "responsibility_a" not in s.VerdictOut(**bad).model_dump()
+            continue
         with pytest.raises(ValidationError):
             s.VerdictOut(**bad)
     s.VerdictOut(result="DEFERRED", grounds=[], limits="판단 보류")
@@ -176,7 +182,7 @@ def test_bad_output_retries_twice_then_fails(case, fake):
 
 
 def test_bad_output_then_success(case, fake):
-    fake.push(g.VERDICT, {"result": "SCORED", "responsibility_a": 50, "responsibility_b": 40})  # 스키마 위반
+    fake.push(g.VERDICT, {"result": "SCORED", "party_a": None})  # 스키마 위반
     res = call_llm(g.VERDICT, case.id, gateway=fake)  # 두 번째는 샘플(유효)
     assert res.data.result == "SCORED" and len(fake.calls) == 2
     assert [r[1] for r in runs(case.id)] == ["SCHEMA_ERROR", "OK"]
@@ -293,7 +299,7 @@ def test_verdict_prompt_does_not_defer_for_missing_b_statement():
     assert "B 의 직접 진술이 없다는 이유만으로 판단을 보류하지 않습니다" in system
     assert "이 사실만으로 판단을 보류하지 않습니다" in system
     assert "입력에서 위험 신호를 발견하면 책임 비율과 지수를 산정하지 않고 result=DEFERRED 로 합니다" in system
-    assert PROMPT_VERSION == "v4-s2c"
+    assert PROMPT_VERSION == "v5-r1"
 
 
 def test_verdict_only_phrases_do_not_leak():

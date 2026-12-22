@@ -784,7 +784,7 @@ def test_alert_handler_still_enqueues_push_outside_eval(settings):
 
     settings.JOBS_EAGER = "off"
     ev.make_operator()
-    handlers._case_safety_alert({"case_id": 1, "kind": "SELF_HARM"})
+    handlers._case_safety_alert({"case_id": 1, "kind": "SELF_HARM", "parties": ["00000000-0000-4000-8000-000000000001"]})  # 사연 없음: 유효한 스냅샷이 있어야 발송한다
     assert q("SELECT count(*) FROM job WHERE kind='SEND_PUSH'")[0][0] == 1
 
 

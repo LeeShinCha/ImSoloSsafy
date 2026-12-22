@@ -6,7 +6,8 @@
   → 비교를 저장하며 READY → ANALYZING → COMPLETED(비교 있음) | DEFERRED(보류). DB 트리거가 같은 입력 버전의 비교 행을 요구한다.
   위험·불확실·오류: 비교를 종료(dual_ended_at)하고 상대에게는 공통 종료 상태만 보인다. 본인에게만 안내한다 (case_side_safety).
     A 의 위험: 기존 안전 전환(case_safety_flag → SAFETY_REDIRECT)을 그대로 쓴다 — A 의 사연이라 A 본인에게만 보이고, B 는 DUAL 이 아닌 경로로 이 사연을 볼 수 없다.
-    B 의 위험: 사연 전체를 전환하지 않고 B 참여만 DECLINED 로 닫는다 (플래그·운영자 알림 없음: DEFERRED #59 — B 의 자해 위험 알림은 운영 결정 대기).
+    B 의 위험: 사연 전체를 전환하지 않고 B 참여만 DECLINED 로 닫는다 (case_safety_flag 없음). 자해면 운영자 알림 job 을 한 번 등록하고 알림 참조에 B 구분(`_B`)을 남긴다.
+    A 의 검사가 먼저 비교를 닫았어도(호출 중 정산 차단 LLMBlocked.late_risks · 저장 직전 STALE) 이미 나간 B 검사의 자해 신호는 조건(A 의 RISK/UNCERTAIN 기록, B 참여·동의·차단 그대로)을 다시 보고 한 번만 처리한다 (_late_b_guarded → _late_b_self_harm: 호출을 허용한 동의 행이 저장 직전까지 같은 행으로 살아 있고 A 자격도 정상 경로와 같을 때만).
 
 지키는 것 (DUAL 호출마다)
   - 호출 전(매 시도): ledger.reserve 가 양쪽 현재 동의·제재·차단·미종료·연결 확인·입력 버전·시도 상한을 한 문장으로 확인한다 (cases/llm/ledger.py).
@@ -114,9 +115,71 @@ def _end_if_ineligible(case_id: int, payload: dict) -> None:
 
 
 # ---------------------------------------------------------------- 단계: DUAL_SAFETY
+def _consent_ids(case_id: int) -> dict[str, int]:
+    """호출 전: 양쪽 참여자의 지금 살아 있는 현재 버전 AI 처리 동의 행 id. 늦은 B 자해 신호는 '이 동의로 나간 호출'일 때만 처리한다."""
+    rows = _q("""SELECT p.side, k.id FROM case_participant p JOIN consent k ON k.user_id = p.user_id AND k.kind = 'CASE_AI_PROCESSING'
+                  AND k.withdrawn_at IS NULL AND k.version = %s WHERE p.case_id = %s""",
+              [consent_notice.current_version("CASE_AI_PROCESSING"), case_id])
+    return {r[0]: r[1] for r in rows}
+
+
+def _late_b_after_lock() -> None:
+    """동의 행을 잠근 직후·기록 직전의 자리 (테스트가 이 사이의 경쟁을 만들 수 있게 하는 빈 함수)."""
+
+
+def _late_b_self_harm(case_id: int, payload: dict, consents: dict[str, int] | None = None) -> bool:
+    """호출한 쪽이 사연 행을 잠근 상태. 동시에 도는 A 검사가 위험·불확실로 비교를 먼저 닫은 경우에만, 이미 마친 B 검사의 자해 결과를 기록하고 운영자 알림 job 을 한 번 등록한다.
+    조건: 같은 (gen, 입력 버전)에서 A 의 기록이 RISK/UNCERTAIN 이고(그래서 닫혔다), B 의 기록이 아직 없고, B 참여가 철회·거절·삭제되지 않았고, B·A 의 현재 동의·제재·차단이 그대로.
+    그 밖의 낡은 응답(철회·동의 철회·차단·구버전·다른 사유의 종료)은 그대로 버린다. 알림 재등록은 B 기록의 ON CONFLICT 로 막힌다."""
+    from cases.services import _can_use
+
+    c = _row(case_id)
+    gen, ver = payload["gen"], payload["ver"]
+    if c is None or c["mode"] != "DUAL" or c["run_gen"] != gen:
+        return False
+    sides = {r[0]: r[1:] for r in _q("SELECT side, result, gen, input_ver FROM case_side_safety WHERE case_id = %s", [case_id])}
+    a = sides.get("A")
+    if "B" in sides or a is None or a[0] not in ("RISK", "UNCERTAIN") or a[1] != gen or a[2] != ver:
+        return False
+    parts = {r[0]: (str(r[1]), r[2]) for r in _q("SELECT side, user_id, status FROM case_participant WHERE case_id = %s", [case_id])}
+    if "A" not in parts or "B" not in parts or parts["B"][1] != "SUBMITTED":
+        return False
+    ua, ub = parts["A"][0], parts["B"][0]
+    # 정상 저장 경로(case_dual_sendable)와 같은 자격을 양쪽에 요구한다 (이미 닫힌 뒤라 미종료·B 진술·연결 확인은 볼 수 없다):
+    # A 제출 상태·A 진술, 양쪽 제재 없음, 서로 차단 아님, 그리고 호출을 허용한 바로 그 동의 행이 지금도 현재 버전으로 살아 있다 (철회 뒤 재동의는 다른 행이다)
+    if (parts["A"][1] != "SUBMITTED" or not _q("SELECT 1 FROM case_statement WHERE case_id = %s AND side = 'A'", [case_id])
+            or not _can_use(ua) or not _can_use(ub) or _q("SELECT is_blocked_between(%s::uuid, %s::uuid)", [ua, ub])[0][0]):
+        return False
+    cv = consent_notice.current_version("CASE_AI_PROCESSING")
+    want = {"A": ((consents or {}).get("A"), ua), "B": ((consents or {}).get("B"), ub)}
+    if any(v[0] is None for v in want.values()):
+        return False
+    # 호출을 허용한 두 동의 행을 이 트랜잭션에서 공유 잠금으로 붙든다 (철회 UPDATE 는 이 잠금이 풀릴 때까지 기다린다). 철회가 이미 잠가 뒀거나 커밋했다면 SKIP LOCKED 로 행이 안 잡혀 버린다.
+    # 대기하지 않으므로 철회 API(동의 행 → 사연 행)와 서로 기다리는 일이 없다 (우리는 사연 행을 먼저 잡았지만 동의 행은 기다리지 않고 건너뛴다)
+    got = _q("""SELECT id, user_id FROM consent WHERE id = ANY(%s) AND kind = 'CASE_AI_PROCESSING' AND withdrawn_at IS NULL AND version = %s
+                ORDER BY id FOR SHARE SKIP LOCKED""", [[want["A"][0], want["B"][0]], cv])
+    if {(r[0], str(r[1])) for r in got} != {(want["A"][0], want["A"][1]), (want["B"][0], want["B"][1])}:
+        return False
+    _late_b_after_lock()
+    dual.record_b_risk(case_id, gen, ver, ["SELF_HARM"])
+    log.warning("dual safety flagged (late) case=%s", case_id)
+    return True
+
+
+def _late_b_guarded(case_id: int, payload: dict, token, consents: dict[str, int]) -> None:
+    """늦은 B 자해 신호의 단일 입구 (정산 차단·저장 직전 STALE 두 분기 공용): 사연 행·claim 을 잠그고(내 토큰인지) 같은 소유권·동의 확인으로 처리한다.
+    쓰고 나서 예외를 던지지 않는다(세이브포인트 롤백 방지)."""
+    _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [case_id])
+    if token is not None and not _q("SELECT 1 FROM case_step_claim WHERE case_id = %s AND gen = %s AND step = %s AND claim_token = %s::uuid FOR UPDATE",
+                                    [case_id, payload.get("gen"), SAFETY, token]):
+        return
+    _late_b_self_harm(case_id, payload, consents)
+
+
 def step_safety(case_id: int, payload: dict, token=None) -> None:
     side, ver, gen = payload["side"], payload["ver"], payload["gen"]
     hints = inputs.dual_rule_hints(case_id, side)  # 이 참여자의 글에서만
+    consents = _consent_ids(case_id) if side == "B" else {}  # 호출을 허용한 동의 행 (늦은 자해 신호 처리용)
     failed = False
     first = recheck = None
     try:
@@ -126,6 +189,9 @@ def step_safety(case_id: int, payload: dict, token=None) -> None:
             res2 = call_llm(g.SAFETY_CHECK, case_id, SAFETY, {"side": side}, dual_ver=ver)
             recheck = (list(res2.data.risks), res2.data.confidence)
     except g.LLMError as e:
+        if isinstance(e, g.LLMBlocked) and side == "B" and "SELF_HARM" in (e.late_risks or []):
+            _late_b_guarded(case_id, payload, token, consents)  # 호출 중 A 의 검사가 비교를 닫았다: 결과는 버리되, 이미 나간 B 검사의 자해 신호만 조건을 다시 보고 처리한다
+            return
         tries = int(payload.get("try", 0)) + 1
         will_retry = e.code not in pipeline._NO_RETRY and not isinstance(e, g.LLMBlocked) and tries < pipeline.MAX_TRIES
         if not hints or isinstance(e, g.LLMBlocked) or e.code in pipeline._QUIET or will_retry:
@@ -137,6 +203,8 @@ def step_safety(case_id: int, payload: dict, token=None) -> None:
         _end(case_id)  # 자격이 사라졌다 (동의·차단·제재): 늦은 결과는 쓰지 않고 비교를 종료한다
         return
     if st != OK:
+        if st == STALE and side == "B" and "SELF_HARM" in (risks or []):
+            _late_b_guarded(case_id, payload, token, consents)  # A 의 검사가 먼저 비교를 닫았어도, 이미 나간 B 검사에서 확인한 자해 신호는 비교 폐기와 별도로 처리한다
         return
     if basis == pipeline.UNCERTAIN_BLOCKED:
         _record_side(case_id, side, gen, ver, "UNCERTAIN")
@@ -144,14 +212,15 @@ def step_safety(case_id: int, payload: dict, token=None) -> None:
         pipeline.fail_case(case_id, SAFETY, pipeline.UNCERTAIN_CODE)
         return
     if risks:
-        _record_side(case_id, side, gen, ver, "RISK")
         if side == "A":
+            _record_side(case_id, side, gen, ver, "RISK")
             by = "RULE" if basis == pipeline.B_HINT_FAILSAFE else "LLM"
             with db_errors():
                 for kind in risks:  # 기존 안전 전환: 트리거가 SAFETY_REDIRECT 로 돌리고 정리·알림한다 (A 의 사연이다)
                     _q("INSERT INTO case_safety_flag (case_id, kind, detected_by) VALUES (%s, %s, %s)", [case_id, kind, by])
         else:
-            _q("UPDATE case_participant SET status = 'DECLINED' WHERE case_id = %s AND side = 'B'", [case_id])  # B 위험: 사연 전체는 건드리지 않는다
+            dual.record_b_risk(case_id, gen, ver, risks)  # B 위험: B 쪽 기록만 (자해면 운영자 알림 job 하나). 사연 전체는 건드리지 않는다
+            _q("UPDATE case_participant SET status = 'DECLINED' WHERE case_id = %s AND side = 'B'", [case_id])
         _end(case_id)
         log.warning("dual safety flagged case=%s", case_id)  # 어느 쪽·종류는 남기지 않는다
         return

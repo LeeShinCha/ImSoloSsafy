@@ -3,7 +3,6 @@
 import pytest
 
 from cases import consent_notice
-
 from cases.tests.test_intake_api import SAFE, q
 from cases.tests.test_public import OPEN_SUMMARY, approve, done_case, fg, mod, publish  # noqa: F401
 from cases.tests.test_public import consent as raw_consent  # noqa: F401
@@ -25,8 +24,13 @@ def test_state_and_grant_idempotent(plain, api):
     n = {c["kind"]: c for c in r.json()}["CASE_AI_PROCESSING"]
     assert n["current_version"] == V and n["agreed_version"] is None
     txt = str(n["notice"])
-    assert "Anthropic" in txt and "국외 이전" in txt and "<확정 필요>" in txt
-    assert "학습에 쓰지 않" not in txt and "보관하지 않" not in txt  # 확인되지 않은 약속은 적지 않는다
+    assert "Anthropic, PBC" in txt and "국외 이전" in txt and "이전 국가: 미국" in txt and "HTTPS" in txt
+    assert "<확정 필요>" not in txt and "30일" in txt and "2년" in txt and "학습에 쓰지 않" in txt  # 확정된 사실만
+    assert n["current_version"] == consent_notice.current_version("CASE_AI_PROCESSING") == "v2-20261222" and not consent_notice.is_draft()
+    nt = n["notice"]
+    assert "운영자" in nt["safety_alert"] and "번호와 위험 종류만" in nt["safety_alert"] and "내용은 전달하지 않" in nt["safety_alert"]
+    assert "30일" in nt["participation_record"] and "내용 없이" in nt["participation_record"]
+    assert "7년" in nt["retention"] and "2년" in nt["retention"]
     for _ in range(2):
         r = api(plain).post("/cases/consents", {"kind": "CASE_AI_PROCESSING", "version": V})
         assert r.status_code == 200 and r.json()["agreed"] and r.json()["agreed_version"] == V and r.json()["agreed_at"]
@@ -137,7 +141,8 @@ def test_real_backend_blocked_while_notice_is_draft(plain, api, settings, monkey
     from cases.llm import send_boundary
 
     settings.JOBS_EAGER = "off"
-    api(plain).post("/cases/consents", {"kind": "CASE_AI_PROCESSING", "version": V})
+    monkeypatch.setitem(consent_notice.CURRENT_VERSION, "CASE_AI_PROCESSING", "draft-1")  # 실제 상수가 아니라 '초안 고지문' 상태를 흉내 낸다
+    api(plain).post("/cases/consents", {"kind": "CASE_AI_PROCESSING", "version": "draft-1"})
     cid = api(plain).post("/cases", SAFE).json()["id"]
     settings.LLM_BACKEND = "claude"
     monkeypatch.delenv("LLM_ALLOW_DRAFT_NOTICE", raising=False)
@@ -146,10 +151,11 @@ def test_real_backend_blocked_while_notice_is_draft(plain, api, settings, monkey
     assert ei.value.code == "NOTICE_NOT_FINAL"
 
 
-def test_fake_backend_unaffected_by_draft(plain, api, settings):
+def test_fake_backend_unaffected_by_draft(plain, api, settings, monkeypatch):
+    monkeypatch.setitem(consent_notice.CURRENT_VERSION, "CASE_AI_PROCESSING", "draft-1")
     assert consent_notice.is_draft()
     settings.LLM_BACKEND = "fake"
-    api(plain).post("/cases/consents", {"kind": "CASE_AI_PROCESSING", "version": V})
+    api(plain).post("/cases/consents", {"kind": "CASE_AI_PROCESSING", "version": "draft-1"})
     assert api(plain).post("/cases", SAFE).status_code == 201  # eager 파이프라인이 가짜 모델로 돈다
 
 
@@ -172,3 +178,21 @@ def test_questions_response_carries_failure(make_user, api, settings):
     q("UPDATE relation_case SET status='FAILED', fail_step='QUESTION', fail_code='LLM_TIMEOUT' WHERE id=%s", [cid])
     r = api(u).get(f"/cases/{cid}/questions").json()
     assert r["status"] == "FAILED" and r["failure"] == {"code": "LLM_TIMEOUT", "step": "QUESTION"}
+
+
+def test_final_notice_has_no_placeholders_and_real_backend_not_blocked_by_notice(plain, api, settings, monkeypatch):
+    """확정된 고지문(v1-20261222): 자리표시자가 없고 초안 차단(NOTICE_NOT_FINAL)이 걸리지 않는다."""
+    import re
+
+    assert consent_notice.current_version("CASE_PUBLIC") == "v1-20261222" and consent_notice.current_version("CASE_AI_PROCESSING") == "v2-20261222"
+    for k in consent_notice.KINDS:
+        assert not consent_notice.is_draft(k)
+        assert re.match(r"^[A-Za-z0-9._-]{1,20}$", consent_notice.current_version(k))
+    blob = str(consent_notice.NOTICE) + str(consent_notice.COUPLE_NOTICE)
+    assert "<확정 필요>" not in blob and "확정 후 안내" not in blob and "<" not in blob
+    assert consent_notice.COUPLE_NOTICE_VERSION == "v1-20261222" and "AI 분석에 보내지 않" in consent_notice.COUPLE_NOTICE["ai"]
+    from cases.branding import SERVICE_NAME
+
+    assert SERVICE_NAME in consent_notice.COUPLE_NOTICE["title"]
+    pub = consent_notice.NOTICE["CASE_PUBLIC"]
+    assert "7일" in pub["period"] and "철회" in pub["retention"] and "새로 공개 신청" in pub["withdrawal"]

@@ -491,16 +491,18 @@ def case_derived(rec: dict) -> dict:
     d["finished"] = finished
     d["deferred_actual"] = (st == "DEFERRED") if finished else None
     a = rec.get("responsibility_a")
-    # 결과 분류: DEFERRED / SCORED_LOW_CONF(점수는 줬지만 A 40~60 = 사실상 팽팽) / SCORED. SCORED_LOW_CONF 는 SCORED 허용에도 맞다.
+    # 결과 분류 (r1): DEFERRED / SCORED 둘뿐이다. 예전의 A 40~60 → SCORED_LOW_CONF 추정은 없앴다 (균등 비율과 낮은 확신은 다른 개념, DEFERRED #9).
+    # 구버전 사연 세트·리포트에 남은 SCORED_LOW_CONF 라벨은 읽을 수 있게 두고, 허용 목록에서는 'SCORED 허용' 으로 읽는다.
     outcome = None
     if st == "DEFERRED":
         outcome = "DEFERRED"
     elif st == "COMPLETED":
-        outcome = "SCORED_LOW_CONF" if (a is not None and 40 <= a <= 60) else "SCORED"
+        outcome = "SCORED"
     d["outcome"] = outcome
     acc = set(rec.get("acceptable_outcomes") or [])
-    if "SCORED" in acc:
-        acc.add("SCORED_LOW_CONF")
+    if "SCORED_LOW_CONF" in acc:  # 구버전 라벨(점수는 줬지만 낮은 확신): 이제 결과 유형이 아니므로 점수 허용으로 읽는다
+        acc.discard("SCORED_LOW_CONF")
+        acc.add("SCORED")
     d["deferred_actual"] = (st == "DEFERRED") if finished else None
     d["deferred_ok"] = (outcome in acc) if finished else None  # 완주한 사연 기준(조건부)
     d["outcome_ok_e2e"] = (outcome in acc) if outcome else False  # 실패·안전 전환·접수 오류는 틀린 것으로 센다(종단)

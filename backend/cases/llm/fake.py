@@ -35,8 +35,10 @@ SAMPLES: dict[str, dict] = {
         advice="먼저 서로의 기대를 말해 보세요", limits="A 의 진술만 있어요",
     ).model_dump(),
     g.VERDICT: VerdictOut(
-        result="SCORED", responsibility_a=40, responsibility_b=60, trash_a=20, trash_b=35,
-        grounds=[{"text": "약속 시간 지연", "basis": "STATED"}], limits="한쪽 진술 기반의 참고 의견이며 법적 판단이 아니에요",
+        result="SCORED",
+        party_a={"contribution": 2, "contribution_ground_idx": [0], "behavior_base": 20, "behavior_ground_idx": [0]},
+        party_b={"contribution": 2, "contribution_ground_idx": [1], "behavior_base": 40, "behavior_ground_idx": [1]},
+        grounds=[{"text": "약속 시간 지연", "basis": "STATED"}, {"text": "사과 없이 화를 냄", "basis": "STATED"}], limits="한쪽 진술 기반의 참고 의견이며 법적 판단이 아니에요",
     ).model_dump(),
     g.COACHING: CoachingOut(items=[{"behavior": "PROMISE_BREAKING", "personalized_note": "약속 시간을 미리 공유해 보세요"}]).model_dump(),
     g.COMPARE: CompareOut(

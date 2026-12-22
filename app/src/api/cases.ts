@@ -10,7 +10,8 @@ export const LIMITS = { title: 100, event: 3000, own_view: 2000, partner_view: 2
 export type CaseStatus =
   | 'RECEIVED' | 'QUESTIONING' | 'READY' | 'ANALYZING' | 'COMPLETED' | 'DEFERRED' | 'FAILED' | 'SAFETY_REDIRECT';
 
-export type Safety = { guidance: string; contacts: { name: string; contact: string }[] };
+/** risk_numbers·risk_note: 위험 유형이 2가지 이상일 때 작성자 본인에게만 온다 (guidance 에도 같은 문장이 들어 있다). */
+export type Safety = { guidance: string; contacts: { name: string; contact: string }[]; risk_numbers?: number[]; risk_note?: string | null };
 
 /** 서버 failure: code·step 은 FAILED 일 때, message 는 SAFETY_UNCERTAIN(안전 확인을 못 마침)일 때 온다. */
 export type Failure = { code: string; step: string | null; message?: string | null };
@@ -57,9 +58,10 @@ export type Analysis = {
   body: { headline: string; points: { claim: string; basis: string; evidence?: string | null }[]; advice: string; limits: string };
 };
 export type CoachingStatus = { status: 'PENDING' | 'READY' | 'NONE_APPROVED' | 'FAILED' | 'NOT_APPLICABLE' | string; code?: string | null };
+export type BreakupAdvice = { persona_code: string; display_name: string; message: string };
 export type CaseResult = {
   id: number; status: CaseStatus; verdict?: Verdict | null; analyses?: Analysis[] | null;
-  coaching_status?: CoachingStatus | null; safety?: Safety | null; disclaimer: string;
+  coaching_status?: CoachingStatus | null; breakup_advice?: BreakupAdvice | null; safety?: Safety | null; disclaimer: string;
 };
 
 export type Plan = {
@@ -98,6 +100,7 @@ export type ConsentKind = 'CASE_AI_PROCESSING' | 'CASE_PUBLIC';
 export type ConsentNotice = {
   title: string; purpose: string; items: string[]; masking: string; recipient: string; country: string;
   transfer_time_method: string; period: string; retention: string; refusal: string; withdrawal: string;
+  safety_alert?: string; participation_record?: string; // AI 처리 고지에만 있다 (자해 신호 운영자 전달 · 참여자 종료 기록)
 };
 export type ConsentState = {
   kind: ConsentKind; current_version: string; notice: ConsentNotice;
@@ -116,9 +119,12 @@ export const isAgreed = (list: ConsentState[] | null | undefined, kind: ConsentK
 export const casesApi = {
   list: () => call<CaseSummary[]>('GET', '/cases'),
   /** 둘이 함께(DUAL) 기능 공개 여부. 꺼져 있거나 읽지 못하면 앱은 혼자/둘이 선택·초대 코드 입력을 숨긴다. */
-  config: () => call<{ dual_enabled: boolean }>('GET', '/cases/config'),
+  config: () => call<{ dual_enabled: boolean; couple_enabled?: boolean; feature_name?: string }>('GET', '/cases/config'),
   /** 내가 참여자(B)인 둘이 사연: 제목·작성자 없이 id·시각·공통 상태만. */
   participating: () => call<{ case_id: number; created_at: string; state: DualState | string }[]>('GET', '/cases/participating'),
+  /** 사연이 지워져 끝난 내 참여 기록(30일 뒤 사라짐): 불투명한 기록 id·시각만, 사연 번호·상대 정보 없음. */
+  participatingEnded: () => call<{ id: string; state: string; ended_at: string }[]>('GET', '/cases/participating/ended'),
+  dismissEnded: (id: string) => call<void>('DELETE', `/cases/participating/ended/${encodeURIComponent(id)}`),
   create: (b: CaseInput) => post<CaseDetail>('/cases', b),
   get: (id: number) => call<CaseDetail>('GET', `/cases/${id}`),
   remove: (id: number) => call<void>('DELETE', `/cases/${id}`),
@@ -156,6 +162,40 @@ export const dualApi = {
   compare: (id: number) => call<DualCompare>('GET', `/cases/${id}/compare`),
   withdraw: (id: number) => post<DualStatus>(`/cases/${id}/dual/withdraw`),
   solo: (id: number) => post<CaseDetail>(`/cases/${id}/dual/solo`),
+};
+
+// ---------------------------------------------------------------- 커플 연결 (시시비비). 상대 계정 식별자는 어떤 응답에도 없다.
+export type CoupleNotice = { version: string; notice: { title?: string; items?: string[]; [key: string]: unknown } };
+export type CoupleLink = S['CoupleOut'];
+export type CoupleInvite = S['CoupleInviteOut'];
+export type CoupleRedeemed = S['CoupleRedeemOut'];
+export type CoupleShare = S['CoupleShareOut'];
+export type CoupleQuestion = S['CoupleQuestionOut'];
+export type CoupleAnswers = S['CoupleAnswersOut'];
+/** saved=false 는 보류(저장하지 않음): safety 안내는 입력한 사람에게만 온다. */
+export type CoupleAnswerResult = Omit<S['CoupleAnswerOut'], 'safety'> & { safety?: Safety | null };
+
+export const coupleApi = {
+  notice: () => call<CoupleNotice>('GET', '/couples/notice'),
+  /** 코드는 이 응답에서만 보인다. 화면 상태로만 들고 저장하지 않는다. */
+  issue: (noticeVersion: string) => post<CoupleInvite>('/couples/invites', { notice_version: noticeVersion }),
+  cancelInvite: (inviteId: number) => call<void>('DELETE', `/couples/invites/${inviteId}`),
+  /** confirmation_code 는 이 응답에서만 보인다 (참여한 본인 화면 상태로만). */
+  redeem: (code: string, noticeVersion: string) => post<CoupleRedeemed>('/couples/invites/redeem', { code, notice_version: noticeVersion }),
+  list: () => call<CoupleLink[]>('GET', '/couples'),
+  get: (id: number) => call<CoupleLink>('GET', `/couples/${id}`),
+  confirm: (id: number, confirmationCode: string, noticeVersion: string) =>
+    post<CoupleLink>(`/couples/${id}/confirm`, { confirmation_code: confirmationCode, notice_version: noticeVersion }),
+  decline: (id: number) => post<void>(`/couples/${id}/decline`),
+  end: (id: number) => call<void>('DELETE', `/couples/${id}`),
+  shares: (id: number) => call<CoupleShare[]>('GET', `/couples/${id}/shares`),
+  createShare: (id: number, caseId: number) => post<CoupleShare>(`/couples/${id}/shares`, { case_id: caseId, item: 'VERDICT' }),
+  approveShare: (id: number, shareId: number, approvalVersion: string) =>
+    post<CoupleShare>(`/couples/${id}/shares/${shareId}/approve`, { approval_version: approvalVersion }),
+  revokeShare: (id: number, shareId: number) => call<void>('DELETE', `/couples/${id}/shares/${shareId}`),
+  answers: (id: number) => call<CoupleAnswers>('GET', `/couples/${id}/answers`),
+  submitAnswer: (id: number, code: string, answer: string) =>
+    call<CoupleAnswerResult>('PUT', `/couples/${id}/answers/${encodeURIComponent(code)}`, { answer }),
 };
 
 export const publicApi = {

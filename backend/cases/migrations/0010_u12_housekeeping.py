@@ -6,12 +6,13 @@ from django.db import migrations
 
 from common.sqlfile import read_sql
 
-U12_MARK = "-- ========== U12 추가"  # U12 구역은 파일 맨 끝 (0009 는 이 표식 앞까지만 읽는다)
+U12_MARK = "-- ========== U12 추가"  # 0009 는 이 표식 앞까지만 읽는다
+U13_MARK = "-- ========== U13 추가"  # U12 구역은 이 표식 앞에서 끝난다 (U13 은 0011)
 
 
 def u12_sql() -> str:
-    """sql/30_impl3.sql 의 'U12 추가' 구역 (표식 줄 다음부터 파일 끝까지)."""
-    return read_sql("30_impl3.sql").split(U12_MARK, 1)[1].split("\n", 1)[1]
+    """sql/30_impl3.sql 의 'U12 추가' 구역 (표식 줄 다음부터 U13 표식 앞까지)."""
+    return read_sql("30_impl3.sql").split(U12_MARK, 1)[1].split(U13_MARK, 1)[0].split("\n", 1)[1]
 
 
 def _reverse_sql() -> str:

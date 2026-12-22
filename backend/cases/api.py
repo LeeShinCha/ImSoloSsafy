@@ -2,14 +2,36 @@
 
 from __future__ import annotations
 
+import functools
 from datetime import datetime
 
+from django.core.serializers.json import DjangoJSONEncoder
+from django.http import HttpResponse, JsonResponse
 from ninja import Field, Router, Schema, Status
 
-from cases import dual, flow, public, services
+from cases import couple_items, couples, dual, flow, public, services
+from cases.branding import SERVICE_NAME
 from common import reports
+from core.errors import ApiError as CoreApiError
 
 router = Router(tags=["cases"])
+
+
+def _safety_errors_no_store(fn):
+    """안전 안내(extra.safety)가 실린 오류 응답에도 Cache-Control: no-store 를 붙인다 (오류는 전역 처리기가 만들므로 같은 본문 모양으로 여기서 만든다). 그 밖의 오류는 그대로 올린다."""
+
+    @functools.wraps(fn)
+    def wrapper(request, *args, **kwargs):
+        try:
+            return fn(request, *args, **kwargs)
+        except CoreApiError as e:
+            if "safety" not in e.extra:
+                raise
+            res = JsonResponse({"code": e.code, "message": e.message, **e.extra}, status=e.status, encoder=DjangoJSONEncoder, json_dumps_params={"ensure_ascii": False})
+            res["Cache-Control"] = "no-store"
+            return res
+
+    return wrapper
 
 
 class CaseIn(Schema):
@@ -26,6 +48,8 @@ class CaseIn(Schema):
 class SafetyOut(Schema):
     guidance: str
     contacts: list[dict]
+    risk_numbers: list[int] = []  # 위험 유형 2가지 이상일 때 작성자 본인에게만 (제 n번). 상대·공개 응답에는 항상 빈 목록
+    risk_note: str | None = None
 
 
 class StatementOut(Schema):
@@ -73,11 +97,13 @@ class CaseConsentOut(Schema):
 
 class CaseConfigOut(Schema):
     dual_enabled: bool  # 둘이 함께(DUAL) 기능 공개 여부. 꺼져 있으면 앱은 혼자/둘이 선택·초대 코드 입력을 숨긴다
+    couple_enabled: bool = False  # 커플 연결 기능 공개 여부 (CASES_COUPLE_ENABLED, 기본 켜짐). 앱은 누락을 false 로 본다 (구버전 서버)
+    feature_name: str = SERVICE_NAME  # 비교·커플 기능의 서비스 이름 (branding.SERVICE_NAME). 앱은 누락을 '시시비비' 로 본다
 
 
 @router.get("/cases/config", response=CaseConfigOut)
 def case_config(request):
-    return {"dual_enabled": dual.enabled()}
+    return {"dual_enabled": dual.enabled(), "couple_enabled": couples.enabled(), "feature_name": SERVICE_NAME}
 
 
 @router.get("/cases/consents", response=list[CaseConsentOut])
@@ -97,8 +123,200 @@ def withdraw_consent(request, kind: str):
 
 
 @router.post("/cases", response={201: CaseOut})
-def create_case(request, body: CaseIn):
+@_safety_errors_no_store
+def create_case(request, response: HttpResponse, body: CaseIn):
+    _no_store(response)
     return Status(201, services.submit_case(request.auth.id, body.dict()))
+
+
+# ---------------------------------------------------------------- 커플 연결 (T3-12 커플 ①): 초대·수락·확인·거절·해제
+# 코드·계정 id·제목은 URL 에 두지 않는다 (코드는 요청·응답 본문에만). 민감한 응답(코드·연결 상태)은 Cache-Control: no-store.
+# /couples/{id} 보다 고정 경로(notice·invites)를 먼저 등록한다.
+def _no_store(response: HttpResponse) -> None:
+    response["Cache-Control"] = "no-store"
+
+
+class CoupleNoticeOut(Schema):
+    version: str
+    notice: dict
+
+
+class CoupleInviteIn(Schema):
+    notice_version: str = Field(..., min_length=1, max_length=20)  # 서버가 정한 현재 커플 고지문 버전 (아니면 422 CONSENT_VERSION_INVALID)
+
+
+class CoupleInviteOut(Schema):
+    invite_id: int
+    code: str  # 이 응답에서만 볼 수 있다 (DB 에는 검증값만). 다시 보려면 재발급(이전 코드는 무효)
+    expires_at: datetime
+
+
+class CoupleRedeemIn(Schema):
+    code: str = Field(..., min_length=1, max_length=40)
+    notice_version: str = Field(..., min_length=1, max_length=20)
+
+
+class CoupleRedeemOut(Schema):
+    link_id: int
+    state: str  # PENDING
+    confirmation_code: str  # 참여한 본인에게만, 이 응답에서만. 초대한 사람에게 이미 아는 채널로 직접 알려 주세요
+
+
+class CoupleConfirmIn(Schema):
+    confirmation_code: str = Field(..., min_length=1, max_length=20)
+    notice_version: str = Field(..., min_length=1, max_length=20)
+
+
+class CoupleOut(Schema):
+    id: int
+    state: str  # PENDING | ACTIVE | DECLINED | ENDED (종착 상태는 되살아나지 않는다)
+    my_role: str  # A(초대한 사람) | B(참여한 사람)
+    allowed_actions: list[str]  # CONFIRM | DECLINE | END (스위치가 꺼지면 CONFIRM 은 없다)
+    expires_at: datetime | None = None  # PENDING 일 때 확인 기한
+
+
+@router.get("/couples/notice", response=CoupleNoticeOut)
+def couple_notice(request, response: HttpResponse):
+    return couples.notice()
+
+
+@router.post("/couples/invites", response={201: CoupleInviteOut})
+def couple_issue_invite(request, response: HttpResponse, body: CoupleInviteIn):
+    _no_store(response)
+    return Status(201, couples.issue_invite(request.auth.id, body.notice_version))
+
+
+@router.post("/couples/invites/redeem", response=CoupleRedeemOut)
+def couple_redeem(request, response: HttpResponse, body: CoupleRedeemIn):
+    _no_store(response)
+    return couples.redeem(request.auth.id, body.code, body.notice_version)
+
+
+@router.delete("/couples/invites/{invite_id}", response={204: None})
+def couple_cancel_invite(request, invite_id: int):
+    couples.cancel_invite(request.auth.id, invite_id)
+    return Status(204, None)
+
+
+@router.get("/couples", response=list[CoupleOut])
+def couple_list(request, response: HttpResponse):
+    _no_store(response)
+    return couples.list_mine(request.auth.id)
+
+
+@router.get("/couples/{link_id}", response=CoupleOut)
+def couple_detail(request, response: HttpResponse, link_id: int):
+    _no_store(response)
+    return couples.get(request.auth.id, link_id)
+
+
+@router.post("/couples/{link_id}/confirm", response=CoupleOut)
+def couple_confirm(request, response: HttpResponse, link_id: int, body: CoupleConfirmIn):
+    _no_store(response)
+    return couples.confirm(request.auth.id, link_id, body.confirmation_code, body.notice_version)
+
+
+@router.post("/couples/{link_id}/decline", response={204: None})
+def couple_decline(request, link_id: int):
+    couples.decline(request.auth.id, link_id)
+    return Status(204, None)
+
+
+@router.delete("/couples/{link_id}", response={204: None})
+def couple_end(request, link_id: int):
+    couples.end(request.auth.id, link_id)
+    return Status(204, None)
+
+
+# ---------------------------------------------------------------- 커플 ②③: 항목별 공유(판정 요약)·고정 질문 (couple_items.py)
+# 비구성원은 404. 상대 계정 id·이메일·원본 사연 번호는 수신자 응답에 없다. 모두 Cache-Control: no-store.
+class CoupleShareAreaOut(Schema):
+    code: str
+    name: str
+
+
+class CoupleShareSummaryOut(Schema):
+    areas: list[CoupleShareAreaOut]  # 검토 가능했던 갈등 영역의 범주 이름 (책임 비율·점수·근거·사연 본문 없음)
+    limits: str  # 서버 고정 한계 문구
+
+
+class CoupleShareCreateIn(Schema):
+    case_id: int
+    item: str = Field("VERDICT", max_length=10)  # 지금은 VERDICT(판정 요약) 하나
+
+
+class CoupleShareApproveIn(Schema):
+    approval_version: str = Field(..., pattern=r"^[0-9a-f]{64}$")  # 미리보기에서 받은 값: 소문자 16진수 64자리 (아니면 422, 상태는 바뀌지 않는다)
+
+
+class CoupleShareOut(Schema):
+    share_id: int
+    item: str
+    state: str  # PENDING(내 승인 대기) | APPROVED
+    mine: bool  # 내가 공유한 것인가
+    case_id: int | None = None  # 내가 공유한 것에만
+    approval_version: str | None = None  # 내 승인 대기 항목에만 (승인에 되돌려 보낸다)
+    summary: CoupleShareSummaryOut
+    decided_at: datetime | None = None
+
+
+class CoupleQuestionOut(Schema):
+    code: str
+    text: str
+    state: str  # OPEN(아직 안 냄) | WAITING(냈고 상대 답이 공개 전) | REVEALED
+    my_answer: str | None = None
+    partner_answer: str | None = None  # REVEALED 일 때만
+
+
+class CoupleAnswersOut(Schema):
+    notice: str
+    questions: list[CoupleQuestionOut]
+
+
+class CoupleAnswerIn(Schema):
+    answer: str = Field(..., min_length=1, max_length=500)
+
+
+class CoupleAnswerOut(Schema):
+    question_code: str
+    saved: bool  # false = 보류 (저장하지 않음. safety 안내는 입력자에게만)
+    safety: dict | None = None
+
+
+@router.post("/couples/{link_id}/shares", response={201: CoupleShareOut})
+def couple_create_share(request, response: HttpResponse, link_id: int, body: CoupleShareCreateIn):
+    _no_store(response)
+    return Status(201, couple_items.create_share(request.auth.id, link_id, body.case_id, body.item))
+
+
+@router.get("/couples/{link_id}/shares", response=list[CoupleShareOut])
+def couple_list_shares(request, response: HttpResponse, link_id: int):
+    _no_store(response)
+    return couple_items.list_shares(request.auth.id, link_id)
+
+
+@router.post("/couples/{link_id}/shares/{share_id}/approve", response=CoupleShareOut)
+def couple_approve_share(request, response: HttpResponse, link_id: int, share_id: int, body: CoupleShareApproveIn):
+    _no_store(response)
+    return couple_items.approve_share(request.auth.id, link_id, share_id, body.approval_version)
+
+
+@router.delete("/couples/{link_id}/shares/{share_id}", response={204: None})
+def couple_revoke_share(request, link_id: int, share_id: int):
+    couple_items.revoke_share(request.auth.id, link_id, share_id)
+    return Status(204, None)
+
+
+@router.get("/couples/{link_id}/answers", response=CoupleAnswersOut)
+def couple_list_answers(request, response: HttpResponse, link_id: int):
+    _no_store(response)
+    return couple_items.list_answers(request.auth.id, link_id)
+
+
+@router.put("/couples/{link_id}/answers/{question_code}", response=CoupleAnswerOut)
+def couple_submit_answer(request, response: HttpResponse, link_id: int, question_code: str, body: CoupleAnswerIn):
+    _no_store(response)
+    return couple_items.submit_answer(request.auth.id, link_id, question_code, body.answer)
 
 
 # ---------------------------------------------------------------- 양측 진술 (DUAL) 초대·참여·철회 (T3-12 1단계)
@@ -198,13 +416,34 @@ def participating_cases(request):
     return dual.list_participating(request.auth.id)
 
 
+class EndedParticipationOut(Schema):
+    id: str  # 불투명한 기록 id (사연 번호·상대 정보 없음)
+    state: str  # ENDED: 사연이 지워져 더는 비교할 수 없어요
+    ended_at: datetime
+
+
+@router.get("/cases/participating/ended", response=list[EndedParticipationOut])
+def participating_ended(request, response: HttpResponse):
+    """사연이 지워져 종료된 내 참여 기록 (30일 뒤 사라진다). 기존 /cases/participating 응답은 그대로다."""
+    _no_store(response)
+    return dual.list_ended_participations(request.auth.id)
+
+
+@router.delete("/cases/participating/ended/{record_id}", response={204: None})
+def dismiss_participation_ended(request, record_id: str):
+    dual.dismiss_ended_participation(request.auth.id, record_id)
+    return Status(204, None)
+
+
 @router.get("/cases", response=list[CaseSummaryOut])
 def my_cases(request):
     return services.list_cases(request.auth.id)
 
 
 @router.get("/cases/{case_id}", response=CaseOut)
-def case_detail(request, case_id: int):
+@_safety_errors_no_store
+def case_detail(request, response: HttpResponse, case_id: int):
+    _no_store(response)
     return services.get_case(request.auth.id, case_id)
 
 
@@ -220,42 +459,56 @@ def revoke_invite(request, case_id: int):
 
 
 @router.post("/cases/{case_id}/statement", response=DualStatusOut)
-def submit_dual_statement(request, case_id: int, body: DualStatementIn):
+@_safety_errors_no_store
+def submit_dual_statement(request, response: HttpResponse, case_id: int, body: DualStatementIn):
+    _no_store(response)
     return dual.submit_statement(request.auth.id, case_id, body.dict())
 
 
 @router.get("/cases/{case_id}/dual", response=DualStatusOut)
-def dual_status(request, case_id: int):
+@_safety_errors_no_store
+def dual_status(request, response: HttpResponse, case_id: int):
+    _no_store(response)
     return dual.get_status(request.auth.id, case_id)
 
 
 @router.get("/cases/{case_id}/compare", response=CompareOut)
-def dual_compare(request, case_id: int):
+@_safety_errors_no_store
+def dual_compare(request, response: HttpResponse, case_id: int):
     """양측 진술 비교 결과 (A·B 모두, 참여가 확인된 참여자만). 진행 중·보류·종료는 공통 상태만 준다."""
+    _no_store(response)
     return dual.get_compare(request.auth.id, case_id)
 
 
 @router.post("/cases/{case_id}/dual/link/renew", response=DualStatusOut)
-def dual_renew_link(request, case_id: int):
+@_safety_errors_no_store
+def dual_renew_link(request, response: HttpResponse, case_id: int):
     """참여한 사람(B)이 연결 확인값을 새로 받는다 (만료·키 교체·오답 상한일 때만). 이전 값은 즉시 무효."""
+    _no_store(response)
     return dual.renew_link(request.auth.id, case_id)
 
 
 @router.post("/cases/{case_id}/dual/confirm", response=DualStatusOut)
-def dual_confirm(request, case_id: int, body: DualConfirmIn):
+@_safety_errors_no_store
+def dual_confirm(request, response: HttpResponse, case_id: int, body: DualConfirmIn):
     """초대한 사람(A)이 참여자를 확인한다: 참여한 사람이 받은 연결 확인값을 따로 전해 받아 입력한다 (틀리면 시도 횟수가 쌓인다)."""
+    _no_store(response)
     return dual.confirm(request.auth.id, case_id, body.code)
 
 
 @router.post("/cases/{case_id}/dual/withdraw", response=DualStatusOut)
-def dual_withdraw(request, case_id: int):
+@_safety_errors_no_store
+def dual_withdraw(request, response: HttpResponse, case_id: int):
     """비교를 끝낸다. 사연은 지워지지 않는다 (초대한 사람의 사연·진술은 그대로, 참여한 사람의 진술은 지워진다)."""
+    _no_store(response)
     return dual.withdraw(request.auth.id, case_id)
 
 
 @router.post("/cases/{case_id}/dual/solo", response={201: CaseOut})
-def dual_start_solo(request, case_id: int):
+@_safety_errors_no_store
+def dual_start_solo(request, response: HttpResponse, case_id: int):
     """비교가 끝난 뒤 새 혼자 사연을 시작한다. 내 진술만 복사되고 상대 진술은 복사되지 않는다. AI 처리 동의가 철회됐다면 다시 동의해야 시작된다."""
+    _no_store(response)
     return Status(201, dual.start_solo(request.auth.id, case_id))
 
 
@@ -324,12 +577,19 @@ class CoachingStatusOut(Schema):
     code: str | None = None
 
 
+class BreakupAdviceOut(Schema):
+    persona_code: str
+    display_name: str
+    message: str  # 서버 고정 문구 (모델이 쓴 글이 아니다)
+
+
 class ResultOut(Schema):
     id: int
     status: str
     verdict: VerdictOut | None = None
     analyses: list[AnalysisOut] | None = None
     coaching_status: CoachingStatusOut | None = None
+    breakup_advice: BreakupAdviceOut | None = None  # 싸장훈의 이별 고려 안내 (조건 충족 시에만, 작성자 SOLO 결과에서만)
     safety: SafetyOut | None = None
     disclaimer: str
 
@@ -359,36 +619,49 @@ class CoachingOut(Schema):
 
 
 @router.get("/cases/{case_id}/questions")
-def questions(request, case_id: int):
+@_safety_errors_no_store
+def questions(request, response: HttpResponse, case_id: int):
+    _no_store(response)
     return flow.list_questions(request.auth.id, case_id)
 
 
 @router.post("/cases/{case_id}/turns/{seq}")  # 설계서 경로
-def answer_turn(request, case_id: int, seq: int, body: AnswerIn):
+@_safety_errors_no_store
+def answer_turn(request, response: HttpResponse, case_id: int, seq: int, body: AnswerIn):
+    _no_store(response)
     return flow.answer_question(request.auth.id, case_id, seq, body.answer, body.unknown)
 
 
 @router.post("/cases/{case_id}/questions/{seq}/answer")  # 같은 처리기의 별칭
-def answer_question(request, case_id: int, seq: int, body: AnswerIn):
+@_safety_errors_no_store
+def answer_question(request, response: HttpResponse, case_id: int, seq: int, body: AnswerIn):
+    _no_store(response)
     return flow.answer_question(request.auth.id, case_id, seq, body.answer, body.unknown)
 
 
 @router.post("/cases/{case_id}/skip-questions")
-def skip_questions(request, case_id: int):
+@_safety_errors_no_store
+def skip_questions(request, response: HttpResponse, case_id: int):
+    _no_store(response)
     return flow.skip_questions(request.auth.id, case_id)
 
 
 @router.post("/cases/{case_id}/retry")
-def retry_case(request, case_id: int):
+@_safety_errors_no_store
+def retry_case(request, response: HttpResponse, case_id: int):
+    _no_store(response)
     return flow.retry_case(request.auth.id, case_id)
 
 
 @router.get("/cases/{case_id}/result", response=ResultOut)
-def case_result(request, case_id: int):
+@_safety_errors_no_store
+def case_result(request, response: HttpResponse, case_id: int):
+    _no_store(response)
     return flow.get_result(request.auth.id, case_id)
 
 
 @router.get("/cases/{case_id}/coaching", response=CoachingOut)
+@_safety_errors_no_store
 def case_coaching(request, case_id: int):
     return flow.get_coaching(request.auth.id, case_id)
 
@@ -529,21 +802,25 @@ class ReportBody(Schema):
 
 
 @router.post("/cases/{case_id}/publish", response={201: PublicCaseMineOut})
+@_safety_errors_no_store
 def publish_case(request, case_id: int):
     return Status(201, public.publish_case(request.auth.id, case_id))
 
 
 @router.get("/cases/{case_id}/public", response=PublicCaseMineOut)
+@_safety_errors_no_store
 def my_public_case(request, case_id: int):
     return public.get_mine_for_case(request.auth.id, case_id)
 
 
 @router.patch("/public-cases/{pc_id}", response=PublicCaseMineOut)
+@_safety_errors_no_store
 def edit_public_summary(request, pc_id: int, body: SummaryIn):
     return public.edit_summary(request.auth.id, pc_id, body.summary)
 
 
 @router.post("/public-cases/{pc_id}/submit", response=PublicCaseMineOut)
+@_safety_errors_no_store
 def submit_public_case(request, pc_id: int, body: SubmitIn):
     return public.submit(request.auth.id, pc_id, body.content_version)
 
@@ -559,7 +836,9 @@ def list_public_cases(request, cursor: str | None = None, limit: int = public.PA
 
 
 @router.get("/public-cases/{pc_id}", response=PublicCaseOut)
-def public_case_detail(request, pc_id: int):
+@_safety_errors_no_store
+def public_case_detail(request, response: HttpResponse, pc_id: int):
+    # 안전 전환·확인 못 마친 사연을 작성자가 읽으면 안전 안내 409 가 오므로 그 오류에도 no-store (성공 응답은 기존 그대로)
     return public.get_public(request.auth.id, pc_id)
 
 

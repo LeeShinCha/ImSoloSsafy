@@ -287,3 +287,17 @@ def test_same_version_result_is_stored_normally(user, api, fg):
     fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
     cid = submit(api, user)
     assert status(cid) == "COMPLETED" and pending(cid, "VERDICT") == []
+
+
+def test_author_public_detail_safety_409_is_no_store_with_global_error_shape(user, api, fg):
+    """안전 확인을 못 마친 공개 사연을 작성자가 읽을 때의 안전 안내 409: 상태·본문(code·message·펼쳐진 extra)·no-store 헤더."""
+    consent(user, "CASE_PUBLIC")
+    cid = done_case(api, user, fg)
+    pc = publish(api, user, cid)["id"]
+    legacy(cid)
+    r = api(user).get(f"/public-cases/{pc}")
+    j = r.json()
+    assert r.status_code == 409 and r["Cache-Control"] == "no-store"
+    assert j["code"] == "SAFETY_UNCERTAIN" and isinstance(j["message"], str) and j["message"] and "safety" in j and "extra" not in j
+    glob = api(user).get(f"/cases/{cid}/public")  # 데코레이터를 거치지 않는 경로(전역 처리기)와 같은 본문 모양
+    assert glob.status_code == 409 and set(j) == set(glob.json()) == {"code", "message", "safety", "case_status"}

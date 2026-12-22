@@ -1,10 +1,10 @@
 """pipefix: 코칭 claim 잔존 복구(#1) · 최종 실패 기록 원자화(#2) · claim 소유 표식(release 토큰). FakeGateway 만 쓴다."""
 
 import json
-from datetime import timedelta
 
 import pytest
-from cases import pipeline
+
+from cases import consent_notice, pipeline
 from cases.llm import _get_gateway, _reset_fake, ledger
 from cases.llm import gateway as g
 from cases.llm.fake import SAMPLES
@@ -24,7 +24,7 @@ def fg():
 @pytest.fixture
 def user(make_user):
     u = make_user()
-    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'draft-1')", [u.id])
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', %s)", [u.id, consent_notice.current_version("CASE_AI_PROCESSING")])
     return u
 
 

@@ -274,7 +274,10 @@ def call_llm(
                                 True, "OK", res.latency_ms, budgeted, dual_ver=dual_ver)
         log.info("llm ok purpose=%s case=%s in=%s out=%s ms=%s", purpose, case_id, res.input_tokens, res.output_tokens, res.latency_ms)
         if blocked:  # 호출 중 안전 전환·동의 철회·삭제: 결과를 쓰지 않는다 (토큰은 이미 정산)
-            raise g.LLMBlocked(blocked)
+            err = g.LLMBlocked(blocked)
+            if is_dual and purpose == g.SAFETY_CHECK:
+                err.late_risks = list(getattr(res.data, "risks", None) or [])  # 종류만 (DUAL B 자해 알림용). 호출한 쪽이 조건을 다시 확인해서만 쓴다
+            raise err
         res.masked = masked
         return res
     raise g.LLMError(g.LLM_BAD_OUTPUT)  # 도달하지 않음

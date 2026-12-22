@@ -1,4 +1,4 @@
-"""DUAL 공개 스위치 (CASES_DUAL_ENABLED, 기본 꺼짐): 꺼져 있으면 새 DUAL 사연·초대·참여·진술 제출만 막고, 기존 DUAL 사연의 조회·철회는 된다."""
+"""DUAL 공개 스위치 (CASES_DUAL_ENABLED, 기본 켜짐: 값이 없으면 켜지고 "0"·"false" 로 끈다): 꺼져 있으면 새 DUAL 사연·초대·참여·진술 제출만 막고, 기존 DUAL 사연의 조회·철회는 된다."""
 
 import pytest
 
@@ -26,15 +26,17 @@ def disabled(r):
 
 
 # ---------------------------------------------------------------- GET /cases/config
-def test_config_follows_switch_and_defaults_off(client, a, api, settings, monkeypatch):
+def test_config_follows_switch_and_defaults_on(client, a, api, settings, monkeypatch):
     monkeypatch.delenv("CASES_DUAL_ENABLED", raising=False)
     if hasattr(settings, "CASES_DUAL_ENABLED"):
         del settings.CASES_DUAL_ENABLED
-    assert api(a).get("/cases/config").json() == {"dual_enabled": False}  # 기본 꺼짐
+    cfg = api(a).get("/cases/config").json()
+    assert cfg["dual_enabled"] is True and cfg["couple_enabled"] is True  # 기본 켜짐 (사용자 결정 2026-12-22)
+    assert cfg["feature_name"] == "시시비비"
     on(settings)
-    assert api(a).get("/cases/config").json() == {"dual_enabled": True}
+    assert api(a).get("/cases/config").json()["dual_enabled"] is True
     off(settings)
-    assert api(a).get("/cases/config").json() == {"dual_enabled": False}
+    assert api(a).get("/cases/config").json()["dual_enabled"] is False
     assert client.get("/api/v1/cases/config").status_code in (401, 403)  # 로그인 필요
 
 
@@ -42,9 +44,13 @@ def test_env_var_is_used_when_settings_not_defined(a, api, settings, monkeypatch
     if hasattr(settings, "CASES_DUAL_ENABLED"):
         del settings.CASES_DUAL_ENABLED
     monkeypatch.setenv("CASES_DUAL_ENABLED", "1")
-    assert api(a).get("/cases/config").json() == {"dual_enabled": True}
+    assert api(a).get("/cases/config").json()["dual_enabled"] is True
     monkeypatch.setenv("CASES_DUAL_ENABLED", "0")
-    assert api(a).get("/cases/config").json() == {"dual_enabled": False}
+    assert api(a).get("/cases/config").json()["dual_enabled"] is False
+    monkeypatch.setenv("CASES_DUAL_ENABLED", "false")
+    assert api(a).get("/cases/config").json()["dual_enabled"] is False
+    monkeypatch.setenv("CASES_DUAL_ENABLED", "")  # 빈 값은 값이 없는 것과 같다 → 기본 켜짐
+    assert api(a).get("/cases/config").json()["dual_enabled"] is True
 
 
 # ---------------------------------------------------------------- 꺼짐: 새 DUAL 만 막는다

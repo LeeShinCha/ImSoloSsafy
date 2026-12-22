@@ -138,6 +138,24 @@ export const ERROR_MESSAGES: Record<string, string> = {
   DUAL_PARTNER_NOT_JOINED: '아직 확인할 상대가 없어요.',
   DUAL_ALREADY_SUBMITTED: '이미 제출했어요. 고치려면 비교를 끝내고 다시 시작해야 해요.',
   DUAL_NOT_ENDED: '비교가 끝난 뒤에 혼자 분석을 시작할 수 있어요.',
+  // 커플 연결 — COUPLE_INVITE_INVALID 는 없음·만료·재사용·본인·차단·이미 연결 중을 구별하지 않는 한 가지 문구
+  COUPLE_DISABLED: '지금은 커플 연결을 쓸 수 없어요.',
+  COUPLE_INVITE_INVALID: '초대 코드를 확인해 주세요.',
+  COUPLE_NOT_FOUND: '연결을 찾을 수 없어요.',
+  COUPLE_UNAVAILABLE: '지금은 연결할 수 없어요.',
+  COUPLE_NOT_PENDING: '지금은 이 동작을 할 수 없는 연결이에요.',
+  COUPLE_INVITE_USED: '이미 참여가 이루어졌어요. 연결을 해제해 주세요.',
+  COUPLE_CONFIRM_INVALID: '확인 번호가 맞지 않아요. 상대에게 다시 받아서 입력해 주세요.',
+  COUPLE_CONFIRM_EXPIRED: '확인 번호를 더 쓸 수 없어요. 새로 초대해 주세요.',
+  COUPLE_NOTICE_OUTDATED: '고지문이 바뀌었어요. 새로 초대해 주세요.',
+  COUPLE_NOT_ACTIVE: '연결된 상태에서만 쓸 수 있어요.',
+  COUPLE_SHARE_NOT_FOUND: '공유 항목을 찾을 수 없어요.',
+  COUPLE_SHARE_UNAVAILABLE: '이 사연은 지금 공유할 수 없어요.',
+  COUPLE_SHARE_EXISTS: '이미 공유 중인 항목이에요.',
+  COUPLE_SHARE_STALE: '내용이 바뀌었어요. 미리보기를 다시 확인해 주세요.',
+  COUPLE_QUESTION_NOT_FOUND: '없는 질문이에요.',
+  COUPLE_ANSWER_FINAL: '이미 낸 답은 고칠 수 없어요.',
+  COUPLE_ANSWER_IDENTIFIABLE: '연락처·계정·번호 같은 정보는 빼고 적어 주세요.',
 };
 
 export function messageFor(code: string, fallback?: string): string {

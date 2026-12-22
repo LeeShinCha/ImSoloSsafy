@@ -7,6 +7,7 @@ import pytest
 from cases.llm import _get_gateway, _reset_fake
 from cases.llm import gateway as g
 from cases.tests.test_pipeline import intake, q, status, submit, verdict
+from cases.consent_notice import current_version
 
 pytestmark = pytest.mark.django_db
 
@@ -23,7 +24,7 @@ def fg():
 
 
 def consent(user, kind):
-    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, %s, 'draft-1')", [user.id, kind])
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, %s, %s)", [user.id, kind, current_version(kind)])
 
 
 @pytest.fixture
@@ -156,8 +157,8 @@ def test_publish_creates_draft_preview_and_submit_moves_to_pending(user, api, fg
 
 def test_summary_input_has_no_ai_results(user, api, fg):
     cid = done_case(api, user, fg)
-    from cases.llm.fake import FakeGateway
     import cases.llm as llm
+    from cases.llm.fake import FakeGateway
 
     cap = FakeGateway(capture=True)
     llm._fake_singleton = cap
@@ -824,3 +825,63 @@ def test_reverse_sql_restores_previous_transition_function():
     rev = mig._reverse_sql()
     assert "CREATE OR REPLACE FUNCTION relation_case_transition" in rev and "safety_ver" not in rev.split("ALTER TABLE")[0]
     assert "DROP COLUMN IF EXISTS input_ver" in rev and "public_summary_requests" in rev
+
+
+# ---------------------------------------------------------------- 재동의 정책 (사용자 결정 2026-12-22, #73)
+def _withdraw_then_reconsent(user, gap_minutes=(1, 2)):
+    """동의 철회 뒤 다시 동의 (테스트는 한 트랜잭션이라 now() 가 같다: 시각을 직접 띄운다). 정리(_sweep)가 돌기 전 상태를 만든다."""
+    q("UPDATE consent SET withdrawn_at = now() + make_interval(mins => %s) WHERE user_id=%s AND kind='CASE_PUBLIC'", [gap_minutes[0], user.id])
+    q("INSERT INTO consent (user_id, kind, version, agreed_at) VALUES (%s, 'CASE_PUBLIC', %s, now() + make_interval(mins => %s))", [user.id, current_version('CASE_PUBLIC'), gap_minutes[1]])
+
+
+def test_reconsent_does_not_bring_back_published_case(user, mod, make_user, api, fg):
+    cid, pc = live(api, user, mod, fg)
+    v = make_user()
+    assert [i["id"] for i in api(v).get("/public-cases").json()["items"]] == [pc]
+    _withdraw_then_reconsent(user)  # 철회 → (정리 건너뜀: 아직 읽기 없음) → 재동의
+    assert pc_status(pc) == "PUBLISHED"  # 정리가 아직 안 돌았다
+    assert api(v).get("/public-cases").json()["items"] == []
+    assert api(v).get(f"/public-cases/{pc}").status_code == 404
+    assert vote(api, v, pc).status_code == 404 and q("SELECT count(*) FROM case_vote WHERE voter_id=%s", [v.id])[0][0] == 0
+    assert pc_status(pc) == "WITHDRAWN"  # 읽는 김에 내려간다: 재동의했어도 새 신청·검수가 필요하다
+    assert q("SELECT reviewed_by, consented_at FROM public_case WHERE id=%s", [pc]) == [(None, None)]
+
+
+def test_reconsent_hidden_even_when_sweep_is_skipped(user, mod, make_user, api, fg, monkeypatch):
+    """부모 사연이 잠겨 있어 정리(_sweep)가 건너뛴 경우를 흉내: 정리가 아예 안 돌아도 노출 조건(_VISIBLE)만으로 숨는다."""
+    from cases import public
+
+    cid, pc = live(api, user, mod, fg)
+    _withdraw_then_reconsent(user)
+    monkeypatch.setattr(public, "_sweep", lambda: None)
+    v = make_user()
+    assert api(v).get("/public-cases").json()["items"] == []
+    assert api(v).get(f"/public-cases/{pc}").status_code == 404
+    assert vote(api, v, pc).status_code == 404
+    assert pc_status(pc) == "PUBLISHED"  # 정리는 안 돌았다 (숨김은 노출 조건 덕분)
+
+
+def test_reconsent_then_new_application_works(user, mod, make_user, api, fg):
+    cid, pc = live(api, user, mod, fg)
+    _withdraw_then_reconsent(user)
+    v = make_user()
+    assert api(v).get("/public-cases").json()["items"] == []  # 정리까지 끝난다
+    assert pc_status(pc) == "WITHDRAWN"
+    # 새 공개 신청 → 제출 → 검수 → 다시 보인다 (consented_at 이 재동의 뒤)
+    again = publish(api, user, cid)
+    assert again["id"] == pc
+    r = api(user).post(f"/public-cases/{pc}/submit", {"content_version": version(pc)})
+    assert r.status_code == 200, r.content
+    q("UPDATE public_case SET consented_at = now() + interval '3 minutes' WHERE id=%s", [pc])  # 시각만 재동의 뒤로 (한 트랜잭션이라 now() 가 같다)
+    approve(api, mod, pc)
+    assert [i["id"] for i in api(v).get("/public-cases").json()["items"]] == [pc]
+    assert vote(api, v, pc).status_code == 201
+
+
+def test_notice_version_renewal_is_not_a_withdrawal(user, mod, make_user, api, fg):
+    """고지문 버전 갱신(옛 행을 닫는 순간 새 행이 생김)은 철회가 아니다: 공개된 글은 그대로 보인다."""
+    cid, pc = live(api, user, mod, fg)
+    q("UPDATE consent SET withdrawn_at = now() + interval '1 minute' WHERE user_id=%s AND kind='CASE_PUBLIC'", [user.id])
+    q("INSERT INTO consent (user_id, kind, version, agreed_at) VALUES (%s, 'CASE_PUBLIC', 'v2', now() + interval '1 minute')", [user.id])
+    assert [i["id"] for i in api(make_user()).get("/public-cases").json()["items"]] == [pc]
+    assert pc_status(pc) == "PUBLISHED"

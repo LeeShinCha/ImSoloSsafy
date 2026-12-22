@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from django.db import connection, transaction
 
-from cases import pipeline, safety_gate
+from cases import advice, pipeline, safety_gate
 from cases.handlers import ensure_registered
 from cases.models import RelationCase
 from cases.safety_info import DISCLAIMER, block_message, safety_payload
@@ -39,7 +39,7 @@ def _writable(user_id, case_id: int) -> RelationCase:
 
 
 def _locked(c: RelationCase) -> ApiError:
-    return ApiError("CASE_SAFETY_LOCKED", "안전 안내로 전환된 사연이에요", status=409, safety=safety_payload())
+    return ApiError("CASE_SAFETY_LOCKED", "안전 안내로 전환된 사연이에요", status=409, safety=safety_payload(case_id=c.id))
 
 
 def _turn_out(t: dict) -> dict:
@@ -51,14 +51,14 @@ def _turn_out(t: dict) -> dict:
 def list_questions(user_id, case_id: int) -> dict:
     c = _own(user_id, case_id)
     if c.status == "SAFETY_REDIRECT":
-        return {"status": c.status, "safety": safety_payload(), "disclaimer": DISCLAIMER, "turns": []}
+        return {"status": c.status, "safety": safety_payload(case_id=c.id), "disclaimer": DISCLAIMER, "turns": []}
     if c.status in ("COMPLETED", "DEFERRED"):
         pipeline.ensure_safety_check(case_id)  # 확인 전인 옛 사연이면 재검사를 시작한다 (이미 도는 검사가 있거나 기록이 있으면 아무것도 안 한다)
     st = pipeline.safety_state(case_id)  # 검사(eager 모드면 여기서 끝난다) 뒤의 최신 상태를 한 번 읽고, 이 값으로만 가른다
     if st["status"] is None:
         raise _not_found()
     if st["status"] == "SAFETY_REDIRECT":  # 이 요청 도중 안전 전환됐다: 이전 질문·답은 내보내지 않는다 (정리 트리거가 case_turn 을 지우지 않는다)
-        return {"status": st["status"], "safety": safety_payload(), "disclaimer": DISCLAIMER, "turns": []}
+        return {"status": st["status"], "safety": safety_payload(case_id=case_id), "disclaimer": DISCLAIMER, "turns": []}
     if st["blocked"] or st["rechecking"]:
         # 안전 확인을 못 마쳤거나 재검사 중: 이전 질문·답은 내보내지 않는다. 사연 상세와 같은 failure.message·safety 만 준다
         out = {"status": st["status"], "turns": [], "pending_seq": None, "can_skip": False, "failure": None, "disclaimer": DISCLAIMER}
@@ -139,7 +139,7 @@ def answer_question(user_id, case_id: int, seq: int, answer: str | None, unknown
                 pipeline.enqueue_step(case_id, pipeline.QUESTION, seq=seq + 1)
     status = pipeline.case_status(case_id)
     if gate.risky:
-        return {"status": status, "safety": safety_payload(), "disclaimer": DISCLAIMER, "pii_masked": pii}
+        return {"status": status, "safety": safety_payload(case_id=case_id), "disclaimer": DISCLAIMER, "pii_masked": pii}
     t = next(t for t in pipeline.get_turns(case_id) if t["seq"] == seq)
     return {"status": status, "turn": _turn_out(t), "pii_masked": pii}
 
@@ -232,18 +232,18 @@ def get_result(user_id, case_id: int) -> dict:
     응답 모양은 api.py 의 ResultOut(허용 목록)이 한 번 더 걸러 준다."""
     c = _own(user_id, case_id)
     if c.status == "SAFETY_REDIRECT":  # 점수 없음: 안전 안내만
-        return {"id": c.id, "status": c.status, "safety": safety_payload(), "disclaimer": DISCLAIMER}
+        return {"id": c.id, "status": c.status, "safety": safety_payload(case_id=c.id), "disclaimer": DISCLAIMER}
     if c.status in ("COMPLETED", "DEFERRED") and not pipeline.safety_confirmed(case_id):
         pipeline.ensure_safety_check(case_id)  # 옛 사연 재검사 (eager 모드면 여기서 끝난다). 불확실로 멈춘 사연은 건너뛴다
         c = _own(user_id, case_id)
         if c.status == "SAFETY_REDIRECT":
-            return {"id": c.id, "status": c.status, "safety": safety_payload(), "disclaimer": DISCLAIMER}
+            return {"id": c.id, "status": c.status, "safety": safety_payload(case_id=c.id), "disclaimer": DISCLAIMER}
         err = pipeline.safety_block_error(case_id)  # 결과는 막은 채 이유·안내(기록) 또는 '확인 중' 표시를 준다
         if err is not None:
             raise err
     if c.status not in ("COMPLETED", "DEFERRED") or not pipeline.safety_confirmed(case_id):  # 안전 확인 전 결과는 내보내지 않는다
         raise ApiError("CASE_NOT_READY", "아직 결과가 나오지 않았어요", status=409, case_status=c.status)
-    v = _q("""SELECT result, responsibility_a, responsibility_b, trash_a, grounds, limits, areas, rubric_version
+    v = _q("""SELECT result, responsibility_a, responsibility_b, trash_a, grounds, limits, areas, rubric_version, trash_b
                 FROM case_verdict WHERE case_id = %s""", [case_id])
     if not v:  # 상태 전이 가드가 막지만 방어
         raise ApiError("CASE_NOT_READY", "아직 결과가 나오지 않았어요", status=409, case_status=c.status)
@@ -269,8 +269,22 @@ def get_result(user_id, case_id: int) -> dict:
         },
         "analyses": [{"persona_code": a[0], "display_name": a[1], "body": pipeline._j(a[2])} for a in analyses],
         "coaching_status": coaching_status(case_id, c.status),
+        "breakup_advice": _breakup_advice(c, r),
         "disclaimer": DISCLAIMER,
     }
+
+
+def _breakup_advice(c: RelationCase, v) -> dict | None:
+    """싸장훈(REALITY)의 이별 고려 안내 카드. 서버가 정한 고정 문구, 저장된 값으로 읽을 때 계산한다 (B 의 점수는 내보내지 않는다).
+    안전 표시가 하나라도 있거나 완료가 아니면 없다 (안전 안내가 우선)."""
+    if c.status != "COMPLETED" or not advice.breakup_eligible(v[0], v[7], v[2], v[8]):
+        return None
+    if _q("SELECT 1 FROM case_safety_flag WHERE case_id = %s", [c.id]) or _q("SELECT 1 FROM case_side_safety WHERE case_id = %s AND result <> 'SAFE'", [c.id]):
+        return None
+    p = _q("SELECT display_name FROM persona WHERE code = %s", [advice.BREAKUP_PERSONA_CODE])
+    if not p:
+        return None
+    return {"persona_code": advice.BREAKUP_PERSONA_CODE, "display_name": p[0][0], "message": advice.BREAKUP_MESSAGE}
 
 
 # ---------------------------------------------------------------- 코칭

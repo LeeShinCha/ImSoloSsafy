@@ -10,7 +10,7 @@ from django.db.migrations.exceptions import IrreversibleError
 from django.db.migrations.executor import MigrationExecutor
 from django.db.utils import IntegrityError
 
-from cases import dual
+from cases import consent_notice, dual
 from cases.llm import _get_gateway, _reset_fake
 from common.sqlfile import read_sql
 
@@ -27,7 +27,8 @@ def q(sql, params=None):
         return cur.fetchall() if cur.description else None
 
 
-def consent(user, version="draft-1"):
+def consent(user, version=None):
+    version = version or consent_notice.current_version("CASE_AI_PROCESSING")
     q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', %s) ON CONFLICT DO NOTHING", [user.id, version])
 
 
@@ -273,7 +274,7 @@ def test_b_submit_requires_current_consent_version(a, make_user, api):
     assert redeem(api, b2, invite(api, a, cid)).status_code == 200  # 참여는 동의 없이도 (진술 제출 때 동의)
     r = api(b2).post(f"/cases/{cid}/statement", B_STORY)
     assert r.status_code == 403 and r.json()["code"] == "CONSENT_REQUIRED"
-    consent(b2, "old-0")  # 현재(draft-1)가 아닌 옛 버전
+    consent(b2, "old-0")  # 현재 버전이 아닌 옛 버전
     assert api(b2).post(f"/cases/{cid}/statement", B_STORY).status_code == 403
     q("UPDATE consent SET withdrawn_at = now() WHERE user_id=%s", [b2.id])
     consent(b2)
@@ -648,7 +649,7 @@ def test_a_confirm_rechecks_consent_sanction_and_partner_sanction(a, b, api, mon
     q("UPDATE consent SET version='old-0' WHERE user_id=%s", [a.id])  # A 의 동의가 현재 버전이 아니다
     r = api(a).post(f"/cases/{cid}/dual/confirm", {"code": link})
     assert r.status_code == 403 and r.json()["code"] == "CONSENT_REQUIRED"
-    q("UPDATE consent SET version='draft-1' WHERE user_id=%s", [a.id])
+    q("UPDATE consent SET version=%s WHERE user_id=%s", [consent_notice.current_version("CASE_AI_PROCESSING"), a.id])
     q("""INSERT INTO sanction (user_id, scope, kind, reason, starts_at, ends_at)
          VALUES (%s, 'CASE', 'RESTRICT', 'X', now() - interval '1 hour', now() + interval '1 day')""", [a.id])
     r = api(a).post(f"/cases/{cid}/dual/confirm", {"code": link})

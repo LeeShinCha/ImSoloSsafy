@@ -10,6 +10,7 @@ import pytest
 from django.db import connection
 
 from cases import pipeline
+from cases.consent_notice import current_version
 from cases.llm import _get_gateway, _reset_fake
 from cases.llm import gateway as g
 from cases.llm.fake import SAMPLES
@@ -43,18 +44,29 @@ DONE = {"done": True}
 QUOTES = {"S:event": "약속 시간에 30분 늦었고", "S:own_view": "저도 소리를 높였어요", "T:1": "네, 그때 그렇게 했어요"}
 
 
-def areas(assessable=("ACTUAL_BEHAVIOR",), idx=0):
-    return [{"area": a, "assessable": a in assessable, "ground_idx": [idx] if a in assessable else []} for a in AREAS]
+def areas(assessable=("ACTUAL_BEHAVIOR", "COMMUNICATION"), idx=None, n=2):
+    """영역 9개. 기본: 실제 행동은 근거 0번, 그 밖의 영역은 근거 1번(서로 다른 근거). n = 근거 개수."""
+    def ix(a):
+        return [idx] if idx is not None else [0 if a == "ACTUAL_BEHAVIOR" else min(1, n - 1)]
+    return [{"area": a, "assessable": a in assessable, "ground_idx": ix(a) if a in assessable else []} for a in AREAS]
 
 
-def verdict(refs=("S:event",), result="SCORED", basis="STATED", quotes=None):
+def party(level=2, base=20, ground=0, rep=None, beh=None):
+    """당사자 한 명의 모델 출력 (r1). rep = 반복 근거 번호(없으면 반복 없음)."""
+    return {"contribution": level, "contribution_ground_idx": [ground], "behavior_base": base,
+            "behavior_ground_idx": [ground if beh is None else beh] if base else [], "repetition": rep is not None, "repetition_ground_idx": rep}
+
+
+def verdict(refs=("S:event", "S:own_view"), result="SCORED", basis="STATED", quotes=None, a=None, b=None):
+    """기본: 기여 2:3 → 책임 A 40 / B 60, 본인 행동 점수 A 20 / B 40."""
     if result == "DEFERRED":
         return {"result": "DEFERRED", "grounds": [], "limits": "한쪽 진술뿐이라 판단을 미뤄요"}
     q_ = {**QUOTES, **(quotes or {})}
+    last = len(refs) - 1
     return {
-        "result": "SCORED", "responsibility_a": 40, "responsibility_b": 60, "trash_a": 20, "trash_b": 35,
+        "result": "SCORED", "party_a": a or party(2, 20, 0), "party_b": b or party(3, 40, min(1, last)),
         "grounds": [{"text": "약속 시간 지연", "basis": basis, "ref": r, "quote": q_.get(r)} for r in refs],
-        "limits": "한쪽 진술 기반의 참고 의견이에요", "areas": areas(),
+        "limits": "한쪽 진술 기반의 참고 의견이에요", "areas": areas(n=len(refs)),
     }
 
 
@@ -68,7 +80,7 @@ def fg():
 @pytest.fixture
 def user(make_user):
     u = make_user()
-    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'draft-1')", [u.id])
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', %s)", [u.id, current_version('CASE_AI_PROCESSING')])
     return u
 
 
@@ -191,7 +203,7 @@ def test_duplicate_topic_from_model_asks_again_then_accepts_other(user, api, fg)
 def test_duplicate_topic_twice_means_enough(user, api, fg):
     fg.push(g.INTAKE_EXTRACT, intake(["PRIOR_AGREEMENT"])).push(g.QUESTION, question("PRIOR_AGREEMENT"))
     fg.push(g.QUESTION, question("PRIOR_AGREEMENT")).push(g.QUESTION, question("PRIOR_AGREEMENT"))
-    fg.push(g.VERDICT, verdict(("T:1",)))
+    fg.push(g.VERDICT, verdict(("S:event", "T:1")))
     cid = submit(api, user)
     answer(api, user, cid, 1)
     assert status(cid) == "COMPLETED"  # 크래시 없이 '충분하다'로 보고 분석으로
@@ -259,7 +271,7 @@ def test_verdict_bad_refs_retry_then_deferred(user, api, fg, approved):
 
 
 def test_verdict_bad_refs_first_then_good_second(user, api, fg):
-    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict(("T:5",))).push(g.VERDICT, verdict(("S:own_view",)))
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict(("T:5", "S:event"))).push(g.VERDICT, verdict(("S:own_view", "S:event")))
     cid = submit(api, user)
     assert status(cid) == "COMPLETED" and fg.counts[g.VERDICT] == 2
     assert q("SELECT grounds->0->>'ref' FROM case_verdict WHERE case_id=%s", [cid])[0][0] == "S:own_view"
@@ -482,7 +494,7 @@ def test_other_users_get_404_on_every_endpoint(user, make_user, api, fg, approve
     cid = submit(api, user)
     plan = q("SELECT id FROM coaching_plan WHERE case_id=%s", [cid])[0][0]
     other = make_user()
-    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'draft-1')", [other.id])
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', %s)", [other.id, current_version('CASE_AI_PROCESSING')])
     o = api(other)
     calls = [
         o.get(f"/cases/{cid}/questions"), o.post(f"/cases/{cid}/questions/1/answer", {"answer": "x", "unknown": False}),
@@ -558,7 +570,7 @@ def test_result_never_exposes_partner_index(user, api, fg):
     """[HIGH-1] 상대(B)의 개인 지수 trash_b 는 작성자 응답 어디에도 없다. 응답은 허용 목록 스키마."""
     fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, verdict())
     cid = submit(api, user)
-    assert q("SELECT trash_b FROM case_verdict WHERE case_id=%s", [cid])[0][0] == 35  # DB 에는 있다
+    assert q("SELECT trash_b FROM case_verdict WHERE case_id=%s", [cid])[0][0] == 40  # DB 에는 있다
     res = api(user).get(f"/cases/{cid}/result").json()
     ks = set(_keys(res))
     assert "trash_b" not in ks and "trash_a" in ks and res["verdict"]["trash_a"] == 20
@@ -746,17 +758,24 @@ def test_fail_columns_set_and_cleared_on_retry(user, api, fg):
 # ---- 평가 영역 [MEDIUM-7]
 def test_areas_stored_and_normalized(user, api, fg):
     v = verdict()
-    v["areas"] = [{"area": "ACTUAL_BEHAVIOR", "assessable": True, "ground_idx": [0, 9]},
+    v["areas"] = [{"area": "ACTUAL_BEHAVIOR", "assessable": True, "ground_idx": [0, 9]},  # 없는 번호는 버린다
+                  {"area": "COMMUNICATION", "assessable": True, "ground_idx": [1]},
                   {"area": "CONTEXT", "assessable": True, "ground_idx": []},  # 근거 없음 → 판단 불가로 고친다
-                  {"area": "ACTUAL_BEHAVIOR", "assessable": False, "ground_idx": []}]  # 중복은 무시
-    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, v).push(g.VERDICT, v)
+                  *[{"area": a, "assessable": False, "ground_idx": []} for a in AREAS if a not in ("ACTUAL_BEHAVIOR", "COMMUNICATION", "CONTEXT")]]
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, v)
     cid = submit(api, user)
-    assert status(cid) == "COMPLETED" and fg.counts[g.VERDICT] == 2  # 영역 목록이 덜 차서 한 번 더
+    assert status(cid) == "COMPLETED" and fg.counts[g.VERDICT] == 1
     res = api(user).get(f"/cases/{cid}/result").json()["verdict"]
-    assert res["rubric_version"] == "r0-draft" and [a["area"] for a in res["areas"]] == list(AREAS)
+    assert res["rubric_version"] == "r1" and [a["area"] for a in res["areas"]] == list(AREAS)
     by = {a["area"]: a for a in res["areas"]}
     assert by["ACTUAL_BEHAVIOR"] == {"area": "ACTUAL_BEHAVIOR", "assessable": True, "ground_idx": [0]}
     assert by["CONTEXT"]["assessable"] is False and by["REPETITION"]["ground_idx"] == []
+    # 영역 목록이 덜 차거나 중복되면 교정 호출 한 번 뒤에도 같으면 보류
+    w = verdict()
+    w["areas"] = [{"area": "ACTUAL_BEHAVIOR", "assessable": True, "ground_idx": [0]}, {"area": "ACTUAL_BEHAVIOR", "assessable": False, "ground_idx": []}]
+    fg.push(g.INTAKE_EXTRACT, intake([])).push(g.VERDICT, w).push(g.VERDICT, w)
+    cid2 = submit(api, user)
+    assert status(cid2) == "DEFERRED" and fg.counts[g.VERDICT] == 3
 
 
 def test_scored_without_any_assessable_area_is_deferred(user, api, fg):
@@ -825,7 +844,7 @@ def _turns_topics(cid):
 def test_s2_prompts_wording():
     from cases.llm.prompts import PROMPT_VERSION, SPECS
 
-    assert PROMPT_VERSION == "v4-s2c"
+    assert PROMPT_VERSION == "v5-r1"
     intake_p, question_p = SPECS[g.INTAKE_EXTRACT].system, SPECS[g.QUESTION].system
     assert "'필수' 주제만" in intake_p and "보통 0~4개이며 중요한 순서" in intake_p
     assert "실제 합의 내용과 적용 범위가 명확한지" in intake_p and "일회성인지 반복되는지" in intake_p

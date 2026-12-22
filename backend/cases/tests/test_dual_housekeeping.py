@@ -138,11 +138,12 @@ def test_python_settle_and_sql_settle_agree(a, c, api):
 def test_migration_0010_covers_only_u12_and_0009_stops_before():
     text = read_sql("30_impl3.sql")
     u12 = import_module("cases.migrations.0010_u12_housekeeping").Migration.operations[0].sql
-    assert u12 == text.split("-- ========== U12 추가", 1)[1].split("\n", 1)[1]
+    assert u12 == text.split("-- ========== U12 추가", 1)[1].split("-- ========== U13 추가", 1)[0].split("\n", 1)[1]
     m9 = import_module("cases.migrations.0009_u11_dual_compare").u11_sql()
     for token in ("run_cases_housekeeping", "case_invite_attempt_created_idx"):
         assert token in u12 and token not in m9, token
-    assert text.rstrip().endswith("(created_at);") or "case_invite_attempt_created_idx" in text.split("-- ========== U12 추가", 1)[1]  # U12 는 파일 맨 끝
+    assert text.index("-- ========== U12 추가") < text.index("-- ========== U13 추가")  # U12 다음이 U13 (U13 은 파일 맨 끝, 0011 이 따로 적용)
+    assert "case_invite_attempt_created_idx" in text.split("-- ========== U12 추가", 1)[1].split("-- ========== U13 추가", 1)[0]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -158,9 +159,10 @@ def test_migration_0010_reverse_restores_two_item_function_and_keeps_data(a, api
         assert [r[0] for r in q("SELECT item FROM run_cases_housekeeping()")] == ["llm_run", "case_daily_count"]
         assert not q("SELECT 1 FROM pg_indexes WHERE indexname = 'case_invite_attempt_created_idx'")
         assert ended(cid)  # 이미 찍은 종료는 그대로
-    finally:
         MigrationExecutor(connection).migrate([("cases", "0010_u12_housekeeping")])
-    assert [r[0] for r in q("SELECT item FROM run_cases_housekeeping()")][-3:] == ["case_invite_settled", "case_invite", "case_invite_attempt"]
+        assert [r[0] for r in q("SELECT item FROM run_cases_housekeeping()")][-3:] == ["case_invite_settled", "case_invite", "case_invite_attempt"]
+    finally:
+        MigrationExecutor(connection).migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())  # 최신(0011)으로 되돌려 놓는다
     assert q("SELECT 1 FROM pg_indexes WHERE indexname = 'case_invite_attempt_created_idx'")
 
 

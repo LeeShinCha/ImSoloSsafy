@@ -1,19 +1,21 @@
-"""판정 근거 검증 (T3-07, 서버 쪽 규칙). 순수 함수 — DB·LLM 없음.
+"""판정 근거 검증 (T3-07, 서버 쪽 규칙). 순수 함수 — DB·LLM 없음. 판정 기준 r1 (2026-12-22).
 
 근거(ground) 참조 형식: `S:<칸>` (event|own_view|partner_view|background) 또는 `T:<seq>` (추가 질문 답).
   - `S:question`(글쓴이가 AI 에게 한 질문)은 사실 근거가 아니라 ref 로 못 쓴다.
   - 확인된 진술(STATED) 근거는 ① 유효한 ref(비어 있지 않은 칸, '모름'이 아닌 답) ② 그 글의 부분 문자열인 quote(공백 정리 후 8~79자)를
-    모두 갖춰야 인정한다. 하나라도 틀린 STATED 가 있으면 SCORED 를 인정하지 않는다 ('최소 1개'가 아니라 '전부').
-  - SCORED 는 인정된 STATED 가 최소 1개이고, 평가 영역 중 판단 가능한(근거 번호가 있는) 영역이 최소 1개여야 한다.
-  - 틀린 STATED 가 있거나 영역 목록이 덜 찼으면 needs_retry=True → 호출자가 한 번 더 모델을 부른다. 그래도 STATED 가 틀리면 DEFERRED 로 내린다
-    (틀린 STATED 는 저장하지 않는다). 영역 목록이 덜 찬 것은 빠진 영역을 '판단 불가'로 채운다.
-  - 영역별 판단: assessable 이라고 해도 유효한 근거 번호가 없으면 판단 불가로 고친다.
+    모두 갖춰야 인정한다. 하나라도 틀린 STATED 가 있으면 SCORED 를 인정하지 않는다.
+  - SCORED 는 ① 서로 다른 유효 STATED 가 2개 이상 (같은 원문 구간의 겹치는 인용은 1개, 같은 칸의 다른 구절은 따로) ② 판단 가능 영역 2개 이상
+    (ACTUAL_BEHAVIOR + 다른 한 영역, 서로 다른 근거에 연결; EMOTIONAL_IMPACT·SAFETY_SIGNAL 은 세지 않는다) ③ 영역·당사자별 근거는 유효한 STATED 번호만
+    ④ A·B 모두 역할을 설명하는 유효 인용이 있어야 한다. 하나라도 못 채우면 교정 호출 1번(사유 코드만) 뒤에도 같으면 DEFERRED (숫자 4개 모두 null).
+  - 숫자는 서버가 계산한다: 책임 비율은 기여 단계 두 개에서 (responsibility_split), 본인 행동 점수는 기본 단계 + 반복 가산 (self_behavior_score).
+  - 안전 단서 영역(SAFETY_SIGNAL)이 표시되면 점수를 매기지 않고 DEFERRED (안전 절차에 맡긴다).
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from fractions import Fraction
 
 from cases.llm.schemas import AREAS, QUOTE_MAX, QUOTE_MIN, RUBRIC_VERSION, VerdictOut
 
@@ -82,24 +84,111 @@ def forced_deferral_limits(topics: list[str]) -> str:
     return f"추가 질문이 다 끝나기 전에 마무리돼 아직 확인하지 못한 내용({names})이 있어요. 점수는 매기지 않고 판단을 보류해요. 참고용 의견이며 법적 판단이 아니에요."
 
 
+# ---------------------------------------------------------------- SCORED 인정 임계값 (r1, 2026-12-22 Astra high 결정)
+MIN_DISTINCT_STATED = 2  # 서로 다른 유효 STATED 근거 (같은 원문 구간의 겹치는 인용은 1개)
+MIN_AREAS = 2  # 판단 가능 영역: ACTUAL_BEHAVIOR + 아래 중 하나, 서로 다른 근거
+CORE_AREA = "ACTUAL_BEHAVIOR"
+PARTNER_AREAS = ("PRIOR_AGREEMENT", "REPETITION", "PARTNER_RESPONSE", "CONTEXT", "COMMUNICATION", "ACCOUNTABILITY")  # EMOTIONAL_IMPACT·SAFETY_SIGNAL 은 최소 요건에 안 센다
+RESPONSIBILITY_STEP, RESPONSIBILITY_CAP = 5, 90
+REPEAT_BONUS, REPEAT_BONUS_BASES = 10, (20, 40, 65)  # 기본점 90 에는 반복이 이미 반영돼 있어 가산하지 않는다
+SAFETY_DEFERRED = "글에서 안전과 관련해 확인이 필요한 단서가 보여 점수는 매기지 않고, 안전 안내 절차를 우선해요. "
+# 교정 호출에 더하는 사유 코드 (실패한 응답 원문은 보내지 않는다)
+REASONS = ("BAD_QUOTE", "FEW_GROUNDS", "FEW_AREAS", "AREA_LINK", "AREAS_INCOMPLETE", "PARTY_GROUNDS", "BEHAVIOR_GROUNDS")
+
+
 @dataclass
 class Checked:
     row: dict  # case_verdict 에 넣을 값 (result, responsibility_a.., grounds, limits, areas, rubric_version)
     needs_retry: bool
     downgraded: bool  # SCORED 였으나 근거 부족·불일치로 DEFERRED 가 됨
+    reasons: tuple[str, ...] = ()  # 교정 호출에 더할 사유 코드
 
 
-def _normalize_areas(out: VerdictOut, n_grounds: int) -> tuple[list[dict], bool]:
+def responsibility_split(level_a: int, level_b: int) -> tuple[int, int] | None:
+    """기여 단계 두 개 → (책임 A, 책임 B). 높은 쪽 100*level/합 을 가장 가까운 5 로 (정확히 중간이면 50 쪽), 높은 쪽 최대 90. 둘 다 0 이면 None(보류)."""
+    total = level_a + level_b
+    if total <= 0:
+        return None
+    hi = max(level_a, level_b)
+    x = Fraction(100 * hi, total) / RESPONSIBILITY_STEP
+    fl = x.__floor__()
+    rem = x - fl
+    units = fl + 1 if rem > Fraction(1, 2) else fl  # 높은 쪽 비율은 항상 50 이상이라 '중간'이면 내림 = 50 에 가까운 쪽
+    share = min(units * RESPONSIBILITY_STEP, RESPONSIBILITY_CAP)
+    return (share, 100 - share) if level_a >= level_b else (100 - share, share)
+
+
+def self_behavior_score(base: int, repetition_confirmed: bool) -> int:
+    """본인 행동 점수 ('내 행동 돌아보기'): 기본점 + (반복이 별도 유효 인용으로 확인되고 기본점이 20·40·65 면) 10."""
+    return base + (REPEAT_BONUS if repetition_confirmed and base in REPEAT_BONUS_BASES else 0)
+
+
+def _spans(grounds: list[dict], src: dict[str, str]) -> list[tuple[str, int, int] | None]:
+    out = []
+    for g_ in grounds:
+        if g_["basis"] == "STATED" and g_["ref"] in src:
+            i = src[g_["ref"]].find(g_["quote"])
+            out.append((g_["ref"], i, i + len(g_["quote"])) if i >= 0 else None)
+        else:
+            out.append(None)
+    return out
+
+
+def _group_ids(spans: list) -> list[int | None]:
+    """유효 STATED 근거의 '같은 원문 구간' 묶음 번호. 같은 칸·답에서 구간이 겹치면(같은 인용 포함) 한 묶음이다. 추정(INFERRED)은 None."""
+    parent = list(range(len(spans)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i, a in enumerate(spans):
+        for j in range(i):
+            b = spans[j]
+            if a and b and a[0] == b[0] and a[1] < b[2] and b[1] < a[2]:
+                parent[find(i)] = find(j)
+    return [find(i) if sp else None for i, sp in enumerate(spans)]
+
+
+def _normalize_areas(out: VerdictOut, valid: set[int]) -> tuple[list[dict], bool]:
+    """영역 목록을 9개로 맞춘다. 근거 번호는 유효한 STATED 인덱스만 인정하고, 없으면 판단 불가. 누락·중복이 있으면 complete=False."""
     seen: dict[str, dict] = {}
+    dup = False
     for a in out.areas:
         if a.area in seen:
+            dup = True
             continue
-        idx = sorted({i for i in a.ground_idx if 0 <= i < n_grounds})
+        idx = sorted({i for i in a.ground_idx if i in valid})
         ok = a.assessable and bool(idx)
         seen[a.area] = {"area": a.area, "assessable": ok, "ground_idx": idx if ok else []}
-    complete = all(code in seen for code in AREAS)
+    complete = all(code in seen for code in AREAS) and not dup
     areas = [seen.get(code, {"area": code, "assessable": False, "ground_idx": []}) for code in AREAS]
     return areas, complete
+
+
+def _areas_ok(areas: list[dict], gid: list[int | None]) -> bool:
+    """ACTUAL_BEHAVIOR 와 다른 인정 영역 하나가 서로 다른 근거(원문 구간)에 연결돼야 한다."""
+    by = {a["area"]: a for a in areas if a["assessable"]}
+    core = by.get(CORE_AREA)
+    if not core:
+        return False
+    core_groups = {gid[i] for i in core["ground_idx"]}
+    return any(any(c != o for c in core_groups for o in {gid[i] for i in by[p]["ground_idx"]}) for p in PARTNER_AREAS if p in by)
+
+
+def _party(pa, valid: set[int], spans: list) -> tuple[bool, bool, int, bool]:
+    """(역할 근거 있음, 행동 근거 충족, 행동 기본점, 반복 확인). 근거 번호는 유효한 STATED 만."""
+    role_ok = any(i in valid for i in pa.contribution_ground_idx)
+    beh = {i for i in pa.behavior_ground_idx if i in valid}
+    beh_ok = pa.behavior_base == 0 or bool(beh)
+    rep = False
+    r = pa.repetition_ground_idx
+    if pa.repetition and r is not None and r in valid and beh:  # 반복은 행동 근거와 겹치지 않는 별도의 유효 인용이어야 한다
+        a = spans[r]
+        rep = all(not (a[0] == spans[i][0] and a[1] < spans[i][2] and spans[i][1] < a[2]) for i in beh)
+    return role_ok, beh_ok, pa.behavior_base, rep
 
 
 def check(out: VerdictOut, src: dict[str, str]) -> Checked:
@@ -115,21 +204,47 @@ def check(out: VerdictOut, src: dict[str, str]) -> Checked:
             grounds.append({"text": gd.text, "basis": "STATED", "ref": gd.ref, "quote": q})
         else:  # 추정: ref·quote 는 있으면 확인하고, 틀리면 비운다
             grounds.append({"text": gd.text, "basis": "INFERRED", "ref": gd.ref if ref_ok else None, "quote": q if quote_ok else None})
-    stated = any(x["basis"] == "STATED" for x in grounds)
     scored = out.result == "SCORED"
-    areas, complete = _normalize_areas(out, len(grounds)) if scored and not bad else ([], True)
-    any_area = any(a["assessable"] for a in areas)
-    ok_scored = scored and not bad and stated and any_area
-    downgraded = scored and not ok_scored
     base = {"rubric_version": RUBRIC_VERSION}
-    if ok_scored:
-        row = {**base, "result": "SCORED", "responsibility_a": out.responsibility_a, "responsibility_b": out.responsibility_b,
-               "trash_a": out.trash_a, "trash_b": out.trash_b, "grounds": grounds, "areas": areas, "limits": out.limits}
-    else:
-        row = {**base, "result": "DEFERRED", "responsibility_a": None, "responsibility_b": None, "trash_a": None, "trash_b": None,
-               "grounds": grounds, "areas": [],
-               "limits": (INSUFFICIENT + out.limits) if downgraded else out.limits}
-    return Checked(row=row, needs_retry=scored and (bad or downgraded or not complete), downgraded=downgraded)
+    deferred = {**base, "result": "DEFERRED", "responsibility_a": None, "responsibility_b": None, "trash_a": None, "trash_b": None, "areas": []}
+    if not scored:
+        return Checked(row={**deferred, "grounds": grounds, "limits": out.limits}, needs_retry=False, downgraded=False)
+    # 안전 단서 보류는 어떤 교정 분기(BAD_QUOTE 등)보다 먼저 적용한다: 교정 호출로 안전 신호가 사라진 응답이 점수·이별 카드가 되지 않게
+    safety = any(a.area == "SAFETY_SIGNAL" and a.assessable for a in out.areas)
+    if safety:  # 안전 단서가 있으면 점수는 안전 절차에 맡긴다 (교정 호출 없이 보류)
+        return Checked(row={**deferred, "grounds": grounds, "limits": SAFETY_DEFERRED + out.limits}, needs_retry=False, downgraded=True)
+    # 모델이 낸 근거 번호는 '모델이 낸 grounds 목록' 기준이다. 걸러진(저장하지 않는) STATED 가 있으면 번호가 어긋나므로 bad 일 때는 번호 검증을 하지 않고 교정한다.
+    if bad:
+        return Checked(row={**deferred, "grounds": grounds, "limits": INSUFFICIENT + out.limits}, needs_retry=True, downgraded=True, reasons=("BAD_QUOTE",))
+    spans = _spans(grounds, src)
+    valid = {i for i, sp in enumerate(spans) if sp}
+    gid = _group_ids(spans)
+    reasons: list[str] = []
+    if len({gid[i] for i in valid}) < MIN_DISTINCT_STATED:
+        reasons.append("FEW_GROUNDS")
+    areas, complete = _normalize_areas(out, valid)
+    if not complete:
+        reasons.append("AREAS_INCOMPLETE")
+    counted = [a for a in areas if a["assessable"] and a["area"] in (CORE_AREA, *PARTNER_AREAS)]
+    if len(counted) < MIN_AREAS or CORE_AREA not in {a["area"] for a in counted}:
+        reasons.append("FEW_AREAS")
+    elif not _areas_ok(areas, gid):
+        reasons.append("AREA_LINK")
+    pa, pb = _party(out.party_a, valid, spans), _party(out.party_b, valid, spans)
+    if not (pa[0] and pb[0]):
+        reasons.append("PARTY_GROUNDS")
+    if not (pa[1] and pb[1]):
+        reasons.append("BEHAVIOR_GROUNDS")
+    split = None if reasons else responsibility_split(out.party_a.contribution, out.party_b.contribution)
+    if not reasons and split is None:  # 양쪽 기여 0: 비율을 만들 수 없다 (0 을 임의로 나누지 않는다). 교정으로 해결되는 문제가 아니다
+        return Checked(row={**deferred, "grounds": grounds, "limits": INSUFFICIENT + out.limits}, needs_retry=False, downgraded=True)
+    if reasons:
+        # 거짓 인용은 아니므로 grounds 는 저장한다 (STATED 는 모두 검증됨)
+        return Checked(row={**deferred, "grounds": grounds, "limits": INSUFFICIENT + out.limits}, needs_retry=True, downgraded=True, reasons=tuple(reasons))
+    row = {**base, "result": "SCORED", "responsibility_a": split[0], "responsibility_b": split[1],
+           "trash_a": self_behavior_score(pa[2], pa[3]), "trash_b": self_behavior_score(pb[2], pb[3]),
+           "grounds": grounds, "areas": areas, "limits": out.limits}
+    return Checked(row=row, needs_retry=False, downgraded=False)
 
 
 # ---------------------------------------------------------------- 양측 진술 비교 (COMPARE, T3-12)

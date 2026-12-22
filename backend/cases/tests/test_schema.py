@@ -117,7 +117,7 @@ def test_all_tables_functions_triggers_from_sql_file_exist():
     tables = set(re.findall(r"CREATE TABLE (\w+)", src))
     funcs = set(re.findall(r"CREATE FUNCTION (\w+)", src))
     triggers = set(re.findall(r"CREATE TRIGGER (\w+)", src))
-    assert len(tables) == 25  # 20 + 복구 커서 1 + U10 초대 2 (case_invite·case_invite_attempt) + U11 2 (case_side_safety·case_comparison)
+    assert len(tables) == 28  # 20 + 복구 커서 1 + U10 초대 2 (case_invite·case_invite_attempt) + U11 2 (case_side_safety·case_comparison) + U13 3 (couple_invite·couple_member·case_participation_record)
     have = lambda s: {r[0] for r in q(s)}  # noqa: E731
     assert tables <= have("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
     assert funcs <= have("SELECT proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE nspname = 'public'")
@@ -126,7 +126,7 @@ def test_all_tables_functions_triggers_from_sql_file_exist():
 
 def test_persona_seed_has_four_own_characters():
     rows = dict(q("SELECT code, display_name FROM persona"))
-    assert rows == {"REALITY": "현실 판단가", "MIND": "마음 분석가", "RESPONSIBILITY": "책임 분석가", "COACH": "행동 코치"}
+    assert rows == {"REALITY": "싸장훈", "MIND": "싸은영", "RESPONSIBILITY": "싸문철", "COACH": "싸형욱"}
 
 
 def test_coaching_template_seed_has_nine_behaviors():
@@ -134,12 +134,12 @@ def test_coaching_template_seed_has_nine_behaviors():
 
 
 def test_nineteen_tables():
-    assert len(set(re.findall(r"CREATE TABLE (\w+)", read_sql("30_impl3.sql")))) == 25
+    assert len(set(re.findall(r"CREATE TABLE (\w+)", read_sql("30_impl3.sql")))) == 28
 
 
 def test_config_defaults_seeded():
     keys = {k: json.loads(v) for k, v in q("SELECT key, value FROM service_config WHERE key LIKE 'CASE_%'")}
-    assert keys["CASE_DAILY_LIMIT"] == 2 and keys["CASE_TOKEN_BUDGET"] == 12000
+    assert keys["CASE_DAILY_LIMIT"] == 2 and keys["CASE_TOKEN_BUDGET"] == 70000
     assert keys["CASE_MAX_QUESTIONS"] == 7 and keys["CASE_VOTE_MIN_SAMPLE"] == 10
 
 
@@ -500,7 +500,7 @@ def test_housekeeping_purges_only_old_llm_runs(author):
         q("""INSERT INTO llm_run (case_id, purpose, model_name, prompt_version, status, created_at)
              VALUES (%s, 'QUESTION', 'm', 'v0', 'OK', now() - make_interval(days => %s))""", [cid, days])
     q("INSERT INTO case_daily_count (user_id, day, n) VALUES (%s, current_date - 5, 1)", [author.id])
-    assert q("SELECT item, affected FROM run_cases_housekeeping()") == [("llm_run", 1), ("case_daily_count", 1), ("case_invite_settled", 0), ("case_invite", 0), ("case_invite_attempt", 0)]
+    assert q("SELECT item, affected FROM run_cases_housekeeping()")[:5] == [("llm_run", 1), ("case_daily_count", 1), ("case_invite_settled", 0), ("case_invite", 0), ("case_invite_attempt", 0)]  # 뒤는 U13 커플 정리 3항목
     assert one("SELECT count(*) FROM llm_run") == 1
     assert one("SELECT count(*) FROM relation_case WHERE id = %s", [cid]) == 1   # 사연은 영구 보관
 

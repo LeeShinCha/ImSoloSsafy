@@ -165,7 +165,7 @@ def test_b_risk_only_b_gets_guidance_and_nothing_flags_the_case(a, b, api, fg):
     da, db = dstat(api, a, cid), dstat(api, b, cid)
     assert da["state"] == db["state"] == "ENDED" and db["safety"] and da["safety"] is None
     assert compare_of(api, b, cid)["safety"] and compare_of(api, a, cid)["safety"] is None
-    assert q("SELECT count(*) FROM case_safety_flag WHERE case_id=%s", [cid])[0][0] == 0  # 사연 전체 안전 전환·운영자 알림 없음 (#59)
+    assert q("SELECT count(*) FROM case_safety_flag WHERE case_id=%s", [cid])[0][0] == 0  # 사연 전체 안전 전환 없음 (B 의 자해 운영자 알림은 별도 job: test_decisions_1222.py, #59·#63)
     assert api(a).get(f"/cases/{cid}").json()["safety"] is None
     assert "SELF_HARM" not in json.dumps(da, ensure_ascii=False) + json.dumps(compare_of(api, a, cid), ensure_ascii=False)
 

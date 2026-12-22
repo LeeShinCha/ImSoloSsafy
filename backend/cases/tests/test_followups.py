@@ -72,6 +72,80 @@ def test_withdraw_function_returns_without_summary_key_when_gone(user, fg, live_
     assert out == {"id": pc, "status": "WITHDRAWN"} and "summary" not in out
 
 
+# ================================================================ #71
+@pytest.mark.django_db(transaction=True, databases=DBS)
+def test_submit_is_404_not_409_when_case_deleted_right_after_own(user, api, fg, live_case, monkeypatch):
+    """_own 직후 사연이 지워지면 사전 확인(_ready_for_public)이 CASE_NOT_READY 409 를 내던 것을 404 로 바꾼다."""
+    cid, pc = live_case
+    delete_after_own(monkeypatch, cid)  # 기본 "_own"
+    r = api(user).post(f"/public-cases/{pc}/submit", {"content_version": 1})
+    assert r.status_code == 404, r.content
+
+
+@pytest.mark.django_db(transaction=True, databases=DBS)
+def test_submit_function_404_not_409_when_case_deleted_right_after_own(user, fg, live_case, monkeypatch):
+    cid, pc = live_case
+    delete_after_own(monkeypatch, cid)
+    with pytest.raises(public.ApiError) as e:
+        public.submit(user.id, pc, 1)
+    assert e.value.status == 404, (e.value.code, e.value.status)
+
+
+@pytest.mark.django_db(transaction=True, databases=DBS)
+def test_submit_keeps_409_when_case_still_exists_but_not_ready(user, fg, live_case, monkeypatch):
+    """사연이 살아 있으면 사전 확인 오류는 그대로 낸다 (404 로 바꾸지 않는다)."""
+    cid, pc = live_case
+
+    def boom(case_id, case_status):
+        raise public.ApiError("CASE_NOT_READY", "x", status=409)
+
+    monkeypatch.setattr(public, "_ready_for_public", boom)
+    with pytest.raises(public.ApiError) as e:
+        public.submit(user.id, pc, 1)
+    assert e.value.status == 409 and e.value.code == "CASE_NOT_READY"
+
+
+# ================================================================ #74
+def _delete_on_commit(monkeypatch, cid):
+    """review 트랜잭션이 커밋된 직후(응답을 만들기 전) 다른 연결이 사연을 지운다: notify 안에서 on_commit 을 건다."""
+    real = public.notify
+    done = {"d": False}
+
+    def wrapper(*args, **kw):
+        out = real(*args, **kw)
+        if not done["d"]:
+            done["d"] = True
+            transaction.on_commit(lambda: delete_case(cid))
+        return out
+
+    monkeypatch.setattr(public, "notify", wrapper)
+    return done
+
+
+@pytest.mark.django_db(transaction=True, databases=DBS)
+@pytest.mark.parametrize("decision", ["APPROVE", "REJECT"])
+def test_review_response_survives_case_deleted_right_after_commit(user, make_user, api, fg, monkeypatch, decision):
+    mod = _moderator(make_user)
+    cid, pc = pending_post(api, user, fg)
+    ver = q("SELECT content_version FROM public_case WHERE id=%s", [pc])[0][0]
+    done = _delete_on_commit(monkeypatch, cid)
+    out = public.review(mod, pc, decision, ver)  # 옛 코드: 커밋 뒤 재조회가 None → TypeError(500)
+    assert done["d"] and q("SELECT count(*) FROM public_case WHERE id=%s", [pc])[0][0] == 0
+    assert set(out) == {"id", "status", "content_version", "vote_closes_at", "published_at"}
+    assert out["id"] == pc and out["content_version"] == ver
+    assert out["status"] == ("PUBLISHED" if decision == "APPROVE" else "REJECTED")
+
+
+@pytest.mark.django_db(transaction=True, databases=DBS)
+def test_review_api_is_200_when_case_deleted_right_after_commit(user, make_user, api, fg, monkeypatch):
+    mod = _moderator(make_user)
+    cid, pc = pending_post(api, user, fg)
+    ver = q("SELECT content_version FROM public_case WHERE id=%s", [pc])[0][0]
+    _delete_on_commit(monkeypatch, cid)
+    r = api(mod).post(f"/admin/public-cases/{pc}/review", {"decision": "REJECT", "expected_content_version": ver})
+    assert r.status_code == 200, r.content
+
+
 # ================================================================ #70
 def stale_question(api, user, fg):
     """QUESTION 호출 도중 새 글 버전이 확인까지 끝난다 → 결과 폐기(_stale) → 같은 단계 재등록. now 모드 (기본)."""

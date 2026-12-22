@@ -7,10 +7,14 @@ import { useNav } from '../../community/Stack';
 
 /** 안전 안내: 서버가 내려 준 문구와 연락처를 그대로 보여 준다. 사연 본문은 보여 주지 않는다. */
 export function SafetyView({ safety, title = '먼저 안전이 중요해요' }: { safety: Safety; title?: string }) {
+  // 위험 유형이 2가지 이상이면 서버가 guidance 끝에 번호 안내 문장을 붙이고 risk_note 로도 준다 (작성자 본인에게만). 같은 문장을 두 번 보이지 않는다.
+  const note = safety.risk_note || null;
+  const guidance = note && safety.guidance.endsWith(note) ? safety.guidance.slice(0, -note.length).trim() : safety.guidance;
   return (
     <>
       <Text style={s.h1}>{title}</Text>
-      <Text style={s.body} testID="safety-guidance">{safety.guidance}</Text>
+      <Text style={s.body} testID="safety-guidance">{guidance}</Text>
+      {note ? <Text style={[s.body, { fontWeight: '700' }]} testID="safety-risk-note">{note}</Text> : null}
       {safety.contacts.map((c, i) => (
         <Card key={i} testID={`safety-contact-${i}`}>
           <Text style={s.h2}>{c.name}</Text>

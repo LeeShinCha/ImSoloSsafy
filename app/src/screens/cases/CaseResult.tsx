@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { Alert, ScrollView, Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
-import { Analysis, CaseResult as Result, casesApi, CoachingStatus, Ground, isSafetyBlock } from '../../api/cases';
+import { Analysis, CaseResult as Result, casesApi, CoachingStatus, Ground, isSafetyBlock, Verdict } from '../../api/cases';
 import { useNav } from '../../community/Stack';
 import { Disclaimer, Bar } from '../../community/ui/Disclaimer';
 import { Button, Card, Chip, ErrorText, Loading, s, color } from '../../community/ui/kit';
 import { errMsg } from '../../community/ui/useLoad';
 import { SafetyView } from './CaseSafety';
+import { AREA_LABEL, AREA_ORDER, isLegacyRubric, personaLabel, responsibilityText, SELF_SCORE_TITLE, selfScoreText } from './labels';
 
 const BASIS: Record<string, string> = { STATED: '진술', INFERRED: '추정' };
 
@@ -41,7 +42,7 @@ function PersonaTabs({ analyses }: { analyses: Analysis[] }) {
     <View style={{ gap: 8 }}>
       <View style={s.wrap}>
         {analyses.map((p, i) => (
-          <Chip key={p.persona_code} label={p.display_name} selected={i === idx} testID={`tab-${p.persona_code}`} onPress={() => setIdx(i)} />
+          <Chip key={p.persona_code} label={personaLabel(p.persona_code, p.display_name)} selected={i === idx} testID={`tab-${p.persona_code}`} onPress={() => setIdx(i)} />
         ))}
       </View>
       <Card testID="persona-body">
@@ -69,8 +70,54 @@ const COACH_TEXT: Record<string, string> = {
   FAILED: '코칭 과제를 만들지 못했어요.',
 };
 
+/** r1 결과: 책임 비율 문구와 '내 행동 돌아보기' (행동 근거를 점수 옆에 보여 준다). 개인 점수는 본인 결과에서만 온다. */
+function ScoredR1({ v }: { v: Verdict }) {
+  const a = v.responsibility_a!;
+  const b = v.responsibility_b!;
+  const stated = v.grounds.filter(g => g.basis === 'STATED');
+  const behavior = v.areas.find(x => x.area === 'ACTUAL_BEHAVIOR' && x.assessable);
+  const behaviorGrounds = (behavior ? behavior.ground_idx.map(i => v.grounds[i]).filter((g): g is Ground => !!g && g.basis === 'STATED') : []);
+  const shown = behaviorGrounds.length > 0 ? behaviorGrounds : stated;
+  const assessed = AREA_ORDER.filter(code => v.areas.some(x => x.area === code && x.assessable));
+  return (
+    <>
+      <Card testID="responsibility">
+        <Text style={s.h2}>책임 비중</Text>
+        <Text style={s.body} testID="responsibility-text">{responsibilityText(a, b)}</Text>
+        <Bar a={a} label={`A ${a}퍼센트, B ${b}퍼센트`} />
+        <View style={[s.row, { justifyContent: 'space-between' }]}>
+          <Text style={s.body}>A(나) {a}%</Text>
+          <Text style={s.body}>B(상대) {b}%</Text>
+        </View>
+        <Text style={s.sub}>작성자의 진술을 전제로 한 참고 값이에요.</Text>
+      </Card>
+      {v.trash_a != null ? (
+        <Card testID="self-score">
+          <Text style={s.h2}>{SELF_SCORE_TITLE}</Text>
+          <Text style={s.body} testID="trash-a">{v.trash_a}점</Text>
+          <Text style={s.body} testID="self-score-text">{selfScoreText(v.trash_a)}</Text>
+          <Text style={s.sub}>책임 비중과 따로 계산한, 나의 행동만 돌아보는 참고 값이에요. 상대와 비교하지 않아요.</Text>
+          {shown.length > 0 ? (
+            <View style={{ gap: 6 }} testID="self-score-grounds">
+              <Text style={s.sub}>돌아볼 행동의 바탕이 된 진술</Text>
+              {shown.map((g, i) => <GroundItem key={i} g={g} />)}
+            </View>
+          ) : null}
+        </Card>
+      ) : null}
+      {assessed.length > 0 ? (
+        <Card testID="areas">
+          <Text style={s.h2}>살펴본 영역</Text>
+          <Text style={s.body}>{assessed.map(c => AREA_LABEL[c]).join(' · ')}</Text>
+        </Card>
+      ) : null}
+    </>
+  );
+}
+
 export function ResultView({ r, onCoaching, onPublish }: { r: Result; onCoaching?: () => void; onPublish?: () => void }) {
   const v = r.verdict;
+  const legacy = isLegacyRubric((v as (Verdict & { rubric_version?: string | null }) | null | undefined)?.rubric_version);
   const scored = v?.result === 'SCORED' && v.responsibility_a != null && v.responsibility_b != null;
   const cs: CoachingStatus | null | undefined = r.coaching_status;
   return (
@@ -83,7 +130,8 @@ export function ResultView({ r, onCoaching, onPublish }: { r: Result; onCoaching
           </Text>
         </Card>
       ) : null}
-      {scored && v ? (
+      {scored && v && !legacy ? <ScoredR1 v={v} /> : null}
+      {scored && v && legacy ? (
         <Card testID="responsibility">
           <Text style={s.h2}>책임 비율</Text>
           <Bar a={v.responsibility_a!} label={`A ${v.responsibility_a}퍼센트, B ${v.responsibility_b}퍼센트`} />
@@ -94,6 +142,12 @@ export function ResultView({ r, onCoaching, onPublish }: { r: Result; onCoaching
           {v.trash_a != null ? (
             <Text style={s.body} testID="trash-a">내 지수: {v.trash_a}점 (나의 행동만 돌아보는 참고 값이에요)</Text>
           ) : null}
+        </Card>
+      ) : null}
+      {r.breakup_advice ? (
+        <Card testID="breakup-advice">
+          <Text style={s.h2}>{r.breakup_advice.display_name}의 한마디</Text>
+          <Text style={s.body} testID="breakup-advice-text">{r.breakup_advice.message}</Text>
         </Card>
       ) : null}
       {r.analyses && r.analyses.length > 0 ? <PersonaTabs analyses={r.analyses} /> : null}

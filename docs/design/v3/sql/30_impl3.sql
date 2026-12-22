@@ -714,3 +714,28 @@ CREATE TRIGGER case_comparison_guard_trg BEFORE INSERT ON case_comparison
 --   3) case_invite_attempt: 1일 경과 행 삭제
 --   반환 항목: llm_run, case_daily_count, case_invite_settled, case_invite, case_invite_attempt
 CREATE INDEX case_invite_attempt_created_idx ON case_invite_attempt (created_at);
+
+-- ---------- U13 (T3-12 커플 ①②③④: 연결·동의·파기·항목별 공유·고정 질문·B 종료 참여 기록, 마이그레이션 0011) ----------
+-- [COMMENT-ONLY] 위 '커플 연동 (P1)' 의 couple_link/couple_share/couple_answer 는 설계본 그대로 두고, 런타임 U13 이 더한 것만 적는다 (설계본에 없는 객체: case_key_immutable·case_invite_attempt·run_cases_housekeeping).
+--   * couple_link 새 열: a_notice_ver · a_consented_at · b_notice_ver · b_consented_at (양쪽 커플 고지 버전·동의 시각. 새 공통 consent.kind 는 없다. 기존 행은 NULL: 소급 동의 없음, 불변),
+--     confirm_digest · confirm_key_ver · confirm_wrong · confirm_expires_at (B 가 받은 일회용 확인값의 HMAC 검증값·키 버전·오답 수·확인 기한. 활성화·거절·종료되면 검증값을 비운다)
+--   * couple_invite (inviter_id · token_digest(HMAC, 사용되면 NULL) · key_ver · notice_ver · consented_at · expires_at · consumed_at): 초대한 사람당 미사용 초대 하나
+--   * couple_member (user_id PK · link_id): 계정당 진행 중(PENDING·ACTIVE) 연결 하나를 DB 가 보장한다 (user_a·user_b 어느 역할이든). 링크 INSERT/상태 변경 트리거가 관리한다 (사용자·링크 삭제는 FK CASCADE)
+--   * 상태 전이 트리거 couple_link_status_guard: PENDING → ACTIVE|DECLINED|ENDED, ACTIVE → ENDED 만 허용 (ACTIVE 는 양쪽 동의 기록 필요). 종착 상태는 되살릴 수 없다
+--   * 불변 트리거(case_key_immutable): couple_link 당사자·동의 기록, couple_invite 초대자·고지 버전, couple_share (link_id·owner_id·case_id·item), couple_answer (link_id·user_id·question_code)
+--   * 자식 INSERT 가드 couple_child_guard (couple_share.owner_id · couple_answer.user_id): 부모 링크 FOR SHARE → ACTIVE·실제 구성원·차단 아님. 공유의 '원본 작성자' 검사는 couple_share_source_guard (아래)
+--   * [②] couple_share.approval_digest: 소유자가 본 미리보기(연결·사연·입력 버전·세대·요약 규칙 버전·표시 내용·소유자의 현재 AI 동의 행 id)를 묶는 HMAC. 불변. 요약 본문은 DB 에 복제하지 않는다. 설계본의 item 은 VERDICT·ANALYSIS·COACHING 이지만 P1 계약은 VERDICT(판정 요약: 갈등 영역 범주명 + 고정 한계 문구) 한 종류다 (VALUES·MANUAL 항목은 만들지 않았다)
+--   * [②] couple_share_source_guard (BEFORE INSERT): 원본 사연 FOR SHARE → 작성자 = 소유자 · SOLO 가 아니면 거절
+--   * [③] couple_answer: 본문·작성 시각 불변 (첫 제출 확정). question_code 는 서버 고정 질문 코드(설계본의 공용 일일 질문이 아니라 고정 3~5개)이며 DB 는 제한하지 않는다
+--   * [④ #58] case_participation_record (id UUID · user_id FK CASCADE · case_id FK ON DELETE SET NULL UNIQUE · created_at · ended_at): B 의 DUAL 참여 최소 기록. 사연(또는 A 계정)이 지워지면 case_id 가 NULL·ended_at 이 찍힌다. housekeeping 이 종료 30일 뒤 삭제(case_participation_ended)
+--   * case_invite_attempt.kind 에 C_ISSUE · C_REDEEM · C_CONFIRM 추가 (DUAL 한도와 분리)
+--   * run_cases_housekeeping(): couple_link_expired(기한 지난 PENDING → ENDED) · couple_link_closed(닫힌 지 30일 지난 링크 삭제) · couple_invite(기한·사용 후 1일 지난 초대 삭제) 추가
+--   * case_side_safety.self_harm BOOLEAN NOT NULL DEFAULT FALSE (사용자 결정 2026-12-22): DUAL B 의 위험이 자해였는가 하나만 (다른 종류·원문 없음). 알림 job(CASE_SAFETY_ALERT)을 한 번만 만들기 위한 B 쪽 기록
+--   * [리뷰 반영 2026-12-22] 업그레이드 시 동의 기록이 없는 진행 중(PENDING·ACTIVE) 커플 연결은 U13 SQL 이 모두 ENDED 로 닫는다 (다시 쓰려면 새 초대·양쪽 동의). 0011 되돌리기는 case_side_safety.self_harm = TRUE 행이 있어도 거절한다
+--   * [리뷰 반영] 운영자 알림(CASE_SAFETY_ALERT) 처리기는 DUAL B 의 위험이면 notification.ref_type 을 CASE_SELF_HARM_B 로 남긴다 (A 는 CASE_SELF_HARM. 사연 번호·종류만, 내용 없음). couple_invite 는 계정 행 배타 잠금 아래에서 발급한다
+--   * [4차 검수 반영] 알림 job(CASE_SAFETY_ALERT) payload.parties = 등록 시점의 작성자·참여자 id 배열(UUID 문자열). SOLO·DUAL A 는 case_safety_redirect 트리거가, DUAL B 는 서비스가 넣는다. 사연이 지워진 뒤에는 이 스냅샷이 유효할 때만 발송하고 당사자는 받는 사람에서 뺀다 (본문 변경: 트리거 함수 CREATE OR REPLACE)
+--   * service_config CASE_TOKEN_BUDGET 기본 12000 → 70000 (시드 + 기존 DB 는 12000 일 때만 갱신. 0011 되돌리기는 70000 일 때만 12000 복원)
+
+-- [2026-12-22 사용자 결정 · 주석만] 판정 캐릭터 표시 이름: REALITY=싸장훈, MIND=싸은영, RESPONSIBILITY=싸문철, COACH=싸형욱 (코드·프롬프트 역할은 그대로).
+-- 이별 고려 안내 카드는 서버가 읽을 때 계산한다 (저장 값만 사용, 스키마 변경 없음): SCORED + r1 + responsibility_b >= 70 + trash_b >= 75.
+-- [5차 검수 반영 · 주석만] case_dual_visible() 은 양쪽 참여자의 '현재 버전 살아 있는 동의 행'이 비교 결과(case_comparison.created_at)보다 먼저 만들어졌을 때만 결과를 보인다 (공용 POST /me/consents 로 행이 교체됐다 돌아와도 이전 결과가 되살아나지 않는다). 런타임 U13 이 CREATE OR REPLACE 한다.

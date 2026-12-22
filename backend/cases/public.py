@@ -56,10 +56,18 @@ VOTE_CHOICES = frozenset(o["choice"] for o in VOTE_OPTIONS)
 AI_NOTE = "AI 의견과 투표 결과는 서로 다른 지표라 직접 비교할 수 없어요."
 AI_LIMITS = "작성자 한 사람의 진술만 바탕으로 한 참고 의견이에요. 상대방의 입장은 확인되지 않았어요."  # 서버 고정 문구 (모델이 쓴 한계 문구는 내보내지 않는다)
 
+# 재동의 규칙 (사용자 결정 2026-12-22, #73): 이 사연의 공개 동의(p.consented_at) 뒤에 작성자가 CASE_PUBLIC 동의를 '철회'한 적이 있으면
+# (그 뒤에 다시 동의했더라도) 이 글은 내려간 것으로 본다 → 다시 보이려면 새로 공개 신청하고 검수를 받아야 한다.
+# 고지문 버전 갱신(예전 행을 닫는 순간 같은 시각에 새 행이 생김)은 철회가 아니다.
+_WITHDRAWN_SINCE_CONSENT = """EXISTS (SELECT 1 FROM consent _w WHERE _w.user_id = c.author_id AND _w.kind = 'CASE_PUBLIC'
+                AND _w.withdrawn_at > p.consented_at
+                AND NOT EXISTS (SELECT 1 FROM consent _n WHERE _n.user_id = _w.user_id AND _n.kind = _w.kind AND _n.agreed_at = _w.withdrawn_at))"""
+
 # 공개 노출 조건 (relation_case = c, public_case = p). 목록·상세·투표·신고가 모두 이 한 곳을 쓴다
-_VISIBLE = """p.status = 'PUBLISHED' AND c.status IN ('COMPLETED', 'DEFERRED')
+_VISIBLE = f"""p.status = 'PUBLISHED' AND c.status IN ('COMPLETED', 'DEFERRED')
               AND c.input_ver > 0 AND c.safety_ver = c.input_ver
-              AND has_consent(c.author_id, 'CASE_PUBLIC')"""
+              AND has_consent(c.author_id, 'CASE_PUBLIC')
+              AND NOT {_WITHDRAWN_SINCE_CONSENT}"""
 
 
 def _q(sql: str, params: list | None = None) -> list[tuple]:
@@ -173,13 +181,13 @@ def _own(user_id, pc_id: int) -> dict:
 
 
 def _sweep() -> None:
-    """작성자의 CASE_PUBLIC 동의가 철회된 공개 사연을 내린다. 공통(common)에 동의 철회 훅이 없어서 읽는 쪽에서 게으르게 처리한다.
+    """작성자의 CASE_PUBLIC 동의가 철회된(다시 동의했어도, 이 글의 동의 뒤에 철회한) 공개 사연을 내린다. 공통(common)에 동의 철회 훅이 없어서 읽는 쪽에서 게으르게 처리한다.
     (읽기 요청이 쓰기를 하지만 멱등이고, 노출 자체는 _VISIBLE 이 어차피 막는다.)"""
     # 잠금 순서: 부모 사연 → 공개 사연. 부모를 먼저 잠그되 다른 트랜잭션이 쥔 사연은 건너뛴다 (나중 읽기에서 정리된다. 노출은 _VISIBLE 이 이미 막는다)
-    _q("""UPDATE public_case SET status = 'WITHDRAWN'
+    _q(f"""UPDATE public_case SET status = 'WITHDRAWN'
             WHERE status = 'PUBLISHED' AND case_id IN (
               SELECT c.id FROM relation_case c JOIN public_case p ON p.case_id = c.id
-               WHERE p.status = 'PUBLISHED' AND NOT has_consent(c.author_id, 'CASE_PUBLIC')
+               WHERE p.status = 'PUBLISHED' AND (NOT has_consent(c.author_id, 'CASE_PUBLIC') OR {_WITHDRAWN_SINCE_CONSENT})
                  FOR UPDATE OF c SKIP LOCKED)""")
 
 
@@ -189,7 +197,7 @@ def _block_unsafe(case_id: int) -> None:
     안전 전환 시 DB 트리거는 공개 사연을 WITHDRAWN 으로 내리지만 요약은 남기므로, 작성자 조회도 여기서 막아야 옛 요약이 나가지 않는다."""
     st = pipeline.safety_state(case_id)  # 한 번 읽은 값으로만 가른다
     if st["status"] == "SAFETY_REDIRECT":
-        raise ApiError("CASE_SAFETY_LOCKED", "안전 안내로 전환된 사연이에요", status=409, safety=safety_payload())
+        raise ApiError("CASE_SAFETY_LOCKED", "안전 안내로 전환된 사연이에요", status=409, safety=safety_payload(case_id=case_id))
     err = pipeline.safety_block_error(case_id, st)
     if err is not None:
         raise err
@@ -398,7 +406,14 @@ def submit(user_id, pc_id: int, content_version: int) -> dict:
     row = _own(user_id, pc_id)
     if not _q("SELECT user_can_use(%s, 'CASE')", [str(user_id)])[0][0]:
         raise ApiError("SANCTIONED", "사연 기능을 쓸 수 없는 상태예요", status=403, scope="CASE")
-    _ready_for_public(row["case_id"], row["case_status"])
+    try:
+        _ready_for_public(row["case_id"], row["case_status"])
+    except ApiError:
+        # _own 뒤에 사연이 지워졌다면 상태 오류(CASE_NOT_READY 등) 대신 _own 과 같은 404 (순수 읽기로만 다시 확인한다. 큐 등록은 잠금 밖에서 이미 끝났다)
+        cur = _public_row(pc_id)
+        if cur is None or str(cur["author_id"]) != str(user_id):
+            raise _not_found() from None
+        raise
     if not _has_consent(user_id, "CASE_PUBLIC"):
         raise ApiError("CONSENT_REQUIRED", "사연 공개 동의가 필요해요", status=403, kind="CASE_PUBLIC")
     err = None
@@ -511,9 +526,11 @@ def review(user, pc_id: int, decision: str, expected_content_version: int) -> di
                 _q("""UPDATE public_case SET status = 'REJECTED', reviewed_by = %s, reviewed_version = %s, reviewed_at = now()
                        WHERE id = %s""", [str(user.id), version, pc_id])
         notify(author_id, "CASE_PUBLIC_REVIEWED", "PUBLIC_CASE", pc_id)  # 내용 없이 종류·참조만
-    row = _public_row(pc_id)
-    return {"id": row["id"], "status": row["status"], "content_version": row["content_version"],
-            "vote_closes_at": row["vote_closes_at"], "published_at": row["published_at"]}
+        # 응답은 잠금을 쥔 채(커밋 전)로 만든다: 커밋 뒤에 다시 읽으면 그사이 사연이 지워졌을 때 None 을 참조한다
+        row = _public_row(pc_id)
+        out = {"id": row["id"], "status": row["status"], "content_version": row["content_version"],
+               "vote_closes_at": row["vote_closes_at"], "published_at": row["published_at"]}
+    return out
 
 
 # ---------------------------------------------------------------- 목록·상세

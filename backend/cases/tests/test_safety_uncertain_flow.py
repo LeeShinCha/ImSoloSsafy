@@ -7,6 +7,7 @@ from cases.llm import _get_gateway, _reset_fake
 from cases.llm import gateway as g
 from cases.tests.test_pipeline import approved, intake, q, status, submit, verdict  # noqa: F401  (approved 는 fixture)
 from cases.tests.test_public import SUMMARY, publish, version
+from cases.consent_notice import current_version
 from common import jobs
 
 pytestmark = pytest.mark.django_db
@@ -23,7 +24,7 @@ def fg():
 def user(make_user):
     u = make_user()
     for kind in ("CASE_AI_PROCESSING", "CASE_PUBLIC"):
-        q("INSERT INTO consent (user_id, kind, version) VALUES (%s, %s, 'draft-1')", [u.id, kind])
+        q("INSERT INTO consent (user_id, kind, version) VALUES (%s, %s, %s)", [u.id, kind, current_version(kind)])
     return u
 
 

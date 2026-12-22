@@ -4,6 +4,7 @@ import { ScrollView } from 'react-native';
 import { COMPARE_DISCLAIMER, dualApi } from '../../api/cases';
 import { useNav } from '../../community/Stack';
 import { Button, Card, ErrorText, Loading, s } from '../../community/ui/kit';
+import { getFeatureName } from './branding';
 import { SafetyView } from './CaseSafety';
 import { useGuardedLoad } from './dualShared';
 
@@ -19,12 +20,13 @@ function List({ id, title, items }: { id: string; title: string; items: string[]
 /** 비교 결과: 서버가 준 같은/다른/확인 불가 문장과 한계 문구만 보여 준다. 상대 진술·근거·책임 비율은 없다. */
 export function CaseCompare({ params }: { params: { caseId: number } }) {
   const nav = useNav();
+  const name = getFeatureName();
   const { data, error, loading, reload } = useGuardedLoad(params.caseId, dualApi.compare, d => (d.state === 'COMPARED' ? d : { ...d, comparison: null }),
     d => !['COMPARED', 'HELD', 'ENDED'].includes(d.state));
   const cmp = data?.state === 'COMPARED' ? data.comparison : null;
   return (
     <ScrollView contentContainerStyle={s.pad}>
-      <Text style={s.h1}>비교 결과</Text>
+      <Text style={s.h1}>{name} · 비교 결과</Text>
       {loading && !data ? <Loading /> : null}
       <ErrorText message={error} />
       {cmp ? (

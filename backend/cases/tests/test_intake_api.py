@@ -3,6 +3,7 @@
 import pytest
 from django.db import connection
 
+from cases import consent_notice
 from cases.safety_info import DISCLAIMER
 
 pytestmark = pytest.mark.django_db
@@ -17,7 +18,7 @@ def q(sql, params=None):
 
 
 def consent(user):
-    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'draft-1') ON CONFLICT DO NOTHING", [user.id])
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', %s) ON CONFLICT DO NOTHING", [user.id, consent_notice.current_version("CASE_AI_PROCESSING")])
 
 
 @pytest.fixture(autouse=True)

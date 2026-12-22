@@ -36,13 +36,19 @@ class AnalyzeExtra(_Strict):
     persona_code: Annotated[str, Field(pattern=r"^[A-Z_]{1,20}$")]
 
 
+class VerdictExtra(_Strict):
+    """판정 교정 호출: 이전 응답이 기준을 못 채운 사유 코드만 (실패한 응답 원문·사연 글은 넣지 않는다)."""
+
+    reasons: list[Literal["BAD_QUOTE", "FEW_GROUNDS", "FEW_AREAS", "AREA_LINK", "AREAS_INCOMPLETE", "PARTY_GROUNDS", "BEHAVIOR_GROUNDS"]] = Field(default_factory=list, max_length=7)
+
+
 class SafetyExtra(_Strict):
     side: Literal["A", "B"] | None = None  # 양측 진술(DUAL)의 참여자별 안전 검사: 그 참여자의 진술만으로 입력을 만든다 (SOLO 는 비운다)
 
 
 EXTRA: dict[str, type[_Strict]] = {
     g.INTAKE_EXTRACT: NoExtra, g.QUESTION: NoExtra, g.SAFETY_CHECK: SafetyExtra,
-    g.ANALYZE: AnalyzeExtra, g.VERDICT: NoExtra, g.COACHING: NoExtra, g.PUBLIC_SUMMARY: NoExtra, g.COMPARE: NoExtra,
+    g.ANALYZE: AnalyzeExtra, g.VERDICT: VerdictExtra, g.COACHING: NoExtra, g.PUBLIC_SUMMARY: NoExtra, g.COMPARE: NoExtra,
 }
 
 
@@ -160,6 +166,7 @@ class VerdictInput(_Strict):
     extraction: s.IntakeExtraction
     turns: list[TurnIn] = Field(max_length=7)
     analyses: list[AnalysisIn] = Field(max_length=4)
+    correction_reasons: list[str] = Field(default_factory=list, max_length=7)  # 교정 호출일 때만 (사유 코드)
 
 
 class CoachingIn(_Strict):
@@ -337,7 +344,7 @@ def build_payload(purpose: str, case_id: int, extra: dict | None = None) -> dict
                    "persona": _persona(ex.persona_code)}
         elif purpose == g.VERDICT:
             raw = {"statement": _statement(case_id), "extraction": _extraction(case_id), "turns": _turns(case_id),
-                   "analyses": _analyses(case_id)}
+                   "analyses": _analyses(case_id), "correction_reasons": list(ex.reasons)}
         else:  # COACHING
             raw = {"extraction": _extraction(case_id), "turns": _turns(case_id), "verdict": _verdict(case_id)}
         return INPUT_MODELS[purpose].model_validate(raw).model_dump(mode="json")

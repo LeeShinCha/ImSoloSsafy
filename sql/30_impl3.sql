@@ -18,7 +18,7 @@
 -- ========== 설정 기본값 ==========
 INSERT INTO service_config (key, value) VALUES
   ('CASE_DAILY_LIMIT',   '2'),       -- 하루 사연 접수 수 (Asia/Seoul 날짜 기준)
-  ('CASE_TOKEN_BUDGET',  '12000'),   -- 사연당 토큰 예산 (relation_case.token_budget 기본값은 서비스가 이 값으로 채운다)
+  ('CASE_TOKEN_BUDGET',  '70000'),   -- 사연당 토큰 예산 (relation_case.token_budget 기본값은 서비스가 이 값으로 채운다)
   ('CASE_MAX_QUESTIONS', '7'),       -- 추가 질문 상한 (DB CHECK 는 7 고정, 설정은 더 낮출 때만)
   ('CASE_VOTE_DAYS',     '7')        -- 공개 후 투표 기간 (vote_closes_at 을 비워 두고 공개하면 이 값으로 채운다)
 ON CONFLICT (key) DO NOTHING;
@@ -40,10 +40,10 @@ CREATE TABLE persona (
   sort_order     SMALLINT    NOT NULL DEFAULT 0
 );
 INSERT INTO persona (code, display_name, reference_note, rubric, prompt_version, sort_order) VALUES
-  ('REALITY',        '현실 판단가', '상식·책임감·현실·합리화',          '{"focus":["상식","책임감","현실","합리화"]}',          'v0', 1),
-  ('MIND',           '마음 분석가', '공감·감정·의사소통·갈등 원인',      '{"focus":["공감","감정","의사소통","갈등 원인"]}',    'v0', 2),
-  ('RESPONSIBILITY', '책임 분석가', '사건 전후·행동별 책임·근거',        '{"focus":["사건 전후","행동별 책임","근거"]}',        'v0', 3),
-  ('COACH',          '행동 코치',   '반복 행동·습관·실천 개선',          '{"focus":["반복 행동","습관","실천 개선"]}',          'v0', 4);
+  ('REALITY',        '싸장훈', '상식·책임감·현실·합리화',          '{"focus":["상식","책임감","현실","합리화"]}',          'v0', 1),
+  ('MIND',           '싸은영', '공감·감정·의사소통·갈등 원인',      '{"focus":["공감","감정","의사소통","갈등 원인"]}',    'v0', 2),
+  ('RESPONSIBILITY', '싸문철', '사건 전후·행동별 책임·근거',        '{"focus":["사건 전후","행동별 책임","근거"]}',        'v0', 3),
+  ('COACH',          '싸형욱',   '반복 행동·습관·실천 개선',          '{"focus":["반복 행동","습관","실천 개선"]}',          'v0', 4);
 
 -- ========== 사연 ==========
 CREATE TABLE relation_case (
@@ -1209,3 +1209,309 @@ BEGIN
 END $$;
 
 CREATE INDEX case_invite_attempt_created_idx ON case_invite_attempt (created_at);
+
+-- ========== U13 추가 (T3-12 커플: 연결·동의·파기) ==========
+-- 이 구역은 마이그레이션 0011 이 따로 적용한다 (0010 은 U12 표식부터 이 표식 앞까지만 읽는다). 맨 끝에 둔다.
+-- 단계 ① (연결 수명주기·고지 동의·파기 기반) + 단계 ②③④ (항목별 공유·고정 질문·B 종료 참여 기록: 이 구역 맨 끝).
+--  * couple_link: 양쪽의 커플 고지 버전·동의 시각(a_/b_notice_ver·consented_at), B 가 받은 일회용 확인값의 검증값(confirm_digest·키 버전·오답 수)과
+--    확인 기한(confirm_expires_at). 새 공통 consent.kind 는 만들지 않는다. 기존 행(동의 기록 없음)을 소급해 동의한 것으로 바꾸지 않는다 (NULL 그대로)
+--  * couple_invite: 커플 초대 코드. HMAC 검증값만 둔다 (코드 원문 없음. DUAL case_invite 와 키·용도가 다르다). 계정당 살아 있는(미사용) 초대는 하나.
+--    사용되면 검증값을 비운다 (consumed_at)
+--  * 링크 당사자·동의 기록과 자식(공유·답변)의 소유 키는 불변. 링크 상태 전이: PENDING → ACTIVE|DECLINED|ENDED, ACTIVE → ENDED. 종착 상태는 되살릴 수 없다.
+--    ACTIVE 는 양쪽 동의 기록이 있어야 한다. 종료·거절·활성화되면 확인값 검증값은 지운다 (기존 couple_link_end 트리거가 공유·답변을 지운다)
+--  * 자식(couple_share·couple_answer) INSERT 가드: 부모 링크를 FOR SHARE 로 잠가 ACTIVE·실제 구성원·차단 아님을 확인한다
+--    (상태 변경 UPDATE 와 서로 기다린다 → 해제와 동시에 들어온 자식은 해제가 먼저면 거절되고, 나중이면 해제 트리거가 지운다). 공유의 '원본 작성자' 검사는 다음 단계
+--  * couple_member: 계정당 진행 중(PENDING·ACTIVE) 연결은 하나. user_id PK 인 보조 테이블을 링크 INSERT/상태 변경 트리거가 관리한다
+--    (user_a·user_b 어느 역할이든 한 계정이 두 번 들어갈 수 없다 → PK 충돌. 두 행은 계정 id 정렬 순서로 넣어 교착을 피한다). 기존 진행 중 연결은 이 구역에서 채운다
+--  * case_invite_attempt.kind: 커플 전용 C_ISSUE · C_REDEEM · C_CONFIRM (DUAL 한도와 섞이지 않는다)
+--  * run_cases_housekeeping(): U12 함수에 커플 정리 셋을 더한다 (만료된 PENDING 링크 → ENDED, 닫힌 링크 30일 뒤 삭제, 만료·사용된 초대 삭제)
+ALTER TABLE couple_link
+  ADD COLUMN a_notice_ver      VARCHAR(20),
+  ADD COLUMN a_consented_at    TIMESTAMPTZ,
+  ADD COLUMN b_notice_ver      VARCHAR(20),
+  ADD COLUMN b_consented_at    TIMESTAMPTZ,
+  ADD COLUMN confirm_digest    CHAR(64) CHECK (confirm_digest ~ '^[0-9a-f]{64}$'),
+  ADD COLUMN confirm_key_ver   SMALLINT CHECK (confirm_key_ver BETWEEN 1 AND 32767),
+  ADD COLUMN confirm_wrong     SMALLINT NOT NULL DEFAULT 0,
+  ADD COLUMN confirm_expires_at TIMESTAMPTZ;
+ALTER TABLE couple_link ADD CONSTRAINT couple_link_consent_pair_check
+  CHECK ((a_notice_ver IS NULL) = (a_consented_at IS NULL) AND (b_notice_ver IS NULL) = (b_consented_at IS NULL));
+CREATE INDEX couple_link_pending_exp_idx ON couple_link (confirm_expires_at) WHERE status = 'PENDING';
+
+CREATE TABLE couple_invite (
+  id           BIGSERIAL   PRIMARY KEY,
+  inviter_id   UUID        NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  token_digest CHAR(64)    UNIQUE CHECK (token_digest ~ '^[0-9a-f]{64}$'),            -- HMAC(용도 키, 코드). 사용되면 NULL
+  key_ver      SMALLINT    NOT NULL CHECK (key_ver BETWEEN 1 AND 32767),
+  notice_ver   VARCHAR(20) NOT NULL,                                                   -- 초대한 사람이 동의한 커플 고지 버전
+  consented_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at   TIMESTAMPTZ NOT NULL,
+  consumed_at  TIMESTAMPTZ,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK ((consumed_at IS NULL) = (token_digest IS NOT NULL))
+);
+CREATE UNIQUE INDEX couple_invite_live_uq ON couple_invite (inviter_id) WHERE consumed_at IS NULL;
+CREATE INDEX couple_invite_expires_idx ON couple_invite (expires_at);
+
+ALTER TABLE case_invite_attempt DROP CONSTRAINT case_invite_attempt_kind_check;
+ALTER TABLE case_invite_attempt ADD CONSTRAINT case_invite_attempt_kind_check
+  CHECK (kind IN ('ISSUE','REDEEM','CONFIRM','RENEW','C_ISSUE','C_REDEEM','C_CONFIRM'));
+
+CREATE TRIGGER aa_couple_link_immutable_trg BEFORE UPDATE ON couple_link
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('user_a', 'user_b', 'created_at', 'a_notice_ver', 'a_consented_at', 'b_notice_ver', 'b_consented_at');
+CREATE TRIGGER aa_couple_invite_immutable_trg BEFORE UPDATE ON couple_invite
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('inviter_id', 'created_at', 'key_ver', 'notice_ver', 'consented_at');
+CREATE TRIGGER aa_couple_share_immutable_trg BEFORE UPDATE ON couple_share
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('link_id', 'owner_id', 'case_id', 'item', 'approval_digest', 'created_at');
+CREATE TRIGGER aa_couple_answer_immutable_trg BEFORE UPDATE ON couple_answer
+  FOR EACH ROW EXECUTE FUNCTION case_key_immutable('link_id', 'user_id', 'question_code', 'body', 'created_at');   -- 첫 제출은 확정: 본문도 바꿀 수 없다 (커플 ③)
+
+-- 링크 상태 전이 (서비스는 pair 잠금 → 링크 행 잠금 아래에서 바꾼다). 이름이 aa_ 불변 트리거 뒤, couple_link_end_trg 앞에서 돈다
+CREATE FUNCTION couple_link_status_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.status = OLD.status THEN RETURN NEW; END IF;
+  IF NOT ((OLD.status = 'PENDING' AND NEW.status IN ('ACTIVE','DECLINED','ENDED'))
+          OR (OLD.status = 'ACTIVE' AND NEW.status = 'ENDED')) THEN
+    RAISE EXCEPTION 'CASE_BAD_TRANSITION' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.status = 'ACTIVE' AND (NEW.a_consented_at IS NULL OR NEW.b_consented_at IS NULL) THEN
+    RAISE EXCEPTION 'CASE_BAD_TRANSITION' USING ERRCODE = 'check_violation';
+  END IF;
+  IF OLD.status = 'PENDING' THEN NEW.responded_at := COALESCE(NEW.responded_at, now()); END IF;
+  NEW.confirm_digest := NULL;          -- 활성화·거절·종료 어느 쪽이든 확인값 검증값은 더 필요 없다
+  RETURN NEW;
+END $$;
+CREATE TRIGGER ab_couple_link_status_trg BEFORE UPDATE OF status ON couple_link
+  FOR EACH ROW EXECUTE FUNCTION couple_link_status_guard();
+
+-- 업그레이드: 이 단계 이전(0010)에 만들어진 진행 중(PENDING·ACTIVE) 연결에는 양쪽 고지 동의 기록이 없다. 동의 없는 연결로 공유·질문을 계속 쓰지 못하게
+-- 동의 기록이 하나라도 빠진 진행 중 연결은 모두 ENDED 로 닫는다 (배포를 실패시키지 않는다. 닫히면 자식(공유·답변)은 종료 트리거가 파기하고, 다시 쓰려면 새 초대·양쪽 고지 동의가 필요하다).
+-- 한 계정이 둘 이상의 진행 중 연결에 걸린 경우도 같은 UPDATE 로 모두 닫혀서 아래 couple_member 채우기가 충돌하지 않는다 (이 시점에는 모든 기존 행이 동의 기록이 없다).
+UPDATE couple_link SET status = 'ENDED', ended_at = COALESCE(ended_at, now())
+ WHERE status IN ('PENDING','ACTIVE') AND (a_consented_at IS NULL OR b_consented_at IS NULL);
+
+-- 계정당 진행 중 연결 1개 (한 사람이 user_a·user_b 양쪽 역할을 번갈아 맡아도 막는다). 같은 두 사람 중복 방지(couple_link_live_uq)와 별개로 둔다
+CREATE TABLE couple_member (
+  user_id UUID   PRIMARY KEY REFERENCES app_user(id) ON DELETE CASCADE,
+  link_id BIGINT NOT NULL REFERENCES couple_link(id) ON DELETE CASCADE
+);
+CREATE INDEX couple_member_link_idx ON couple_member (link_id);
+INSERT INTO couple_member (user_id, link_id)
+  SELECT m.u, l.id FROM couple_link l, LATERAL (VALUES (l.user_a), (l.user_b)) AS m(u)
+   WHERE l.status IN ('PENDING','ACTIVE') ON CONFLICT DO NOTHING;   -- 위에서 동의 없는 기존 연결을 모두 닫았으므로 보통 0행이다 (방어용: 남은 행이 있어 한 계정에 둘 이상이면 먼저 만든 쪽만)
+CREATE FUNCTION couple_member_add() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO couple_member (user_id, link_id) VALUES (LEAST(NEW.user_a, NEW.user_b), NEW.id);       -- 정렬 순서로 (동시 수락끼리 교착하지 않는다)
+  INSERT INTO couple_member (user_id, link_id) VALUES (GREATEST(NEW.user_a, NEW.user_b), NEW.id);
+  RETURN NULL;
+END $$;
+CREATE TRIGGER couple_member_add_trg AFTER INSERT ON couple_link
+  FOR EACH ROW WHEN (NEW.status IN ('PENDING','ACTIVE')) EXECUTE FUNCTION couple_member_add();
+CREATE FUNCTION couple_member_drop() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  DELETE FROM couple_member WHERE link_id = NEW.id;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER couple_member_drop_trg AFTER UPDATE OF status ON couple_link
+  FOR EACH ROW WHEN (NEW.status IN ('ENDED','DECLINED') AND OLD.status IN ('PENDING','ACTIVE')) EXECUTE FUNCTION couple_member_drop();
+
+-- 자식 INSERT 가드: 부모 링크를 먼저 잠그고(FOR SHARE) ACTIVE·구성원·차단 아님을 본다. TG_ARGV[0] = 작성 계정 열 이름
+CREATE FUNCTION couple_child_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE l couple_link%ROWTYPE; uid UUID;
+BEGIN
+  uid := (to_jsonb(NEW) ->> TG_ARGV[0])::UUID;
+  SELECT * INTO l FROM couple_link WHERE id = NEW.link_id FOR SHARE;
+  IF NOT FOUND OR l.status <> 'ACTIVE' OR uid NOT IN (l.user_a, l.user_b) OR is_blocked_between(l.user_a, l.user_b) THEN
+    RAISE EXCEPTION 'CASE_BAD_TRANSITION' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER couple_share_guard_trg BEFORE INSERT ON couple_share
+  FOR EACH ROW EXECUTE FUNCTION couple_child_guard('owner_id');
+CREATE TRIGGER couple_answer_guard_trg BEFORE INSERT ON couple_answer
+  FOR EACH ROW EXECUTE FUNCTION couple_child_guard('user_id');
+
+CREATE OR REPLACE FUNCTION run_cases_housekeeping(p_now TIMESTAMPTZ DEFAULT now())
+  RETURNS TABLE (item TEXT, affected INT)
+  LANGUAGE plpgsql AS $$
+DECLARE n INT; cid BIGINT;
+BEGIN
+  DELETE FROM llm_run WHERE created_at < p_now - INTERVAL '30 days';
+  GET DIAGNOSTICS n = ROW_COUNT; item := 'llm_run'; affected := n; RETURN NEXT;
+
+  DELETE FROM case_daily_count WHERE day < (p_now AT TIME ZONE 'Asia/Seoul')::DATE - 2;   -- 한도 카운터는 당일만 의미가 있다
+  GET DIAGNOSTICS n = ROW_COUNT; item := 'case_daily_count'; affected := n; RETURN NEXT;
+
+  -- 1) 만료 확정 (초대 행을 지우기 전에 반드시 먼저)
+  n := 0;
+  FOR cid IN
+    SELECT rc.id FROM relation_case rc
+     WHERE rc.mode = 'DUAL' AND rc.dual_ended_at IS NULL AND rc.status <> 'SAFETY_REDIRECT'
+       AND EXISTS (SELECT 1 FROM case_invite i WHERE i.case_id = rc.id AND i.consumed_at IS NULL AND i.revoked_at IS NULL AND i.expires_at <= p_now)
+     ORDER BY rc.id LIMIT 500   -- 한 번에 최대 500건: 나머지는 다음 실행이 이어서 한다
+  LOOP
+    -- SKIP LOCKED: 다른 요청이 잠근 사연은 기다리지 않고 건너뛴다 (앞서 잠근 사연들의 잠금을 쥔 채 대기하지 않게). 종료도 초대 삭제도 하지 않고 다음 실행에 맡긴다
+    PERFORM 1 FROM relation_case WHERE id = cid AND mode = 'DUAL' AND dual_ended_at IS NULL AND status <> 'SAFETY_REDIRECT' FOR UPDATE SKIP LOCKED;
+    IF NOT FOUND THEN CONTINUE; END IF;
+    IF EXISTS (SELECT 1 FROM case_participant WHERE case_id = cid AND side = 'B') THEN CONTINUE; END IF;   -- 잠금 뒤: 그사이 수락됐다
+    IF NOT EXISTS (SELECT 1 FROM case_invite WHERE case_id = cid AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at <= p_now) THEN CONTINUE; END IF;
+    UPDATE relation_case SET dual_ended_at = now() WHERE id = cid AND dual_ended_at IS NULL;
+    n := n + 1;
+  END LOOP;
+  item := 'case_invite_settled'; affected := n; RETURN NEXT;
+
+  -- 2) 초대 정리: 만료 7일 뒤, 소비·폐기됐거나 사연이 끝난 것만 (살아 있는 사연의 살아 있는 초대는 건드리지 않는다)
+  DELETE FROM case_invite i
+   WHERE i.expires_at < p_now - INTERVAL '7 days'
+     AND (i.consumed_at IS NOT NULL OR i.revoked_at IS NOT NULL
+          OR EXISTS (SELECT 1 FROM relation_case rc WHERE rc.id = i.case_id AND (rc.dual_ended_at IS NOT NULL OR rc.status = 'SAFETY_REDIRECT')));
+  GET DIAGNOSTICS n = ROW_COUNT; item := 'case_invite'; affected := n; RETURN NEXT;
+
+  DELETE FROM case_invite_attempt WHERE created_at < p_now - INTERVAL '1 day';
+  GET DIAGNOSTICS n = ROW_COUNT; item := 'case_invite_attempt'; affected := n; RETURN NEXT;
+
+  -- 3) 커플 (U13): 확인 기한이 지난 PENDING 링크를 닫는다 (잠긴 링크는 건너뛰고 다음 실행에 맡긴다)
+  n := 0;
+  FOR cid IN
+    SELECT id FROM couple_link WHERE status = 'PENDING' AND confirm_expires_at IS NOT NULL AND confirm_expires_at <= p_now ORDER BY id LIMIT 500
+  LOOP
+    PERFORM 1 FROM couple_link WHERE id = cid AND status = 'PENDING' AND confirm_expires_at <= p_now FOR UPDATE SKIP LOCKED;
+    IF NOT FOUND THEN CONTINUE; END IF;
+    UPDATE couple_link SET status = 'ENDED' WHERE id = cid;
+    n := n + 1;
+  END LOOP;
+  item := 'couple_link_expired'; affected := n; RETURN NEXT;
+
+  -- 닫힌 링크는 30일 뒤 지운다 (공유·답변은 닫을 때 이미 지워졌다). 잠긴 행은 건너뛴다
+  DELETE FROM couple_link WHERE id IN (
+    SELECT id FROM couple_link WHERE status IN ('ENDED','DECLINED') AND COALESCE(ended_at, responded_at, created_at) < p_now - INTERVAL '30 days' FOR UPDATE SKIP LOCKED);
+  GET DIAGNOSTICS n = ROW_COUNT; item := 'couple_link_closed'; affected := n; RETURN NEXT;
+
+  -- 기한 지난 초대와 사용된 지 하루가 지난 초대 행 (잠긴 행은 건너뛴다: 수락 중인 초대를 기다리지 않는다)
+  DELETE FROM couple_invite WHERE id IN (
+    SELECT id FROM couple_invite WHERE expires_at < p_now - INTERVAL '1 day' OR consumed_at < p_now - INTERVAL '1 day' FOR UPDATE SKIP LOCKED);
+  GET DIAGNOSTICS n = ROW_COUNT; item := 'couple_invite'; affected := n; RETURN NEXT;
+
+  -- #58: 사연이 지워져 종료된 B 의 참여 기록은 30일 뒤 지운다 (잠긴 행은 건너뛴다)
+  DELETE FROM case_participation_record WHERE id IN (
+    SELECT id FROM case_participation_record WHERE case_id IS NULL AND ended_at < p_now - INTERVAL '30 days' FOR UPDATE SKIP LOCKED);
+  GET DIAGNOSTICS n = ROW_COUNT; item := 'case_participation_ended'; affected := n; RETURN NEXT;
+END $$;
+
+-- 사용자 결정 2026-12-22 (#12): 사연당 토큰 예산 기본값 12000 → 70000. 기존 DB 는 옛 기본값 그대로일 때만 올린다 (운영자가 바꾼 값은 두고, 여러 번 실행해도 같다)
+UPDATE service_config SET value = '70000' WHERE key = 'CASE_TOKEN_BUDGET' AND value #>> '{}' = '12000';
+
+-- 사용자 결정 2026-12-22 (#59·#63): 양측 진술(DUAL)에서 B 의 위험이 자해(SELF_HARM)면 A 와 같이 운영자 알림 job 을 등록한다.
+-- B 쪽 기록(case_side_safety, 참여자 단위)에 '자해였는가' 하나만 남긴다 (다른 종류·원문 없음). 사연 전체(case_safety_flag)는 만들지 않는다 → A 에게는 아무것도 보이지 않는다.
+ALTER TABLE case_side_safety ADD COLUMN self_harm BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- ---------- 단계 ② 항목별 공유 · ③ 고정 질문 · ④ #58 B 종료 참여 기록 (2026-12-22) ----------
+--  * couple_share.approval_digest: 소유자가 본 미리보기를 묶는 값(HMAC: 연결·사연·입력 버전·세대·요약 규칙 버전·표시 내용·소유자의 현재 AI 동의 행 id).
+--    승인은 같은 값을 다시 계산해 맞을 때만, 조회도 맞는 행만 보인다 → 원본·표시·동의가 달라지면 새 미리보기와 승인이 필요하다. 요약 본문은 복제하지 않는다. 불변
+--  * 공유 INSERT 가드(couple_share_source_guard): 원본 사연을 FOR SHARE 로 잠가 '작성자 = 소유자 · SOLO' 를 확인한다 (연결 가드가 먼저 돈다: 이름 순)
+--  * couple_answer: 첫 제출은 확정 (본문·작성 시각 불변). 질문 목록·길이·마스킹은 서비스가 정한다 (질문 코드는 DB 가 제한하지 않는다)
+--  * case_participation_record (#58): B 가 참여한 DUAL 사연의 최소 기록. 불투명한 UUID · B 계정 FK CASCADE · 사연 FK ON DELETE SET NULL.
+--    사연(또는 A 계정)이 지워지면 case_id 가 NULL 이 되고 ended_at 이 찍힌다 → 앱은 '비교할 수 없어요' 만 보인다. A 식별자·삭제 사유·삭제된 사연 id 는 남지 않는다.
+--    종료 기록은 30일 뒤 housekeeping 이 지운다. 기존 B 참여는 이 구역에서 채운다
+ALTER TABLE couple_share ADD COLUMN approval_digest CHAR(64) CHECK (approval_digest ~ '^[0-9a-f]{64}$');
+
+CREATE FUNCTION couple_share_source_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE c relation_case%ROWTYPE;
+BEGIN
+  SELECT * INTO c FROM relation_case WHERE id = NEW.case_id FOR SHARE;
+  IF NOT FOUND OR c.author_id <> NEW.owner_id OR c.mode <> 'SOLO' THEN
+    RAISE EXCEPTION 'CASE_BAD_TRANSITION' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER couple_share_source_trg BEFORE INSERT ON couple_share
+  FOR EACH ROW EXECUTE FUNCTION couple_share_source_guard();
+
+CREATE TABLE case_participation_record (
+  id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id    UUID        NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  case_id    BIGINT      UNIQUE REFERENCES relation_case(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  ended_at   TIMESTAMPTZ,
+  CHECK ((case_id IS NULL) = (ended_at IS NOT NULL))
+);
+CREATE INDEX case_participation_record_user_idx ON case_participation_record (user_id);
+CREATE INDEX case_participation_record_ended_idx ON case_participation_record (ended_at) WHERE case_id IS NULL;
+CREATE FUNCTION case_participation_record_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.user_id <> OLD.user_id OR NEW.created_at <> OLD.created_at OR (OLD.case_id IS NULL AND NEW.case_id IS NOT NULL)
+     OR (OLD.case_id IS NOT NULL AND NEW.case_id IS NOT NULL AND NEW.case_id <> OLD.case_id) THEN
+    RAISE EXCEPTION 'CASE_IMMUTABLE_FIELD' USING ERRCODE = 'check_violation';
+  END IF;
+  IF OLD.case_id IS NOT NULL AND NEW.case_id IS NULL THEN NEW.ended_at := COALESCE(NEW.ended_at, now()); END IF;   -- 사연이 지워졌다 (FK SET NULL)
+  RETURN NEW;
+END $$;
+CREATE TRIGGER case_participation_record_guard_trg BEFORE UPDATE ON case_participation_record
+  FOR EACH ROW EXECUTE FUNCTION case_participation_record_guard();
+CREATE FUNCTION case_participation_record_add() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO case_participation_record (user_id, case_id) VALUES (NEW.user_id, NEW.case_id) ON CONFLICT (case_id) DO NOTHING;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER case_participation_record_add_trg AFTER INSERT ON case_participant
+  FOR EACH ROW WHEN (NEW.side = 'B') EXECUTE FUNCTION case_participation_record_add();
+INSERT INTO case_participation_record (user_id, case_id, created_at)
+  SELECT user_id, case_id, created_at FROM case_participant WHERE side = 'B' ON CONFLICT (case_id) DO NOTHING;
+
+-- 판정 캐릭터 표시 이름 (2026-12-22 사용자 결정, 코드는 그대로). 이미 만들어진 DB 용 멱등 갱신: 옛 이름일 때만 바꾼다
+UPDATE persona SET display_name = '싸장훈' WHERE code = 'REALITY'        AND display_name = '현실 판단가';
+UPDATE persona SET display_name = '싸은영' WHERE code = 'MIND'           AND display_name = '마음 분석가';
+UPDATE persona SET display_name = '싸문철' WHERE code = 'RESPONSIBILITY' AND display_name = '책임 분석가';
+UPDATE persona SET display_name = '싸형욱' WHERE code = 'COACH'          AND display_name = '행동 코치';
+
+-- 4차 검수 반영: SOLO·DUAL A 의 자해 알림 job 도 등록 시점(트리거, 사연 행 잠금 아래)에 당사자(작성자·참여자) 스냅샷을 payload.parties(UUID 문자열 배열)에 확정한다.
+-- 사연이 지워진 뒤(삭제 API·작성자 탈퇴 CASCADE) 작업자가 이미 가져간 job 도 이 값으로 당사자를 받는 사람에서 뺄 수 있다. 되돌릴 때는 U13 표식 앞의 본문으로 복원한다.
+CREATE OR REPLACE FUNCTION case_safety_redirect() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE c relation_case;
+BEGIN
+  c := case_row_lock(NEW.case_id, TRUE);
+  IF c.id IS NULL THEN RETURN NULL; END IF;
+  IF c.status <> 'SAFETY_REDIRECT' THEN
+    UPDATE relation_case SET status = 'SAFETY_REDIRECT' WHERE id = NEW.case_id;
+  END IF;
+  IF NEW.kind = 'SELF_HARM'
+     AND NOT EXISTS (SELECT 1 FROM case_safety_flag WHERE case_id = NEW.case_id AND kind = 'SELF_HARM' AND id < NEW.id) THEN
+    INSERT INTO job (kind, payload) VALUES ('CASE_SAFETY_ALERT',
+      jsonb_build_object('case_id', NEW.case_id, 'kind', NEW.kind, 'flag_id', NEW.id,
+        'parties', (SELECT COALESCE(jsonb_agg(DISTINCT u::text), '[]'::jsonb) FROM (
+                      SELECT c.author_id AS u UNION SELECT user_id FROM case_participant WHERE case_id = NEW.case_id) x)));
+  END IF;
+  RETURN NULL;
+END $$;
+-- 이미 등록된 처리 전 알림 job 중 사연이 남아 있는 것은 스냅샷을 채운다 (사연이 이미 없는 job 은 당사자를 알 수 없어 처리기가 보내지 않고 닫는다)
+UPDATE job SET payload = payload || jsonb_build_object('parties', (
+         SELECT COALESCE(jsonb_agg(DISTINCT u::text), '[]'::jsonb) FROM (
+           SELECT author_id AS u FROM relation_case WHERE id = (job.payload->>'case_id')::bigint
+           UNION SELECT user_id FROM case_participant WHERE case_id = (job.payload->>'case_id')::bigint) x))
+ WHERE kind = 'CASE_SAFETY_ALERT' AND status IN ('PENDING', 'RUNNING') AND NOT (payload ? 'parties')
+   AND EXISTS (SELECT 1 FROM relation_case WHERE id = (job.payload->>'case_id')::bigint);
+
+-- 5차 검수 반영(읽는 순간의 방어): 저장된 비교 결과는 '결과가 만들어질 때 이미 살아 있던' 동의 행이 지금도 그대로 살아 있을 때만 보인다.
+-- 공용 POST /me/consents 가 CONSENT_WITHDRAWN 없이 동의 행을 교체했다가 같은 버전으로 다시 동의해도(동의 행의 agreed_at 이 결과 생성 뒤) 이전 결과가 되살아나지 않는다.
+-- 되돌릴 때는 U13 표식 앞의 본문으로 복원한다.
+CREATE OR REPLACE FUNCTION case_dual_visible(p_case BIGINT, p_consent_ver TEXT) RETURNS BOOLEAN
+  LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM relation_case c
+      JOIN case_comparison m ON m.case_id = c.id AND m.gen = c.run_gen AND m.input_ver = c.input_ver
+     WHERE c.id = p_case AND case_dual_sendable(c.id, c.input_ver, p_consent_ver)
+       AND NOT EXISTS (
+         SELECT 1 FROM case_participant p
+          WHERE p.case_id = c.id
+            AND NOT EXISTS (SELECT 1 FROM consent k WHERE k.user_id = p.user_id AND k.kind = 'CASE_AI_PROCESSING' AND k.withdrawn_at IS NULL
+                               AND k.version = p_consent_ver AND k.agreed_at <= m.created_at))
+  )
+$$;

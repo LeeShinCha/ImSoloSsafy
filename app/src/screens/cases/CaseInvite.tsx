@@ -5,11 +5,13 @@ import { dualApi, DualInvite } from '../../api/cases';
 import { useNav } from '../../community/Stack';
 import { Button, Card, ErrorText, Loading, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
+import { getFeatureName } from './branding';
 import { dualMsg, fmtTime, isDenied, isEnded, ShareCodeButton, useDualStatus } from './dualShared';
 
 /** 초대 코드: 만들 때 한 번만 보여 준다 (다시 볼 수 없어요). 화면 상태로만 들고 있고 이동 params·저장소에 넣지 않는다. */
 export function CaseInvite({ params }: { params: { caseId: number } }) {
   const nav = useNav();
+  const name = getFeatureName();
   const { data, error, setError, loading, reload, clear } = useDualStatus(params.caseId);
   const [issued, setIssued] = useState<DualInvite | null>(null);
   const { busy, run } = useLock();
@@ -40,7 +42,7 @@ export function CaseInvite({ params }: { params: { caseId: number } }) {
   const open = state === 'INVITE_NEEDED' || state === 'INVITED';
   return (
     <ScrollView contentContainerStyle={s.pad}>
-      <Text style={s.h1}>상대 초대하기</Text>
+      <Text style={s.h1}>{name} · 상대 초대하기</Text>
       <Card testID="invite-guide">
         <Text style={s.body}>
           초대 코드는 이미 그 사람과 쓰고 있는 채널(직접 만나서, 메신저 등)로 직접 전해 주세요. 코드를 받은 사람이 곧 그 사람이라는 뜻은 아니라서,

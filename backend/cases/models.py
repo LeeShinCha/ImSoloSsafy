@@ -275,10 +275,34 @@ class CoupleLink(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     responded_at = models.DateTimeField(null=True)
     ended_at = models.DateTimeField(null=True)
+    a_notice_ver = models.CharField(max_length=20, null=True)  # U13: 양쪽의 커플 고지 버전·동의 시각 (기존 행은 NULL: 소급 동의 없음)
+    a_consented_at = models.DateTimeField(null=True)
+    b_notice_ver = models.CharField(max_length=20, null=True)
+    b_consented_at = models.DateTimeField(null=True)
+    confirm_digest = models.CharField(max_length=64, null=True)  # U13: B 가 받은 일회용 확인값의 HMAC 검증값 (활성화·종료되면 NULL)
+    confirm_key_ver = models.SmallIntegerField(null=True)
+    confirm_wrong = models.SmallIntegerField(default=0)
+    confirm_expires_at = models.DateTimeField(null=True)
 
     class Meta:
         managed = False
         db_table = "couple_link"
+
+
+class CoupleInvite(models.Model):  # U13: 커플 초대 코드의 HMAC 검증값만 둔다 (코드 원문 없음)
+    id = models.BigAutoField(primary_key=True)
+    inviter = models.ForeignKey(AppUser, on_delete=models.DO_NOTHING, related_name="+")
+    token_digest = models.CharField(max_length=64, null=True, unique=True)
+    key_ver = models.SmallIntegerField()
+    notice_ver = models.CharField(max_length=20)
+    consented_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "couple_invite"
 
 
 class CoupleShare(models.Model):
@@ -290,10 +314,23 @@ class CoupleShare(models.Model):
     status = models.CharField(max_length=10, default="PENDING")
     decided_at = models.DateTimeField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    approval_digest = models.CharField(max_length=64, null=True)  # U13: 소유자가 본 미리보기를 묶는 HMAC (원본·표시 내용·동의가 달라지면 맞지 않는다). 불변
 
     class Meta:
         managed = False
         db_table = "couple_share"
+
+
+class CaseParticipationRecord(models.Model):  # U13 #58: B 의 DUAL 참여 최소 기록. 사연이 지워지면 case 가 NULL(종료). A 식별자·사유는 두지 않는다
+    id = models.UUIDField(primary_key=True)
+    user = models.ForeignKey(AppUser, on_delete=models.DO_NOTHING, related_name="+")
+    case = models.OneToOneField(RelationCase, null=True, on_delete=models.DO_NOTHING, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    ended_at = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "case_participation_record"
 
 
 class CoupleAnswer(models.Model):
@@ -358,6 +395,7 @@ class CaseSideSafety(models.Model):  # U11: 참여자별 모델 안전 검사 �
     gen = models.IntegerField()
     input_ver = models.IntegerField()
     result = models.CharField(max_length=10)  # SAFE | RISK | UNCERTAIN | ERROR
+    self_harm = models.BooleanField(default=False)  # U13: 이 참여자의 위험이 자해(SELF_HARM)였는가. B 쪽 기록용 (다른 종류·원문은 두지 않는다)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

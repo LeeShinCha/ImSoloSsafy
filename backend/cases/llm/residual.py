@@ -130,8 +130,8 @@ _UNDERSTAND_LEAD = ("을 ", "를 ", "서로 ", "잘 ", "더 ")
 
 def _before_predicate(m: re.Match) -> bool:
     """바로 뒤 낱말이 서술어(…다/요/까/죠/네)인지. 용언 뒤에만 오는 말은 서술어로 치지 않는다:
-    '것이다/것입니다'(안심하는 것이다)."""
-    rest = m.string[m.end():].lstrip(" ")
+    '것이다/것입니다'(안심하는 것이다). 자리표시자는 건너뛰고 본다 ('조정하는 [이름] 좋아해요' 의 앞도 사람일 수 있다)."""
+    rest = _PLACEHOLDER.sub(" ", m.string[m.end():]).lstrip(" ()")
     if rest.startswith(("것이", "것입")):
         return False
     nxt = rest.split(" ", 1)[0].rstrip(".,!?~…")

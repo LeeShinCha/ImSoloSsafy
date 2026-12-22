@@ -270,3 +270,87 @@ def test_openai_image_classifier_merges_scores(monkeypatch):
     assert out["SEXUAL_IMAGE"] == 0.7 and out["CONTACT_INFO"] == 0.8 and out["SELF_HARM"] == 0.3
     assert out["VIOLENCE"] == 0.2 and seen["store"] is False
     assert seen["input"][0]["content"][1]["image_url"].startswith("data:image/webp;base64,")
+
+def _media(user, pid, data, **fields):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from django.test import Client
+
+    from common.auth import issue_token
+
+    return Client().post(
+        f"/api/v1/posts/{pid}/comments/media", {"image": SimpleUploadedFile("file.gif", data), **fields},
+        HTTP_AUTHORIZATION=f"Bearer {issue_token(user.id)}",
+    )
+
+
+def _gif(middle):
+    frames = [Image.new("RGB", (40, 40), c) for c in ("white", middle, "gray")]
+    out = io.BytesIO()
+    frames[0].save(out, "GIF", save_all=True, append_images=frames[1:], duration=160)
+    return out.getvalue()
+
+
+def _run_attachment():
+    with connection.cursor() as cur:
+        cur.execute("SELECT id FROM job WHERE kind='MODERATE_CONTENT' ORDER BY id DESC LIMIT 1")
+        jobs.run_one(cur.fetchone()[0])
+
+
+def test_comment_gif_report(users, api):
+    a, b = users
+    pid = _post(api, a)
+    r = _media(b, pid, _gif("purple"))
+    assert r.status_code == 202, r.content
+    cid = r.json()["id"]
+    url = f"/comments/{cid}/image"
+    assert api(a).get(url).status_code == 404
+    _run_attachment()
+    response = api(a).get(url)
+    assert response.status_code == 200, response.content[:200]
+    assert Image.open(io.BytesIO(response.content)).n_frames == 3
+    assert api(a).get(f"/posts/{pid}").json()["comments"][0]["image"]["url"].endswith(url)
+    report = api(a).post("/reports", {"target_type": "COMMENT", "target_id": str(cid), "reason": "THREAT_HARASSMENT"})
+    assert report.status_code < 300, report.content
+    assert api(a).get(url).status_code == 404
+
+
+def test_comment_media_rejects_middle_frame_and_bad_files(users, api):
+    from board.models import Comment
+
+    a, b = users
+    pid = _post(api, a)
+    assert _media(b, pid, b"GIF89aBAD").status_code == 415
+    assert _media(b, pid, b"x" * (im.MAX_BYTES + 1)).status_code == 413
+    r = _media(b, pid, _gif("red"), body="hello")
+    cid = r.json()["id"]
+    _run_attachment()
+    assert Comment.objects.get(id=cid).status == "BLOCKED"
+    assert api(a).get(f"/comments/{cid}/image").status_code == 404
+
+
+def test_comment_photo_delete(users, api):
+    a, b = users
+    pid = _post(api, a)
+    cid = _media(b, pid, _img(), body="사진입니다").json()["id"]
+    _run_attachment()
+    assert api(a).get(f"/comments/{cid}/image").status_code == 200
+    assert api(b).delete(f"/comments/{cid}").status_code == 204
+    with connection.cursor() as cur:
+        cur.execute("SELECT 1 FROM comment_media WHERE comment_id=%s", [cid])
+        assert not cur.fetchone()
+
+
+
+@pytest.mark.parametrize("case,expected", [("disabled", "REVIEW"), ("outage", "PENDING"), ("text", "BLOCKED")])
+def test_unapproved_media_stays_private(users, api, case, expected):
+    from board.models import Comment
+
+    a, b = users
+    pid = _post(api, a)
+    if case == "disabled":
+        im.set_classifier(im.ImageClassifier())
+    data = _img((0, 0, 0)) if case == "outage" else _img()
+    cid = _media(b, pid, data, body="tlqkf 진짜" if case == "text" else "첨부").json()["id"]
+    _run_attachment()
+    assert Comment.objects.get(id=cid).status == expected
+    assert api(a).get(f"/comments/{cid}/image").status_code == 404

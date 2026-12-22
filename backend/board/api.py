@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from django.http import HttpResponse
-from ninja import File, Router, Schema, Status
+from ninja import File, Form, Router, Schema, Status
 from ninja.files import UploadedFile
 
 from board import images
@@ -83,6 +83,7 @@ class PostSummary(Schema):
 
 
 class CommentOut(Schema):
+    image: ImageOut | None = None
     id: int
     parent_id: int | None
     author_label: str | None
@@ -279,6 +280,25 @@ def get_image(request, post_id: int, v: int | None = None):
 def create_comment(request, post_id: int, body: CommentIn):
     c = svc.create_comment(request.auth.id, post_id, body.body, body.parent_id)
     return Status(202, _my_comment(c))
+
+
+@router.post("/posts/{post_id}/comments/media", response={202: MyCommentOut})
+def create_media_comment(request, post_id: int, image: File[UploadedFile], body: Form[str] = "",
+                         parent_id: Form[int | None] = None):
+    """사진 또는 GIF 한 장과 선택적 본문. 검사 완료 전까지 비공개."""
+    c = svc.create_comment(request.auth.id, post_id, body, parent_id, raw=image.read(images.im.MAX_BYTES + 1))
+    return Status(202, _my_comment(c))
+
+
+@router.get("/comments/{comment_id}/image")
+def get_comment_image(request, comment_id: int):
+    from board import comment_media
+
+    data = comment_media.read(request.auth.id, comment_id)
+    resp = HttpResponse(data, content_type="image/webp")
+    resp["Cache-Control"] = "private, no-store"
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
 
 
 def _my_comment(c) -> dict:

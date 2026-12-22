@@ -852,3 +852,5 @@ INSERT INTO service_config (key, value) VALUES
   ('CASE_VOTE_MIN_SAMPLE',      '10'),
   ('FRIEND_REVEAL_MIN_MESSAGES','3'),
   ('ALLOWED_EMAIL_DOMAINS',     '[]');
+
+-- 구현점 4 댓글 첨부는 comment 생성 후 sql/42_impl4_comment_media.sql 적용 (댓글당 1건, 삭제 시 제거).

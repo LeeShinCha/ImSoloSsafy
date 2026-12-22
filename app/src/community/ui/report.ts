@@ -2,7 +2,7 @@ import { Alert } from 'react-native';
 
 import { safetyApi } from '../../api/friends';
 
-const REASONS: [string, string][] = [
+export const REASONS: [string, string][] = [
   ['ABUSE', '욕설·비하'],
   ['SEXUAL_HATE', '성적·혐오 표현'],
   ['TARGETING_PRIVACY', '특정인 저격·개인정보'],

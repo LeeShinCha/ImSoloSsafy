@@ -13,6 +13,13 @@ export const boardApi = {
   remove: (id: number) => call<void>('DELETE', `/posts/${id}`),
   comment: (postId: number, body: string, parent_id?: number) =>
     call<S['MyCommentOut']>('POST', `/posts/${postId}/comments`, { body, parent_id }),
+  commentMedia: (id: number, body: string, image: PickedImage, parent?: number) => {
+    const form = new FormData();
+    if (body) form.append('body', body);
+    if (parent) form.append('parent_id', String(parent));
+    form.append('image', { uri: image.uri, name: image.fileName ?? 'image', type: image.type } as unknown as Blob);
+    return callForm<S['MyCommentOut']>('POST', `/posts/${id}/comments/media`, form);
+  },
   removeComment: (id: number) => call<void>('DELETE', `/comments/${id}`),
   like: (kind: 'posts' | 'comments', id: number, on: boolean) =>
     call<{ like_count: number }>(on ? 'POST' : 'DELETE', `/${kind}/${id}/like`),

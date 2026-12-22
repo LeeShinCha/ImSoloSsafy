@@ -1,14 +1,17 @@
 // 글 상세: 본문·투표·공감·스크랩·댓글(답글 1단계)·작성자 차단(mute)·신고
-import { useState } from 'react';
-import { Alert, ScrollView, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { boardApi } from '../../api/board';
+import { launchImageLibrary } from 'react-native-image-picker';
+import { safetyApi } from '../../api/friends';
+import { boardApi, PickedImage } from '../../api/board';
 import type { S } from '../../api/http';
 import { useNav } from '../../community/Stack';
-import { askReport } from '../../community/ui/report';
+import { askReport, REASONS } from '../../community/ui/report';
 import { Button, Card, Chip, color, ErrorText, Loading, s } from '../../community/ui/kit';
 import { act, useLoad } from '../../community/ui/useLoad';
 import { ago } from './BoardHome';
+import { BoardStickerPicker, BoardText, commentBody, Sticker, StickerImage } from './BoardStickers';
 import { PostImage } from '../../community/ui/PostImage';
 import { imageNotice, moderationNotice } from './PostWrite';
 import { confirmPrecheck } from './precheck';
@@ -31,10 +34,41 @@ function Poll({ post, onChange }: { post: S['PostDetail']; onChange: (p: S['Poll
   );
 }
 
+const emojis = Array.from('😂🤣🥹😭😅😍🥰😘😎🤔😮😱😡🙄🫠🤯👍👎👏🙏🙌🫶💪👌💙💕🔥✨🎉💯🐶🐱');
+
 export function PostDetail({ params }: { params: { id: number } }) {
   const nav = useNav();
   const { data: p, setData, error, reload } = useLoad(() => boardApi.post(params.id), [params.id]);
   const [text, setText] = useState('');
+  const [cursorRange, setCursorRange] = useState<{ start: number; end: number }>();
+  const selection = useRef({ start: 0, end: 0 });
+  const [panel, setPanel] = useState<'menu' | 'emoji' | 'stickers' | null>(null);
+  const [focused, setFocused] = useState(false);
+  const [inputHeight, setInputHeight] = useState(24);
+  const [sticker, setSticker] = useState<Sticker | null>(null);
+  const [media, setMedia] = useState<(PickedImage & { release?: () => void }) | null>(null);
+  const [reporting, setReporting] = useState<number | null>(null);
+  const [notice, setNotice] = useState('');
+  useEffect(() => () => media?.release?.(), [media]);
+  const [pending, setPending] = useState<number | null>(null);
+  useEffect(() => {
+    if (!pending) return;
+    let active = true;
+    let attempts = 0;
+    const timer = setInterval(async () => {
+      if (++attempts >= 10) clearInterval(timer);
+      const mine = await boardApi.myComments().catch(() => []);
+      const current = mine.find(item => item.id === pending);
+      if (!active || !current || current.status === 'PENDING') return;
+      clearInterval(timer);
+      setPending(null);
+      setNotice(current.status === 'PUBLISHED' ? '' : moderationNotice(current.status, current.moderation));
+      if (current.status === 'PUBLISHED') reload();
+    }, 3000);
+    return () => { active = false; clearInterval(timer); };
+  }, [pending, reload]);
+  const body = commentBody(text, sticker);
+  const [sending, setSending] = useState(false);
   const [replyTo, setReplyTo] = useState<S['CommentOut'] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   if (!p) {
@@ -57,16 +91,60 @@ export function PostDetail({ params }: { params: { id: number } }) {
           { text: '닫기', style: 'cancel' },
         ]);
 
-  const send = async () => {
-    if (!(await confirmPrecheck(text.trim()))) {
-      return;
-    }
-    act(
-      () => boardApi.comment(p.id, text.trim(), replyTo?.id).then(() => { setText(''); setReplyTo(null); }).finally(reload),
-      setErr,
-    );
+  const addEmoji = (emoji: string) => {
+    const { start, end } = selection.current;
+    const next = text.slice(0, start) + emoji + text.slice(end);
+    if (next.length > 1000) return;
+    setText(next);
+    const cursor = Math.min(start, text.length) + emoji.length;
+    selection.current = { start: cursor, end: cursor };
+    setCursorRange(selection.current);
   };
 
+  const pick = async () => {
+    setPanel(null);
+    const result = await launchImageLibrary({
+      mediaType: 'photo', selectionLimit: 1, restrictMimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
+    });
+    if (result.didCancel) return;
+    const file = result.assets?.[0];
+    if (!file?.uri) throw new Error('사진을 읽을 수 없어요.');
+    if ((file.fileSize ?? 0) > 5 * 1024 * 1024) {
+      (file as { release?: () => void }).release?.();
+      setNotice('5MB 이하 파일을 선택해 주세요.');
+      return;
+    }
+    setNotice('');
+    setMedia({ ...file, uri: file.uri });
+    setSticker(null);
+  };
+
+  const send = async () => {
+    if (sending || (!body && !media) || body.length > 1000) return;
+    setPanel(null);
+    setSending(true);
+    setErr(null);
+    setNotice('');
+    try {
+      if (body && !(await confirmPrecheck(body))) return;
+      await act(async () => {
+        const result = media ? await boardApi.commentMedia(p.id, body, media, replyTo?.id)
+          : await boardApi.comment(p.id, body, replyTo?.id);
+        setPending(result.status === 'PENDING' ? result.id : null);
+        setNotice(result.status === 'PUBLISHED' ? '' : '검사 후 공개돼요. 내 댓글에서 결과를 확인해 주세요.');
+        setMedia(null);
+        selection.current = { start: 0, end: 0 };
+        setInputHeight(24); setCursorRange(undefined);
+        setText(current => current === text ? '' : current);
+        setSticker(current => current === sticker ? null : current);
+        setReplyTo(null);
+      }, setErr, reload);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const disabled = sending || (!body && !media) || body.length > 1000;
   return (
     <View style={s.screen}>
       <ScrollView contentContainerStyle={s.pad}>
@@ -103,7 +181,7 @@ export function PostDetail({ params }: { params: { id: number } }) {
             </>
           )}
         </View>
-        <ErrorText message={err} />
+
 
         <Text style={s.h2}>댓글 {p.comment_count}</Text>
         {p.comments.map(c => (
@@ -115,7 +193,31 @@ export function PostDetail({ params }: { params: { id: number } }) {
                 <Text style={[s.sub, c.author_label === '작성자' && { color: color.primary }]}>
                   {c.author_label} · {ago(c.created_at)}{c.like_count ? ` · 공감 ${c.like_count}` : ''}
                 </Text>
-                <Text style={s.body}>{c.body}</Text>
+                <BoardText text={c.image && c.body === '[첨부 이미지]' ? null : c.body} />
+                {c.image && <PostImage comment image={c.image} style={{ width: 176, maxWidth: '100%' }} />}
+              </Card>
+            )}
+            {!c.deleted && !c.is_mine && (
+              <View style={s.wrap}>
+                {!c.parent_id && <Button title="답글" kind="ghost" onPress={() => setReplyTo(c)} />}
+                <Button title={reporting === c.id ? '신고 취소' : '댓글 신고'} kind="ghost"
+                  onPress={() => setReporting(reporting === c.id ? null : c.id)} />
+              </View>
+            )}
+            {reporting === c.id && !c.deleted && !c.is_mine && (
+              <Card>
+                <Text style={s.sub}>{c.image ? '사유를 선택하면 댓글과 첨부 파일이 함께 신고돼요.' : '사유를 선택하면 댓글이 신고돼요.'}</Text>
+                <View style={s.wrap}>
+                  {REASONS.map(([code, label]) => (
+                    <Button key={code} title={label} kind="ghost" onPress={() => {
+                      setReporting(null);
+                      act(() => safetyApi.report('COMMENT', String(c.id), code), setErr, () => {
+                        setNotice('댓글을 신고했어요.');
+                        reload();
+                      });
+                    }} />
+                  ))}
+                </View>
               </Card>
             )}
           </View>
@@ -127,11 +229,78 @@ export function PostDetail({ params }: { params: { id: number } }) {
           <Button title="취소" kind="ghost" onPress={() => setReplyTo(null)} />
         </View>
       ) : null}
-      <View style={[s.row, { padding: 12 }]}>
-        <TextInput style={[s.input, { flex: 1 }]} value={text} onChangeText={setText} maxLength={1000} placeholder="댓글을 남겨 보세요" testID="comment-input" />
-        <Button title="등록" disabled={!text.trim()} onPress={send} testID="comment-send" />
+      <View style={styles.composer}>
+        <ErrorText message={err} />
+        {!!notice && <Text style={s.sub}>{notice}</Text>}
+        {panel && (
+          <View style={styles.tray}>
+            <View style={s.row}>
+              <Chip label="사진 · GIF" onPress={() => act(pick, setErr)} />
+              <Chip label="이모지" selected={panel === 'emoji'} onPress={() => setPanel('emoji')} />
+              <Chip label="멍냥콘" selected={panel === 'stickers'} onPress={() => setPanel('stickers')} />
+            </View>
+            {panel === 'emoji' && (
+              <ScrollView style={{ maxHeight: 170 }} contentContainerStyle={styles.emojis} keyboardShouldPersistTaps="handled">
+                {emojis.map(emoji => (
+                  <Pressable key={emoji} accessibilityRole="button" accessibilityLabel={`${emoji} 넣기`}
+                    onPress={() => addEmoji(emoji)} style={styles.emojiButton}>
+                    <Text style={styles.emoji}>{emoji}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )}
+            {panel === 'stickers' && (
+              <BoardStickerPicker selected={sticker} onChange={item => {
+                setSticker(item);
+                setMedia(null);
+                setPanel(null);
+              }} />
+            )}
+          </View>
+        )}
+        {(media || sticker) && (
+          <View style={s.row}>
+            {media && <Image source={{ uri: media.uri }} accessibilityLabel="댓글 첨부 미리보기" style={styles.preview} resizeMode="contain" />}
+            {sticker && <StickerImage sticker={sticker} small />}
+            <Text style={[s.sub, { flex: 1 }]}>{sticker?.label ?? '5MB 이하 · GIF 최대 60프레임. 검사 후 공개돼요.'}</Text>
+            <Button title="첨부 빼기" kind="ghost" disabled={sending} onPress={() => { setMedia(null); setSticker(null); }} />
+          </View>
+        )}
+        {body.length > 1000 && <ErrorText message="멍냥콘을 포함해 1,000자까지 등록할 수 있어요." />}
+        <View style={[styles.bar, focused && { borderColor: color.primary }]}>
+          <Pressable accessibilityRole="button" accessibilityLabel={panel ? '첨부 닫기' : '첨부 열기'}
+            accessibilityState={{ expanded: !!panel }} testID="comment-add" disabled={sending}
+            style={[styles.circle, panel && styles.active]} onPress={() => setPanel(panel ? null : 'menu')}>
+            <Text style={styles.plus}>{panel ? '×' : '+'}</Text>
+          </Pressable>
+          <TextInput selection={cursorRange} style={[styles.input, { height: text ? inputHeight : 24 }]}
+            value={text} editable={!sending} onChangeText={value => { setText(value); setCursorRange(undefined); }} maxLength={1000} multiline
+            onSelectionChange={event => { selection.current = event.nativeEvent.selection; }}
+            onContentSizeChange={event => setInputHeight(Math.min(108, Math.max(24, event.nativeEvent.contentSize.height)))}
+            blurOnSubmit={Platform.OS === 'web'} onSubmitEditing={send}
+            onBlur={() => setFocused(false)} onFocus={() => { setFocused(true); setPanel(null); setCursorRange(undefined); }} placeholder={replyTo ? '답글을 입력하세요' : '댓글을 입력하세요'}
+            placeholderTextColor={color.sub} testID="comment-input" />
+          <Pressable accessibilityRole="button" accessibilityLabel="댓글 전송" disabled={disabled}
+            onPress={send} testID="comment-send" style={[styles.circle, { backgroundColor: disabled ? '#D1D5DB' : color.primary }]}>
+            <Text style={styles.arrow}>↑</Text>
+          </Pressable>
+        </View>
       </View>
     </View>
   );
 }
 
+const styles = StyleSheet.create({
+  composer: { padding: 12, gap: 8 },
+  tray: { gap: 10, padding: 10, borderRadius: 18, borderWidth: 1, borderColor: color.line },
+  emojis: { flexDirection: 'row', flexWrap: 'wrap' },
+  emojiButton: { width: '12.5%', height: 40, alignItems: 'center', justifyContent: 'center' },
+  emoji: { fontSize: 23 },
+  preview: { width: 72, height: 72, borderRadius: 12 },
+  bar: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 6, borderRadius: 26, borderColor: '#D9DFE8', borderWidth: 1 },
+  circle: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 19, backgroundColor: color.chip },
+  active: { backgroundColor: '#E3E9FF' },
+  plus: { color: color.text, fontSize: 26, lineHeight: 30 },
+  arrow: { color: '#fff', fontSize: 23, fontWeight: '700', lineHeight: 28 },
+  input: { flex: 1, outlineColor: 'transparent', padding: 0, fontSize: 16, lineHeight: 24, color: color.text },
+});

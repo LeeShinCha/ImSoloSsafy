@@ -97,6 +97,7 @@ export function PostWrite({ params }: { params: { board?: string; edit?: S['Post
   const [imgResult, setImgResult] = useState<{ id: number; status: string; mod: Mod | null } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const allowPoll = !edit && boards.data?.find(b => b.code === board)?.allow_poll;
+  const existingImage = dropImage ? null : edit?.image;
 
   const submit = async () => {
     setErr(null);
@@ -132,7 +133,7 @@ export function PostWrite({ params }: { params: { board?: string; edit?: S['Post
   /** 글이 저장된 뒤 이미지를 올리거나 지운다. 안내할 결과가 없으면 true */
   const sendImage = async (id: number): Promise<boolean> => {
     try {
-      if (dropImage && !picked) {
+      if (dropImage && edit?.image && !picked) {
         await boardApi.removeImage(id);
         return true;
       }
@@ -194,19 +195,18 @@ export function PostWrite({ params }: { params: { board?: string; edit?: S['Post
       <Field label="내용" value={body} onChangeText={setBody} maxLength={5000} multiline testID="body"
         hint="익명이지만 특정인을 알아볼 수 있는 내용·연락처·비방은 올릴 수 없어요" />
       <View style={{ gap: 8 }} testID="image-box">
-        <Text style={s.label}>대표 이미지 (선택, 1장)</Text>
         {picked ? (
-          <Image source={{ uri: picked.uri }} style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 12 }} resizeMode="cover" />
+          <Image accessibilityLabel="선택한 이미지" source={{ uri: picked.uri }} style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 12 }} resizeMode="cover" />
         ) : (
-          <PostImage image={dropImage ? null : edit?.image} />
+          existingImage ? <PostImage image={existingImage} /> : null
         )}
-        <Text style={s.sub}>JPG·PNG·WEBP, 5MB까지. 얼굴·연락처·QR·대화 캡처가 보이는 이미지는 올릴 수 없어요. 위치정보는 지워서 저장해요.</Text>
         <View style={s.row}>
-          <Button title={picked || edit?.image ? '이미지 바꾸기' : '이미지 고르기'} kind="ghost" onPress={choose} testID="pick-image" />
-          {(picked || (edit?.image && !dropImage)) ? (
+          <Button title={picked || existingImage ? '이미지 바꾸기' : '이미지 고르기'} kind="ghost" onPress={choose} testID="pick-image" />
+          {(picked || existingImage) && (
             <Button title="이미지 빼기" kind="ghost" onPress={() => { setPicked(null); setDropImage(true); }} testID="drop-image" />
-          ) : null}
+          )}
         </View>
+        <Text style={s.sub}>JPG·PNG·WEBP, 5MB까지. 얼굴·연락처·QR·대화 캡처가 보이는 이미지는 올릴 수 없어요. 위치정보는 지워서 저장해요.</Text>
       </View>
       {allowPoll && (
         <View style={{ gap: 8 }}>

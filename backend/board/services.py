@@ -228,17 +228,35 @@ def record_view(viewer_id, post_id) -> None:
 
 
 # ---------- 댓글 ----------
-def create_comment(user_id, post_id, body: str, parent_id: int | None = None) -> Comment:
+def _enqueue_comment(c: Comment) -> None:
+    from core.jobs import enqueue
+
+    enqueue("MODERATE_CONTENT", {"content_type": "COMMENT", "content_id": c.id, "version": c.version})
+
+
+def create_comment(user_id, post_id, body: str, parent_id: int | None = None, *, raw=None) -> Comment:
+    from board import comment_media
+
     get_visible_post(user_id, post_id)
     body = (body or "").strip()
+    if raw is not None and not body:
+        body = "[첨부 이미지]"
     if not body or len(body) > COMMENT_MAX:
         raise ApiError("VALIDATION_ERROR", "댓글은 1~1000자예요", status=422, field="body")
     if parent_id and not visible_comments(user_id).filter(id=parent_id, post_id=post_id).exists():
         raise ApiError("COMMENT_PARENT_INVALID", status=422)
-    _no_flood_comment(user_id, body)
+    if raw is None or body != "[첨부 이미지]":
+        _no_flood_comment(user_id, body)
+    else:
+        _rate_check(Comment.objects.filter(author_id=user_id), COMMENT_RATE)
+    media = comment_media.prepare(raw) if raw is not None else None
     with transaction.atomic(), db_errors():
         c = Comment.objects.create(post_id=post_id, parent_id=parent_id, author_id=user_id, body=body)
-    _precheck("COMMENT", c.id, 1, body)
+        if media:
+            comment_media.save(c, media, timezone.now() - SAME_COMMENT_WINDOW, SAME_COMMENT_MAX)
+            _enqueue_comment(c)
+    if not media:
+        _precheck("COMMENT", c.id, 1, body)
     c.refresh_from_db()
     return c
 
@@ -252,8 +270,14 @@ def edit_comment(user_id, comment_id, body: str) -> Comment:
         raise ApiError("VALIDATION_ERROR", "댓글은 1~1000자예요", status=422, field="body")
     with transaction.atomic(), db_errors():
         Comment.objects.filter(id=c.id).update(body=body)
-    c.refresh_from_db()
-    _precheck("COMMENT", c.id, c.version, body)
+        from board import comment_media
+
+        c.refresh_from_db()
+        attached = bool(comment_media.metadata([c.id]))
+        if attached:
+            _enqueue_comment(c)
+    if not attached:
+        _precheck("COMMENT", c.id, c.version, body)
     c.refresh_from_db()
     return c
 
@@ -269,7 +293,10 @@ def comments_for(viewer_id, post: Post) -> list[dict]:
     """글의 댓글. 보이는 댓글 + 보이는 답글이 달린 삭제 댓글(자리만)."""
     aliases = dict(PostAlias.objects.filter(post_id=post.id).values_list("user_id", "alias_no"))
     vis = list(visible_comments(viewer_id).filter(post_id=post.id).order_by("id"))
+    from board import comment_media
+
     vis_ids = {c.id for c in vis}
+    attachments = comment_media.metadata(vis_ids)
     parents_needed = {c.parent_id for c in vis if c.parent_id and c.parent_id not in vis_ids}
     placeholders = list(Comment.objects.filter(id__in=parents_needed, status="DELETED"))
     with connection.cursor() as cur:
@@ -284,6 +311,7 @@ def comments_for(viewer_id, post: Post) -> list[dict]:
             "author_label": None if deleted else alias_label(aliases.get(c.author_id)),
             "is_mine": str(c.author_id) == str(viewer_id) and not deleted,
             "body": None if deleted else c.body, "deleted": deleted,
+            "image": attachments.get(c.id),
             "like_count": 0 if deleted else c.like_count, "liked": c.id in liked,
             "created_at": c.created_at,
         })

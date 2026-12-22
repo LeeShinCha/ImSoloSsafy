@@ -1,5 +1,5 @@
 // 올리기 전 안내: "이 표현은 신고될 수 있어요". 안내만 하고 막지는 않는다 (최종 판정은 올릴 때 서버가 한다).
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 
 import { boardApi, reasonsText } from '../../api/board';
 
@@ -29,6 +29,9 @@ export async function confirmPrecheck(text: string): Promise<boolean> {
   const msg = precheckMessage(r);
   if (!msg) {
     return true;
+  }
+  if (Platform.OS === 'web') {
+    return (globalThis as unknown as { confirm: (message: string) => boolean }).confirm(msg + '\n그래도 올릴까요?');
   }
   return new Promise(resolve =>
     Alert.alert('올리기 전에 확인해 주세요', msg, [

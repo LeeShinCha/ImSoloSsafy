@@ -1256,6 +1256,16 @@
             "title": "Id",
             "type": "integer"
           },
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "is_mine": {
             "title": "Is Mine",
             "type": "boolean"
@@ -9890,6 +9900,36 @@
         ]
       }
     },
+    "/api/v1/comments/{comment_id}/image": {
+      "get": {
+        "operationId": "board_api_get_comment_image",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "comment_id",
+            "required": true,
+            "schema": {
+              "title": "Comment Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Get Comment Image",
+        "tags": [
+          "board"
+        ]
+      }
+    },
     "/api/v1/comments/{comment_id}/like": {
       "delete": {
         "operationId": "board_api_unlike_comment",
@@ -13627,6 +13667,81 @@
           }
         ],
         "summary": "Create Comment",
+        "tags": [
+          "board"
+        ]
+      }
+    },
+    "/api/v1/posts/{post_id}/comments/media": {
+      "post": {
+        "description": "사진 또는 GIF 한 장과 선택적 본문. 검사 완료 전까지 비공개.",
+        "operationId": "board_api_create_media_comment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "title": "Post Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "body": {
+                    "default": "",
+                    "title": "Body",
+                    "type": "string"
+                  },
+                  "image": {
+                    "format": "binary",
+                    "title": "Image",
+                    "type": "string"
+                  },
+                  "parent_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Parent Id"
+                  }
+                },
+                "required": [
+                  "image"
+                ],
+                "title": "MultiPartBodyParams",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyCommentOut"
+                }
+              }
+            },
+            "description": "Accepted"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Create Media Comment",
         "tags": [
           "board"
         ]

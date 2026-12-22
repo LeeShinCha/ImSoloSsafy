@@ -37,6 +37,10 @@ def apply(ctype: str, cid: int, version: int, *, scores=None, refused=False, not
     if cur_version != version or status != "PENDING":
         return None
     res = moderation.check(ctype, cid, version, text, scores=scores, refused=refused)
+    if ctype == "COMMENT" and res.decision != "BLOCK":
+        from board.comment_media import check_attachment
+
+        check_attachment(cid, res)
     nxt = NEXT_STATUS[res.decision]
     if nxt != status:
         with connection.cursor() as cur:

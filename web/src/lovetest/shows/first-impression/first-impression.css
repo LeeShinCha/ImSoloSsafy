@@ -137,7 +137,7 @@
 [data-paper=say] .fi-opts { gap: 15px 12px; padding-bottom: 9px; }
 [data-paper=say] .fi-opts button { min-height: 58px; padding: 7px 12px 8px; background: #fffdf6; border: 3px solid var(--ink); border-radius: 46% 54% 50% 50% / 60% 55% 45% 40%; font-size: 20px; line-height: 1.12; box-shadow: 4px 5px 0 #22395c; }
 [data-paper=say] .fi-opts button::after { content: ""; position: absolute; left: 22%; bottom: -13px; border: 7px solid transparent; border-top: 9px solid var(--ink); border-left-color: var(--ink); }
-[data-paper=say] .fi-opts button:nth-child(2n) { background: #ffe08a; box-shadow-color: #c9452e; }
+[data-paper=say] .fi-opts button:nth-child(2n) { background: #ffe08a; }
 [data-paper=say] .fi-opts button:nth-child(2n)::after { left: 68%; }
 [data-paper=ticket] .fi-opts button { min-height: 64px; padding: 8px 8px 8px 38px; background: radial-gradient(circle at 28px 0, #0000 6px, #a7cdd4 6.5px) top / 100% 51% no-repeat, radial-gradient(circle at 28px 100%, #0000 6px, #a7cdd4 6.5px) bottom / 100% 51% no-repeat; text-align: left; font-size: 20px; line-height: 1.12; filter: drop-shadow(1px 4px 3px #2a160880); }
 [data-paper=ticket] .fi-opts button::before { content: "0" counter(fi-no); counter-increment: fi-no; position: absolute; left: 0; top: 7px; bottom: 7px; width: 27px; border-right: 2px dashed #22395c; display: grid; place-items: center; font: 700 14px/1 system-ui, sans-serif; color: var(--red); }

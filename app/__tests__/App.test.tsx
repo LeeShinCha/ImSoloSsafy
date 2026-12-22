@@ -120,6 +120,9 @@ async function open(signedIn = true) {
     tree = ReactTestRenderer.create(<App />);
   });
   await settle();
+  if (signedIn) {
+    await press('테스트');
+  }
 }
 const find = (label: string, prop: string) =>
   tree.root.findAll(n => n.props.accessibilityLabel === label && typeof n.props[prop] === 'function');
@@ -187,6 +190,7 @@ test('처음 온 사람은 코드 확인 뒤 가입 정보와 필수 동의 3개
   await expect(press('가입하기')).rejects.toThrow('꺼져 있음');
   await press('커뮤니티 운영정책에 동의해요');
   await press('가입하기');
+  await press('테스트');
   expect(last('POST', '/auth/verify')?.body).toEqual({
     email: 'fake@example.com',
     code: '123456',

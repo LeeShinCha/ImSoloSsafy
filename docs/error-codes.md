@@ -46,6 +46,7 @@
 | DUPLICATE_CONTENT | 409 | 같은 제목·본문 글을 1시간 안에 다시, 같은 댓글을 10분 안에 3번째 | 탐지 보강 |
 | LIKE_LIMIT | 429 | 하루 좋아요 한도(DAILY_LIKE_LIMIT, 기본 30) 초과 | T-16 |
 | MATCHING_NOT_READY | 409 | 매칭 참여 조건 부족. `missing[]`: ADULT·DATING_ADULT_CONSENT·WANT_GENDERS·PROFILE·PRIMARY_PHOTO·PHOTO_REVIEW·TRAIT_<요인>·INTERESTS·LOVE_LANGUAGE | T1-04 |
+| COUPLE_CANNOT_MATCH | 409 | 커플 연결이 확정됐거나 내 정보에서 커플을 고른 사람이 매칭 참여를 켜려 함 | 서비스 통합 |
 | DEALBREAKER_LIMIT | 409 | 절대 양보 불가 가치관 문항 5개 초과 | T1-07 |
 | DEALBREAKER_NOT_ANSWERED | 422 | 절대 양보 불가: 답하지 않았거나 꺼진 가치관 문항 | T1-07 |
 | TEXT_REJECTED | 422 | 금칙어 포함 (어떤 단어인지 알려 주지 않음) | T-18 |

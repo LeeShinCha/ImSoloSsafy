@@ -19,6 +19,7 @@ import {
 import { NavProvider, useNav, type Tab } from './src/nav';
 import { Dealbreakers } from './src/screens/Dealbreakers';
 import { FeedScreen } from './src/screens/Feed';
+import { Home } from './src/screens/Home';
 import { Join } from './src/screens/Join';
 import { Login } from './src/screens/Login';
 import { LoveResult } from './src/screens/LoveResult';
@@ -26,6 +27,7 @@ import { LoveTest } from './src/screens/LoveTest';
 import { Manual } from './src/screens/Manual';
 import { MatchDetail, Matches, SentLikes } from './src/screens/Matches';
 import { Me } from './src/screens/Me';
+import { Notifications } from './src/screens/Notifications';
 import { Preferences } from './src/screens/Preferences';
 import { Priorities } from './src/screens/Priorities';
 import { Profile } from './src/screens/Profile';
@@ -35,18 +37,19 @@ import { Tests } from './src/screens/Tests';
 import { Traits } from './src/screens/Traits';
 import { ValueStats } from './src/screens/ValueStats';
 import { ValueTest } from './src/screens/ValueTest';
+import { AppHeader } from './src/ui/AppHeader';
 import { color } from './src/ui/theme';
 
 tokens.use(secureStore);
 
 const TABS: [Tab, string][] = [
+  ['home', '홈'],
   ['tests', '테스트'],
   ['feed', '추천'],
   ['matches', '매칭'],
   ['friends', '친구'],
   ['board', '게시판'],
   ['cases', '사연'],
-  ['me', '내 정보'],
 ];
 
 export default function App() {
@@ -109,10 +112,14 @@ function Main({ onSignedOut }: { onSignedOut: () => void }) {
       return <Priorities />;
     case 'manual':
       return <Manual />;
+    case 'notifications':
+      return <Notifications />;
     case 'tabs':
       return (
         <>
+          <AppHeader />
           <View style={styles.flex}>
+            {tab === 'home' && <Home />}
             {tab === 'tests' && <Tests />}
             {tab === 'feed' && <FeedScreen />}
             {tab === 'matches' && <Matches />}

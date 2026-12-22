@@ -40,6 +40,9 @@ PUSH_TEXT: dict[str, tuple[str, str]] = {
     # 구현점 3 (사연)
     "CASE_SAFETY_ALERT": ("안전 확인이 필요한 사연", "운영 화면에서 확인해 주세요."),
     "CASE_PUBLIC_REVIEWED": ("공개 신청 검토가 끝났어요", "앱에서 결과를 확인해 보세요."),
+    # 연인이 잠금 화면을 볼 수 있어 사연 이야기라는 것도 드러내지 않는다
+    "CASE_QUESTION_READY": ("확인할 내용이 있어요", "앱에서 확인해 보세요."),
+    "CASE_RESULT_READY": ("확인할 내용이 있어요", "앱에서 확인해 보세요."),
     # 구현점 4 (게시판)
     "MODERATION_RESULT": ("글 검토 결과 안내", "앱에서 확인해 보세요."),
     "COMMENT_REPLY": ("내 댓글에 답글이 달렸어요", "앱에서 확인해 보세요."),

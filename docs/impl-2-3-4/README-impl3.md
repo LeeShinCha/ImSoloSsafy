@@ -200,11 +200,23 @@ cd backend
 ### 커플 연결과 연애 매칭 (2026-12-22, 서비스 통합)
 
 - A 가 확인 번호로 연결을 확정하면(`couples.confirm`) 같은 트랜잭션에서 두 사람의 연애 매칭 참여를 끈다. `preferences.services.MatchSettingsService.leave()` (앱의 '매칭 그만하기'와 같은 동작)를 그대로 부른다. 대기(PENDING)만으로는 바꾸지 않는다.
+- 커플인 동안은 다시 참여할 수 없다: `MatchSettingsService.save()` 가 계정 행을 잠근 뒤 연애 상태(`friends.blind.relationship`: 확정된 연결 또는 본인이 고른 커플)를 보고 409 `COUPLE_CANNOT_MATCH`. '내 정보'에서 커플을 고르면(`choose_status`) 그 자리에서 참여를 끈다. 그래서 '커플이면 참여 중이 아니다'가 늘 지켜지고, 추천 조회 쪽은 고치지 않았다.
 - 이미 이어진 매칭은 그대로 둔다. 연결을 끊어도 참여를 저절로 켜지 않는다. 블라인드 소개팅은 `friends/blind.py` 가 연결 상태를 읽어 막고, 대기 자리는 다음 사람이 들어올 때 비워진다.
 - 잠금 순서: 쌍 잠금 → 두 계정 행(정렬, KEY SHARE) → 연결 행. 재계산 요청이 계정 행을 참조해서, 계정 행을 먼저 잡지 않으면 탈퇴와 교착한다(테스트로 확인).
 - 고지문은 `COUPLE_NOTICE_VERSION = "v2-20261222"` (`matching` 항목 추가). 옛 버전으로 만든 초대·대기 연결은 다시 초대해야 한다.
 - 앱: 커플 스위치(`CASES_COUPLE_ENABLED`)가 꺼져도 진행 중인 연결이 있으면 '커플 연결 관리' 입구를 남긴다(초대·참여·확정·공유·답변은 서버가 받지 않으므로 숨기고, 보기·공유 거두기·거절·끊기만).
-- 테스트: `cases/tests/test_couple_matching.py`, `app/__tests__/cases/Couple.test.tsx`.
+- 테스트: `cases/tests/test_couple_matching.py`, `cases/tests/test_service_integration.py`, `app/__tests__/cases/Couple.test.tsx`.
+
+### 한 서비스로 묶기 (2026-12-22, 서비스 통합)
+
+- 첫 화면은 공통 홈(`app/src/screens/Home.tsx`)이다. 카드 네 개(연애·친구·시시비비·게시판)로 각 탭에 간다. 조회만으로 흔적이 남는 API(추천 등)는 홈에서 부르지 않는다.
+- 탭 화면 위 머리줄(`app/src/ui/AppHeader.tsx`)에 홈·알림·내 정보가 있다. '내 정보'는 아래 탭에서 머리줄로 옮겼다(아래 탭은 7개 그대로).
+- 알림함(`app/src/screens/Notifications.tsx`)은 네 서비스의 알림을 한곳에 모은다. 종류별 문구와 갈 곳은 `app/src/navigation/notificationTargets.ts` 한 곳에 있다. 알림 종류를 더하면 `notifications/services.py` 의 `PUSH_TEXT` 와 이 표를 함께 고친다. 모르는 종류는 '새로운 알림이 있어요'로 보이고 이동하지 않는다.
+- 사연 알림: 첫 질문(`CASE_QUESTION_READY`)과 결과(`CASE_RESULT_READY`, 보류 포함)를 작성자에게 한 번씩 보낸다. 푸시 문구는 둘 다 '확인할 내용이 있어요'로, 연인이 잠금 화면을 봐도 사연 이야기인지 알 수 없다. 안전 안내로 바뀐 사연은 알리지 않는다. 평가 실행은 `handlers.suppress_alert_push()` 안에서 돌아 알림을 만들지 않는다.
+- 잠금 순서: 계정 행(KEY SHARE) → 사연 행. 알림·코칭 저장이 계정 FK 를 검사하고 탈퇴는 계정 행부터 잠그므로, 반대로 잡으면 교착한다(`pipeline.lock_current`). 매칭 참여 끄기(`MatchSettingsService.leave`)의 재계산 요청은 커밋한 뒤에, 새 트랜잭션에서 계정 행(KEY SHARE) → 요청 행 순서로 넣는다. 계정 행을 `FOR UPDATE` 로 쥔 채 요청 행을 기다리면 재계산 워커와, 요청 행을 먼저 넣으면 계정 행부터 잠그는 저장(매칭 설정·프로필)과 교착한다. 요청이 늦어도 추천에서는 커밋과 함께 빠진다(`dating_eligible` 이 참여 상태를 직접 본다).
+- 서비스가 끝난 뒤(`ENDED`·`PURGE`) 홈은 종료 안내만 보인다. 다른 탭은 서버의 410 안내를 보여 준다.
+- 종료 잠금(D-7) 중에도 커플 초대 거절·둘이 쓰는 사연에서 빠지기·블라인드 방 나가기는 된다(`lifecycle/middleware.py`).
+- 차단 목록(`GET /blocks`)은 사용자 id 만 준다. 이용 제한 중에도 '내 정보'(제재 사유·동의 철회·탈퇴)는 열린다.
 
 ### 앱·동의 (U8) 정해 둔 것
 

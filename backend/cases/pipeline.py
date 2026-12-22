@@ -343,7 +343,9 @@ def lock_current(case_id: int, step: str, payload: dict, token: str | None = Non
     """모델 호출 뒤 저장 직전: 사연 행을 잠그고 아직 이 job 의 차례인지 다시 본다. False 면 결과를 버린다.
     token(claim 의 소유 토큰)이 있으면 그 단계 claim 행도 업무 연결에서 FOR UPDATE 로 잠그고 토큰이 내 것인지 본다 (#36):
     인계받은 새 실행이 있으면 토큰이 달라서 False → 결과·실패·후속 job 을 쓰지 않는다. 같은 트랜잭션에서 _clear_token 이 토큰을 비운다.
-    claim 행은 차례가 맞고 내 토큰일 때만 잠근다 (그래야 버리는 경로에서 원장 연결이 같은 행을 고칠 때 기다리지 않는다)."""
+    claim 행은 차례가 맞고 내 토큰일 때만 잠근다 (그래야 버리는 경로에서 원장 연결이 같은 행을 고칠 때 기다리지 않는다).
+    작성자 계정 행(KEY SHARE)을 사연 행보다 먼저 잡는다: 알림·코칭 저장의 FK 검사가 계정 행을 필요로 하는데, 탈퇴는 계정 행 → 사연 행 순서라 반대로 잡으면 교착한다."""
+    _q("SELECT 1 FROM app_user WHERE id = (SELECT author_id FROM relation_case WHERE id = %s) FOR KEY SHARE", [case_id])
     _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [case_id])
     if not is_current(case_id, step, payload):
         return False
@@ -515,6 +517,12 @@ def step_safety(case_id: int, payload: dict, token=None) -> None:
     resume(case_id)
 
 
+def _notify_author(case_id: int, kind: str) -> None:
+    from cases.handlers import notify_author  # handlers 가 이 파일을 쓴다
+
+    notify_author(case_id, kind)
+
+
 # ---------------------------------------------------------------- 단계: INTAKE
 def step_intake(case_id: int, payload: dict, token=None) -> None:
     res = call_llm(g.INTAKE_EXTRACT, case_id, INTAKE, solo_ver=payload.get("_call_ver"))
@@ -563,6 +571,8 @@ def step_question(case_id: int, payload: dict, token=None) -> None:
         with db_errors():
             _q("INSERT INTO case_turn (case_id, seq, side, topic, question) VALUES (%s, %s, 'A', %s, %s)",
                [case_id, len(turns) + 1, out.topic, out.question.strip()])
+        if not turns:  # 첫 질문만 알린다: 그다음은 사용자가 화면에서 이어서 답한다
+            _notify_author(case_id, "CASE_QUESTION_READY")
         return
     if final:  # 마지막 확인이 중복·선택 주제만 골랐다: 필수는 이미 끝났으니 '충분하다' 로 끝낸다
         if lock_current(case_id, QUESTION, payload, token):
@@ -621,6 +631,7 @@ def _insert_verdict(case_id: int, row: dict) -> None:
         enqueue_step(case_id, COACHING)
     else:
         SM.transition(case_id, "DEFERRED")
+    _notify_author(case_id, "CASE_RESULT_READY")  # 보류도 같은 알림: 종류로 결과를 짐작하지 못하게 한다
 
 
 def step_verdict(case_id: int, payload: dict, token=None) -> None:

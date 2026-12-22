@@ -44,6 +44,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   REACTION_NOT_FOUND: '거둘 관심이 없어요.',
   ALREADY_MATCHED: '이미 매칭됐어요. 매칭 화면에서 연결을 해제할 수 있어요.',
   MATCHING_NOT_READY: '매칭 참여에 필요한 항목이 남아 있어요.',
+  COUPLE_CANNOT_MATCH: '커플로 되어 있으면 연애 추천에 참여할 수 없어요. 커플 연결을 끊거나 내 정보에서 연애 상태를 바꿔 주세요.',
   DEALBREAKER_LIMIT: '양보할 수 없는 문항은 5개까지 고를 수 있어요.',
   DEALBREAKER_NOT_ANSWERED:
     '아직 답하지 않은 문항이 있어요. 가치관 테스트를 먼저 해 주세요.',

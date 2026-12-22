@@ -14,8 +14,8 @@
             2)에서 '에/게/로/도/은/는/의' 로 끝나는 3음절은 조사가 '는' 일 때 제외한다(이번에는, 최근에는 …). '서' 는 '에서·해서' 꼴만 제외한다.
             한계: 성 없이 쓴 이름(민준이가), 사전에도 없고 사람 조사도 안 붙은 이름(…은·의·를), 성과 이름을 띄어 쓴 것, 외자·세 글자 이름,
             영문 이름은 못 가린다. 일반 낱말과 겹쳐 뺀 말(_NOT_NAMES·_BARE_NOUNS)과 같은 이름도 일부 경우에 남는다.
-            2)의 예외는 이름일 수 없는 낱말만 하나씩 적는다 (_NOT_PERSON, _NOT_PERSON_NEUN). '공부하는' 은 풀지만 '지원하는·고민하는' 은 가린다:
-            '원하·민하' 처럼 실제 이름과 꼴이 같고, 뒤에 오는 말로는 사람인지 용언인지 가려낼 수 없다.
+            2)의 예외는 이름일 수 없는 낱말만 하나씩 적는다 (_NOT_PERSON, _NOT_PERSON_NEUN). '강아지가·공부하는·고민하는' 은 가린다:
+            아지·부하·민하 처럼 실제 이름과 꼴이 같고, 뒤에 오는 말로는 사람인지 아닌지 가려낼 수 없다.
 """
 
 from __future__ import annotations
@@ -113,29 +113,36 @@ _REASON_LEAD = ("그 ", "무슨 ", "어떤 ", "딱히 ", "별 ", "아무 ")
 # 이름 글자 조합과 겹치는 몇몇 예외 낱말(고민하·유지하·이유하 …)은 위 목록에 넣지 않았다. 그 밖의 3음절 용언 어간+는(소리치는·기억나는·오히려는 …)은 낱말 그대로 적는다.
 _EXACT_COMMON_WORDS = frozenset("오히려 기억나 소리치 신경쓰 서운해 서운하 한심해".split())
 
-# 문법으로 용언임이 드러나는 3음절 + '는' (하는지는·정할지는·안된다는·모른다는 …). 낱말 목록이 아니라 '둘째 글자 + 끝 글자'로 본다.
-# 둘째 글자가 이름에 쓰이지 않는 활용 음절일 때만 그대로 푼다. 끝 글자(지·자·다·라)만으로는 풀지 않는다 (민지·영자·유나·소라는 이름).
-_NEVER_NAME_SECOND = set("는른되된될할했됐였었았겠있없")
+# 문법으로 용언임이 드러나는 3음절 + '는' (하는지는·안된다는·모른다는·주겠다는 …). 낱말 목록이 아니라 '둘째 글자 + 끝 글자'로 본다.
+# 둘째 글자가 이름에 쓰이지 않는 활용 음절일 때만 푼다 ('할' 은 넣지 않는다: 할지·할라 는 실제 이름). 끝 글자만으로는 풀지 않는다 (민지·영자·유나·소라).
+_NEVER_NAME_SECOND = set("는른되된됐했였었았겠있없")
 _INFLECTION_END = set("다지자라")
-_MASKED_PERSON = re.compile(_PLACEHOLDER.pattern + r"(?: ?[씨님])?(?:이|가|은|는|을|를|도|과|와)?(?![가-힣])|" + _PLACEHOLDER.pattern)
 _PREDICATE_END = set("다요까죠네")
-# 성 글자로 시작하지만 이름일 수 없는 낱말. 늘릴 때는 '성 + 뒤 두 글자' 가 실제 이름이 아닌지 하나씩 찾아본다 (이송하·이양하·정해두·전우치는 실제 이름이었다).
-_NOT_PERSON = frozenset("사람이 나한테 강아지 배우자 지인들 전문가 사용자 서비스 기차표 선택지 백엔드 제공자 서술어 인프라".split())  # 어느 조사든
+# 성 글자로 시작하지만 이름일 수 없는 낱말. 늘릴 때는 뒤 두 글자가 실제 이름인지 이름 통계·인명 자료에서 하나씩 찾아본다.
+# 흔한 말이어도 실제 이름이 있어 뺀 것: 강아지 배우자 사용자 전문가 사람이 기다리 공부하 도와주 사귀자 사랑하 이해하 …
+_NOT_PERSON = frozenset("나한테 지인들 서비스 기차표 백엔드 서술어 인프라".split())  # 어느 조사든
 _NOT_PERSON_NEUN = frozenset(  # '는' 이 붙었을 때만
-    "사랑하 기다리 마주치 공부하 함께하 공개하 구분하 공감하 지속하 지각하 도와주 주고받 추천받 지원받 강요받 마음먹 어울리 이어지 부딪히 나타나 나타내 구별되 공유되 "
-    "지키려 고치려 사귀려 사귀자 고맙다 예쁘다 나쁘다 기쁘다 고프다 나보다 사람과".split()
+    "함께하 지속하 지각하 주고받 추천받 지원받 강요받 마음먹 부딪히 나타내 구별되 공유되 지키려 고치려 고맙다 예쁘다 나쁘다 기쁘다 고프다 사람과".split()
 )
-# '이해하는' 은 앞에 이런 말이 있을 때만 용언으로 본다 (상대를 이해하는 마음). '제 친구 이해하는' 은 사람일 수 있다
-_UNDERSTAND_LEAD = ("을 ", "를 ", "서로 ", "잘 ", "더 ")
+
+
+def _is_listed(m: re.Match) -> bool:
+    """이름일 수 없다고 하나씩 확인한 꼴."""
+    w = m.group("word")
+    if w in _NOT_PERSON:
+        return True
+    if m.group(0)[len(w):] != "는":
+        return False  # '가·이가·한테·랑·에게' 는 항상 이름
+    return w in _NOT_PERSON_NEUN or (w[1] in _NEVER_NAME_SECOND and w[2] in _INFLECTION_END)
 
 
 def _before_predicate(m: re.Match) -> bool:
-    """바로 뒤 낱말이 서술어(…다/요/까/죠/네)인지. 용언 뒤에만 오는 말은 서술어로 치지 않는다:
-    '것이다/것입니다'(안심하는 것이다). 자리표시자는 건너뛰고 본다 ('조정하는 [이름] 좋아해요' 의 앞도 사람일 수 있다)."""
-    rest = _MASKED_PERSON.sub(" ", m.string[m.end():]).lstrip(" ()")
-    if rest.startswith(("것이", "것입")):
-        return False
-    nxt = rest.split(" ", 1)[0].rstrip(".,!?~…")
+    """바로 뒤 낱말이 서술어(…다/요/까/죠/네)인지. 서술어가 오면 '~하는' 은 사람이다 ('조정하는 늦었다').
+    뒤 낱말에 자리표시자나 위 목록의 낱말이 있으면 그 말로는 판단할 수 없으므로 서술어가 온 것으로 친다 (모호하면 이름: '조정하는 [이름] 좋아해요')."""
+    nxt = m.string[m.end():].lstrip(" ").split(" ", 1)[0]
+    if "[" in nxt or any(_is_listed(a) for a in _NAME.finditer(nxt)):
+        return True
+    nxt = nxt.rstrip(".,!?~…")
     return bool(nxt) and nxt[-1] in _PREDICATE_END
 
 
@@ -179,19 +186,13 @@ def _is_common(m: re.Match) -> bool:
     josa = m.group(0)[len(w):]
     if w in COMMON_WORDS or w[:2] in COMMON_WORDS or _is_noun_suffix(m, w, josa):
         return True
-    if w in _NOT_PERSON or (josa == "는" and w in _NOT_PERSON_NEUN):
+    if _is_listed(m):
         return True
-    if w == "이해하":
-        return m.string[: m.start()].endswith(_UNDERSTAND_LEAD) and _verb_context(m)
     if m.group("y") in _NOT_NAME_END:
         return _is_common_end(w, josa)
     if w in _EXACT_COMMON_WORDS or (w[:2] in _HADA_STEMS and m.group("y") in _HADA_ENDS):
         return _verb_context(m)
-    if josa != "는":
-        return False  # 활용형 예외는 '는' 에만. '가·이가·한테·랑·에게' 는 항상 이름
-    if w[1:] == "하지" and m.string[m.end():].lstrip(" ").startswith("않"):
-        return True  # 정하지는 않았다: 이름 뒤에는 올 수 없는 말
-    return w[1] in _NEVER_NAME_SECOND and w[2] in _INFLECTION_END
+    return False
 
 
 def _is_common_dict(m: re.Match) -> bool:

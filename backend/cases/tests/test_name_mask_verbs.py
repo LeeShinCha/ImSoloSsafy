@@ -25,12 +25,8 @@ def _masked(text, expect):
 # 실측에서 깨진 자리에 들어갈 낱말 (원문은 저장되지 않아 추정)
 @pytest.mark.parametrize("text", [
     "누가 더 양보했어야 하는지는 판단을 보류합니다",
-    "결제 분담을 미리 번갈아 정하지는 않았음",
-    "결제를 번갈아 정하지는 않았다",
-    "데이트 비용을 어떻게 정할지는 이야기를",
     "수업 중에는 연락이 안된다는 점에 대해",
-    "회의가 잘 끝나서 보낸 안심하는 것이다",
-    "상대를 이해하는 마음",
+    "회의가 잘 끝나서 안심하는 마음",
     "상대의 의도를 모른다는 이유",
     "알려 주겠다는 뉘앙스",
     "안했다는 말을 했어요",
@@ -55,9 +51,9 @@ def test_real_names_stay_masked_mid_sentence_end_and_before_predicate(josa):
         _masked(f"내가 말한 건 {name}{josa}", "내가 말한 건 [이름]")
 
 
-# 이름일 수 없어 하나씩 적어 둔 말 (공부하는·기다리는 이 [이름] 으로 바뀌었다)
+# 이름일 수 없다고 하나씩 확인한 말
 @pytest.mark.parametrize("word", (
-    "공부하는 공감하는 함께하는 기다리는 마주치는 마음먹는 공유되는 지원받는 강요받는 고치려는 지키려는 사귀자는 고맙다는"
+    "함께하는 지속하는 지각하는 마음먹는 공유되는 지원받는 강요받는 고치려는 지키려는 고맙다는 나쁘다는 기쁘다는"
 ).split())
 @pytest.mark.parametrize("noun", ["사람이 있다", "게 좋다", "방식을 바꿨다"])
 def test_common_verbs_before_nouns_are_kept(word, noun):
@@ -98,15 +94,26 @@ def test_rare_names_shaped_like_verbs_stay_masked(name, tail):
 
 
 @pytest.mark.parametrize("text", [
-    "감정을 표현하는 데 서툴러요", "서운함을 표현하는 건 잘못이 아니야", "나한테는 그러지 마", "나보다는 친구가 먼저예요", "사귀자는 말", "그 사람이랑 헤어졌어",
-    "마음먹는 게 어려워", "저를 이해하는 사람", "서로 이해하는 사이",
+    "감정을 표현하는 데 서툴러요", "서운함을 표현하는 건 잘못이 아니야", "나한테는 그러지 마", "그 사람과는 헤어졌어",
+    "마음먹는 게 어려워",
 ])
 def test_everyday_phrases_are_kept(text):
     _kept(text)
 
 
+# 흔한 말이어도 뒤 두 글자가 실제 이름이면(아지·우자·부하·귀자 …) 예외에 넣지 않는다
+@pytest.mark.parametrize("text", [
+    *(f"내 친구 {w}한테 전화했어" for w in "사람이 강아지 배우자 전문가 사용자 선택지 제공자".split()),
+    *(f"내 친구 {w}는 어제 늦었어요" for w in "기다리 마주치 공부하 공개하 구분하 공감하 도와주 어울리 이어지 나타나 사귀려 사귀자 나보다 이해하".split()),
+    "동기님이 연락했어요", "변호사 님이 연락했어요", "강사님께 말했어요", "내 친구 선배님이 어제 왔어",
+])
+def test_common_words_that_are_also_names_are_masked(text):
+    out = send_boundary.sanitize_payload({"t": text})[0]["t"]
+    assert out.count("[이름]") == 1, out
+
+
 # 뒤 낱말이 가려지면 앞 낱말의 판정이 바뀌어 두 번째에 더 가려지던 문제: 전송(PII_REMAINING)·공개 요약·커플 답변이 모두 막혔다
-_PATHS_KEPT = ["공부하는 사람이랑 얘기했어", "선배님이 늦었다"]
+_PATHS_KEPT = ["함께하는 친구랑 얘기했어", "선생님이 늦었다"]
 _PATHS_NAMED = [
     "고민하는 사람이랑 얘기했어", "연기하는 사람이랑 사귀어", "김민서선배님이 늦었다", "이지은후배님과 갔어", "김민서선배님께서 불렀어요", "고민하는 김민서한테 말했어", "연기하는 김갑돌이랑 사귀어",
 ]
@@ -143,6 +150,20 @@ def test_masked_text_passes_every_outgoing_check(text):
     ("제 친구 강하다는 방식을 바꿨어요", ["강하다"]),
     ("배정하는 사람이 좋다", ["배정하"]),
     ("조정하는 [이름] 좋아해요", ["조정하"]),
+    ("조정하는 전남친(김민수)보다 키가 커요", ["조정하", "김민수"]),
+    ("조정하는 전남친[이름]보다 키가 커요", ["조정하"]),
+    ("조정하는 [김민수] 좋아해요", ["조정하", "김민수"]),
+    ("조정하는 [친구 김민수] 연락했어요", ["조정하", "김민수"]),
+    ("조정하는 지인들이랑 좋아해요", ["조정하"]),
+    ("조정하는 것이다.지인들이랑 만났어요", ["조정하"]),
+    ("조정하는 것이다", ["조정하"]),
+    ("조정하는 것이죠", ["조정하"]),
+    ("소통하는 심각하는 것이다", ["소통하", "심각하"]),
+    ("사랑하는 [이름] 좋아해요", ["사랑하"]),
+    ("오늘 점심을 이해하는 집에서 먹었어요", ["이해하"]),
+    ("김하지는 않과 안을 자주 헷갈려요", ["김하지"]),
+    ("내 친구 김할지는 늦었어요", ["김할지"]),
+    ("내 친구 김할라는 늦었어요", ["김할라"]),
     ("조정하는 김민수 씨 좋아해요", ["조정하", "김민수"]),
     ("조정하는 (김민수) 좋아해요", ["조정하", "김민수"]),
     ("조정하는 김민수가 좋아해요", ["조정하", "김민수"]),
@@ -193,6 +214,14 @@ def test_exception_words_are_not_dictionary_names():
     assert not [w for w in words if len(w) != 3 or w[0] not in residual._SURNAMES]
 
 
+def test_a_summary_with_a_masked_date_after_a_verb_is_not_rejected():
+    assert public.clean_summary("변명하는 3월 이야기")[0] == "[이름] [날짜] 이야기"
+
+
+def test_a_verb_before_an_honorific_and_a_predicate_is_masked():
+    assert send_boundary.sanitize_payload({"t": "조정하는 선배님 좋아해요"})[0]["t"] == "[이름] [이름] 좋아해요"
+
+
 def test_random_sentences_never_fail_the_send_check():
     """낱말을 섞은 문장 3천 개: 한 번 가린 글을 다시 넣어도 바뀌지 않는다 (바뀌면 멀쩡한 사연이 PII_REMAINING 으로 실패한다)."""
     rnd = random.Random(20261222)
@@ -220,6 +249,6 @@ def test_long_runs_of_spaces_are_fast():
 
 
 def test_signals_agrees_with_mask_when_a_later_name_is_masked():
-    out, n = residual.mask_names("기다리는 김민수가 왔다")
-    assert (out, n) == ("기다리는 [이름] 왔다", 1)
+    out, n = residual.mask_names("함께하는 김민수가 왔다")
+    assert (out, n) == ("함께하는 [이름] 왔다", 1)
     assert residual.signals(out) == []

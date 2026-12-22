@@ -141,9 +141,10 @@ def clean_summary(text: str, strict: bool = False) -> tuple[str, list[str]]:
     남는 식별 신호(숫자·@·URL·SNS)나 [삭제됨] 이 있으면 어느 쪽이든 422. 반환: (정리된 글, 이번에 가린 유형)"""
     out, types = safety_gate.mask_pii((text or "").strip())
     out, n = residual.mask_names(out)
-    if n:
-        types = [*types, "NAME"]
     out, kinds = deidentify(out)
+    out, again = residual.mask_names(out)  # '변명하는 3월' 이 '변명하는 [날짜]' 가 되면 앞 낱말도 이름일 수 있어 다시 본다
+    if n or again:
+        types = [*types, "NAME"]
     if kinds and strict:
         raise ApiError("PUBLIC_SUMMARY_UNSAFE", "날짜·장소·반·캠퍼스처럼 누군지 알 수 있는 내용은 일반적인 표현으로 바꿔 주세요",
                        status=422, reasons=kinds)

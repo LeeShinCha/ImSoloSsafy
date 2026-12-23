@@ -48,13 +48,13 @@ export async function homePage(app) {
       </div>
     </section>
     ${slide('오늘의 질문', 'exterior', '', '하루 세 가지', '오늘의 질문은 <span>무엇일까요?</span>', '질문마다 한 번씩 답할 수 있어요.', questions)}
-    ${slide('연애숙려캠프', 'gate', 'guard', '세상에 나쁜 인간은 없다', '연애숙려캠프', 'AI 사연 분석과 공개 투표', `<div class="welcome-links">${go('#camp', '캠프 입장', true)}</div>`)}
+    ${slide('연애숙려캠프', 'gate', 'guard', '짐승솔루션', '세상에 <span>나쁜 인간은 없다</span>', 'AI 사연 분석과 공개 투표', `<div class="welcome-links">${go('#camp', '캠프 입장', true)}</div>`)}
     ${
       couple
         ? slide('친구 추천', 'exterior', 'guide-feed', '새로운 친구', '나와 잘 맞는 <span>친구를 만나 보세요</span>', '관심사가 통하는 친구 찾기', `<div class="welcome-links">${go('#friends', '싸개팅', true)}</div>`)
         : slide('추천과 친구 추천', 'exterior', 'guide-feed', '오늘의 인연', '나와 잘 맞는 <span>사람을 만나 보세요</span>', '맞춤 추천부터 친구 소개까지', `<div class="welcome-links">${go('#feed', '매칭', true)}${go('#friends', '싸개팅')}</div>`)
     }
-    ${slide('익명게시판', 'interior', 'guide-me', '익명으로 나누는 이야기', '익명게시판', '자유 · 연애 · 고민 상담 · 밸런스 게임', `<div class="welcome-links">${go('#board', '게시판 가기', true)}</div>`)}
+    ${slide('익명게시판', 'interior', 'guide-me', '익명으로 나누는 이야기', '이름은 숨기고 <span>속마음은 나눠 보세요</span>', '자유 · 연애 · 고민 상담 · 밸런스 게임', `<div class="welcome-links">${go('#board', '게시판 가기', true)}</div>`)}
       </div>
       ${themeAmbient()}
       <div class="slide-controls"><button type="button" data-move="-1" aria-label="이전 슬라이드">‹</button><div class="slide-dots"></div><button type="button" data-move="1" aria-label="다음 슬라이드">›</button><button type="button" class="slide-pause" aria-label="자동 넘김 멈추기">❚❚</button></div>

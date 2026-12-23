@@ -312,6 +312,7 @@ def test_admin_list_pending_has_summary_and_moderation_not_author(user, mod, api
     assert item["id"] == pc and item["summary"] == SUMMARY and item["moderation"]["decision"] == "ALLOW"
     assert "author" not in json.dumps(r.json()) and str(user.id) not in json.dumps(r.json())
     assert api(mod).get("/admin/public-cases?status=BAD").status_code == 422
+    assert q("SELECT actor_id, action FROM audit_log WHERE target_type='public_case' AND target_id=%s", [str(pc)]) == [(mod.id, "VIEW_PUBLIC_CASE")]
 
 
 def test_approve_publishes_with_review_fields(user, mod, api, fg):
@@ -321,16 +322,18 @@ def test_approve_publishes_with_review_fields(user, mod, api, fg):
     row = q("SELECT reviewed_by, reviewed_version, content_version FROM public_case WHERE id=%s", [pc])[0]
     assert str(row[0]) == str(mod.id) and row[1] == row[2] == 1
     assert review(api, mod, pc).status_code == 409  # 이미 처리됨
+    assert q("SELECT actor_id, action FROM audit_log WHERE target_type='public_case' AND target_id=%s", [str(pc)]) == [(mod.id, "APPROVE_PUBLIC_CASE")]
     assert api(mod).get("/admin/public-cases?status=PENDING").json() == []
 
 
-def test_author_moderator_cannot_approve_own(make_user, api, fg):
+@pytest.mark.parametrize("decision", ["APPROVE", "REJECT"])
+def test_author_moderator_cannot_review_own(make_user, api, fg, decision):
     u = make_user()
     for k in ("CASE_AI_PROCESSING", "CASE_PUBLIC"):
         consent(u, k)
     q("UPDATE app_user SET role='MODERATOR' WHERE id=%s", [u.id])
     cid, pc = pending(api, u, fg)
-    r = review(api, u, pc)
+    r = review(api, u, pc, decision)
     assert r.status_code == 409 and r.json()["code"] == "CASE_REVIEW_REQUIRED" and pc_status(pc) == "PENDING"
 
 
@@ -341,11 +344,23 @@ def test_approve_blocked_without_moderation_allow(user, mod, api, fg):
     assert r.status_code == 409 and r.json()["code"] == "MODERATION_REQUIRED" and pc_status(pc) == "PENDING"
 
 
-def test_approve_blocked_when_author_consent_withdrawn(user, mod, api, fg):
+@pytest.mark.parametrize("again", [False, True], ids=["withdrawn", "agreed_again"])
+def test_withdrawn_consent_takes_a_pending_case_away_from_operators(user, mod, api, fg, again):
     cid, pc = pending(api, user, fg)
-    q("UPDATE consent SET withdrawn_at=now() WHERE user_id=%s AND kind='CASE_PUBLIC'", [user.id])
-    r = review(api, mod, pc)
-    assert r.status_code == 409 and r.json()["code"] == "CASE_REVIEW_REQUIRED"
+    if again:
+        _withdraw_then_reconsent(user)
+    else:
+        assert api(user).delete("/cases/consents/CASE_PUBLIC").status_code == 204
+    assert api(mod).get("/admin/public-cases?status=PENDING").json() == []
+    for decision in ("APPROVE", "REJECT"):
+        r = review(api, mod, pc, decision)
+        assert r.status_code == 409 and r.json()["code"] == "CASE_REVIEW_REQUIRED" and pc_status(pc) == "PENDING"
+    assert api(user).get(f"/cases/{cid}/public").json()["status"] == "WITHDRAWN"  # 작성자에게 '검토 중' 으로 남지 않는다
+
+
+@pytest.mark.parametrize("status", ["DRAFT", "WITHDRAWN"])
+def test_operators_cannot_list_unsubmitted_or_withdrawn(user, mod, api, fg, status):
+    assert api(mod).get(f"/admin/public-cases?status={status}").status_code == 422
 
 
 # ---------------------------------------------------------------- 목록·상세·투표

@@ -182,7 +182,8 @@ cd backend
 - 공개 사연 신고: common.reports 에 PUBLIC_CASE 등록 (CRITICAL 신고 = 철회로 임시 숨김).
 - U6 리뷰 반영: '확인됨' = input_ver>0 and safety_ver=input_ver (0=0 아님, 옛 사연은 0004 가 input_ver=1 로 올려 재검사 — 끝난 사연도 SAFETY 로 재검사, 읽기 API 가 job 을 넣는다).
   공개는 2단계: publish = 요약 초안(DRAFT) 미리보기, `POST /public-cases/{id}/submit {content_version}` 이 버전 일치 시에만 PENDING. 수정(PATCH)은 항상 DRAFT.
-  운영자 검수는 `expected_content_version` 필수 (불일치 409 CASE_REVIEW_STALE). 노출 조건은 `public._VISIBLE` 한 곳 (동의 철회는 읽을 때 걸러 내고 WITHDRAWN 으로 내림).
+  운영자 검수는 `expected_content_version` 필수 (불일치 409 CASE_REVIEW_STALE). 노출 조건은 `public._VISIBLE` 한 곳 (동의 철회는 읽을 때 걸러 내고 WITHDRAWN 으로 내림. 검수 대기도 같다).
+  운영자 목록·관리자 화면은 PENDING·PUBLISHED·REJECTED 이면서 신청 뒤 공개 동의가 이어진 글(`public.CONSENT_KEPT`)만 보여 준다. 본인이 쓴 글은 승인·반려 모두 409, 요약을 본 것과 처리한 것은 감사 기록에 남긴다.
   공개 AI 결과는 투표한 사람에게만, 한계 문구는 서버 고정. 투표 결과는 정수 비율만·5표 단위 스냅샷(마감되면 전체). 비식별 규칙(날짜·장소·반·캠퍼스): 모델 요약은 가리고 작성자 글은 422.
   U4 잔존 탐지의 NAME 은 전송을 막지 않고 [이름] 으로 가림(흔한 낱말 제외).
 

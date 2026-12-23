@@ -6,6 +6,7 @@ from django.contrib import admin, messages
 from django.contrib.admin.utils import unquote
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.db.models.expressions import RawSQL
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
 
@@ -14,8 +15,9 @@ from cases.models import PublicCase
 from core.audit import audit
 from core.errors import ApiError
 
-# 작성자가 아직 내지 않은 글(DRAFT)과 거둔 글(WITHDRAWN)은 운영자에게도 보이지 않는다
-STATUSES = {"PENDING": "검수 대기", "PUBLISHED": "공개", "REJECTED": "반려"}
+STATUSES = dict(zip(public.REVIEW_STATUSES, ("검수 대기", "공개", "반려"), strict=True))
+# 신청 뒤 공개 동의를 거둔 글은 상태가 아직 바뀌지 않았어도 보이지 않는다
+_CONSENTED = f"SELECT p.id FROM public_case p JOIN relation_case c ON c.id = p.case_id WHERE {public.CONSENT_KEPT}"
 DECISIONS = {"APPROVE": "승인하고 공개했어요.", "REJECT": "반려했어요."}
 NO_OPERATOR = "이 관리자 계정과 같은 이메일의 운영자 회원이 있어야 승인할 수 있어요"
 OWN_CASE = "본인이 쓴 사연은 검수할 수 없어요"
@@ -80,7 +82,7 @@ class PublicCaseAdmin(admin.ModelAdmin):
     actions = None  # 일괄 처리 없음: 글을 읽고 하나씩 정한다
 
     def get_queryset(self, request):
-        return super().get_queryset(request).filter(status__in=STATUSES)
+        return super().get_queryset(request).filter(status__in=STATUSES, pk__in=RawSQL(_CONSENTED, []))
 
     @admin.display(description="번호", ordering="id")
     def number(self, obj):

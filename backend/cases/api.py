@@ -6,12 +6,14 @@ import functools
 from datetime import datetime
 
 from django.core.serializers.json import DjangoJSONEncoder
+from django.db import transaction
 from django.http import HttpResponse, JsonResponse
 from ninja import Field, Router, Schema, Status
 
 from cases import couple_items, couples, dual, flow, public, services
 from cases.branding import SERVICE_NAME
 from common import reports
+from core.audit import audit
 from core.errors import ApiError as CoreApiError
 
 router = Router(tags=["cases"])
@@ -856,9 +858,15 @@ def report_public_case(request, pc_id: int, body: ReportBody):
 
 @router.get("/admin/public-cases", response=list[AdminPublicCaseOut])
 def admin_public_cases(request, status: str = "PENDING", before: int | None = None, limit: int = 30):
-    return public.admin_list(request.auth, status, before, limit)
+    items = public.admin_list(request.auth, status, before, limit)
+    for item in items:  # 관리자 화면처럼 요약을 본 것과 처리한 것을 모두 남긴다
+        audit(request.auth.id, "VIEW_PUBLIC_CASE", "public_case", item["id"])
+    return items
 
 
 @router.post("/admin/public-cases/{pc_id}/review", response=ReviewOut)
 def admin_review_public_case(request, pc_id: int, body: ReviewIn):
-    return public.review(request.auth, pc_id, body.decision, body.expected_content_version)
+    with transaction.atomic():
+        out = public.review(request.auth, pc_id, body.decision, body.expected_content_version)
+        audit(request.auth.id, f"{body.decision}_PUBLIC_CASE", "public_case", pc_id)
+    return out

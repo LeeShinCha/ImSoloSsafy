@@ -46,7 +46,7 @@ SUMMARY_MIN, SUMMARY_MAX = 20, 2000  # 요약 최소·최대 (public_case.summar
 MAX_SUMMARY_RUNS = 3  # 사연당 공개 요약 생성 상한 (공개·철회를 반복해 모델을 계속 부르지 못하게)
 PAGE_DEFAULT, PAGE_MAX = 20, 50
 SNAPSHOT_STEP = 5  # 투표 결과는 5표 단위로만 갱신해 보여 준다 (표 하나로 개인 선택이 드러나지 않게)
-MY_STATUSES = ("DRAFT", "PENDING", "PUBLISHED", "REJECTED", "WITHDRAWN")
+REVIEW_STATUSES = ("PENDING", "PUBLISHED", "REJECTED")  # 운영자가 볼 수 있는 상태. 아직 내지 않은 글(DRAFT)과 거둔 글(WITHDRAWN)은 보이지 않는다
 VOTE_OPTIONS = [
     {"choice": "A_MORE", "label": "A가 더"},
     {"choice": "B_MORE", "label": "B가 더"},
@@ -63,12 +63,13 @@ AI_LIMITS = "작성자 한 사람의 진술만 바탕으로 한 참고 의견이
 _WITHDRAWN_SINCE_CONSENT = """EXISTS (SELECT 1 FROM consent _w WHERE _w.user_id = c.author_id AND _w.kind = 'CASE_PUBLIC'
                 AND _w.withdrawn_at > p.consented_at
                 AND NOT EXISTS (SELECT 1 FROM consent _n WHERE _n.user_id = _w.user_id AND _n.kind = _w.kind AND _n.agreed_at = _w.withdrawn_at))"""
+# 신청 뒤로 작성자의 공개 동의가 이어지고 있다 (relation_case = c, public_case = p). 운영자 목록·검수도 이 조건을 쓴다
+CONSENT_KEPT = f"has_consent(c.author_id, 'CASE_PUBLIC') AND NOT {_WITHDRAWN_SINCE_CONSENT}"
 
 # 공개 노출 조건 (relation_case = c, public_case = p). 목록·상세·투표·신고가 모두 이 한 곳을 쓴다
 _VISIBLE = f"""p.status = 'PUBLISHED' AND c.status IN ('COMPLETED', 'DEFERRED')
               AND c.input_ver > 0 AND c.safety_ver = c.input_ver
-              AND has_consent(c.author_id, 'CASE_PUBLIC')
-              AND NOT {_WITHDRAWN_SINCE_CONSENT}"""
+              AND {CONSENT_KEPT}"""
 
 
 def _q(sql: str, params: list | None = None) -> list[tuple]:
@@ -182,13 +183,13 @@ def _own(user_id, pc_id: int) -> dict:
 
 
 def _sweep() -> None:
-    """작성자의 CASE_PUBLIC 동의가 철회된(다시 동의했어도, 이 글의 동의 뒤에 철회한) 공개 사연을 내린다. 공통(common)에 동의 철회 훅이 없어서 읽는 쪽에서 게으르게 처리한다.
+    """작성자의 CASE_PUBLIC 동의가 철회된(다시 동의했어도, 이 글의 동의 뒤에 철회한) 공개·검수 대기 사연을 내린다. 공통(common)에 동의 철회 훅이 없어서 읽는 쪽에서 게으르게 처리한다.
     (읽기 요청이 쓰기를 하지만 멱등이고, 노출 자체는 _VISIBLE 이 어차피 막는다.)"""
     # 잠금 순서: 부모 사연 → 공개 사연. 부모를 먼저 잠그되 다른 트랜잭션이 쥔 사연은 건너뛴다 (나중 읽기에서 정리된다. 노출은 _VISIBLE 이 이미 막는다)
     _q(f"""UPDATE public_case SET status = 'WITHDRAWN'
-            WHERE status = 'PUBLISHED' AND case_id IN (
+            WHERE status IN ('PENDING', 'PUBLISHED') AND case_id IN (
               SELECT c.id FROM relation_case c JOIN public_case p ON p.case_id = c.id
-               WHERE p.status = 'PUBLISHED' AND (NOT has_consent(c.author_id, 'CASE_PUBLIC') OR {_WITHDRAWN_SINCE_CONSENT})
+               WHERE p.status IN ('PENDING', 'PUBLISHED') AND NOT ({CONSENT_KEPT})
                  FOR UPDATE OF c SKIP LOCKED)""")
 
 
@@ -478,14 +479,14 @@ def _require_operator(user) -> None:
 
 def admin_list(user, status: str, before: int | None, limit: int) -> list[dict]:
     _require_operator(user)
-    if status not in MY_STATUSES:
+    if status not in REVIEW_STATUSES:
         raise ApiError("VALIDATION_ERROR", "status 가 올바르지 않아요", status=422, field="status")
     rows = _q(
-        """SELECT p.id, p.case_id, p.summary, p.content_version, p.status, p.created_at, p.updated_at,
+        f"""SELECT p.id, p.case_id, p.summary, p.content_version, p.status, p.created_at, p.updated_at,
                   m.decision, m.reason_codes, m.final_decision
-             FROM public_case p
+             FROM public_case p JOIN relation_case c ON c.id = p.case_id
              LEFT JOIN moderation_result m ON m.content_type = 'PUBLIC_CASE' AND m.content_id = p.id::TEXT AND m.content_version = p.content_version
-            WHERE p.status = %s AND (%s::BIGINT IS NULL OR p.id < %s) ORDER BY p.id DESC LIMIT %s""",
+            WHERE p.status = %s AND {CONSENT_KEPT} AND (%s::BIGINT IS NULL OR p.id < %s) ORDER BY p.id DESC LIMIT %s""",
         [status, before, before, max(1, min(limit, 100))],
     )
     return [{"id": r[0], "case_id": r[1], "summary": r[2], "content_version": r[3], "status": r[4], "created_at": r[5],
@@ -496,7 +497,8 @@ def admin_list(user, status: str, before: int | None, limit: int) -> list[dict]:
 def review(user, pc_id: int, decision: str, expected_content_version: int) -> dict:
     """운영자 검수. 운영자가 읽은 버전(expected_content_version)과 지금 버전이 다르면 409 CASE_REVIEW_STALE (읽지 않은 글을 승인하지 못한다).
     APPROVE → PUBLISHED (reviewed_version = 그 버전, 마감은 DB 가 채움). 검증 결과가 REVIEW(사람 검토 요구)면 같은 트랜잭션에서
-    그 버전의 final_decision = ALLOW 를 운영자 이름으로 남긴다 (검수 한 번으로 끝). REJECT → REJECTED."""
+    그 버전의 final_decision = ALLOW 를 운영자 이름으로 남긴다 (검수 한 번으로 끝). REJECT → REJECTED.
+    본인이 쓴 사연과 신청 뒤 공개 동의를 거둔 사연은 승인도 반려도 할 수 없다 (409 CASE_REVIEW_REQUIRED)."""
     _require_operator(user)
     if decision not in ("APPROVE", "REJECT"):
         raise ApiError("VALIDATION_ERROR", "decision 은 APPROVE 또는 REJECT 예요", status=422, field="decision")
@@ -507,17 +509,21 @@ def review(user, pc_id: int, decision: str, expected_content_version: int) -> di
         if not cid_rows or not _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [cid_rows[0][0]]):
             raise _not_found()
         rows = _q(
-            """SELECT p.status, p.content_version, c.author_id, c.input_ver > 0 AND c.safety_ver = c.input_ver
+            f"""SELECT p.status, p.content_version, c.author_id, c.input_ver > 0 AND c.safety_ver = c.input_ver, {CONSENT_KEPT}
                  FROM public_case p JOIN relation_case c ON c.id = p.case_id WHERE p.id = %s FOR UPDATE OF p""",
             [pc_id],
         )
         if not rows:
             raise _not_found()
-        status, version, author_id, confirmed = rows[0]
+        status, version, author_id, confirmed, consented = rows[0]
+        if str(author_id) == str(user.id):
+            raise ApiError("CASE_REVIEW_REQUIRED", "본인이 쓴 사연은 검수할 수 없어요", status=409)
         if version != expected_content_version:
             raise ApiError("CASE_REVIEW_STALE", "검수하던 요약이 바뀌었어요. 최신 요약을 다시 확인해 주세요", status=409, current_version=version)
         if status != "PENDING":
             raise ApiError("CASE_BAD_TRANSITION", "검수 대기 중인 사연만 처리할 수 있어요", status=409, current=status)
+        if not consented:
+            raise ApiError("CASE_REVIEW_REQUIRED", "작성자가 공개 동의를 거둬 검수할 수 없어요", status=409)
         if decision == "APPROVE":
             if not confirmed:
                 raise ApiError("CASE_NOT_READY", "안전 확인이 끝나지 않은 사연이에요", status=409)

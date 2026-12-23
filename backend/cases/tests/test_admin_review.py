@@ -8,7 +8,7 @@ from django.test import Client
 
 from cases.admin import NO_OPERATOR, OWN_CASE
 from cases.tests.test_pipeline import q
-from cases.tests.test_public import SUMMARY, fg, pc_status, pending, user, version  # noqa: F401  (fixture)
+from cases.tests.test_public import SUMMARY, _withdraw_then_reconsent, fg, pc_status, pending, user, version  # noqa: F401  (fixture)
 from core.models import AuditLog, StaffUser
 
 pytestmark = pytest.mark.django_db
@@ -91,6 +91,27 @@ def test_unsubmitted_and_withdrawn_are_hidden(staff: Client, item, mod, status) 
         assert f"{BASE}{pc}/change/" not in staff.get(f"{BASE}?status={query}").content.decode()
     page = staff.get(f"{BASE}{pc}/change/", follow=True)
     assert SUMMARY[:20] not in page.content.decode()
+    decide(staff, pc)
+    assert pc_status(pc) == status and not AuditLog.objects.filter(target_id=str(pc)).exists()
+
+
+@pytest.mark.parametrize("again", [False, True], ids=["withdrawn", "agreed_again"])
+@pytest.mark.parametrize("status", ["PENDING", "PUBLISHED", "REJECTED"])
+def test_withdrawn_consent_hides_the_story(staff: Client, item, mod, api, user, status, again) -> None:  # noqa: F811
+    """공개 동의를 통째로 거두면 글의 상태가 아직 그대로여도 목록·상세·처리 모두 없는 글처럼 된다. 다시 동의해도 새로 신청해야 보인다."""
+    _, pc = item
+    if status != "PENDING":
+        decide(staff, pc, "APPROVE" if status == "PUBLISHED" else "REJECT")
+    assert SUMMARY[:20] in staff.get(f"{BASE}{pc}/change/").content.decode()
+    AuditLog.objects.filter(target_id=str(pc)).delete()
+    if again:
+        _withdraw_then_reconsent(user)
+    else:
+        assert api(user).delete("/cases/consents/CASE_PUBLIC").status_code == 204
+    assert pc_status(pc) == status
+    for query in (status, "all"):
+        assert f"{BASE}{pc}/change/" not in staff.get(f"{BASE}?status={query}").content.decode()
+    assert SUMMARY[:20] not in staff.get(f"{BASE}{pc}/change/", follow=True).content.decode()
     decide(staff, pc)
     assert pc_status(pc) == status and not AuditLog.objects.filter(target_id=str(pc)).exists()
 

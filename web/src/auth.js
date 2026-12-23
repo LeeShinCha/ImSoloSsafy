@@ -1,17 +1,12 @@
-// 로그인·가입 (설계 2.1). 로그인 전에 20문답을 풀고 오면(waiting) 결과를 보려면 가입하라고 알린다.
-// 이메일 → 메일로 받은 인증 코드 → 처음이면 기본 정보와 필수 동의 3개. 체험 서버에서는 가상 회원으로 바로 들어갈 수 있다.
+// 로그인과 이메일 인증 (설계 2.1). 이메일 → 메일로 받은 인증 코드 → 이미 회원이면 바로 들어간다(onMember).
+// 처음이면 성별과 필수 동의 3개를 받고 20문답·입주 신청서로 넘긴다(onNew). 체험 서버에서는 가상 회원으로 바로 들어갈 수 있다.
 import { api, ApiError, tokens } from './api.js';
-import { CAMPUSES, GENDERS } from '../../app/src/labels.ts';
+import { GENDERS } from '../../app/src/labels.ts';
+import { signupPass } from './guest.js';
 import { privacyHtml } from './privacy.js';
 import { $, busy, chips, chosen, esc, modal } from './ui.js';
 
-const lead = waiting =>
-  waiting
-    ? `${LETTER}<h1>20문항을 다 풀었어요.<br>결과를 확인하려면 가입해 주세요</h1>
-    <p>가입을 마치면 나의 연애 캐릭터와 사랑의 언어 결과를 바로 보여 드려요. 이미 회원이면 같은 이메일로 들어오면 돼요.</p>`
-    : '<h1>오늘은 누가<br>와 있을까요?</h1>';
-
-export async function loginPage(app, done, { waiting = false, onTest } = {}) {
+export async function loginPage(app, { onMember, onNew }) {
   let demo = null; // 체험 서버가 아니면 null. 가상 회원이 모두 탈퇴한 체험 서버는 빈 목록이다
   try {
     const r = await fetch('/demo/members');
@@ -22,14 +17,10 @@ export async function loginPage(app, done, { waiting = false, onTest } = {}) {
   if (!app.isConnected) return; // 기다리는 사이 화면이 바뀌었으면 떼어 낸 화면에 그리지 않는다
   const finish = pair => {
     tokens.set(pair);
-    done();
+    onMember();
   };
-  app.innerHTML = `<div class="login${waiting ? ' has-result' : ''}">${lead(waiting)}${formHtml}
-    <p class="entry-test">${
-      waiting
-        ? '답은 이 탭에 그대로 있어요. <a href="#home">답 다시 보기</a><button type="button" id="entryTest">처음부터 답하기</button>'
-        : '처음 오셨나요? <button type="button" id="entryTest">20문답부터 해 보기</button>'
-    }</p>
+  const before = signupPass.get(); // 신청서를 쓰는 사이 인증 시간이 지나서 돌아왔다
+  app.innerHTML = `<div class="login"><h1>오늘은 누가<br>와 있을까요?</h1>${formHtml(before)}
     ${
       demo?.length
         ? `<details><summary>체험용 가상 회원으로 들어가기</summary><div class="demo-bar">${demo
@@ -46,7 +37,6 @@ export async function loginPage(app, done, { waiting = false, onTest } = {}) {
       }, btn.closest('details').querySelector('.error'));
   });
 
-  $('#entryTest', app).onclick = onTest;
   const f = $('#signupForm', app);
   let step = 1;
   const show = n => {
@@ -59,9 +49,9 @@ export async function loginPage(app, done, { waiting = false, onTest } = {}) {
       });
     });
     $('#back', f).hidden = n === 1;
-    $('#go', f).textContent = ['인증 코드 받기', '확인', '가입하기'][n - 1];
+    $('#go', f).textContent = ['인증 코드 받기', '확인', '20문답 하러 가기'][n - 1];
     f.querySelector('.error').textContent = '';
-    f.querySelector(`[data-step="${n}"] input`).focus();
+    f.querySelector(`[data-step="${n}"] :is(input, .chips button)`).focus();
   };
   show(1);
   $('#back', f).onclick = () => show(1);
@@ -84,27 +74,16 @@ export async function loginPage(app, done, { waiting = false, onTest } = {}) {
         try {
           finish(await api.post('/auth/verify', { email, code }, { auth: false }));
         } catch (err) {
-          if (err instanceof ApiError && err.code === 'SIGNUP_REQUIRED') show(3);
-          else throw err;
+          if (!(err instanceof ApiError && err.code === 'SIGNUP_REQUIRED')) throw err;
+          if (before?.email === email) onNew({ ...before, code }); // 성별과 동의는 이미 받았다
+          else show(3);
         }
         return;
       }
-      const [campus] = chosen('campus', f);
       const [gender] = chosen('gender', f);
-      if (!campus || !gender) throw new ApiError('FORM', '캠퍼스와 성별을 골라 주세요.', 422);
+      if (!gender) throw new ApiError('FORM', '성별을 골라 주세요.', 422);
       if (!(f.terms.checked && f.privacy.checked && f.community.checked)) throw new ApiError('FORM', '필수 동의 3개에 모두 체크해 주세요.', 422);
-      const signup = {
-        real_name: f.real_name.value.trim(),
-        campus,
-        class_group: f.class_group.value.trim(),
-        generation: Number(f.generation.value),
-        gender,
-        birth_year: Number(f.birth_year.value),
-        terms_agreed: true,
-        privacy_agreed: true,
-        community_policy_agreed: true,
-      };
-      finish(await api.post('/auth/verify', { email, code, signup }, { auth: false }));
+      onNew({ email, code, gender });
     });
   };
 }
@@ -115,27 +94,15 @@ async function demoCode(email) {
   return r.ok ? `체험 서버라 메일은 가지 않아요. 인증 코드는 ${(await r.json()).code}이에요.` : '';
 }
 
-// 봉인된 결과 편지. 화면이 열릴 때 봉투에서 종이가 한 번 올라온다.
-const LETTER = `<svg class="sealed-letter" viewBox="0 0 150 96" aria-hidden="true"><path class="letter-paper" d="M29 12h92v60H29z"/><path class="letter-lines" d="M42 26h66M42 36h50"/>
-  <rect class="letter-body" x="18" y="30" width="114" height="60" rx="9"/><path class="letter-fold" d="M20 34l55 34 55-34M20 88l40-31M130 88L90 57"/>
-  <circle class="letter-seal" cx="75" cy="66" r="13"/><path class="letter-heart" d="M75 73c-10-7-7-13-3-13 2 0 3 2 3 3 0-1 1-3 3-3 4 0 7 6-3 13z"/></svg>`;
-
-const formHtml = `<form id="signupForm">
-  <p>SSAFY 교육생만 입장할 수 있어요.</p>
-  <div data-step="1"><label>이메일<input name="email" type="email" required autocomplete="email"></label></div>
+const formHtml = before => `<form id="signupForm">
+  <p>${before ? '인증 시간이 지났어요. 코드를 다시 받으면 적은 내용 그대로 이어서 할 수 있어요.' : 'SSAFY 교육생만 입장할 수 있어요.'}</p>
+  <div data-step="1"><label>이메일<input name="email" type="email" required autocomplete="email" value="${esc(before?.email ?? '')}"></label></div>
   <div data-step="2" hidden>
     <p>메일로 6자리 코드를 보냈어요. 5분 안에 입력해 주세요.</p><p class="muted" id="demoCode"></p>
     <label>인증 코드<input name="code" inputmode="numeric" maxlength="6" minlength="6" required autocomplete="one-time-code"></label>
   </div>
   <div data-step="3" hidden>
-    <p class="muted">테스트와 추천에 쓰는 기본 정보예요. 반은 다른 사람에게 보이지 않아요.</p>
-    <div class="fields">
-      <label>이름(실명)<input name="real_name" maxlength="50" required></label>
-      <label>기수<input name="generation" type="number" min="1" max="99" required></label>
-      <label>반<input name="class_group" maxlength="20" required></label>
-      <label>태어난 해<input name="birth_year" type="number" min="1950" max="2015" required></label>
-    </div>
-    <label>캠퍼스</label>${chips('campus', CAMPUSES, [], true)}
+    <p class="muted">처음 오셨네요! 성별을 고르고 약관에 동의하면 20문답과 입주 신청서로 이어져요.</p>
     <label>성별</label>${chips('gender', GENDERS, [], true)}
     <label class="check"><input type="checkbox" name="terms">이용약관에 동의해요 (필수)</label>
     <label class="check"><input type="checkbox" name="privacy">개인정보 처리방침에 동의해요 (필수) <button type="button" id="showPrivacy">내용 보기</button></label>

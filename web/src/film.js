@@ -1,28 +1,34 @@
 // 맨 처음에 트는 인트로 영상. 재생이 끝나면 다음 화면으로 이어진다.
+// 저절로 틀 수 없는 기기에서도 건너뛰지 않는다. 첫 장면을 띄우고 누르면 재생한다.
 import { themeArt } from './theme.js';
 
-const PATIENCE = 6000; // 이만큼 멈춰 있으면 기다리지 않고 다음 화면으로 넘어간다
+const SRC = 'assets/blossom-film.mp4';
+const PATIENCE = 6000; // 이만큼 멈춰 있으면 다시 재생하는 버튼을 보여 준다
 const FADE = 700; // start.css의 .intro-film과 같은 값
 
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** 움직임 줄이기나 데이터 절약을 켠 사람에게는 저절로 틀지 않는다. */
+const autoplay = () => !still() && !navigator.connection?.saveData;
+
 export const filmHtml = () => `<div class="intro-film">
-  <video src="assets/blossom-film.mp4" poster="${themeArt('film')}" playsinline preload="auto" aria-label="인트로 영상"></video>
+  <video src="${SRC}" poster="${themeArt('film')}" playsinline preload="${autoplay() ? 'auto' : 'none'}" aria-label="인트로 영상"></video>
+  <button type="button" class="intro-film-play" hidden><span aria-hidden="true">▶</span> <span class="intro-film-play-label"></span></button>
   <div class="intro-film-tools">
     <button type="button" class="intro-sound">소리 끄기</button>
     <button type="button" class="intro-film-skip">건너뛰기</button>
   </div>
 </div>`;
 
-/** 움직임 줄이기나 데이터 절약을 켠 사람은 자동 재생을 건너뛴다. */
-export const filmWanted = () =>
-  !matchMedia('(prefers-reduced-motion: reduce)').matches && !navigator.connection?.saveData;
-
-/** 영상을 튼다. 끝나거나 건너뛰거나 틀 수 없으면 done을 한 번 부른다. 바로 끝내는 함수를 돌려준다. */
+/** 영상을 튼다. 끝나거나 건너뛰면 done을 한 번 부른다. 바로 끝내는 함수를 돌려준다. */
 export function playFilm(root, done) {
   const film = root.querySelector('.intro-film');
   const video = film.querySelector('video');
   const sound = film.querySelector('.intro-sound');
+  const play = film.querySelector('.intro-film-play');
   let over = false;
   let timer;
+  let copy; // 통째로 받아서 트는 영상 주소
+  let broken = false;
 
   const end = () => {
     if (over) return;
@@ -30,34 +36,80 @@ export function playFilm(root, done) {
     clearTimeout(timer);
     video.pause();
     film.classList.add('leaving');
-    const delay = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : FADE;
-    setTimeout(done, delay);
+    setTimeout(() => {
+      if (copy) URL.revokeObjectURL(copy);
+      done();
+    }, still() ? 0 : FADE);
   };
-  // 재생이 나아갈 때마다 다시 센다. 안 보이는 탭에서는 브라우저가 멈춰 두므로 기다린다.
+  const offer = label => {
+    if (over) return;
+    clearTimeout(timer);
+    film.querySelector('.intro-film-play-label').textContent = label;
+    play.hidden = false;
+    sound.hidden = true;
+  };
+  // 재생이 나아가거나 영상을 받는 동안에는 다시 센다. 안 보이는 탭에서는 브라우저가 멈춰 두므로 기다린다.
   const watch = () => {
     clearTimeout(timer);
-    if (!over) timer = setTimeout(() => (document.hidden ? watch() : end()), PATIENCE);
+    if (over || !play.hidden) return;
+    timer = setTimeout(() => (document.hidden ? watch() : offer('영상 이어서 보기')), PATIENCE);
+  };
+  const refused = e => e.name === 'NotAllowedError'; // 다른 실패는 error 이벤트가 맡는다
+  // 처음 온 사람에게는 브라우저가 소리 나는 자동 재생을 막는다. 막히면 소리 없이 틀고, 그것도 막히면 버튼을 보여 준다.
+  const start = () => {
+    watch();
+    video.play().catch(e => {
+      if (over || !refused(e)) return;
+      video.muted = true;
+      video.play().catch(again => refused(again) && offer('영상 보기'));
+    });
   };
   video.addEventListener('timeupdate', watch);
+  video.addEventListener('progress', watch);
+  video.addEventListener('playing', () => {
+    play.hidden = true;
+    sound.hidden = false;
+    watch();
+  });
   video.addEventListener('ended', end);
-  video.addEventListener('error', end);
+  // 영상을 조금씩 나눠 보내지 못하는 서버에서는 사파리가 틀지 못한다. 한 번은 통째로 받아서 튼다.
+  video.addEventListener('error', async () => {
+    if (over) return;
+    if (!copy) {
+      try {
+        const response = await fetch(SRC);
+        if (!response.ok) throw new Error(response.status);
+        copy = URL.createObjectURL(await response.blob());
+        if (over) return;
+        video.src = copy;
+        start();
+        return;
+      } catch {
+        // 아래에서 다시 보기 버튼을 보여 준다.
+      }
+    }
+    broken = true;
+    offer('영상을 불러오지 못했어요. 다시 보기');
+  });
   video.addEventListener('volumechange', () => {
     sound.textContent = video.muted ? '소리 켜기' : '소리 끄기';
   });
   sound.onclick = () => {
     video.muted = !video.muted;
   };
+  play.onclick = () => {
+    play.hidden = true;
+    sound.hidden = false;
+    video.muted = false;
+    if (broken) {
+      broken = false;
+      video.src = copy ?? SRC;
+    }
+    start();
+  };
   film.querySelector('.intro-film-skip').onclick = end;
 
-  watch();
-  // 처음 온 사람에게는 브라우저가 소리 나는 자동 재생을 막는다. 막히면 소리 없이 틀고 버튼으로 켜게 한다.
-  video
-    .play()
-    .catch(() => {
-      if (over) return undefined;
-      video.muted = true;
-      return video.play();
-    })
-    .catch(end);
+  if (autoplay()) start();
+  else offer('영상 보기');
   return end;
 }

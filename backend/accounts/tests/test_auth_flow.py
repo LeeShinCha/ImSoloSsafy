@@ -115,6 +115,28 @@ def test_new_user_needs_signup_then_gets_tokens(roster: None) -> None:
     assert post("/auth/verify", {"email": EMAIL, "code": code}).status_code == 400
 
 
+def test_checked_code_lasts_while_new_user_fills_the_application(roster: None) -> None:
+    post("/auth/otp", {"email": EMAIL})
+    code = last_code()
+    otp = OtpCode.objects.get()
+    assert otp.expires_at - otp.created_at == timedelta(minutes=5)
+    for _ in range(2):  # 여러 번 확인해도 발급부터 30분을 넘지 않는다
+        assert post("/auth/verify", {"email": EMAIL, "code": code}).json()["code"] == "SIGNUP_REQUIRED"
+        otp.refresh_from_db()
+        assert otp.expires_at - otp.created_at == timedelta(minutes=30)
+    late = timedelta(minutes=29)
+    OtpCode.objects.update(created_at=otp.created_at - late, expires_at=otp.expires_at - late)
+    assert post("/auth/verify", {"email": EMAIL, "code": code, "signup": SIGNUP}).status_code == 200
+
+
+def test_wrong_code_does_not_last_longer(roster: None) -> None:
+    post("/auth/otp", {"email": EMAIL})
+    wrong = "000000" if last_code() != "000000" else "111111"
+    assert post("/auth/verify", {"email": EMAIL, "code": wrong}).json()["code"] == "OTP_INVALID"
+    otp = OtpCode.objects.get()
+    assert otp.expires_at - otp.created_at == timedelta(minutes=5)
+
+
 def test_consent_is_required(roster: None) -> None:
     post("/auth/otp", {"email": EMAIL})
     response = post(

@@ -1,5 +1,5 @@
 // 시작 영상이 끝나면 브라우저에 이미 열린 페이지로 이어진다.
-import { filmHtml, filmWanted, playFilm } from './film.js';
+import { filmHtml, playFilm } from './film.js';
 
 const SEEN = 'solossafy.intro-video.seen';
 
@@ -19,12 +19,8 @@ function rememberIntro() {
   }
 }
 
-export function playIntro({ replay = false } = {}) {
+export function playIntro() {
   if (document.querySelector('dialog.intro')) return;
-  if (!replay && !filmWanted()) {
-    rememberIntro();
-    return;
-  }
 
   const opener = document.activeElement;
   const dialog = document.createElement('dialog');

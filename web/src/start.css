@@ -1,4 +1,4 @@
-/* 시작 영상, 문지기 안내, 로그인·가입. 벚꽃 궁궐 그림을 화면 가득 쓰는 곳은 여기뿐이다. */
+/* 시작 영상, 유형 테스트 안내, 로그인. 입주 신청서와 매칭 준비의 종이는 application.css에 있다. */
 dialog.intro { position: fixed; inset: 0; width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; background: #0b0b0d; }
 dialog.intro:focus { outline: none; }
 body:has(dialog.intro[open]), body:has(.gate-stage) { overflow: hidden; }
@@ -6,33 +6,33 @@ body:has(dialog.intro[open]), body:has(.gate-stage) { overflow: hidden; }
 .intro-film { position: fixed; inset: 0; z-index: 5; display: grid; grid-template: 100% / 100%; align-items: center; overflow: hidden; background: #0b0b0d; transition: opacity .7s ease; }
 .intro-film.leaving { opacity: 0; pointer-events: none; }
 .intro-film > video { grid-area: 1 / 1; display: block; width: 100%; height: 100%; object-fit: contain; }
+/* 저절로 틀 수 없을 때 첫 장면 가운데에 나오는 재생 버튼 */
+.intro-film-play { position: relative; z-index: 1; grid-area: 1 / 1; place-self: center; max-width: calc(100% - 40px); padding: 16px 30px; border-radius: 99px; background: #fff; color: var(--ink); font-size: 19px; }
 .intro-film-tools { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: calc(18px + env(safe-area-inset-bottom)); display: flex; gap: 8px; }
 .intro-film-tools button { padding: 10px 18px; background: #ffffff24; color: #fff; font-size: 15px; }
 .intro-film-tools button:hover { background: #ffffff3d; }
 .intro-film-tools .intro-film-skip { background: #fff; color: var(--ink); }
 
-
-/* 궁궐과 입력 영역은 문지기가 자리를 비워도 같은 위치에 둔다. */
-.gate-stage, .match-setup {
+/* 유형 테스트: 왼쪽에 궁궐, 오른쪽에 안내와 문항 */
+.gate-stage {
   --journey-paper: #fdf8f3;
   display: grid;
   grid-template-columns: minmax(0, 36fr) minmax(0, 64fr);
   background: var(--journey-paper);
+  position: fixed;
+  inset: 0;
+  z-index: 260;
+  overflow: auto;
+  isolation: isolate;
 }
-.gate-stage { position: fixed; inset: 0; z-index: 260; overflow: auto; isolation: isolate; }
-.journey-art { position: relative; isolation: isolate; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); align-items: end; justify-items: center; overflow: hidden; min-width: 0; background: #e8c8ad; }
+.journey-art { position: relative; isolation: isolate; min-width: 0; overflow: hidden; background: #e8c8ad; }
 .gate-stage .journey-art { position: sticky; top: 0; align-self: start; height: 100dvh; }
-.journey-palace { position: absolute; inset: 0; z-index: -1; display: block; width: 100%; height: 100%; object-fit: cover; object-position: 52% 44%; }
-.journey-guide { display: block; width: 94%; height: min(77dvh, 700px); min-height: 0; max-width: 455px; object-fit: contain; object-position: 50% 100%; }
-.gate-stage[data-mode="work"] .journey-guide, .gate-stage:not([data-mode="complete"]) .journey-guide-return,
-.gate-stage[data-mode="complete"] .journey-guide:not(.journey-guide-return) { display: none; }
 .journey-side { min-width: 0; display: flex; align-items: center; position: relative; padding: clamp(76px, 11vh, 120px) clamp(22px, 6vw, 90px) 40px; }
 .journey-content { width: min(100%, 560px); margin-inline: auto; }
 .intro-theme { position: absolute; top: calc(14px + env(safe-area-inset-top)); right: 16px; z-index: 4; }
 #stageOut { min-height: 44px; padding: 8px 16px; background: #f3e9e3; font-size: 15px; }
 .intro-dialogue { padding: 0; }
 .intro-speaker-row { display: flex; align-items: center; gap: 8px; min-height: 24px; color: var(--muted); font-size: 14px; }
-.intro-speaker { color: var(--love-ink); font-weight: 750; }
 .intro-step { margin: 8px 0 14px; font-size: clamp(27px, 4vw, 46px); line-height: 1.18; letter-spacing: -.055em; }
 .intro-step:empty { display: none; }
 .intro-skip { min-height: 32px; margin-left: auto; padding: 4px 0; background: none !important; color: var(--muted); font-size: 14px; font-weight: 500; }
@@ -53,47 +53,13 @@ body:has(dialog.intro[open]), body:has(.gate-stage) { overflow: hidden; }
 .stage-work .answer-list button { border: 1px solid #eddbd8; background: #fffaf7; }
 .stage-work .answer-list button:is(:hover, [aria-pressed="true"]) { background: var(--petal); }
 .stage-work .test-nav .primary:not(:disabled) { background: var(--love-ink); }
-.stage-note:not(:empty) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-bottom: 20px; color: var(--love-ink); font-weight: 700; }
-.stage-note small { color: inherit; }
-.versus-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
-.versus-choices > span { display: none; }
-.versus-choices button { min-height: clamp(105px, 17vh, 155px); padding: 14px; border-radius: 16px; font-size: clamp(16px, 2.3vw, 22px); font-weight: 750; line-height: 1.35; background: #f3e9e3; }
-.versus-choices button:is(:active, [aria-pressed="true"]) { background: var(--petal); }
-
-.match-setup { min-height: min(650px, 73dvh); border: 1px solid #efdfd6; border-radius: 24px; overflow: hidden; }
-.match-setup .journey-side { padding: clamp(34px, 6vw, 68px) clamp(22px, 5vw, 64px); }
-.match-setup .journey-guide { height: min(66dvh, 540px); }
-.join-progress { display: flex; justify-content: space-between; gap: 12px; color: var(--love-ink); font-weight: 750; font-size: 14px; }
-.match-setup progress { height: 6px; margin: 10px 0 24px; background: #f1e5df; }
-.match-setup progress::-webkit-progress-bar { background: #f1e5df; }
-.match-setup h1 { font-size: clamp(23px, 3vw, 36px); letter-spacing: -.045em; overflow-wrap: break-word; }
-.match-setup h1:focus { outline: none; }
-.join-note { margin: 10px 0 22px; color: var(--muted); }
-.join-form fieldset { min-width: 0; margin: 0 0 14px; padding: 0; border: 0; }
-.join-form legend { margin: 0 0 5px; font-weight: 750; }
-.join-form .chips button { min-height: 44px; background: #fffaf7; border: 1px solid #ecd9d4; }
-.join-form .chips button[aria-pressed="true"] { color: var(--love-ink); background: var(--petal); border-color: var(--love); }
-.join-form textarea { margin-top: 7px; background: #fff; }
-.join-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
-.join-actions :is(a, button) { min-height: 48px; }
-.join-actions .btn { background: #f3e9e3; }
-.join-actions .primary:not(:disabled), .match-setup .btn.primary { background: var(--love-ink); color: #fff; }
-.join-later { min-height: 44px; margin-top: 11px; padding-inline: 0; background: transparent; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
-.join-later:hover { background: transparent; }
-.join-reminder { margin: 0; color: var(--muted); font-size: 13px; }
-.join-photos { min-width: 0; }
 
 @media (max-width: 680px) {
-  .gate-stage, .match-setup { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .gate-stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .gate-stage .journey-art { position: relative; height: clamp(138px, 25dvh, 195px); }
-  .journey-palace { object-position: 50% 50%; }
-  .journey-guide { width: auto; height: 94%; }
   .journey-side { padding: 64px 20px max(28px, env(safe-area-inset-bottom)); align-items: flex-start; }
   .intro-theme { top: 10px; }
   .intro-actions[data-count="3"] { grid-template-columns: 1fr; }
-  .match-setup .journey-art { height: 112px; }
-  .match-setup .journey-guide { height: 94%; }
-  .match-setup .journey-side { padding: 24px 18px; }
 }
 
 /* 로그인·가입 */
@@ -106,22 +72,7 @@ body:has(dialog.intro[open]), body:has(.gate-stage) { overflow: hidden; }
 .login .check { margin: 0; border-top: 1px solid var(--line); }
 .login .check:last-of-type { margin-bottom: 20px; }
 #showPrivacy { flex: none; min-height: 44px; margin-left: auto; padding: 6px 0 6px 10px; background: none; color: var(--muted); font-size: 14px; font-weight: 500; text-decoration: underline; text-underline-offset: 4px; }
-.entry-test { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 14px; margin: 14px 0 0; color: var(--muted); font-size: 15px; }
-.entry-test :is(a, button) { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 0; background: none; color: var(--ink); font-weight: 650; text-decoration: underline; text-underline-offset: 4px; }
 .login details { margin-top: 34px; padding-top: 10px; border-top: 1px solid var(--line); }
 .login summary { min-height: 44px; padding: 10px 0; color: var(--muted); font-size: 15px; cursor: pointer; }
 .demo-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 10px; }
 .demo-bar button { font-size: 15px; }
-
-/* 20문답을 마치고 온 가입 화면: 봉인된 결과 편지 */
-.has-result { text-align: center; }
-.has-result > :is(form, details) { text-align: start; }
-.has-result h1 { font-size: 26px; }
-.sealed-letter { display: block; width: 168px; margin: 0 auto 18px; overflow: visible; }
-.letter-paper { fill: #fff; stroke: var(--frame); animation: letter-peek .9s .35s var(--ease) backwards; }
-.letter-lines { fill: none; stroke: var(--frame); stroke-width: 3; stroke-linecap: round; animation: letter-peek .9s .35s var(--ease) backwards; }
-.letter-body { fill: var(--petal); }
-.letter-fold { fill: none; stroke: #f29bb4; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
-.letter-seal { fill: var(--love); }
-.letter-heart { fill: #fff; }
-@keyframes letter-peek { from { translate: 0 22px; } }

@@ -87,15 +87,18 @@ export function useGuardedLoad<T>(caseId: number, fetcher: (id: number) => Promi
   return { data, error, setError, loading, reload, clear, put };
 }
 
-/** 서버의 공개 스위치(둘이 쓰기·플러스). 한 번만 읽고, 꺼짐·오류·로딩 중에는 숨긴다 (기본 false). */
-export function useSwitches(): { dual: boolean; plus: boolean } {
-  const [cfg, setCfg] = useState<CasesConfig | null>(null);
+/** 서버의 공개 스위치(둘이 쓰기·플러스). 한 번만 읽고, 꺼짐·오류·로딩 중에는 숨긴다 (기본 false).
+ *  꺼진 것과 아직 모르는 것을 가려야 하는 화면은 ready(읽었다)·failed(못 읽었다)를 보고 reload 로 다시 읽는다. */
+export function useSwitches(): { dual: boolean; plus: boolean; ready: boolean; failed: boolean; reload: () => void } {
+  const [cfg, setCfg] = useState<CasesConfig | null | undefined>(undefined); // undefined 는 읽는 중, null 은 못 읽음
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     let alive = true;
-    casesApi.config().then(c => { rememberFeatureName(c); if (alive) setCfg(c); }).catch(() => { if (alive) setCfg(null); });
+    casesApi.config().then(c => { rememberFeatureName(c); if (alive) setCfg(c ?? null); }).catch(() => { if (alive) setCfg(null); });
     return () => { alive = false; };
-  }, []);
-  return { dual: cfg?.dual_enabled === true, plus: cfg?.plus_enabled === true };
+  }, [tries]);
+  const reload = () => { setCfg(undefined); setTries(n => n + 1); };
+  return { dual: cfg?.dual_enabled === true, plus: cfg?.plus_enabled === true, ready: !!cfg, failed: cfg === null, reload };
 }
 
 /** 상대나 안전 확인을 기다리는 상태 (사용자가 할 일이 없는 때). COMPARED·HELD·ENDED 는 끝난 상태라 읽지 않는다. */

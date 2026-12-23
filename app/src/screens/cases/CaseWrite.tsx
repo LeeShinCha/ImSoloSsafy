@@ -33,6 +33,11 @@ export function CaseWrite() {
   const asking = plus.on && mode === 'SOLO'; // 스위치가 꺼졌거나 둘이 쓰기면 인원을 묻지도 보내지도 않는다
   const many = asking && cast === 'MANY';
   const people = checkCount(headcount, plus.data?.plan);
+  // 이어 쓰는 글은 스위치를 읽기 전에도 '셋 이상'이다. 인원 없이 두 사람 사연으로 나가지 않게, 모르는 동안은 막고 꺼져 있으면 바뀐 것을 알린다.
+  const wantsMany = mode === 'SOLO' && cast === 'MANY';
+  const dropped = wantsMany && switches.ready && !plus.on;
+  const unsure = wantsMany && !dropped && !plus.data;
+  const retry = !unsure ? null : switches.failed ? switches.reload : plus.error ? plus.reload : null;
   const [error, setError] = useState<string | null>(null);
   const { busy, run } = useLock();
   const gen = useGen();
@@ -41,7 +46,7 @@ export function CaseWrite() {
   const { checked, toggle, clear, grant } = useNoticeCheck(st, consents.reload);
   const agreed = !!st?.agreed;
   const set = (k: 'title' | 'event') => (v: string) => setF(prev => ({ ...prev, [k]: v }));
-  const ok = !!(f.title.trim() && f.event.trim() && st && (checked || agreed) && !busy && !(many && people.hint));
+  const ok = !!(f.title.trim() && f.event.trim() && st && (checked || agreed) && !busy && !unsure && !(many && people.hint));
   // 넘길 글은 플러스 화면을 보여 주는 동안에만 둔다. effect 에서 두므로, 이 화면이 닫힌 뒤에 온 응답(402)은 글을 다시 꺼내 두지 못한다.
   useEffect(() => {
     if (plusView) park({ f, cast, count: headcount });
@@ -105,7 +110,8 @@ export function CaseWrite() {
     }
   };
 
-  const missing = many && people.hint ? people.hint : !f.title.trim() || !f.event.trim() ? '제목과 무슨 일이 있었는지 적어 주세요.' : st && !checked && !agreed ? 'AI 처리 동의가 필요해요.' : null;
+  const missing = unsure ? (retry ? '셋 이상 나오는 사연을 쓸 수 있는지 확인하지 못했어요.' : '셋 이상 나오는 사연을 쓸 수 있는지 확인하고 있어요…')
+    : many && people.hint ? people.hint : !f.title.trim() || !f.event.trim() ? '제목과 무슨 일이 있었는지 적어 주세요.' : st && !checked && !agreed ? 'AI 처리 동의가 필요해요.' : null;
 
   if (plusView && plus.on) {
     return <CasePlus plus={plus} drafting expired={plusView === 'expired'} onClose={closePlus} onWrite={() => { closePlus(); setCast('MANY'); }} />;
@@ -151,7 +157,9 @@ export function CaseWrite() {
       {st ? <ConsentCard st={st} checked={checked} onToggle={toggle} onWithdraw={withdraw} testPrefix="consent-ai" /> : null}
       <View style={p.gap8}>
         <ErrorText message={error ?? consents.error} />
+        {dropped ? <Note testID="cast-dropped"><Text style={s.body}>지금은 셋 이상 나오는 사연을 쓸 수 없어서 ‘둘만 나와요’로 바꿨어요.</Text></Note> : null}
         {missing ? <Text style={[p.small, p.center]} testID="submit-hint">{missing}</Text> : null}
+        {retry ? <Button title="다시 불러오기" kind="ghost" testID="cast-retry" onPress={retry} /> : null}
         <Button title={busy ? '보내는 중…' : '분석 시작'} disabled={!ok} testID="case-submit" onPress={submit} />
       </View>
     </Page>

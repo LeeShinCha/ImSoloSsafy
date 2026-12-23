@@ -57,7 +57,10 @@ const CONSENT = { kind: 'CASE_AI_PROCESSING', current_version: 'v1', notice: NOT
 
 /** 서버 흉내: 결제하면 회원이 되고, 취소하면 풀리고, 회원이 아니면 3명 이상 사연을 402 로 거절한다. */
 function serve({ config = { dual_enabled: true, plus_enabled: true } as object, active = false } = {}) {
-  const sv = { active, method: 'CARD', failCheckout: 0, hold: null as Promise<void> | null, sent: [] as { key: string; body: any }[] };
+  const sv = {
+    active, method: 'CARD', failCheckout: 0, sent: [] as { key: string; body: any }[],
+    instead: {} as Record<string, () => Promise<[number, unknown] | void>>, // 그 요청만 늦추거나(값 없이 끝나면 평소 답) 다른 답을 준다
+  };
   const state = () => ({
     enabled: true, active: sv.active, plan: PLAN,
     membership: sv.active ? { approval_no: 'AP-1234', method: sv.method, price: 4900, paid_at: '2026-12-23T05:05:00Z', expires_at: '2027-01-22T05:05:00Z' } : null,
@@ -84,8 +87,7 @@ function serve({ config = { dual_enabled: true, plus_enabled: true } as object, 
     const text = req.method === 'GET' ? '' : await req.text();
     const body = text ? JSON.parse(text) : undefined;
     sv.sent.push({ key, body });
-    if (sv.hold && key === 'POST /cases') await sv.hold; // 늦게 오는 응답
-    const [status, out] = answer(key, body);
+    const [status, out] = (await sv.instead[key]?.()) ?? answer(key, body);
     return new Response(JSON.stringify(out), { status, headers: { 'Content-Type': 'application/json' } });
   }) as jest.Mock;
   return sv;
@@ -117,6 +119,7 @@ describe('스위치', () => {
       const tree = await open('CaseWrite');
       expect(has(tree, 'mode-choice')).toBe(true);
       expect(has(tree, 'cast-choice')).toBe(false);
+      expect(has(tree, 'cast-dropped')).toBe(false);
       expect(has(tree, 'guide-ab')).toBe(true);
       expect(texts(tree)).not.toContain('플러스');
       await change(tree, 'f-title', '제목');
@@ -374,7 +377,8 @@ describe('셋 이상 쓰기', () => {
     await change(tree, 'f-headcount', '3');
     sv.active = false;
     let answer = () => {};
-    sv.hold = new Promise<void>(done => { answer = done; });
+    const held = new Promise<void>(done => { answer = done; });
+    sv.instead['POST /cases'] = () => held;
     await press(tree, 'case-submit');
     expect(sentTo(sv, 'POST /cases')).toHaveLength(1);
     const late = () => act(async () => { answer(); await new Promise<void>(done => { setTimeout(done, 20); }); });
@@ -411,6 +415,84 @@ describe('셋 이상 쓰기', () => {
     expect(parkedDraft()).toBeNull();
     await press(tree, 'case-new');
     expect([value(tree, 'f-title'), value(tree, 'f-event')]).toEqual(['앞 사람 제목', '보내는 동안 고친 글']);
+  });
+
+  /** 셋 이상(3명)으로 쓰다가 플러스 화면에서 위쪽 '뒤로' 로 나왔다. 서버를 set 으로 바꾼 뒤 이어 쓰기를 연다. */
+  async function resume(set: (sv: ReturnType<typeof serve>) => void) {
+    const { sv, tree, late } = await sending();
+    await late();
+    await press(tree, 'nav-back');
+    sv.active = true;
+    sv.sent.length = 0;
+    set(sv);
+    await press(tree, 'case-new');
+    expect(value(tree, 'f-event')).toBe('앞 사람 글');
+    return { sv, tree };
+  }
+  const hint = (tree: Tree) => textsIn(host(tree, 'submit-hint'));
+  const blocked = (tree: Tree) => button(tree, 'case-submit').disabled;
+  /** 막힌 것이 풀렸고, 적어 둔 인원이 함께 나간다 */
+  const sendsThree = async (sv: ReturnType<typeof serve>, tree: Tree) => {
+    expect(blocked(tree)).toBe(false);
+    expect([has(tree, 'submit-hint'), has(tree, 'cast-retry'), has(tree, 'cast-dropped')]).toEqual([false, false, false]);
+    expect([checked(tree, 'cast-many'), value(tree, 'f-headcount')]).toEqual([true, '3']);
+    await press(tree, 'case-submit');
+    expect(sentTo(sv, 'POST /cases').map(x => x.body)).toEqual([{ title: '앞 사람 제목', event: '앞 사람 글', headcount: 3 }]);
+  };
+
+  test.each(['GET /cases/config', 'GET /cases/plus'])('이어 쓰는 셋 이상 사연: %s 답이 늦으면 올 때까지 보내기를 막고 까닭을 알린다', async key => {
+    let answer = () => {};
+    const { sv, tree } = await resume(s => {
+      const held = new Promise<void>(done => { answer = done; });
+      s.instead[key] = () => held;
+    });
+    expect(blocked(tree)).toBe(true);
+    expect(hint(tree)).toContain('확인하고 있어요');
+    expect(has(tree, 'cast-retry')).toBe(false);
+    await act(async () => { answer(); });
+    await act(async () => {});
+    await sendsThree(sv, tree);
+  });
+
+  test.each(['GET /cases/config', 'GET /cases/plus'])('이어 쓰는 셋 이상 사연: %s 를 못 읽으면 막고, 다시 불러와서 이어 보낼 수 있다', async key => {
+    const { sv, tree } = await resume(s => { s.instead[key] = async () => [500, { code: 'INTERNAL_ERROR', message: '' }]; });
+    for (let i = 0; i < 2; i += 1) { // 다시 불러와도 또 실패할 수 있다
+      expect(blocked(tree)).toBe(true);
+      expect(hint(tree)).toContain('확인하지 못했어요');
+      if (i === 0) await press(tree, 'cast-retry');
+    }
+    delete sv.instead[key];
+    await press(tree, 'cast-retry');
+    await sendsThree(sv, tree);
+  });
+
+  test.each<[string, string, object]>([
+    ['스위치가 꺼짐', 'GET /cases/config', { dual_enabled: true, plus_enabled: false }],
+    ['스위치 값이 없음', 'GET /cases/config', { dual_enabled: true }],
+    ['플러스 상태가 꺼짐', 'GET /cases/plus', { enabled: false, active: false, plan: PLAN, membership: null }],
+  ])('이어 쓰는 셋 이상 사연: %s 이면 둘만 나오는 사연으로 바뀐 것을 알리고, 그대로 보낼 수 있다', async (_, key, body) => {
+    const { sv, tree } = await resume(s => { s.instead[key] = async () => [200, body]; });
+    expect(has(tree, 'cast-choice')).toBe(false);
+    expect(textsIn(host(tree, 'cast-dropped'))).toContain('‘둘만 나와요’로 바꿨어요');
+    await press(tree, 'mode-dual'); // 둘이 쓰기에는 상관없는 말이다
+    expect(has(tree, 'cast-dropped')).toBe(false);
+    await press(tree, 'mode-solo');
+    expect(blocked(tree)).toBe(false);
+    await press(tree, 'case-submit');
+    expect(sentTo(sv, 'POST /cases').map(x => x.body)).toEqual([{ title: '앞 사람 제목', event: '앞 사람 글' }]);
+  });
+
+  test('둘만 나오는 사연은 스위치를 읽는 중이거나 못 읽어도 지금처럼 바로 보낸다', async () => {
+    for (const reply of [new Promise<void>(() => {}), Promise.resolve<[number, unknown]>([500, { code: 'INTERNAL_ERROR', message: '' }])]) {
+      const sv = serve();
+      sv.instead['GET /cases/config'] = () => reply;
+      const tree = await open('CaseWrite');
+      await change(tree, 'f-title', '제목');
+      await change(tree, 'f-event', '내용');
+      expect([blocked(tree), has(tree, 'submit-hint'), has(tree, 'cast-retry'), has(tree, 'cast-dropped')]).toEqual([false, false, false, false]);
+      await press(tree, 'case-submit');
+      expect(sentTo(sv, 'POST /cases')[0].body).toEqual({ title: '제목', event: '내용' });
+    }
   });
 });
 

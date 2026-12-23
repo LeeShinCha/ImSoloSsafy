@@ -1,0 +1,135 @@
+/* 싸개팅 홈의 소개팅 배너와 두 가지 친구 서비스 */
+.ssagaeting-home {
+  --ssagaeting-column-gap: clamp(12px, 1.65cqw, 20px);
+  --ssagaeting-row-gap: clamp(14px, 1.85cqw, 22px);
+  --ssagaeting-ink: #4d283e;
+  width: min(100%, 1160px);
+  margin: 8px auto 0;
+  container-type: inline-size;
+}
+.ssagaeting-hero {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  min-height: clamp(255px, 31.5cqw, 365px);
+  padding: clamp(22px, 4cqw, 46px);
+  overflow: hidden;
+  border: 1px solid #d8b0b9;
+  border-radius: 19px;
+  background: #fff0e8;
+  box-shadow: 0 8px 29px rgb(98 53 69 / 10%);
+  color: var(--ssagaeting-ink);
+}
+.ssagaeting-hero-art {
+  position: absolute;
+  z-index: -2;
+  inset: 0 0 0 auto;
+  display: block;
+  width: 81%;
+  height: 100%;
+  object-fit: cover;
+  object-position: right center;
+}
+.ssagaeting-hero::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(90deg, #fff0e8 18%, rgb(255 240 232 / 96%) 26%, rgb(255 240 232 / 52%) 36%, transparent 45%);
+  content: "";
+}
+.ssagaeting-hero-copy {
+  width: 38%;
+  min-width: 0;
+}
+.ssagaeting-hero h1 {
+  margin: 0;
+  font: 800 clamp(27px, 4.25cqw, 50px)/1.12 'Nanum Myeongjo', 'Noto Serif CJK KR', Batang, serif;
+  letter-spacing: -.055em;
+  word-break: keep-all;
+}
+.ssagaeting-hero p {
+  margin: 13px 0 21px;
+  font-size: clamp(14px, 1.55cqw, 18px);
+  line-height: 1.42;
+  word-break: keep-all;
+}
+.ssagaeting-cta {
+  display: inline-flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  padding: 7px 14px;
+  border: 1px solid currentColor;
+  border-radius: 30px;
+  font-size: .88rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.ssagaeting-hero .ssagaeting-cta {
+  border-color: #75334e;
+  background: #75334e;
+  color: #fffaf6;
+}
+.ssagaeting-services {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ssagaeting-column-gap);
+  margin-top: var(--ssagaeting-row-gap);
+}
+.ssagaeting-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 13px;
+  min-height: clamp(172px, 18.8cqw, 220px);
+  padding: clamp(16px, 2.1cqw, 25px) clamp(18px, 3cqw, 34px);
+  border: 1px solid var(--ssagaeting-card-border);
+  border-radius: 16px;
+  background: linear-gradient(150deg, var(--ssagaeting-card-paper), var(--ssagaeting-card-tint));
+  color: var(--ssagaeting-card-ink);
+}
+.ssagaeting-card--intro {
+  --ssagaeting-card-paper: #fffbf6;
+  --ssagaeting-card-tint: #f8e7ee;
+  --ssagaeting-card-ink: #592d47;
+  --ssagaeting-card-border: #e3bac9;
+}
+.ssagaeting-card--friends {
+  --ssagaeting-card-paper: #fbfcf6;
+  --ssagaeting-card-tint: #e8efe2;
+  --ssagaeting-card-ink: #345445;
+  --ssagaeting-card-border: #bdcfba;
+}
+.ssagaeting-card h2 { margin: 0; font-size: clamp(22px, 2.8cqw, 34px); line-height: 1.25; }
+.ssagaeting-card p { margin: 9px 0 0; word-break: keep-all; }
+.ssagaeting-card-detail { font-size: .89rem; color: var(--ssagaeting-card-ink); }
+.ssagaeting-hero, .ssagaeting-card { transition: border-color .2s ease, box-shadow .2s ease; }
+.ssagaeting-hero:hover, .ssagaeting-card:hover {
+  border-color: currentColor;
+  box-shadow: 0 8px 24px rgb(69 44 56 / 14%);
+}
+.ssagaeting-hero:focus-visible, .ssagaeting-card:focus-visible { outline-offset: 4px; }
+@media (min-width: 721px) {
+  body > main:has(> .ssagaeting-home) {
+    padding-inline: clamp(16px, 2.18vw, 36px);
+    padding-top: clamp(21px, 2.8vw, 35px);
+  }
+  .ssagaeting-home { margin-top: 0; }
+}
+@media (max-width: 720px) {
+  .ssagaeting-hero { min-height: 0; align-items: stretch; flex-direction: column-reverse; padding: 0; }
+  .ssagaeting-hero-art { position: static; width: 100%; height: auto; aspect-ratio: 3; object-fit: contain; }
+  .ssagaeting-hero::before { display: none; }
+  .ssagaeting-hero-copy { width: 100%; padding: clamp(17px, 4cqw, 28px); }
+  .ssagaeting-hero p { margin: 8px 0 14px; }
+}
+@media (max-width: 465px) {
+  .ssagaeting-services { grid-template-columns: 1fr; }
+  .ssagaeting-card { min-height: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ssagaeting-hero, .ssagaeting-card { transition: none; }
+}

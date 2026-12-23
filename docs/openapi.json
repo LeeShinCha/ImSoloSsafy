@@ -2070,6 +2070,119 @@
         "title": "CoupleShareSummaryOut",
         "type": "object"
       },
+      "DailyCommentIn": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "body"
+        ],
+        "title": "DailyCommentIn",
+        "type": "object"
+      },
+      "DailyCommentOut": {
+        "properties": {
+          "alias_no": {
+            "title": "Alias No",
+            "type": "integer"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_mine": {
+            "title": "Is Mine",
+            "type": "boolean"
+          },
+          "option": {
+            "title": "Option",
+            "type": "integer"
+          },
+          "recommend_count": {
+            "title": "Recommend Count",
+            "type": "integer"
+          },
+          "recommend_rank": {
+            "title": "Recommend Rank",
+            "type": "integer"
+          },
+          "recommended": {
+            "title": "Recommended",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "alias_no",
+          "option",
+          "body",
+          "is_mine",
+          "recommend_count",
+          "recommended",
+          "recommend_rank"
+        ],
+        "title": "DailyCommentOut",
+        "type": "object"
+      },
+      "DailyCommentRecommendIn": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "day",
+          "on"
+        ],
+        "title": "DailyCommentRecommendIn",
+        "type": "object"
+      },
+      "DailyHistoryOut": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/PollOptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "total",
+          "options"
+        ],
+        "title": "DailyHistoryOut",
+        "type": "object"
+      },
       "DailyPollOut": {
         "properties": {
           "closed": {
@@ -2708,6 +2821,28 @@
             ],
             "title": "Life Pattern"
           },
+          "listing_body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listing Body"
+          },
+          "matching_choices": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matching Choices"
+          },
           "meet_mode": {
             "anyOf": [
               {
@@ -2739,6 +2874,17 @@
             },
             "title": "Time Slots",
             "type": "array"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
           },
           "user_id": {
             "title": "User Id",
@@ -2838,6 +2984,28 @@
             ],
             "title": "Life Pattern"
           },
+          "listing_body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listing Body"
+          },
+          "matching_choices": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matching Choices"
+          },
           "meet_mode": {
             "anyOf": [
               {
@@ -2873,6 +3041,17 @@
             "title": "Time Slots",
             "type": "array"
           },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
           "user_id": {
             "title": "User Id",
             "type": "string"
@@ -2895,6 +3074,78 @@
           "relation"
         ],
         "title": "FriendDetailOut",
+        "type": "object"
+      },
+      "FriendListingIn": {
+        "properties": {
+          "ack_reveal_notice": {
+            "default": false,
+            "title": "Ack Reveal Notice",
+            "type": "boolean"
+          },
+          "activities": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Activities",
+            "type": "array"
+          },
+          "area": {
+            "anyOf": [
+              {
+                "maxLength": 30,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Area"
+          },
+          "body": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "meet_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ONLINE",
+                  "OFFLINE",
+                  "BOTH"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meet Mode"
+          },
+          "time_slots": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Time Slots",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 70,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "body",
+          "activities"
+        ],
+        "title": "FriendListingIn",
         "type": "object"
       },
       "FriendMessageOut": {
@@ -3453,6 +3704,17 @@
           "reason": {
             "title": "Reason",
             "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
           }
         },
         "required": [
@@ -3509,6 +3771,17 @@
           "relationship": {
             "title": "Relationship",
             "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
           }
         },
         "required": [
@@ -3522,6 +3795,17 @@
       },
       "IntroOut": {
         "properties": {
+          "area": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Area"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -4450,6 +4734,28 @@
               }
             ],
             "title": "Life Pattern"
+          },
+          "listing_body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listing Body"
+          },
+          "listing_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listing Title"
           },
           "meet_mode": {
             "anyOf": [
@@ -7191,6 +7497,17 @@
           "state": {
             "title": "State",
             "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
           }
         },
         "required": [
@@ -9687,6 +10004,179 @@
         ]
       }
     },
+    "/api/v1/board/daily-balance/comments": {
+      "get": {
+        "operationId": "board_api_daily_comment_list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Day",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "top",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Top",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DailyCommentOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Daily Comment List",
+        "tags": [
+          "board"
+        ]
+      },
+      "post": {
+        "operationId": "board_api_daily_comment_create",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DailyCommentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DailyCommentOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Daily Comment Create",
+        "tags": [
+          "board"
+        ]
+      }
+    },
+    "/api/v1/board/daily-balance/comments/{comment_id}/recommend": {
+      "put": {
+        "operationId": "board_api_daily_comment_recommend",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "comment_id",
+            "required": true,
+            "schema": {
+              "title": "Comment Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DailyCommentRecommendIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DailyCommentOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Daily Comment Recommend",
+        "tags": [
+          "board"
+        ]
+      }
+    },
+    "/api/v1/board/daily-balance/history": {
+      "get": {
+        "operationId": "board_api_daily_history",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DailyHistoryOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Daily History",
+        "tags": [
+          "board"
+        ]
+      }
+    },
     "/api/v1/board/mutes": {
       "delete": {
         "operationId": "board_api_clear_mutes",
@@ -12002,6 +12492,43 @@
         ]
       }
     },
+    "/api/v1/friends/me/listing": {
+      "put": {
+        "operationId": "friends_api_put_listing",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FriendListingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyFriendProfileOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Put Listing",
+        "tags": [
+          "friends"
+        ]
+      }
+    },
     "/api/v1/friends/me/participation": {
       "post": {
         "operationId": "friends_api_set_participation",
@@ -12292,6 +12819,26 @@
               "default": 20,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "recommended",
+                    "latest"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sort"
             }
           }
         ],

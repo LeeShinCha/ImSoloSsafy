@@ -1,7 +1,7 @@
-// 맨 처음에 트는 인트로 영상(15초). 궁궐 문이 열리고, 문지기가 문턱을 넘고, 로고로 끝난다.
+// 맨 처음에 트는 인트로 영상. 재생이 끝나면 다음 화면으로 이어진다.
 import { themeArt } from './theme.js';
 
-const PATIENCE = 6000; // 이만큼 멈춰 있으면 기다리지 않고 문지기에게 넘어간다
+const PATIENCE = 6000; // 이만큼 멈춰 있으면 기다리지 않고 다음 화면으로 넘어간다
 const FADE = 700; // flow.css의 .intro-film과 같은 값
 
 export const filmHtml = () => `<div class="intro-film">
@@ -13,7 +13,7 @@ export const filmHtml = () => `<div class="intro-film">
   </div>
 </div>`;
 
-/** 움직임 줄이기나 데이터 절약을 켠 사람에게는 영상 없이 바로 문지기가 나온다. */
+/** 움직임 줄이기나 데이터 절약을 켠 사람은 자동 재생을 건너뛴다. */
 export const filmWanted = () =>
   !matchMedia('(prefers-reduced-motion: reduce)').matches && !navigator.connection?.saveData;
 
@@ -32,8 +32,8 @@ export function playFilm(root, done) {
     clearInterval(glow);
     video.pause();
     film.classList.add('leaving');
-    setTimeout(() => film.remove(), FADE);
-    done();
+    const delay = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : FADE;
+    setTimeout(done, delay);
   };
   // 재생이 나아갈 때마다 다시 센다. 안 보이는 탭에서는 브라우저가 멈춰 두므로 기다린다.
   const watch = () => {

@@ -15,7 +15,7 @@ pytestmark = pytest.mark.django_db
 
 ALIAS_RE = re.compile(r"^\S+ \S+ \d{4}$")
 PROFILE_KEYS = {
-    "display_name", "bio", "activities", "tag_ids", "want_activities", "time_slots", "area", "meet_mode",
+    "display_name", "bio", "listing_title", "listing_body", "activities", "tag_ids", "want_activities", "time_slots", "area", "meet_mode",
     "group_size", "life_pattern", "is_open", "hide_from_class", "hide_campus", "contact_note", "contact_agreed_at",
 }
 
@@ -77,6 +77,33 @@ def test_participation_requires_reveal_notice(make_user, api):
     assert r.status_code == 200 and r.json()["is_open"] is True
     r = c.post("/friends/me/participation", {"open": False})
     assert r.json()["is_open"] is False
+
+
+def test_listing_is_published_to_friend_search_only_after_confirmation(make_user, api):
+    author, reader = make_user(class_group="1"), make_user(class_group="2")
+    writer, viewer = api(author), api(reader)
+    viewer.put("/friends/me", {})
+    viewer.post("/friends/me/participation", {"open": True, "ack_reveal_notice": True})
+    listing = {
+        "title": "금요일에 노래방 갈 분",
+        "body": "수업 끝나고 한 시간 정도 같이 노래 불러요.",
+        "activities": ["KARAOKE", "CULTURE"],
+        "time_slots": ["WEEKDAY_EVENING"],
+        "area": "서울",
+        "meet_mode": "OFFLINE",
+    }
+    assert writer.put("/friends/me/listing", listing).status_code == 409
+    assert not FriendProfile.objects.filter(user=author).exists()
+    response = writer.put("/friends/me/listing", {**listing, "ack_reveal_notice": True})
+    assert response.status_code == 200, response.content
+    assert response.json()["listing_title"] == listing["title"]
+    items = viewer.get("/friends/search?activities=KARAOKE&sort=latest").json()["items"]
+    assert items[0]["title"] == listing["title"] and items[0]["listing_body"] == listing["body"]
+    original_date = FriendProfile.objects.get(user=author).opened_at
+    assert writer.put("/friends/me/listing", listing).status_code == 200
+    assert FriendProfile.objects.get(user=author).opened_at == original_date
+    writer.post("/friends/me/participation", {"open": False})
+    assert viewer.get("/friends/search?sort=latest").json()["items"] == []
 
 
 def test_unapproved_tag_rejected(make_user, api):

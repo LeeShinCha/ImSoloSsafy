@@ -26,9 +26,37 @@ QUESTIONS = (
 )
 
 
+FIRST_DAY = date(2026, 12, 22)
+
+
+def _options(day: date, counts: dict[int, int] | None):
+    labels = QUESTIONS[(day - FIRST_DAY).days % len(QUESTIONS)]
+    return [
+        {"idx": i, "label": label, "votes": counts.get(i, 0) if counts is not None else None}
+        for i, label in enumerate(labels, 1)
+    ]
+
+
+def history():
+    today = timezone.localdate()
+    with connection.cursor() as cur:
+        cur.execute(
+            """SELECT game_day, option_idx, count(*) FROM daily_balance_vote
+               WHERE game_day >= %s AND game_day < %s
+               GROUP BY game_day, option_idx""",
+            [FIRST_DAY, today],
+        )
+        counts_by_day: dict[date, dict[int, int]] = {}
+        for day, idx, count in cur.fetchall():
+            counts_by_day.setdefault(day, {})[idx] = count
+    return [
+        {"day": day, "total": sum(counts.values()), "options": _options(day, counts)}
+        for day, counts in sorted(counts_by_day.items(), reverse=True)
+    ]
+
+
 def today_poll(uid, submitted_day: date | None = None, option: int | None = None):
     day = timezone.localdate()
-    labels = QUESTIONS[(day - date(2026, 12, 22)).days % len(QUESTIONS)]
     with transaction.atomic(), connection.cursor() as cur:
         if submitted_day is not None:
             if submitted_day != day or option not in (1, 2):
@@ -59,7 +87,5 @@ def today_poll(uid, submitted_day: date | None = None, option: int | None = None
         "my_vote": mine[0] if mine else None,
         "closes_at": timezone.make_aware(datetime.combine(day + timedelta(days=1), time.min)),
         "total": sum(counts.values()) if mine else None,
-        "options": [
-            {"idx": i, "label": label, "votes": counts.get(i, 0) if mine else None} for i, label in enumerate(labels, 1)
-        ],
+        "options": _options(day, counts if mine else None),
     }

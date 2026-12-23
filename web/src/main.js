@@ -99,10 +99,11 @@ const ROUTES = {
     return dailyBoardPage(app);
   },
   ssagaeting: ([sub]) => {
-    const titles = { blind: '5대5 블라인드 소개팅', intro: '친구 소개하기', friends: '친구 찾기' };
+    if (sub === 'friends') return showCommunity(app, '', 'friends', 'finder');
+    const titles = { blind: '5대5 블라인드 소개팅', intro: '친구 소개하기' };
     if (Object.hasOwn(titles, sub)) {
       const back = '<a href="#ssagaeting">싸개팅으로 돌아가기</a>';
-      return showCommunity(app, head('싸개팅', titles[sub], back), 'friends', sub === 'friends' ? 'finder' : sub);
+      return showCommunity(app, head('싸개팅', titles[sub], back), 'friends', sub);
     }
     return ssagaetingPage(app);
   },

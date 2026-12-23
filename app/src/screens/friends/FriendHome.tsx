@@ -139,17 +139,12 @@ function SearchResults({ query, filters }: { query: FriendQuery; filters: ReactN
   const loading = !participationRequired && !current && !error;
   const samples = loaded?.samples ?? [];
   const preview = samples.length > 0;
-  const participationNotice = participationRequired && (
-    <Card>
-      <Text style={s.h2}>{preview ? '예시 친구 목록' : '친구 찾기에 참여하면 목록을 볼 수 있어요'}</Text>
-      <Text style={s.sub}>{preview ? '예시 프로필로 조건을 골라볼 수 있어요. 친구 신청은 참여한 뒤 할 수 있어요.' : '내 친구 프로필은 익명 이름으로 공개돼요.'}</Text>
-      <Button title="내 친구 프로필 만들기" onPress={() => nav.push('FriendProfileEdit')} />
-    </Card>
-  );
-  if (participationNotice && !preview) {
+  if (participationRequired && !preview) {
     return (
       <View style={s.pad}>
-        {participationNotice}
+        <Text style={s.h2}>친구 찾기에 참여하면 목록을 볼 수 있어요</Text>
+        <Text style={s.sub}>내 친구 프로필은 익명 이름으로 공개돼요.</Text>
+        <Button title="내 친구 프로필 만들기" onPress={() => nav.push('FriendProfileEdit')} />
       </View>
     );
   }
@@ -159,7 +154,7 @@ function SearchResults({ query, filters }: { query: FriendQuery; filters: ReactN
       data={items}
       keyExtractor={c => c.user_id}
       contentContainerStyle={s.pad}
-      ListHeaderComponent={<>{participationNotice}{filters}<ErrorText message={error} />{loading && <Loading />}</>}
+      ListHeaderComponent={<>{filters}<ErrorText message={error} />{loading && <Loading />}</>}
       renderItem={({ item }) => <FriendCardView c={item} onPress={preview ? undefined : () => nav.push('FriendDetail', { userId: item.user_id })} />}
       ListEmptyComponent={loading ? undefined : (
         <View>

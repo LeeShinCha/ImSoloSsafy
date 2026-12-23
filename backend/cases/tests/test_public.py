@@ -900,3 +900,12 @@ def test_notice_version_renewal_is_not_a_withdrawal(user, mod, make_user, api, f
     q("INSERT INTO consent (user_id, kind, version, agreed_at) VALUES (%s, 'CASE_PUBLIC', 'v2', now() + interval '1 minute')", [user.id])
     assert [i["id"] for i in api(make_user()).get("/public-cases").json()["items"]] == [pc]
     assert pc_status(pc) == "PUBLISHED"
+
+
+def test_notice_version_renewal_keeps_a_pending_application(user, mod, make_user, api, fg):
+    cid, pc = pending(api, user, fg)
+    q("UPDATE consent SET withdrawn_at = now() + interval '1 minute' WHERE user_id=%s AND kind='CASE_PUBLIC'", [user.id])
+    q("INSERT INTO consent (user_id, kind, version, agreed_at) VALUES (%s, 'CASE_PUBLIC', 'v2', now() + interval '1 minute')", [user.id])
+    api(make_user()).get("/public-cases")  # 정리가 돈다
+    assert pc_status(pc) == "PENDING"
+    assert [i["id"] for i in api(mod).get("/admin/public-cases").json()] == [pc]

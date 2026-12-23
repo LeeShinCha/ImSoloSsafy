@@ -243,7 +243,8 @@ def withdraw_consent(user_id, kind: str) -> None:
     _check_kind(kind)
     with transaction.atomic(), connection.cursor() as cur:
         cur.execute("SELECT 1 FROM app_user WHERE id = %s FOR UPDATE", [str(user_id)])  # 공용 철회와 같은 순서: 계정 행 먼저
-        cur.execute("UPDATE consent SET withdrawn_at = now() WHERE user_id = %s AND kind = %s AND withdrawn_at IS NULL",
+        # now() 는 트랜잭션을 시작한 시각이다: 위 잠금을 기다리는 사이 낸 공개 신청보다 앞선 시각이 되지 않게 잠근 뒤의 시각을 쓴다
+        cur.execute("UPDATE consent SET withdrawn_at = clock_timestamp() WHERE user_id = %s AND kind = %s AND withdrawn_at IS NULL",
                     [str(user_id), kind])
         if kind == "CASE_AI_PROCESSING":  # 진행 중인 양측 진술 비교에서 빠진다 (철회자의 진술·산출물은 종료 트리거가 지운다)
             from cases import dual

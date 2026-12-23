@@ -116,6 +116,18 @@ def test_withdrawn_consent_hides_the_story(staff: Client, item, mod, api, user, 
     assert pc_status(pc) == status and not AuditLog.objects.filter(target_id=str(pc)).exists()
 
 
+def test_leaving_the_page_clears_the_summary(staff: Client, item, mod) -> None:
+    """뒤로 가기로 되살아난 화면에 동의를 거둔 요약이 남지 않게: 떠날 때 지우고, 되살아나면 서버에 다시 묻는다."""
+    _, pc = item
+    r = staff.get(f"{BASE}{pc}/change/")
+    page = r.content.decode()
+    assert "no-store" in r["Cache-Control"]
+    box = page.index('id="case-review"')
+    script = page.index('addEventListener("pagehide", () => document.getElementById("case-review")?.remove())')
+    assert box < page.index(SUMMARY[:20]) < page.index('name="decision"') < script
+    assert 'addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); })' in page
+
+
 def test_detail_hides_author_and_audits(staff: Client, item, mod, user) -> None:  # noqa: F811
     cid, pc = item
     page = staff.get(f"{BASE}{pc}/change/").content.decode()

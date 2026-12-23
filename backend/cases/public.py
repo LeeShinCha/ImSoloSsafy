@@ -186,11 +186,12 @@ def _sweep() -> None:
     """작성자의 CASE_PUBLIC 동의가 철회된(다시 동의했어도, 이 글의 동의 뒤에 철회한) 공개·검수 대기 사연을 내린다. 공통(common)에 동의 철회 훅이 없어서 읽는 쪽에서 게으르게 처리한다.
     (읽기 요청이 쓰기를 하지만 멱등이고, 노출 자체는 _VISIBLE 이 어차피 막는다.)"""
     # 잠금 순서: 부모 사연 → 공개 사연. 부모를 먼저 잠그되 다른 트랜잭션이 쥔 사연은 건너뛴다 (나중 읽기에서 정리된다. 노출은 _VISIBLE 이 이미 막는다)
-    _q(f"""UPDATE public_case SET status = 'WITHDRAWN'
-            WHERE status IN ('PENDING', 'PUBLISHED') AND case_id IN (
-              SELECT c.id FROM relation_case c JOIN public_case p ON p.case_id = c.id
-               WHERE p.status IN ('PENDING', 'PUBLISHED') AND NOT ({CONSENT_KEPT})
-                 FOR UPDATE OF c SKIP LOCKED)""")
+    # 신청 시각까지 견준다: 고르는 사이 작성자가 새로 신청했으면(같은 행, 새 consented_at) 그 신청은 내리지 않는다
+    _q(f"""UPDATE public_case t SET status = 'WITHDRAWN'
+             FROM (SELECT p.id, p.consented_at FROM relation_case c JOIN public_case p ON p.case_id = c.id
+                    WHERE p.status IN ('PENDING', 'PUBLISHED') AND NOT ({CONSENT_KEPT})
+                      FOR UPDATE OF c SKIP LOCKED) old
+            WHERE t.id = old.id AND t.consented_at = old.consented_at AND t.status IN ('PENDING', 'PUBLISHED')""")
 
 
 def _block_unsafe(case_id: int) -> None:
@@ -430,6 +431,7 @@ def submit(user_id, pc_id: int, content_version: int) -> dict:
         raise ApiError("CONSENT_REQUIRED", "사연 공개 동의가 필요해요", status=403, kind="CASE_PUBLIC")
     err = None
     with db_errors(), transaction.atomic():
+        _q("SELECT 1 FROM app_user WHERE id = %s FOR KEY SHARE", [str(user_id)])  # 동의 변경과 줄 세운다 (계정 행 → 사연 행, dual 의 제출과 같은 순서)
         # _own 과 이 트랜잭션 사이에 사연(과 FK 연쇄로 공개 사연)이 지워졌을 수 있다: 락이 행을 못 잡거나 행이 없으면 _own 과 같은 404
         locked = _q("SELECT 1 FROM relation_case WHERE id = %s FOR UPDATE", [row["case_id"]])
         cur = _public_row(pc_id) if locked else None

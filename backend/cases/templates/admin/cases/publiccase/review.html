@@ -5,7 +5,7 @@
 </div>
 {% endblock %}
 {% block content %}
-<div class="module">
+<div class="module" id="case-review">
 <h2>상태: {{ status_label }}</h2>
 <p>신청 시각: {{ item.consented_at|default:"-" }}　요약 버전: {{ item.content_version }}</p>
 <p>자동 검증: {{ decision|default:"-" }}　사유: {{ reason_codes|join:", "|default:"-" }}{% if final_decision %}　검토 결과: {{ final_decision }}{% endif %}</p>
@@ -22,4 +22,9 @@
 </form>
 {% endif %}
 </div>
+<script>
+// 화면을 떠날 때 요약을 지운다: 브라우저는 뒤로 가기 때 서버에 묻지 않고 떠날 때의 화면을 되살리기도 한다. 그사이 작성자가 공개 동의를 거뒀을 수 있다
+addEventListener("pagehide", () => document.getElementById("case-review")?.remove());
+addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
+</script>
 {% endblock %}

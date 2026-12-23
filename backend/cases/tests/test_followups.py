@@ -9,7 +9,7 @@ import time
 import pytest
 from django.db import connections, transaction
 
-from cases import pipeline, public, recovery
+from cases import consent_notice, pipeline, public, recovery, services
 from cases.llm import gateway as g
 from cases.tests._llm_util import q
 from cases.tests._ownership_util import hold_lock, raw_conn
@@ -17,7 +17,7 @@ from cases.tests.test_dual_invite import a, b, c  # noqa: F401
 from cases.tests.test_hardening_b import _new_version_confirmed, pending
 from cases.tests.test_pipeline import approved, intake, question, submit  # noqa: F401
 from cases.tests.test_pr13_send_boundary import delete_case, live_case  # noqa: F401  (live_case 는 fixture)
-from cases.tests.test_public import fg, user  # noqa: F401  (fg·user 는 fixture)
+from cases.tests.test_public import done_case, fg, publish, user  # noqa: F401  (fg·user 는 fixture)
 from cases.tests.test_public import pending as pending_post
 from cases.tests.test_step_ownership import DBS
 from common.models import AppUser
@@ -383,3 +383,55 @@ def test_sweep_vs_withdraw_on_published_no_deadlock(user, api, fg, live_case):
     t1.join(30)
     assert out["withdraw"][0] == "ok", out
     assert q("SELECT status FROM public_case WHERE id=%s", [pc])[0][0] == "WITHDRAWN"
+
+
+# ================================================================ PR #25 2차 검수: 동의 철회 정리·신청의 순서
+def _agree_again(user):
+    services.grant_consent(user.id, "CASE_PUBLIC", consent_notice.current_version("CASE_PUBLIC"))
+
+
+@pytest.mark.django_db(transaction=True, databases=DBS)
+def test_sweep_leaves_a_new_application_made_while_it_was_choosing(user, api, fg):
+    """정리가 예전 신청을 보고 고른 사이 작성자가 다시 신청했다: 새 신청은 내리지 않는다."""
+    cid, pc = pending_post(api, user, fg)
+    services.withdraw_consent(user.id, "CASE_PUBLIC")
+    _agree_again(user)
+    out = {}
+    other = raw_conn()  # 공개 사연 행만 쥐고 새 신청 시각을 쓴다 (가드 트리거는 부모까지 잠그므로 끈다)
+    try:
+        cur = other.cursor()
+        cur.execute("SET LOCAL session_replication_role = replica")
+        cur.execute("UPDATE public_case SET consented_at = clock_timestamp() WHERE id = %s", [pc])
+        t = _in_thread(out, "sweep", public._sweep)
+        assert _lock_waiters(1)  # 예전 신청을 보고 골랐고, 이 행의 잠금을 기다린다
+        other.commit()
+    finally:
+        other.close()
+    t.join(30)
+    assert out["sweep"][0] == "ok", out
+    assert q("SELECT status FROM public_case WHERE id=%s", [pc])[0][0] == "PENDING"
+    public._sweep()
+    assert q("SELECT status FROM public_case WHERE id=%s", [pc])[0][0] == "PENDING"
+
+
+@pytest.mark.django_db(transaction=True, databases=DBS)
+def test_application_made_while_a_withdrawal_waits_does_not_outlive_it(user, api, fg):
+    """철회가 계정 행을 기다리는 사이 낸 신청: 어느 쪽이 먼저 끝나든, 다시 동의했다고 그 신청이 되살아나지 않는다."""
+    pc = publish(api, user, done_case(api, user, fg))["id"]
+    out = {}
+    holder = raw_conn()
+    try:
+        holder.cursor().execute("SELECT 1 FROM app_user WHERE id = %s FOR UPDATE", [str(user.id)])
+        threads = [_in_thread(out, "withdraw", lambda: services.withdraw_consent(user.id, "CASE_PUBLIC"))]
+        assert _lock_waiters(1)
+        threads.append(_in_thread(out, "submit", lambda: public.submit(user.id, pc, 1)))
+        threads[1].join(1)
+    finally:
+        _release(holder)
+    for t in threads:
+        t.join(30)
+        assert not t.is_alive()
+    assert out["withdraw"][0] == "ok", out
+    _agree_again(user)
+    public._sweep()
+    assert q("SELECT status FROM public_case WHERE id=%s", [pc])[0][0] in ("DRAFT", "WITHDRAWN"), out

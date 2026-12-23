@@ -107,8 +107,12 @@ _JAMO_RUN = re.compile(r"[ㄱ-ㆎ](?:[\W_]*[ㄱ-ㆎ])*")
 _JAMO = re.compile(r"[ㄱ-ㆎ]")
 _OTHER_JAMO = re.compile(r"[\u1100-\u11ff\ua960-\ua97f\ud7b0-\ud7ff\uffa0-\uffdc]")  # NFC 뒤에도 남은 조합용 자모, 반각 자모
 _CONSONANTS, _VOWELS = re.compile(r"[ㄱ-ㅎㅥ-ㆆ]+"), re.compile(r"[ㅏ-ㅣㆇ-ㆎ]+")
-_LAUGH = re.compile(r"(?:ㅋ{2,}|ㅎ{2,}|ㅠ{2,}|ㅜ{2,}|ㅡ{2,})+")  # 'ㅋㅋㅠㅠ'
 _BATCHIM_APART = re.compile(r"[가-힣](?![ㅋㅎ]+[가-힣])[ㄱ-ㅎ]+[가-힣]")  # '다ㄴ비'. 웃음 '늦어ㅋㅋ그래서' 는 뺀다
+
+
+def _is_laugh(letters: str) -> bool:
+    """웃음·울음 글자가 저마다 두 번 이상씩 이어진 것('ㅋㅋㅠㅠ'). 정규식으로 쓰면 반복이 겹쳐 짧은 글에서도 몇 초씩 걸린다."""
+    return all(ch in "ㅋㅎㅠㅜㅡ" and len(list(same)) > 1 for ch, same in itertools.groupby(letters))
 
 
 def _may_spell_in_jamo(text: str) -> bool:
@@ -117,7 +121,7 @@ def _may_spell_in_jamo(text: str) -> bool:
         return True
     for run in _JAMO_RUN.findall(text):
         letters = "".join(_JAMO.findall(run))
-        if not (_CONSONANTS.fullmatch(letters) or _VOWELS.fullmatch(letters) or _LAUGH.fullmatch(letters)):
+        if not (_CONSONANTS.fullmatch(letters) or _VOWELS.fullmatch(letters) or _is_laugh(letters)):
             return True
     return False
 

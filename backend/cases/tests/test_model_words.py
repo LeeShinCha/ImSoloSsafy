@@ -205,3 +205,12 @@ def test_jamo_that_cannot_be_read_turns_the_exception_off(user, fake, event, nam
 @pytest.mark.parametrize("event", ["늦었어 ㅋㅋ", "ㅇㅋ 알겠대 ㅠㅠ", "ㅋㅋㅠㅠ 또 늦었어", "ㅎㅎ ㅜㅜ 늦었어", "하 ㅡㅡ 늦었어", "늦었어ㅋㅋ그래서 화냄", "했어ㅋ근데 또"])
 def test_emoticon_jamo_keeps_the_exception(event):
     assert pseudonym.model_words([event]) is not None
+
+
+@pytest.mark.parametrize("laugh", ["ㅋ" * 10, "ㅋ" * 700, "ㅋㅋㅠㅠ" * 180, "ㅎㅎ.." * 180])
+def test_long_laughter_is_checked_quickly(laugh):  # PR #24 4차 검수: 웃음 네 줄 뒤의 울음 하나로 9초가 걸렸다
+    import time
+
+    start = time.perf_counter()
+    assert pseudonym._may_spell_in_jamo("답장이 이게 다였어요.\n" + f"{laugh}\n" * 4 + "ㅜ")  # 혼자 남은 'ㅜ' 는 웃음으로 세지 않는다
+    assert time.perf_counter() - start < 0.5

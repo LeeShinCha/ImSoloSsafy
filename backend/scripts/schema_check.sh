@@ -16,7 +16,7 @@ done
 
 echo "== 1/3 schema.sql + 구현점 2·3·4 설계 SQL 적용 (기준 DB)"
 psql -q -v ON_ERROR_STOP=1 -d "$REF_DB" -f "$SQL_DIR/schema.sql" >/dev/null
-for f in 20_impl2 21_blind 22_relationship 23_blind_selection 30_impl3 40_impl4 41_impl4_post_image 42_daily_balance 43_board_mute_order; do
+for f in 20_impl2 21_blind 22_relationship 23_blind_selection 30_impl3 40_impl4 41_impl4_post_image 42_daily_balance 43_board_mute_order 44_daily_balance_comment 45_daily_balance_comment_recommend; do
   psql -q -v ON_ERROR_STOP=1 -d "$REF_DB" -f "../sql/$f.sql" >/dev/null
 done
 

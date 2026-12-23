@@ -486,6 +486,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/board/daily-balance/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daily Comment List */
+        get: operations["board_api_daily_comment_list"];
+        put?: never;
+        /** Daily Comment Create */
+        post: operations["board_api_daily_comment_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/board/daily-balance/comments/{comment_id}/recommend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Daily Comment Recommend */
+        put: operations["board_api_daily_comment_recommend"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/board/daily-balance/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daily History */
+        get: operations["board_api_daily_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/board/mutes": {
         parameters: {
             query?: never;
@@ -3509,6 +3561,57 @@ export interface components {
             /** Limits */
             limits: string;
         };
+        /** DailyCommentIn */
+        DailyCommentIn: {
+            /** Body */
+            body: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+        };
+        /** DailyCommentOut */
+        DailyCommentOut: {
+            /** Alias No */
+            alias_no: number;
+            /** Body */
+            body: string;
+            /** Id */
+            id: number;
+            /** Is Mine */
+            is_mine: boolean;
+            /** Option */
+            option: number;
+            /** Recommend Count */
+            recommend_count: number;
+            /** Recommend Rank */
+            recommend_rank: number;
+            /** Recommended */
+            recommended: boolean;
+        };
+        /** DailyCommentRecommendIn */
+        DailyCommentRecommendIn: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** On */
+            on: boolean;
+        };
+        /** DailyHistoryOut */
+        DailyHistoryOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Options */
+            options: components["schemas"]["PollOptionOut"][];
+            /** Total */
+            total: number;
+        };
         /** DailyPollOut */
         DailyPollOut: {
             /** Closed */
@@ -3718,6 +3821,8 @@ export interface components {
             group_size: string | null;
             /** Life Pattern */
             life_pattern: string | null;
+            /** Matching Choices */
+            matching_choices?: number | null;
             /** Meet Mode */
             meet_mode: string | null;
             /** Reasons */
@@ -3747,6 +3852,8 @@ export interface components {
             group_size: string | null;
             /** Life Pattern */
             life_pattern: string | null;
+            /** Matching Choices */
+            matching_choices?: number | null;
             /** Meet Mode */
             meet_mode: string | null;
             /** Reasons */
@@ -6562,6 +6669,99 @@ export interface operations {
             };
         };
     };
+    board_api_daily_comment_list: {
+        parameters: {
+            query: {
+                day: string;
+                top?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyCommentOut"][];
+                };
+            };
+        };
+    };
+    board_api_daily_comment_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DailyCommentIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyCommentOut"][];
+                };
+            };
+        };
+    };
+    board_api_daily_comment_recommend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                comment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DailyCommentRecommendIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyCommentOut"][];
+                };
+            };
+        };
+    };
+    board_api_daily_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyHistoryOut"][];
+                };
+            };
+        };
+    };
     board_api_mute_count: {
         parameters: {
             query?: never;
@@ -8129,6 +8329,7 @@ export interface operations {
                 time_slots?: string | null;
                 cursor?: string | null;
                 limit?: number;
+                sort?: ("recommended" | "latest") | null;
             };
             header?: never;
             path?: never;

@@ -13,13 +13,13 @@ export const leaveCommunity = async () => {
   (await loaded?.catch(() => null))?.unmount();
 };
 
-export async function showCommunity(app, html, name) {
+export async function showCommunity(app, html, name, entry) {
   app.innerHTML = `${html}<div class="community-panel">${loading()}</div>`;
   const panel = app.querySelector('.community-panel');
   try {
     const { mount } = await load();
     if (!panel.isConnected) return; // 그사이 다른 메뉴로 옮겼다
-    mount(panel, name);
+    mount(panel, name, entry);
   } catch (e) {
     panel.innerHTML = failed(e);
   }

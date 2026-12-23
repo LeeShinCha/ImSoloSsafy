@@ -35,7 +35,7 @@ export function PostRow({ p, onPress }: { p: S['PostSummary']; onPress: () => vo
   );
 }
 
-export function BoardHome() {
+export function BoardHome({ postsOnly = false }: { postsOnly?: boolean } = {}) {
   const nav = useNav();
   const boards = useLoad(() => boardApi.boards(), []);
   const [board, setBoard] = useState<string | undefined>();
@@ -76,9 +76,9 @@ export function BoardHome() {
         contentContainerStyle={s.pad}
         onRefresh={() => reset(list.reload)}
         refreshing={false}
-        ListHeaderComponent={<>{!query && (!board || board === 'BALANCE') && <DailyBalance />}<ErrorText message={list.error ?? err} />{list.loading && <Loading />}</>}
+        ListHeaderComponent={<>{!postsOnly && !query && (!board || board === 'BALANCE') && <DailyBalance />}<ErrorText message={list.error ?? err} />{list.loading && <Loading />}</>}
         renderItem={({ item }) => <PostRow p={item} onPress={() => nav.push('PostDetail', { id: item.id })} />}
-        ListEmptyComponent={list.loading || (!query && board === 'BALANCE') ? undefined : <Empty text={query ? '검색 결과가 없어요' : '아직 글이 없어요'} />}
+        ListEmptyComponent={list.loading || (!postsOnly && !query && board === 'BALANCE') ? undefined : <Empty text={query ? '검색 결과가 없어요' : '아직 글이 없어요'} />}
         onEndReached={() => {
           if (sort === 'new' && !done && posts.length >= 20) {
             act(async () => {

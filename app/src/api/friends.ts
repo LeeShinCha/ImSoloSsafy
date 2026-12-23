@@ -13,7 +13,7 @@ export const friendsApi = {
     call<S['MyFriendProfileOut']>('POST', '/friends/me/participation', { open, ack_reveal_notice: ack }),
   visibility: (body: S['VisibilityIn']) => call<S['MyFriendProfileOut']>('POST', '/friends/me/visibility', body),
 
-  search: (q: { activities?: string[]; campuses?: string[]; meet_mode?: string; time_slots?: string[]; cursor?: string }) =>
+  search: (q: { activities?: string[]; campuses?: string[]; meet_mode?: string; time_slots?: string[]; sort?: 'recommended' | 'latest'; cursor?: string }) =>
     call<S['SearchOut']>('GET', '/friends/search', undefined, q),
   friends: () => call<S['FriendCard'][]>('GET', '/friends'),
   detail: (userId: string) => call<S['FriendDetailOut']>('GET', `/friends/${userId}`),

@@ -44,9 +44,7 @@ def load_vectors(user_ids) -> dict[str, engine.FriendVector]:
 def _filtered(viewer_id, activities, campuses, meet_mode, time_slots):
     qs = listable_profiles(viewer_id)
     if activities:
-        qs = qs.filter(
-            user_id__in=FriendProfileActivity.objects.filter(activity_id__in=activities).values("user_id")
-        )
+        qs = qs.filter(user_id__in=FriendProfileActivity.objects.filter(activity_id__in=activities).values("user_id"))
     if campuses:
         qs = qs.filter(hide_campus=False, user__identity__campus__in=campuses)
     if meet_mode:
@@ -56,18 +54,47 @@ def _filtered(viewer_id, activities, campuses, meet_mode, time_slots):
     return qs
 
 
-def ranked(viewer_id, activities=(), campuses=(), meet_mode=None, time_slots=()) -> list[tuple[Decimal, object, str]]:
-    """[(score, opened_at, user_id)] 를 friend_search 와 같은 순서로."""
+def _matching_choices(me, other, activities, campuses, meet_mode, time_slots) -> int:
+    preferred_activities = set(activities) or (me.activities | me.want_activities)
+    preferred_times = set(time_slots) or me.time_slots
+    interest_matches = len(preferred_activities & other.activities)
+    tag_matches = len(me.tags & other.tags) if not activities else 0
+    time_matches = len(preferred_times & other.time_slots)
+    regional_match = (
+        not other.hide_campus and other.campus in campuses
+        if campuses
+        else bool(
+            (me.area and me.area == other.area)
+            or (me.campus and not me.hide_campus and not other.hide_campus and me.campus == other.campus)
+        )
+    )
+    chosen_mode = meet_mode or me.meet_mode
+    same_mode = bool(
+        chosen_mode and other.meet_mode and (chosen_mode == other.meet_mode or "BOTH" in (chosen_mode, other.meet_mode))
+    )
+    return interest_matches + tag_matches + time_matches + int(regional_match) + int(same_mode)
+
+
+def ranked(viewer_id, activities=(), campuses=(), meet_mode=None, time_slots=(), sort=None):
+    """[(score, opened_at, user_id)]를 지정된 순서로 반환한다."""
     ids = list(_filtered(viewer_id, activities, campuses, meet_mode, time_slots).values_list("user_id", flat=True))
     if not ids:
         return []
     vecs = load_vectors([viewer_id, *ids])
     me = vecs[str(viewer_id)]
-    rows = [(engine.score(me, vecs[str(u)]), vecs[str(u)].extra["profile"].opened_at, str(u)) for u in ids]
-    # ORDER BY score DESC, opened_at DESC, user_id
+    rows = []
+    for uid in ids:
+        v = vecs[str(uid)]
+        profile = v.extra["profile"]
+        if sort == "latest":
+            score = Decimal(0)
+        elif sort == "recommended":
+            score = Decimal(_matching_choices(me, v, activities, campuses, meet_mode, time_slots))
+        else:
+            score = engine.score(me, v)
+        rows.append((score, profile.opened_at or profile.created_at, str(uid)))
     rows.sort(key=lambda r: r[2])
-    rows.sort(key=lambda r: r[1], reverse=True)
-    rows.sort(key=lambda r: r[0], reverse=True)
+    rows.sort(key=lambda r: (r[0], r[1]), reverse=True)
     return rows
 
 
@@ -83,13 +110,15 @@ def _dec(cursor: str):
         raise ApiError("VALIDATION_ERROR", "커서가 올바르지 않아요", status=422, field="cursor") from None
 
 
-def search(viewer_id, activities=(), campuses=(), meet_mode=None, time_slots=(), cursor=None, limit=20) -> dict:
+def search(
+    viewer_id, activities=(), campuses=(), meet_mode=None, time_slots=(), cursor=None, limit=20, sort=None
+) -> dict:
     limit = max(1, min(limit, PAGE_MAX))
     me = FriendProfile.objects.filter(user_id=viewer_id).first()
     if me is None or not me.is_open:
         return {"items": [], "next_cursor": None, "participation_required": True, "relax": []}
 
-    rows = ranked(viewer_id, activities, campuses, meet_mode, time_slots)
+    rows = ranked(viewer_id, activities, campuses, meet_mode, time_slots, sort)
     if cursor:
         key = _dec(cursor)
         keys = [(r[0], r[1].isoformat(), r[2]) for r in rows]
@@ -97,10 +126,15 @@ def search(viewer_id, activities=(), campuses=(), meet_mode=None, time_slots=(),
             start = keys.index(key) + 1
         except ValueError:
             # 커서 대상이 사라졌으면 정렬 위치로 이어 간다
-            start = next((i for i, k in enumerate(keys)
-                          if (k[0] < key[0]) or (k[0] == key[0] and (k[1] < key[1] or (k[1] == key[1] and k[2] > key[2])))),
-                         len(keys))
-        rows_page = rows[start:start + limit]
+            start = next(
+                (
+                    i
+                    for i, k in enumerate(keys)
+                    if (k[0] < key[0]) or (k[0] == key[0] and (k[1] < key[1] or (k[1] == key[1] and k[2] > key[2])))
+                ),
+                len(keys),
+            )
+        rows_page = rows[start : start + limit]
         has_more = start + limit < len(rows)
     else:
         rows_page = rows[:limit]
@@ -118,8 +152,13 @@ def search(viewer_id, activities=(), campuses=(), meet_mode=None, time_slots=(),
             if n:
                 relax.append({"remove": name, "result_count": n})
 
+    items = cards(viewer_id, [r[2] for r in rows_page])
+    if sort == "recommended":
+        match_counts = {uid: int(score) for score, _, uid in rows_page}
+        for item in items:
+            item["matching_choices"] = match_counts[item["user_id"]]
     return {
-        "items": cards(viewer_id, [r[2] for r in rows_page]),
+        "items": items,
         "next_cursor": _enc(rows_page[-1]) if has_more and rows_page else None,
         "participation_required": False,
         "relax": relax,

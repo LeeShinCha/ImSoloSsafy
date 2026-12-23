@@ -360,16 +360,19 @@ def demo_app(django_app: Start, port: int) -> Start:
             if not ASSET_NAME.fullmatch(name) or not asset.is_file():
                 return send("404 Not Found", "text/plain", b"")
             # Windows 설정에 따라 .js 종류를 잘못 알려 줄 수 있어 직접 정한다 (틀리면 브라우저가 실행하지 않는다)
-            kind = (
-                "text/javascript"
-                if name.endswith(".js")
-                else mimetypes.guess_type(name)[0] or "application/octet-stream"
-            )
+            kind = {".js": "text/javascript", ".webp": "image/webp"}.get(asset.suffix)
+            if kind is None:
+                kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
             return send("200 OK", kind, asset.read_bytes())
         if not path.startswith("/demo/"):
             return django_app(env, start)  # type: ignore[no-any-return]
         try:
             viewers = members()[:VIEWERS]
+            if path == "/demo/board-samples" and method == "GET":
+                from scripts.demo_balance import samples
+
+                data = samples()
+                return send("200 OK", "application/json", json.dumps(data, ensure_ascii=False).encode())
             if path == "/demo/members" and method == "GET":
                 genders = {"MALE": "남", "FEMALE": "여"}
                 names = [

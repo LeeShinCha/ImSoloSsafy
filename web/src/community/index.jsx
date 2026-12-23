@@ -17,16 +17,16 @@ const myFriendProfile = friendsApi.me;
 friendsApi.me = () => myFriendProfile().catch(e => (e?.status === 404 ? friendsApi.saveMe({}) : Promise.reject(e)));
 
 const SECTIONS = {
-  friends: () => <FriendsSection />,
+  friends: entry => <FriendsSection entry={entry} onExit={entry ? () => { location.hash = 'ssagaeting'; } : undefined} />,
   cases: () => <CasesSection />,
-  board: () => <BoardSection />,
+  board: entry => <BoardSection postId={entry} postsOnly />,
 };
 
 let root;
-export function mount(element, name) {
+export function mount(element, name, entry) {
   unmount();
   root = createRoot(element);
-  root.render(SECTIONS[name]());
+  root.render(SECTIONS[name](entry));
 }
 export function unmount() {
   root?.unmount();

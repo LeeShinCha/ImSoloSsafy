@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from ninja import Field, Router, Schema, Status
 
@@ -175,6 +176,7 @@ class FriendCard(Schema):
     life_pattern: str | None
     common_interests: list[str]
     reasons: list[str]
+    matching_choices: int | None = None
 
 
 class RelaxOut(Schema):
@@ -264,10 +266,11 @@ def _req_out(viewer_id, r) -> dict:
 
 @router.get("/friends/search", response=SearchOut)
 def friend_search(request, activities: str | None = None, campuses: str | None = None, meet_mode: str | None = None,
-                  time_slots: str | None = None, cursor: str | None = None, limit: int = 20):
+                  time_slots: str | None = None, cursor: str | None = None, limit: int = 20,
+                  sort: Literal["recommended", "latest"] | None = None):
     """activities 비우면 '모두'. 쉼표로 여러 개."""
     return search.search(request.auth.id, _csv(activities), _csv(campuses), meet_mode, _csv(time_slots),
-                         cursor, limit)
+                         cursor, limit, sort)
 
 
 @router.get("/friends", response=list[FriendCard])

@@ -1,5 +1,6 @@
 // 친구 탭: 추천(검색) · 내 친구 · 받은 신청 · 지금 친구 구함 · 친구 소개
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Alert, FlatList, ScrollView, Text, View } from 'react-native';
 
 import { friendsApi } from '../../api/friends';
@@ -22,6 +23,8 @@ export function FriendCardView({ c, onPress }: { c: S['FriendCard']; onPress?: (
         {[c.campus && label(CAMPUSES, c.campus), c.area, c.meet_mode && label(MEET_MODES, c.meet_mode)].filter(Boolean).join(' · ')}
       </Text>
       {c.bio ? <Text style={s.body}>{c.bio}</Text> : null}
+      {c.time_slots.length > 0 && <Text style={s.sub}>시간대: {c.time_slots.map(slot => label(TIME_SLOTS, slot)).join(' · ')}</Text>}
+      {c.matching_choices != null && <Text style={s.sub}>겹치는 선택지 {c.matching_choices}개</Text>}
       <View style={s.wrap}>
         {c.activities.map(a => <Chip key={a.code} label={a.label} />)}
         {c.tags.map(t => <Chip key={t} label={`#${t}`} />)}
@@ -31,24 +34,91 @@ export function FriendCardView({ c, onPress }: { c: S['FriendCard']; onPress?: (
   );
 }
 
+type SearchSort = 'recommended' | 'latest';
+type FriendQuery = Parameters<typeof friendsApi.search>[0];
+
+const FILTER_NAMES: Record<string, string> = {
+  activities: '관심사', time_slots: '시간대', campuses: '지역', meet_mode: '만남 방식',
+};
+
+function FilterGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <View style={s.field} accessibilityLabel={title}>
+      <Text style={s.label}>{title}</Text>
+      <View style={s.wrap}>{children}</View>
+    </View>
+  );
+}
+
 function SearchTab() {
-  const nav = useNav();
   const acts = useLoad(() => friendsApi.activities(), []);
   const [activities, setActivities] = useState<string[]>([]);
   const [slots, setSlots] = useState<string[]>([]);
   const [campuses, setCampuses] = useState<string[]>([]);
-  const res = useLoad(
-    () => friendsApi.search({ activities, time_slots: slots, campuses }),
-    [activities.join(), slots.join(), campuses.join()],
+  const [mode, setMode] = useState<string | undefined>();
+  const [sort, setSort] = useState<SearchSort>('recommended');
+  const query = { activities, time_slots: slots, campuses, meet_mode: mode, sort };
+  const hasFilters = activities.length > 0 || slots.length > 0 || campuses.length > 0 || !!mode;
+  const filters = (
+    <>
+      <Card>
+        <Text style={s.h2}>친구 찾기 조건</Text>
+        <FilterGroup title="관심사">
+          {(acts.data ?? []).map(a => (
+            <Chip key={a.code} label={a.label} selected={activities.includes(a.code)}
+              onPress={() => setActivities(current => toggle(current, a.code))} />
+          ))}
+        </FilterGroup>
+        <FilterGroup title="시간대">
+          {TIME_SLOTS.map(([code, name]) => (
+            <Chip key={code} label={name} selected={slots.includes(code)}
+              onPress={() => setSlots(current => toggle(current, code))} />
+          ))}
+        </FilterGroup>
+        <FilterGroup title="지역 · 캠퍼스 기준">
+          {CAMPUSES.map(([code, name]) => (
+            <Chip key={code} label={name} selected={campuses.includes(code)}
+              onPress={() => setCampuses(current => toggle(current, code))} />
+          ))}
+        </FilterGroup>
+        <FilterGroup title="만남 방식">
+          {MEET_MODES.map(([code, name]) => (
+            <Chip key={code} label={name} selected={mode === code}
+              onPress={() => setMode(current => current === code ? undefined : code)} />
+          ))}
+        </FilterGroup>
+        {hasFilters && <Button title="필터 초기화" kind="ghost" onPress={() => {
+          setActivities([]);
+          setSlots([]);
+          setCampuses([]);
+          setMode(undefined);
+        }} />}
+        <ErrorText message={acts.error} />
+      </Card>
+      <FilterGroup title="정렬">
+        <Chip label="추천순" selected={sort === 'recommended'} onPress={() => setSort('recommended')} />
+        <Chip label="최신순" selected={sort === 'latest'} onPress={() => setSort('latest')} />
+      </FilterGroup>
+      <Text style={s.sub}>{sort === 'recommended'
+        ? '나와 겹치는 관심사·시간대·지역·만남 방식이 많은 친구 순이에요.'
+        : '최근 공개한 친구 프로필부터 보여줘요.'}</Text>
+    </>
   );
+  return <SearchResults key={JSON.stringify(query)} query={query} filters={filters} />;
+}
+
+function SearchResults({ query, filters }: { query: FriendQuery; filters: ReactNode }) {
+  const nav = useNav();
+  const res = useLoad(() => friendsApi.search(query), []);
   const [more, setMore] = useState<S['FriendCard'][]>([]);
   const [err, setErr] = useState<string | null>(null);
+  const loadingMore = useRef(false);
 
   if (res.data?.participation_required) {
     return (
       <View style={s.pad}>
-        <Text style={s.h2}>친구 찾기에 참여해야 추천을 볼 수 있어요</Text>
-        <Text style={s.sub}>참여하면 내 친구 프로필(익명 이름)이 다른 사람의 추천에 보여요.</Text>
+        <Text style={s.h2}>친구 찾기에 참여하면 목록을 볼 수 있어요</Text>
+        <Text style={s.sub}>내 친구 프로필은 익명 이름으로 공개돼요.</Text>
         <Button title="내 친구 프로필 만들기" onPress={() => nav.push('FriendProfileEdit')} />
       </View>
     );
@@ -59,54 +129,36 @@ function SearchTab() {
       data={items}
       keyExtractor={c => c.user_id}
       contentContainerStyle={s.pad}
-      ListHeaderComponent={
-        <View style={{ gap: 8 }}>
-          <View style={s.wrap}>
-            {(acts.data ?? []).map(a => (
-              <Chip key={a.code} label={a.label} selected={activities.includes(a.code)}
-                onPress={() => { setMore([]); setActivities(toggle(activities, a.code)); }} />
-            ))}
-          </View>
-          <View style={s.wrap}>
-            {TIME_SLOTS.map(([c, l]) => (
-              <Chip key={c} label={l} selected={slots.includes(c)} onPress={() => { setMore([]); setSlots(toggle(slots, c)); }} />
-            ))}
-          </View>
-          <View style={s.wrap}>
-            {CAMPUSES.map(([c, l]) => (
-              <Chip key={c} label={l} selected={campuses.includes(c)} onPress={() => { setMore([]); setCampuses(toggle(campuses, c)); }} />
-            ))}
-          </View>
-          <ErrorText message={res.error ?? err} />
-          {res.loading && <Loading />}
-        </View>
-      }
+      ListHeaderComponent={<>{filters}<ErrorText message={res.error ?? err} />{res.loading && <Loading />}</>}
       renderItem={({ item }) => <FriendCardView c={item} onPress={() => nav.push('FriendDetail', { userId: item.user_id })} />}
-      ListEmptyComponent={
-        res.loading ? undefined : (
-          <View>
-            <Empty text="조건에 맞는 친구가 없어요" />
-            {(res.data?.relax ?? []).map(r => (
-              <Text key={r.remove} style={s.sub}>‘{r.remove}’ 조건을 빼면 {r.result_count}명이 있어요</Text>
-            ))}
-          </View>
-        )
-      }
-      onEndReached={() => {
-        const cursor = res.data?.next_cursor;
-        if (cursor) {
-          act(async () => {
-            const page = await friendsApi.search({ activities, time_slots: slots, campuses, cursor });
-            setMore(m => [...m, ...page.items]);
-            res.setData({ ...res.data!, next_cursor: page.next_cursor });
+      ListEmptyComponent={res.loading ? undefined : (
+        <View>
+          <Empty text="조건에 맞는 친구가 없어요" />
+          {(res.data?.relax ?? []).map(r => (
+            <Text key={r.remove} style={s.sub}>‘{FILTER_NAMES[r.remove] ?? r.remove}’ 조건을 빼면 {r.result_count}명이 있어요</Text>
+          ))}
+        </View>
+      )}
+      onEndReached={async () => {
+        const data = res.data;
+        if (!data?.next_cursor || loadingMore.current) return;
+        loadingMore.current = true;
+        try {
+          const cursor = data.next_cursor;
+          await act(async () => {
+            const page = await friendsApi.search({ ...query, cursor });
+            setMore(current => [...current, ...page.items]);
+            res.setData({ ...data, next_cursor: page.next_cursor });
           }, setErr);
+        } finally {
+          loadingMore.current = false;
         }
       }}
     />
   );
 }
 
-function FriendsTab() {
+function FriendsTab({ introduce = false }: { introduce?: boolean }) {
   const nav = useNav();
   const { data, error, loading } = useLoad(() => friendsApi.friends(), []);
   return (
@@ -114,8 +166,15 @@ function FriendsTab() {
       data={data ?? []}
       keyExtractor={c => c.user_id}
       contentContainerStyle={s.pad}
-      ListHeaderComponent={<><ErrorText message={error} />{loading && <Loading />}</>}
-      renderItem={({ item }) => <FriendCardView c={item} onPress={() => nav.push('Chat', { userId: item.user_id, name: item.display_name })} />}
+      ListHeaderComponent={<>
+        {introduce && <Text style={s.h2}>소개할 친구를 골라 주세요</Text>}
+        <ErrorText message={error} />{loading && <Loading />}
+      </>}
+      renderItem={({ item }) => <FriendCardView c={item} onPress={() => {
+        const params = { userId: item.user_id, name: item.display_name };
+        if (introduce) nav.push('IntroWrite', { ...params, purpose: 'DATING' });
+        else nav.push('Chat', params);
+      }} />}
       ListEmptyComponent={loading ? undefined : <Empty text="아직 친구가 없어요. 추천에서 신청해 보세요" />}
     />
   );
@@ -173,7 +232,7 @@ function GatheringsTab() {
   );
 }
 
-function IntrosTab() {
+export function FriendIntroFeed({ showCompose = false }: { showCompose?: boolean } = {}) {
   const nav = useNav();
   const [purpose, setPurpose] = useState<string | undefined>();
   const [err, setErr] = useState<string | null>(null);
@@ -185,7 +244,12 @@ function IntrosTab() {
       contentContainerStyle={s.pad}
       ListHeaderComponent={
         <View style={{ gap: 8 }}>
-          <Button title="내 소개 관리 (승인·연결 요청)" kind="ghost" onPress={() => nav.push('IntroManage')} testID="open-intro-manage" />
+          <View style={s.wrap}>
+            {showCompose && (
+              <Button title="소개글 쓰기" onPress={() => nav.push('FriendHome', { introduce: true })} testID="write-friend-intro" />
+            )}
+            <Button title="내 소개 관리 (승인·연결 요청)" kind="ghost" onPress={() => nav.push('IntroManage')} testID="open-intro-manage" />
+          </View>
           <View style={s.wrap}>
             {PURPOSES.map(([c, l]) => <Chip key={c} label={l} selected={purpose === c} onPress={() => setPurpose(purpose === c ? undefined : c)} />)}
           </View>
@@ -216,24 +280,25 @@ function IntrosTab() {
   );
 }
 
-export function FriendHome() {
+export function FriendHome({ introduce = false, finder = false }: { introduce?: boolean; finder?: boolean } = {}) {
   const nav = useNav();
   const [tab, setTab] = useState<Tab>('search');
+  if (introduce) return <FriendsTab introduce />;
   return (
     <View style={s.screen}>
       <View style={[s.row, { padding: 16, paddingBottom: 0, justifyContent: 'space-between' }]}>
-        <Button title="5대5 블라인드" onPress={() => nav.push('Blind')} />
+        {!finder && <Button title="5대5 블라인드" onPress={() => nav.push('Blind')} />}
         <Button title="내 프로필" kind="ghost" onPress={() => nav.push('FriendProfileEdit')} testID="open-profile" />
       </View>
       <ScrollView horizontal contentContainerStyle={[s.row, { padding: 16 }]} style={{ flexGrow: 0 }}>
-        {TABS.map(([k, l]) => <Chip key={k} label={l} selected={tab === k} onPress={() => setTab(k)} testID={`tab-${k}`} />)}
+        {TABS.map(([k, l]) => <Chip key={k} label={finder && k === 'search' ? '친구 목록' : l} selected={tab === k} onPress={() => setTab(k)} testID={`tab-${k}`} />)}
       </ScrollView>
       <View style={{ flex: 1 }}>
         {tab === 'search' && <SearchTab />}
         {tab === 'friends' && <FriendsTab />}
         {tab === 'inbox' && <InboxTab />}
         {tab === 'gatherings' && <GatheringsTab />}
-        {tab === 'intros' && <IntrosTab />}
+        {tab === 'intros' && <FriendIntroFeed />}
       </View>
     </View>
   );

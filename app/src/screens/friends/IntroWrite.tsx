@@ -9,13 +9,13 @@ import { act } from '../../community/ui/useLoad';
 import type { S } from '../../api/http';
 import { PURPOSES, RELATIONSHIPS } from './labels';
 
-type Params = { userId?: string; name?: string; introId?: number; initial?: Partial<S['RevisionOut']> };
+type Params = { userId?: string; name?: string; purpose?: string; introId?: number; initial?: Partial<S['RevisionOut']> };
 
 export function IntroWrite({ params }: { params: Params }) {
   const nav = useNav();
   const init = params.initial ?? {};
   const editing = params.introId != null;
-  const [purpose, setPurpose] = useState('FRIEND');
+  const [purpose, setPurpose] = useState(params.purpose ?? 'FRIEND');
   const [relationship, setRelationship] = useState('FRIEND');
   const [personality, setPersonality] = useState(init.personality ?? '');
   const [hobbies, setHobbies] = useState(init.hobbies ?? '');

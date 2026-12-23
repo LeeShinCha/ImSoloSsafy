@@ -164,7 +164,7 @@ function SearchResults({ query, filters }: { query: FriendQuery; filters: ReactN
           ))}
         </View>
       )}
-      onEndReached={async () => {
+      onEndReached={current?.next_cursor ? async () => {
         if (!current?.next_cursor || loadingMore.current === query) return;
         loadingMore.current = query;
         try {
@@ -178,7 +178,7 @@ function SearchResults({ query, filters }: { query: FriendQuery; filters: ReactN
         } finally {
           if (loadingMore.current === query) loadingMore.current = null;
         }
-      }}
+      } : undefined}
     />
   );
 }
@@ -339,15 +339,19 @@ export function FriendHome({ introduce = false, finder = false }: { introduce?: 
   const nav = useNav();
   const [tab, setTab] = useState<Tab>('search');
   if (introduce) return <FriendsTab introduce />;
+  const tabs = TABS.map(([key, name]) => (
+    <Chip key={key} label={finder && key === 'search' ? '친구 목록' : name} selected={tab === key}
+      onPress={() => setTab(key)} testID={`tab-${key}`} />
+  ));
   return (
     <View style={s.screen}>
       <View style={[s.row, { padding: 16, paddingBottom: 0, justifyContent: 'space-between' }]}>
         {!finder && <Button title="5대5 블라인드" onPress={() => nav.push('Blind')} />}
         <Button title="내 프로필" kind="ghost" onPress={() => nav.push('FriendProfileEdit')} testID="open-profile" />
       </View>
-      <ScrollView horizontal contentContainerStyle={[s.row, { padding: 16 }]} style={{ flexGrow: 0 }}>
-        {TABS.map(([k, l]) => <Chip key={k} label={finder && k === 'search' ? '친구 목록' : l} selected={tab === k} onPress={() => setTab(k)} testID={`tab-${k}`} />)}
-      </ScrollView>
+      {finder
+        ? <View style={[s.wrap, { padding: 16 }]}>{tabs}</View>
+        : <ScrollView horizontal contentContainerStyle={[s.row, { padding: 16 }]} style={{ flexGrow: 0 }}>{tabs}</ScrollView>}
       <View style={{ flex: 1 }}>
         {tab === 'search' && <SearchTab />}
         {tab === 'friends' && <FriendsTab />}

@@ -7,6 +7,7 @@ import { setOnAuthLost } from '../../../app/src/api/client';
 import { tokens as appTokens } from '../../../app/src/api/tokens';
 import { BoardSection, CasesSection, FriendsSection } from '../../../app/src/community/Section';
 import { authLost, tokens } from '../api.js';
+import { DocumentScroll } from './react-native.js';
 
 appTokens.use({ get: async () => tokens.get(), set: async pair => tokens.set(pair), clear: async () => tokens.clear() });
 setOnAuthLost(authLost);
@@ -33,7 +34,11 @@ friendsApi.demoIntros = () => demoSamples('/demo/friend-intro-samples');
 friendsApi.demoFriends = () => demoSamples('/demo/finder-samples');
 
 const SECTIONS = {
-  friends: entry => <FriendsSection entry={entry} onExit={entry ? () => { location.hash = 'ssagaeting'; } : undefined} />,
+  friends: entry => (
+    <DocumentScroll.Provider value={entry === 'finder'}>
+      <FriendsSection entry={entry} onExit={entry ? () => { location.hash = 'ssagaeting'; } : undefined} />
+    </DocumentScroll.Provider>
+  ),
   cases: () => <CasesSection />,
   board: entry => <BoardSection postId={entry} postsOnly />,
 };

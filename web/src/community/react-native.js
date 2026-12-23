@@ -1,12 +1,57 @@
-// 앱 화면이 쓰는 'react-native' 대신 쓴다. react-native-web에 없는 두 가지만 채운다.
+// 앱 화면이 쓰는 'react-native' 대신 쓴다.
 //  - Alert: react-native-web에서는 아무 일도 하지 않아서 웹의 창으로 띄운다.
 //  - Image: 게시글 사진은 로그인 토큰을 함께 보내야 열린다.
-import { createElement, useEffect, useState } from 'react';
-import { Image as WebImage } from 'react-native-web';
+import { Fragment, createContext, createElement, forwardRef, isValidElement, useContext, useEffect, useRef, useState } from 'react';
+import { FlatList as WebFlatList, Image as WebImage, ScrollView as WebScrollView, View } from 'react-native-web';
 
 export * from 'react-native-web';
 
 export const BackHandler = { addEventListener: () => ({ remove() {} }) }; // 휴대폰 뒤로 버튼은 웹에 없다
+
+export const DocumentScroll = createContext(false);
+
+export const ScrollView = forwardRef(function ScrollView(props, ref) {
+  const page = useContext(DocumentScroll);
+  if (!page || props.horizontal) return createElement(WebScrollView, { ...props, ref });
+  return createElement(View, { style: [props.style, props.contentContainerStyle], ref }, props.children);
+});
+
+const listSlot = component => component && (isValidElement(component) ? component : createElement(component));
+
+function DocumentList({
+  data = [], renderItem, keyExtractor, style, contentContainerStyle,
+  ListHeaderComponent, ListEmptyComponent, ListFooterComponent, onEndReached,
+}) {
+  const sentinel = useRef(null);
+  const loadMore = useRef(onEndReached);
+  const canLoadMore = !!onEndReached;
+  useEffect(() => { loadMore.current = onEndReached; }, [onEndReached]);
+  useEffect(() => {
+    if (!canLoadMore || !sentinel.current || !('IntersectionObserver' in window)) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) loadMore.current?.();
+    }, { rootMargin: '350px 0px' });
+    observer.observe(sentinel.current);
+    return () => observer.disconnect();
+  }, [canLoadMore, data.length]);
+
+  return createElement(View, { style: [style, contentContainerStyle] },
+    listSlot(ListHeaderComponent),
+    data.length ? data.map((item, index) =>
+      createElement(Fragment, { key: keyExtractor(item, index) }, renderItem({ item, index }))
+    ) : listSlot(ListEmptyComponent),
+    listSlot(ListFooterComponent),
+    canLoadMore && ('IntersectionObserver' in window
+      ? createElement('div', { ref: sentinel, className: 'community-list-end', 'aria-hidden': true })
+      : createElement('button', { type: 'button', onClick: onEndReached }, '더 보기')),
+  );
+}
+
+export const FlatList = forwardRef(function FlatList(props, ref) {
+  const page = useContext(DocumentScroll);
+  if (!page || props.horizontal || props.inverted) return createElement(WebFlatList, { ...props, ref });
+  return createElement(DocumentList, props);
+});
 
 export const Alert = {
   alert(title, message, buttons) {

@@ -163,6 +163,8 @@ body:has(.gate-stage) { overflow: hidden; }
   background: var(--paper);
   box-shadow: 0 3px 15px var(--site-shadow);
 }
+.community-panel--page-scroll:not(:has([data-testid="chat-input"])) { height: auto; overflow: visible; }
+.community-list-end { block-size: 1px; }
 .community-panel > p { padding: 20px; }
 .community-panel *, [aria-modal="true"] * { font-family: inherit !important; }
 .community-panel :is(input:not([type="checkbox"]), textarea) { background-color: var(--canvas); }

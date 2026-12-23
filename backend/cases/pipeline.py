@@ -68,7 +68,7 @@ from cases.llm import inputs, ledger
 from cases.llm.prompts import PROMPT_VERSION
 from cases.llm.schemas import RUBRIC_VERSION
 from cases.llm.ledger import VERSION_CHANGED
-from cases.llm.send_boundary import RequestQuota, call_llm, can_send
+from cases.llm.send_boundary import RequestQuota, call_llm, can_send, masked_copy
 from cases.safety_info import BLOCK_CODES, CHECK_ERROR_CODE, UNCERTAIN_CODE, block_message, safety_payload
 from cases.state_machine import CaseStateMachine as SM
 from common.errors import ApiError, db_errors
@@ -649,7 +649,8 @@ def step_verdict(case_id: int, payload: dict, token=None) -> None:
                 "result": "DEFERRED", "responsibility_a": None, "responsibility_b": None, "trash_a": None, "trash_b": None,
                 "grounds": [], "areas": [], "self_ground_idx": [], "rubric_version": RUBRIC_VERSION, "limits": verdict_rules.forced_deferral_limits(missing)})
         return
-    src = verdict_rules.sources(stmt, turns)
+    # 모델은 이름을 가린 글을 받고 그대로 인용하므로 ('[이름]'), 인용은 보낸 글과 같은 순서(가린 뒤 공백 정리)의 사본에서 찾는다
+    src = verdict_rules.sources(masked_copy(stmt), masked_copy(turns))
     reasons: tuple[str, ...] = ()
     quota = RequestQuota()  # 이 단계의 모델 요청은 모두 합쳐 VERDICT_MAX_REQUESTS 번 (스키마·절단 재시도와 교정 호출이 함께 쓴다)
     while True:  # 두 번째는 교정 호출: 첫 응답이 SCORED 였는데 기준을 못 채운 경우만, 사유 코드만 더한다 (실패한 응답 원문은 보내지 않는다)

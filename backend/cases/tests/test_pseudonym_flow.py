@@ -779,3 +779,55 @@ def test_compare_drops_a_name_next_to_a_masked_name(manual_jobs, a, b, api, fg):
         "agree": [item(f"{x}가 {y}의 말을 믿었어요"), item("[이름] 늦었다는 점은 같아요")],
     })
     assert body["agree"] == ["[이름] 늦었다는 점은 같아요"]  # 바꾼 이름이 없는 문장은 그대로
+
+
+# ---------------------------------------------------------------- V: 이름이 든 글의 인용 확인 (step_verdict)
+NAMED = {"title": "약속 문제", "event": "어제 김민수가 1시간 늦게 왔어요. 김민수를 한참 기다렸어요.", "own_view": "저도 소리를 높였어요."}
+NAMED_ANSWER = "그날 저녁에 김민수한테 화를 냈어요"
+
+
+def judge(api, user, fg, quote_of, ref="S:event"):
+    """ref 의 인용을 quote_of(모델이 받은 payload) 로 만든 판정까지 실제 단계를 돌린다. (사연 id, 결과, 저장된 인용, 받은 payload)."""
+    fg.capture = True
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"])).push(g.QUESTION, question("CONTEXT")).push(g.QUESTION, DONE)
+    other = "S:own_view"
+    for _ in range(2):  # 교정 호출에도 같은 답
+        fg.push(g.VERDICT, echo(lambda p: verdict((ref, other), quotes={ref: quote_of(p)})))
+    cid = submit(api, user, **NAMED)
+    answer(api, user, cid, 1, NAMED_ANSWER)
+    result, grounds = q("SELECT result, grounds FROM case_verdict WHERE case_id=%s", [cid])[0]
+    grounds = json.loads(grounds) if isinstance(grounds, str) else grounds
+    return cid, result, [x["quote"] for x in grounds if x["ref"] == ref], fg.calls_for(g.VERDICT)
+
+
+def first_sentence(p):
+    return p["statement"]["event"].split(". ")[0]
+
+
+@pytest.mark.parametrize("ref, quote_of, stored", [
+    ("S:event", first_sentence, "어제 [이름] 1시간 늦게 왔어요"),  # 받은 글 그대로
+    ("S:event", lambda p: "어제 김민수가 1시간 늦게 왔어요", "어제 [이름] 1시간 늦게 왔어요"),  # 원문 꼴
+    ("T:1", lambda p: p["turns"][0]["answer"], "그날 저녁에 [이름] 화를 냈어요"),
+    ("T:1", lambda p: NAMED_ANSWER, "그날 저녁에 [이름] 화를 냈어요"),
+])
+def test_a_quote_with_a_masked_name_is_accepted_at_once(user, api, fg, ref, quote_of, stored):
+    cid, result, quotes, calls = judge(api, user, fg, quote_of, ref)
+    assert result == "SCORED" and status(cid) == "COMPLETED" and len(calls) == 1
+    assert quotes == [stored]
+    assert_no_names(calls)
+
+
+def test_a_quote_of_an_aliased_name_is_still_accepted(user, api, fg):
+    def aliased(p):
+        text = p["statement"]["event"].split(". ")[1]
+        assert ALIAS.search(text)
+        return text
+
+    cid, result, quotes, calls = judge(api, user, fg, aliased)
+    assert result == "SCORED" and len(calls) == 1 and quotes == ["김민수를 한참 기다렸어요."]
+
+
+@pytest.mark.parametrize("invented", ["어제 [이름] 3시간 늦게 왔어요", "[이름] 저에게 먼저 욕을 했어요", "어제 김민수가 말도 없이 안 왔어요"])
+def test_an_invented_quote_with_a_name_is_still_rejected(user, api, fg, invented):
+    cid, result, quotes, calls = judge(api, user, fg, lambda p: invented)
+    assert result == "DEFERRED" and len(calls) == 2 and not quotes

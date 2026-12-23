@@ -17,8 +17,7 @@ uv run python scripts/demo_cases.py --no-browser --port 8141
 - 열리는 주소는 `/web/`(구현점 1 웹 화면)일 수 있다. 앱 화면은 `http://127.0.0.1:8027/`.
 - `--live`는 `ANTHROPIC_API_KEY` 환경 변수가 있어야 한다(Windows는 사용자 환경 변수도 읽는다).
 - 가짜 AI의 결과는 입력과 상관없이 늘 같은 예시 글이다.
-- DB는 `demo.py`와 같은 `solossafy_demo`다. 회원이 없으면 24명을 새로 만든다. 발표용 가상 회원 20명은
-  `uv run python scripts/seed_dummy_users.py --demo`로 넣는다.
+- DB는 `demo.py`와 같은 `solossafy_demo`다. 켤 때 발표용 가상 회원 20명(`dummy-data`)이 없으면 넣는다.
 - `--reset`은 데모 DB를 통째로 지운다.
 
 ## 다시 만들기

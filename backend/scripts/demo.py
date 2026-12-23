@@ -1,4 +1,4 @@
-"""로컬 체험: 가상 회원 24명을 넣은 서버와 앱 화면을 브라우저로 연다. 저장소 맨 위의 Start-Demo.cmd가 부른다.
+"""로컬 체험: dummy-data의 가상 회원을 넣은 서버와 앱 화면을 브라우저로 연다. 저장소 맨 위의 Start-Demo.cmd가 부른다.
 
     python scripts/demo.py            이어서 체험
     python scripts/demo.py --reset    가상 회원부터 새로 만들기
@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import webbrowser
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -32,13 +33,7 @@ ASSET_NAME = re.compile(r"[A-Za-z0-9_-]+\.(?:png|jpe?g|webp|gif|js|mp4)")
 PHOTOS = BACKEND / ".photos" / "demo"
 DEMO_DB = "solossafy_demo"
 LOCAL = {"localhost", "127.0.0.1", "::1"}
-COUNT = 24
 VIEWERS = 10  # 위쪽에서 바꿔 가며 쓰는 회원 (남, 여)
-FAMILY = "김이박최정강조윤장임한오"
-GIVEN = {
-    "MALE": ["도윤", "서준", "하준", "시우", "지호", "준서", "건우", "우진", "현우", "선우", "연우", "민재"],
-    "FEMALE": ["서연", "하은", "지우", "수아", "지아", "채원", "다은", "예린", "소율", "유나", "가은", "나윤"],
-}
 # 추천 맵의 길마다 사람이 서 있도록 좋아하는 데이트를 섞는다. 한 명은 적지 않은 사람(안개 골목)
 DATES = [
     ["CAFE", "WALK"],
@@ -54,9 +49,9 @@ DATES = [
     ["GAME", "CAFE", "MOVIE"],
 ]
 TAGS = [["다정함", "산책러"], ["영화광"], ["집순이", "보드게임"], ["여행계획"], ["스터디메이트"]]
-BIOS = ["주말에는 카페에서 책을 읽어요.", "산책하면서 이야기하는 걸 좋아해요.", "맛집 지도를 만들고 있어요."]
 COLORS = ["#7aa6d8", "#d89a7a", "#8fbf8a", "#b494ac", "#d8c27a", "#7abfb8"]
 Start = Callable[..., Any]
+RECOMPUTE_LOCK = threading.Lock()
 
 
 def prepare_env(reset: bool) -> None:
@@ -116,32 +111,21 @@ def portrait(color: str, number: int = 1) -> bytes:
     return out.getvalue()
 
 
-def seed() -> None:
-    """가상 회원을 만들고 이름·소개·사진을 채운다. 남녀를 번갈아 두고 서로 추천되도록 희망 조건을 넓게 잡는다."""
-    from django.db import transaction
+def add_dummy_members() -> None:
+    """dummy-data의 가상 인물 20명(사진·소개·취향)을 넣는다. 예전에 만든 체험 DB에도 없으면 넣는다."""
+    from accounts.models import AppUser
+    from scripts.seed_dummy_users import EMAILS, load_people, seed
 
-    from accounts.models import AppUser, MemberIdentity
-    from preferences.models import MatchSettings
-    from profiles import photos
-    from profiles.models import Profile, ProfilePhoto
+    if not AppUser.objects.filter(email__in=EMAILS).exists():
+        seed(load_people())
 
-    with transaction.atomic():
-        for i, user in enumerate(members()):
-            gender = "FEMALE" if i % 2 else "MALE"
-            given = GIVEN[gender]
-            MemberIdentity.objects.filter(id=user.identity_id).update(
-                real_name=FAMILY[i % len(FAMILY)] + given[i // 2 % len(given)], class_group=str(i % 12 + 1)
-            )
-            AppUser.objects.filter(id=user.id).update(gender=gender)
-            MatchSettings.objects.filter(user_id=user.id).update(
-                want_genders=["MALE" if i % 2 else "FEMALE"], match_campuses=[]
-            )
-            Profile.objects.filter(user_id=user.id).update(bio=BIOS[i % len(BIOS)])
-            for photo in ProfilePhoto.objects.filter(user_id=user.id):
-                main, thumb = photos.process(portrait(COLORS[(i + photo.sort_order) % len(COLORS)]))
-                photos.store().put(photo.storage_key, main)
-                photos.store().put(photos.thumb_key(photo.storage_key), thumb)
-        pair_up(*members()[:2])
+
+def finish_recommendations() -> None:
+    """기다리는 추천을 바로 계산한다. 운영은 cron이 5분마다 하지만 체험에는 cron이 없다."""
+    from matching.services import MatchingService
+
+    with RECOMPUTE_LOCK:  # 화면이 추천을 한꺼번에 여러 번 부르므로, 먼저 온 요청의 계산이 끝난 뒤에 읽게 한다
+        MatchingService.recompute_batch(MatchingService.take_requests())
 
 
 def add_demo_photos() -> None:
@@ -168,7 +152,7 @@ def add_demo_photos() -> None:
 
 
 def add_tastes() -> None:
-    """좋아하는 데이트·해시태그·MBTI·키를 채운다. 예전에 만든 체험 DB도 켤 때 한 번 채워진다."""
+    """예전에 만든 체험 DB의 가상 회원에게 좋아하는 데이트·해시태그·MBTI·키를 한 번 채운다."""
     from profiles.models import Profile
 
     ids = [user.id for user in members()]
@@ -290,25 +274,6 @@ def add_sample_cases() -> None:
         cur.execute("DELETE FROM case_daily_count")  # 예시가 하루 접수 한도를 쓰지 않게
 
 
-def pair_up(a: Any, b: Any) -> None:
-    """두 체험 회원이 서로의 추천 맨 앞에 나오게 취향을 맞춘다 (매칭까지 바로 보여 주려고)."""
-    from assessments.constants import LOVE_AXES
-    from assessments.models import LoveLanguageResult, ValueAnswer
-    from preferences.models import IdealPreference
-    from profiles.models import ProfileInterest
-
-    love = LoveLanguageResult.objects.filter(user_id=a.id).values(*LOVE_AXES, "primary_types")[0]
-    LoveLanguageResult.objects.filter(user_id=b.id).update(**love)
-    answers = ValueAnswer.objects.filter(user_id=a.id).order_by("question_id").values_list("question_id", "is_ok")
-    for i, (question_id, is_ok) in enumerate(answers):
-        same = i > 1  # 두 문항만 다르게
-        ValueAnswer.objects.filter(user_id=b.id, question_id=question_id).update(is_ok=is_ok if same else not is_ok)
-    ProfileInterest.objects.filter(user_id=b.id).delete()
-    ids = ProfileInterest.objects.filter(user_id=a.id).values_list("interest_id", flat=True)
-    ProfileInterest.objects.bulk_create([ProfileInterest(user_id=b.id, interest_id=i) for i in list(ids)])
-    IdealPreference.objects.filter(user_id__in=[a.id, b.id]).delete()  # 원하는 특성은 직접 골라 보게 비워 둔다
-
-
 # R-02: 체험 화면(앱·웹)은 이 서버에서 온 스크립트만 실행한다. 글을 화면에 넣다가 XSS가 생겨도
 # 다른 곳의 스크립트를 불러오거나 토큰을 바깥으로 보내지 못하게 한다 (connect-src 'self').
 CSP = (
@@ -364,6 +329,8 @@ def demo_app(django_app: Start, port: int) -> Start:
             if kind is None:
                 kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
             return send("200 OK", kind, asset.read_bytes())
+        if path == "/api/v1/recommendations" and method == "GET":
+            finish_recommendations()
         if not path.startswith("/demo/"):
             return django_app(env, start)  # type: ignore[no-any-return]
         try:
@@ -451,13 +418,9 @@ def main() -> None:
     from matching.services import MatchingService
 
     call_command("migrate", interactive=False, verbosity=0)
-    if not members():
-        subprocess.run(
-            [sys.executable, "scripts/seed_fake_users.py", str(COUNT)], check=True, stdout=subprocess.DEVNULL
-        )
-        seed()
-    else:
-        add_demo_photos()
+    add_demo_photos()
+    add_tastes()
+    add_dummy_members()
     from django.db import connection, connections
 
     with connection.cursor() as cur:
@@ -468,7 +431,6 @@ def main() -> None:
     from scripts.demo_community import seed_community
 
     seed_community(members())
-    add_tastes()
     add_sample_cases()
     MatchingService.recompute_all()
     from django.contrib.staticfiles.handlers import StaticFilesHandler

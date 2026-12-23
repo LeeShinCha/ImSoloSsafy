@@ -100,7 +100,7 @@ const styles = StyleSheet.create({
   title: { paddingHorizontal: 20, paddingTop: 16 },
   top: { paddingHorizontal: 20, paddingTop: 8 },
   search: { flex: 1 },
-  boards: { flexGrow: 0 },
+  boards: { flexGrow: 0, flexShrink: 0 },
   boardsRow: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 4 },
   sorts: { paddingHorizontal: 20, gap: 4 },
   sort: { paddingRight: 12, paddingVertical: 12 },

@@ -136,7 +136,7 @@ export const s = StyleSheet.create({
   chipTextOn: { color: color.loveText, fontWeight: '700' },
   chipTextView: { color: '#fff', fontWeight: '700' },
   toggle: { width: 52, height: 28 },
-  tabs: { flexGrow: 0, borderBottomWidth: 1, borderBottomColor: color.line },
+  tabs: { flexGrow: 0, flexShrink: 0, borderBottomWidth: 1, borderBottomColor: color.line },
   tabsRow: { gap: 22, paddingHorizontal: 20 },
   tab: { paddingVertical: 12, marginBottom: -1, borderRadius: 0, borderBottomWidth: 2, borderBottomColor: 'transparent' },
   tabOn: { borderBottomColor: color.text },

@@ -1,62 +1,90 @@
-import { Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 
-import { ConsentState } from '../../api/cases';
-import { Button, Card, Chip, s } from '../../community/ui/kit';
+import { consentApi, ConsentKind, ConsentState, stateOf } from '../../api/cases';
+import { Card, color, s } from '../../community/ui/kit';
+import { errMsg } from '../../community/ui/useLoad';
+import { OptionRow, p, TextLink } from './parts';
 
-/** 서버가 준 고지문을 그대로 보여 준다. 확정되지 않은 항목은 서버 문구의 <확정 필요> 로 보인다. */
-export function NoticeText({ st }: { st: ConsentState }) {
-  const n = st.notice;
+/** 고지문 한 줄. 서버 문장이 "이름: 내용" 꼴이면 이름을 굵게 따로 세워 표처럼 읽히게 한다. 내용이 없는 줄(해당 없음)은 그리지 않는다. */
+function NoticeLine({ label, children, testID }: { label?: string; children: string; testID?: string }) {
+  if (children === '해당 없음') return null;
+  const split = label ? null : children.match(/^([^:]{1,20}): ([\s\S]+)$/);
+  const name = label ?? split?.[1];
   return (
-    <View testID={`notice-${st.kind}`} style={{ gap: 4 }}>
-      <Text style={s.h2}>{n.title}</Text>
-      <Text style={s.sub} testID={`notice-version-${st.kind}`}>고지문 버전 {st.current_version}</Text>
-      <Text style={s.body}>목적: {n.purpose}</Text>
-      <Text style={s.body}>항목: {n.items.join(', ')}</Text>
-      <Text style={s.body}>{n.masking}</Text>
-      {n.safety_alert ? <Text style={s.body} testID={`notice-safety-alert-${st.kind}`}>{n.safety_alert}</Text> : null}
-      {n.participation_record ? <Text style={s.body} testID={`notice-participation-${st.kind}`}>{n.participation_record}</Text> : null}
-      <Text style={s.body}>받는 곳: {n.recipient}</Text>
-      <Text style={s.body}>{n.country}</Text>
-      <Text style={s.body}>{n.transfer_time_method}</Text>
-      <Text style={s.body}>{n.period}</Text>
-      <Text style={s.body}>{n.retention}</Text>
-      <Text style={s.body}>{n.refusal}</Text>
-      <Text style={s.body}>{n.withdrawal}</Text>
+    <View testID={testID} style={n.line}>
+      {name ? <Text style={n.name}>{name}</Text> : null}
+      <Text style={n.body}>{split?.[2] ?? children}</Text>
     </View>
   );
 }
 
-/** 동의 카드: 동의한 상태면 철회 버튼, 아니면 직접 체크해야 한다 (자동으로 동의를 기록하지 않는다). */
-export function ConsentCard({ st, checked, onToggle, onWithdraw, withdrawLabel = '동의 철회', testPrefix }: {
-  st: ConsentState; checked: boolean; onToggle: () => void; onWithdraw?: () => void; withdrawLabel?: string; testPrefix: string;
+/** 서버가 준 고지문을 그대로 보여 준다. 확정되지 않은 항목은 서버 문구의 <확정 필요> 로 보인다. */
+export function NoticeText({ st }: { st: ConsentState }) {
+  const t = st.notice;
+  return (
+    <View testID={`notice-${st.kind}`} style={n.lines}>
+      <Text style={p.strong}>{t.title}</Text>
+      <NoticeLine label="목적">{t.purpose}</NoticeLine>
+      <NoticeLine label="항목">{t.items.map(i => `· ${i}`).join('\n')}</NoticeLine>
+      <NoticeLine>{t.masking}</NoticeLine>
+      {t.safety_alert ? <NoticeLine testID={`notice-safety-alert-${st.kind}`}>{t.safety_alert}</NoticeLine> : null}
+      {t.participation_record ? <NoticeLine testID={`notice-participation-${st.kind}`}>{t.participation_record}</NoticeLine> : null}
+      <NoticeLine label="받는 곳">{t.recipient}</NoticeLine>
+      <NoticeLine>{t.country}</NoticeLine>
+      <NoticeLine>{t.transfer_time_method}</NoticeLine>
+      <NoticeLine>{t.period}</NoticeLine>
+      <NoticeLine>{t.retention}</NoticeLine>
+      <NoticeLine>{t.refusal}</NoticeLine>
+      <NoticeLine>{t.withdrawal}</NoticeLine>
+      <Text style={s.hint} testID={`notice-version-${st.kind}`}>고지문 버전 {st.current_version}</Text>
+    </View>
+  );
+}
+
+/** 동의 한 건의 상태: 고지문은 눌러서 펼치고, 철회는 접힌 채로도 바로 보인다. */
+export function ConsentStatus({ st, id, onWithdraw }: { st: ConsentState; id: (part: string) => string; onWithdraw?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const isPublic = st.kind === 'CASE_PUBLIC';
+  return (
+    <>
+      <Text style={p.strong}>{st.notice.title}</Text>
+      <Text style={p.small} testID={id('state')}>
+        {st.agreed ? `동의함 · ${st.agreed_at?.slice(0, 10)}` : st.agreed_version ? '고지문이 바뀌어 다시 동의가 필요해요' : '동의하지 않았어요'}
+      </Text>
+      <View style={n.links}>
+        <TextLink label={open ? '고지문 닫기' : '고지문 보기'} expanded={open} testID={id('notice')} onPress={() => setOpen(v => !v)} />
+        {onWithdraw ? (
+          <TextLink label={isPublic ? '공개 동의 철회 (공개된 내 사연이 모두 내려가요)' : '동의 철회'} tone={isPublic ? 'danger' : 'plain'}
+            testID={id('withdraw')} onPress={onWithdraw} />
+        ) : null}
+      </View>
+      {open ? <NoticeText st={st} /> : null}
+    </>
+  );
+}
+
+/** 동의 카드: 동의한 상태면 한 줄로 줄이고, 아니면 고지문 전문을 펼쳐 두고 직접 체크하게 한다 (자동으로 동의를 기록하지 않는다). */
+export function ConsentCard({ st, checked, onToggle, onWithdraw, testPrefix }: {
+  st: ConsentState; checked: boolean; onToggle: () => void; onWithdraw?: () => void; testPrefix: string;
 }) {
   return (
     <Card testID={`${testPrefix}-card`}>
-      <NoticeText st={st} />
-      {st.agreed ? (
+      {st.agreed ? <ConsentStatus st={st} id={part => `${testPrefix}-${part}`} onWithdraw={onWithdraw} /> : (
         <>
-          <Text style={s.sub} testID={`${testPrefix}-state`}>동의함 · {st.agreed_at?.slice(0, 10)}</Text>
-          {onWithdraw ? <Button title={withdrawLabel} kind="ghost" testID={`${testPrefix}-withdraw`} onPress={onWithdraw} /> : null}
-        </>
-      ) : (
-        <>
-          {st.agreed_version ? <Text style={s.sub}>고지문이 바뀌어 다시 동의가 필요해요.</Text> : null}
+          <NoticeText st={st} />
+          {st.agreed_version ? <Text style={p.small}>고지문이 바뀌어 다시 동의가 필요해요.</Text> : null}
           {st.agreed_version && st.kind === 'CASE_AI_PROCESSING' ? (
             <Text style={s.body} testID={`${testPrefix}-reconsent-warning`}>
               다시 동의하면, 이미 진술을 제출한 진행 중 비교는 종료되고 상대 진술과 비교 결과가 삭제될 수 있어요.
             </Text>
           ) : null}
-          <Chip label={checked ? '동의했어요' : '위 내용을 읽었고 동의해요'} selected={checked} onPress={onToggle} testID={`${testPrefix}-check`} />
+          <OptionRow role="checkbox" label={checked ? '동의했어요' : '위 내용을 읽었고 동의해요'} selected={checked} onPress={onToggle} testID={`${testPrefix}-check`} />
         </>
       )}
     </Card>
   );
 }
-
-import { useCallback, useEffect, useState } from 'react';
-
-import { consentApi, ConsentKind, stateOf } from '../../api/cases';
-import { errMsg } from '../../community/ui/useLoad';
 
 /** 동의 상태 불러오기. 철회는 서버에 알린 뒤 목록을 다시 읽는다. */
 export function useConsents() {
@@ -83,3 +111,11 @@ export function useConsents() {
   }, [reload]);
   return { list, error, reload, withdraw, state: (k: ConsentKind) => stateOf(list, k) };
 }
+
+const n = StyleSheet.create({
+  lines: { gap: 12, paddingBottom: 8 },
+  line: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 2 },
+  name: { flexBasis: 116, fontSize: 14, fontWeight: '700', color: color.text, lineHeight: 21 },
+  body: { flexGrow: 1, flexShrink: 1, flexBasis: 240, minWidth: 0, fontSize: 14, color: color.text, lineHeight: 21 },
+  links: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 8, marginLeft: -8, marginBottom: -8 },
+});

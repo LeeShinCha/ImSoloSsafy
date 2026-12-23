@@ -1,4 +1,5 @@
 import type { CaseStatus, CaseSummary } from '../../api/cases';
+import type { Tone } from './parts';
 
 export const STATUS_LABEL: Record<CaseStatus, string> = {
   RECEIVED: '정리하는 중',
@@ -48,6 +49,14 @@ export function listStatusLabel(c: Pick<CaseSummary, 'status' | 'safety_check' |
   if (c.safety_check === 'UNCERTAIN') return '안전 확인 필요';
   if (c.safety_check === 'RUNNING') return '안전 확인 중';
   return STATUS_LABEL[c.status] ?? c.status;
+}
+
+/** 목록 줄 상태의 강조: 답할 차례이거나 결과가 나왔으면 main, 다시 확인해야 하면 warn. */
+export function listStatusTone(c: Pick<CaseSummary, 'status' | 'safety_check' | 'mode'>): Tone {
+  if (c.mode === 'DUAL') return c.status === 'COMPLETED' ? 'main' : 'plain';
+  if (c.safety_check) return c.safety_check === 'UNCERTAIN' ? 'warn' : 'plain';
+  if (c.status === 'FAILED') return 'warn';
+  return c.status === 'QUESTIONING' || c.status === 'COMPLETED' ? 'main' : 'plain';
 }
 
 // ---------------------------------------------------------------- 판정 기준 r1 (2026-12-22) 표시 상수

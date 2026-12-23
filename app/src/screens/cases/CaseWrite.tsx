@@ -1,15 +1,16 @@
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
 import { casesApi, CaseInput, consentApi, LIMITS } from '../../api/cases';
 import { useNav } from '../../community/Stack';
-import { Button, Card, Chip, ErrorText, Field, s } from '../../community/ui/kit';
+import { Button, ErrorText, Field, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
 import { errMsg } from '../../community/ui/useLoad';
 import { ConsentCard, useConsents } from './Consent';
 import { useDualEnabled } from './dualShared';
 import { routeFor } from './labels';
+import { Lead, MoreFields, Note, OptionRow, p, Page, Section } from './parts';
 
 const count = (v: string, max: number) => `${v.length}/${max}자`;
 
@@ -24,7 +25,7 @@ export function CaseWrite() {
   const consents = useConsents();
   const st = consents.state('CASE_AI_PROCESSING');
   const agreed = !!st?.agreed;
-  const set = (k: keyof typeof f) => (v: string) => setF(p => ({ ...p, [k]: v }));
+  const set = (k: 'title' | 'event') => (v: string) => setF(prev => ({ ...prev, [k]: v }));
   const ok = !!(f.title.trim() && f.event.trim() && st && (agree || agreed) && !busy);
 
   const submit = () => run(async () => {
@@ -59,48 +60,42 @@ export function CaseWrite() {
     }
   };
 
+  const missing = !f.title.trim() || !f.event.trim() ? '제목과 무슨 일이 있었는지 적어 주세요.' : st && !agree && !agreed ? 'AI 처리 동의가 필요해요.' : null;
+
   return (
-    <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
-      <Text style={s.h1}>사연 쓰기</Text>
+    <Page>
+      <Lead title="있었던 일을 적어 주세요" text={mode === 'SOLO' ? '부족한 부분이 있으면 AI가 몇 가지 더 물어본 뒤, 네 관점으로 정리해 드려요.' : undefined} />
       {dualEnabled ? (
-        <Card testID="mode-choice">
-          <Text style={s.h2}>누구의 이야기로 볼까요?</Text>
-          <View style={s.row}>
-            <Chip label="혼자" selected={mode === 'SOLO'} onPress={() => setMode('SOLO')} testID="mode-solo" />
-            <Chip label="둘이" selected={mode === 'DUAL'} onPress={() => setMode('DUAL')} testID="mode-dual" />
+        <Section title="누구의 이야기로 볼까요?" testID="mode-choice">
+          <View accessibilityRole="radiogroup" style={p.grid}>
+            <View style={p.half}><OptionRow role="radio" label="혼자" selected={mode === 'SOLO'} onPress={() => setMode('SOLO')} testID="mode-solo" /></View>
+            <View style={p.half}><OptionRow role="radio" label="둘이" selected={mode === 'DUAL'} onPress={() => setMode('DUAL')} testID="mode-dual" /></View>
           </View>
           {mode === 'DUAL' ? (
-            <Text style={s.sub} testID="mode-dual-help">
+            <Text style={p.small} testID="mode-dual-help">
               상대를 초대해 각자 따로 쓰면, 서로의 글은 보이지 않고 같은 점·다른 점만 나란히 보여 줘요. 상대가 연결을 확인하기 전에는 내용이 AI로 보내지지 않아요.
             </Text>
           ) : null}
-        </Card>
+        </Section>
       ) : null}
-      <Card testID="guide-ab">
-        <Text style={s.h2}>이름은 A/B로 써 주세요</Text>
-        <Text style={s.body}>
+      <Note testID="guide-ab">
+        <Text style={p.strong}>이름은 A/B로 써 주세요</Text>
+        <Text style={p.small}>
           실명, 학교·반, 연락처 대신 “나(A)”, “상대(B)”처럼 써 주세요. 이름과 연락처 같은 정보는 서버가 한 번 더 가리지만 완벽하지 않아요.
           추측은 “추측인데”라고 적어 주세요. 하루에 2건까지 쓸 수 있어요.
         </Text>
-      </Card>
+      </Note>
       <Field label="제목" value={f.title} onChangeText={set('title')} maxLength={LIMITS.title} testID="f-title"
         accessibilityLabel="제목" hint={count(f.title, LIMITS.title)} />
       <Field label="무슨 일이 있었나요" value={f.event} onChangeText={set('event')} multiline maxLength={LIMITS.event} testID="f-event"
-        accessibilityLabel="사연 내용" hint={count(f.event, LIMITS.event)} />
-      <Field label="내 생각 (선택)" value={f.own_view} onChangeText={set('own_view')} multiline maxLength={LIMITS.own_view} testID="f-own"
-        accessibilityLabel="내 생각" hint={count(f.own_view, LIMITS.own_view)} />
-      <Field label="상대 입장 (선택, 아는 만큼만)" value={f.partner_view} onChangeText={set('partner_view')} multiline
-        maxLength={LIMITS.partner_view} testID="f-partner" accessibilityLabel="상대 입장" hint={count(f.partner_view, LIMITS.partner_view)} />
-      <Field label="배경 (선택)" value={f.background} onChangeText={set('background')} multiline maxLength={LIMITS.background}
-        testID="f-bg" accessibilityLabel="배경" hint={count(f.background, LIMITS.background)} />
-      <Field label="알고 싶은 것 (선택)" value={f.question} onChangeText={set('question')} multiline maxLength={LIMITS.question}
-        testID="f-q" accessibilityLabel="알고 싶은 것" hint={count(f.question, LIMITS.question)} />
-      <Field label="만난 기간 (선택)" value={f.relationship_period} onChangeText={set('relationship_period')} maxLength={100}
-        testID="f-period" accessibilityLabel="만난 기간" />
-
+        accessibilityLabel="사연 내용" hint={count(f.event, LIMITS.event)} placeholder="언제, 누가, 무엇을 했는지 순서대로 적어 주세요" style={[s.input, s.multi, p.tall]} />
+      <MoreFields values={f} onChange={(k, v) => setF(prev => ({ ...prev, [k]: v }))} />
       {st ? <ConsentCard st={st} checked={agree} onToggle={() => setAgree(v => !v)} onWithdraw={withdraw} testPrefix="consent-ai" /> : null}
-      <ErrorText message={error ?? consents.error} />
-      <Button title={busy ? '보내는 중…' : '분석 시작'} disabled={!ok} testID="case-submit" onPress={submit} />
-    </ScrollView>
+      <View style={p.gap8}>
+        <ErrorText message={error ?? consents.error} />
+        {missing ? <Text style={[p.small, p.center]} testID="submit-hint">{missing}</Text> : null}
+        <Button title={busy ? '보내는 중…' : '분석 시작'} disabled={!ok} testID="case-submit" onPress={submit} />
+      </View>
+    </Page>
   );
 }

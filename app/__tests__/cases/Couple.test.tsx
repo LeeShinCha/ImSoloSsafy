@@ -102,8 +102,8 @@ test('진입: couple_enabled 가 false 이거나 없으면 버튼이 없고, tru
   serve(base());
   tree = await render(home());
   expect(has(tree, 'couple-entry')).toBe(true);
-  expect(tree.root.findByProps({ testID: 'couple-entry' }).findByType('Text' as any)).toBeTruthy();
-  expect(texts(tree)).toContain('이름바뀜 커플 연결');
+  const inEntry = tree.root.findByProps({ testID: 'couple-entry' }).findAll(n => (n.type as unknown) === 'Text').map(n => n.props.children);
+  expect(inEntry).toContain('이름바뀜 커플 연결');
 });
 
 test('진입: 스위치가 꺼져도 진행 중인 연결이 있으면 관리만 할 수 있다 (초대·참여 없음, 끊기 가능)', async () => {

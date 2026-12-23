@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, Text } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { coupleApi, CoupleInvite as Invite } from '../../api/cases';
 import { Button, Card, ErrorText, Loading, s } from '../../community/ui/kit';
@@ -7,6 +7,7 @@ import { useLock } from '../../community/ui/useLock';
 import { getFeatureName } from './branding';
 import { fmtTime, ShareCodeButton } from './dualShared';
 import { CoupleConsent, coupleMsg, isDisabled, isNoticeError, useCoupleNotice, useGen } from './coupleShared';
+import { CodeBox, Lead, Note, p, Page, TextLink } from './parts';
 
 /**
  * 커플 초대: 고지문을 읽고 동의해야 코드를 만든다. 코드는 만들 때 한 번만 보이고 이 화면 상태로만 들고 있다.
@@ -45,29 +46,31 @@ export function CoupleInvite({ onBack, onChanged, onDisabled }: { onBack: () => 
   });
 
   return (
-    <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
-      <Text style={s.h1}>{name} · 커플 초대하기</Text>
-      <Card testID="couple-invite-guide">
+    <Page>
+      <Lead title={`${name} · 커플 초대하기`} />
+      <Note testID="couple-invite-guide">
         <Text style={s.body}>
           초대 코드는 이미 그 사람과 쓰고 있는 채널(직접 만나서, 메신저 등)로 직접 전해 주세요. 상대가 코드를 입력하면 상대가 알려 주는 확인 번호를 내가 입력해야 연결이 확정돼요.
         </Text>
-        <Text style={s.sub}>코드는 만들 때 한 번만 보여요. 연결만으로는 내 사연이나 분석 결과가 상대에게 보이지 않아요.</Text>
-      </Card>
+        <Text style={p.small}>코드는 만들 때 한 번만 보여요. 연결만으로는 내 사연이나 분석 결과가 상대에게 보이지 않아요.</Text>
+      </Note>
       {!notice && !noticeError ? <Loading /> : null}
       <ErrorText message={noticeError} />
       {!issued ? <CoupleConsent notice={notice} checked={checked} onToggle={() => setChecked(!checked)} /> : null}
       <ErrorText message={error} />
       {issued ? (
         <Card testID="couple-invite-issued">
-          <Text selectable style={[s.h1, { letterSpacing: 2 }]} testID="couple-invite-code">{issued.code}</Text>
-          <Text style={s.sub} testID="couple-invite-expiry">{fmtTime(issued.expires_at)}까지 쓸 수 있어요. 한 번 쓰면 끝나요.</Text>
+          <CodeBox testID="couple-invite-code">{issued.code}</CodeBox>
+          <Text style={[p.small, p.center]} testID="couple-invite-expiry">{fmtTime(issued.expires_at)}까지 쓸 수 있어요. 한 번 쓰면 끝나요.</Text>
           <ShareCodeButton code={issued.code} />
         </Card>
       ) : (
         <Button title={busy ? '만드는 중…' : '초대 코드 만들기'} testID="couple-invite-issue" disabled={busy || !notice || !checked} onPress={issue} />
       )}
-      {issued ? <Button title="코드 취소하기" kind="danger" testID="couple-invite-cancel" disabled={busy} onPress={cancel} /> : null}
-      <Button title="돌아가기" kind="ghost" testID="couple-invite-back" onPress={onBack} />
-    </ScrollView>
+      <View>
+        {issued ? <TextLink label="코드 취소하기" tone="danger" testID="couple-invite-cancel" disabled={busy} onPress={cancel} /> : null}
+        <TextLink label="돌아가기" tone="plain" testID="couple-invite-back" onPress={onBack} />
+      </View>
+    </Page>
   );
 }

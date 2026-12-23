@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { ScrollView, Text } from 'react-native';
+import { Text } from 'react-native';
 
 import { dualApi } from '../../api/cases';
 import { useNav } from '../../community/Stack';
-import { Button, Card, ErrorText, Field, s } from '../../community/ui/kit';
+import { Button, ErrorText, Field, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
 import { getFeatureName } from './branding';
-import { dualMsg, LinkCodeCard } from './dualShared';
+import { dualMsg, DualSteps, LinkCodeCard } from './dualShared';
+import { Lead, Note, Page } from './parts';
 
 /** 초대 코드 입력. 성공하면 상대에게 알려 줄 연결 확인값을 보여 준다 (이 화면 상태로만 들고 있다). */
 export function CaseJoin() {
@@ -44,11 +45,11 @@ export function CaseJoin() {
   const write = () => nav.replace('CaseDualWrite', { caseId: joined!.caseId });
 
   return (
-    <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
-      <Text style={s.h1}>{name} · 초대 코드 입력</Text>
+    <Page>
+      <DualSteps state={joined ? 'JOINED' : 'INVITED'} />
       {!joined ? (
         <>
-          <Text style={s.sub}>받은 코드를 입력해 주세요. 코드를 입력해도 바로 분석이 시작되지는 않아요.</Text>
+          <Lead eyebrow={name} title="받은 코드를 입력해 주세요" text="코드를 입력해도 바로 분석이 시작되지는 않아요." />
           <Field label="초대 코드" value={code} onChangeText={setCode} autoCapitalize="characters" autoCorrect={false} maxLength={40}
             testID="join-code" accessibilityLabel="초대 코드" />
           <ErrorText message={error} />
@@ -56,14 +57,15 @@ export function CaseJoin() {
         </>
       ) : (
         <>
-          <Card testID="join-done">
-            <Text style={s.body}>참여했어요. 아래 확인값을 초대한 분께 이미 쓰는 채널로 알려 주세요. 그분이 확인해야 내 진술을 보낼 수 있어요.</Text>
-          </Card>
+          <Lead eyebrow={name} title="참여했어요" />
+          <Note testID="join-done">
+            <Text style={s.body}>아래 확인값을 초대한 분께 이미 쓰는 채널로 알려 주세요. 그분이 확인해야 내 진술을 보낼 수 있어요.</Text>
+          </Note>
           <LinkCodeCard code={joined.link} canRenew={canRenew || !joined.link} busy={busy} onRenew={renew} />
           <ErrorText message={error} />
           <Button title="내 진술 쓰기" testID="join-write" onPress={write} />
         </>
       )}
-    </ScrollView>
+    </Page>
   );
 }

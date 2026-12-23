@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { ScrollView, Text } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
 import { consentApi, PublicMine, publicApi, summaryErrorMessages } from '../../api/cases';
 import { useNav } from '../../community/Stack';
-import { Button, Card, ErrorText, Field, s } from '../../community/ui/kit';
+import { Button, Card, ErrorText, Field, Loading, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
 import { errMsg } from '../../community/ui/useLoad';
 import { ConsentCard, useConsents } from './Consent';
+import { Lead, Note, p, Page, Section, Steps, TextLink } from './parts';
 
 const STATUS_TEXT: Record<string, string> = {
   DRAFT: '초안이에요. 확인하고 제출하면 운영팀이 검토해요.',
@@ -16,6 +17,9 @@ const STATUS_TEXT: Record<string, string> = {
   REJECTED: '이번에는 공개하지 못했어요. 요약을 고쳐서 다시 신청할 수 있어요.',
   WITHDRAWN: '공개를 철회했어요.',
 };
+
+const STEPS = ['요약 만들기', '확인하고 고치기', '운영팀 확인', '공개'];
+const STEP_AT: Record<string, number> = { DRAFT: 2, PENDING: 3, PUBLISHED: 4 };
 
 export function CasePublish({ params }: { params: { caseId: number } }) {
   const nav = useNav();
@@ -135,64 +139,85 @@ export function CasePublish({ params }: { params: { caseId: number } }) {
     <ConsentCard st={st} checked={agree} onToggle={() => setAgree(v => !v)} testPrefix="consent-public" />
   ) : null;
 
+  if (!pc && !loaded) return <Loading />;
   if (!pc) {
     return (
-      <ScrollView contentContainerStyle={s.pad}>
-        <Text style={s.h1}>사연 공개 신청</Text>
-        <Text style={s.body}>
-          AI가 사연을 날짜·장소·반·캠퍼스·이름을 뺀 짧은 글로 요약해요. 요약을 확인하고 고친 뒤 제출하면 운영팀이 검토하고, 승인되면 다른
-          교육생이 “누가 더 책임이 있다고 보나요?”에 투표해요. 이름은 표시되지 않지만 사건 내용으로 알아볼 수 있어요. 제출 전에 요약을 다시 확인해 주세요.
-        </Text>
+      <Page>
+        <Steps labels={STEPS} current={1} />
+        <Lead title="이름을 뺀 요약만 공개돼요" />
+        <Note>
+          <Text style={s.body}>
+            AI가 사연을 날짜·장소·반·캠퍼스·이름을 뺀 짧은 글로 요약해요. 요약을 확인하고 고친 뒤 제출하면 운영팀이 검토하고, 승인되면 다른
+            교육생이 “누가 더 책임이 있다고 보나요?”에 투표해요.
+          </Text>
+          <Text style={p.strong}>이름은 표시되지 않지만 사건 내용으로 알아볼 수 있어요. 제출 전에 요약을 다시 확인해 주세요.</Text>
+        </Note>
         {consentBox}
-        {problems.map((p, i) => <ErrorText key={i} message={p} />)}
+        {problems.map((x, i) => <ErrorText key={i} message={x} />)}
         <ErrorText message={consents.error} />
         <Button title={busy ? '만드는 중…' : '공개용 요약 만들기'} disabled={!(agree || agreed) || busy || !loaded || !st}
           testID="publish-start" onPress={start} />
-      </ScrollView>
+      </Page>
     );
   }
 
   const editable = pc.status === 'DRAFT' || pc.status === 'PENDING';
   const changed = text !== pc.summary;
   const again = pc.status === 'REJECTED' || pc.status === 'WITHDRAWN';
+  const step = STEP_AT[pc.status];
   return (
-    <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
-      <Text style={s.h1}>공개 요약</Text>
-      <Text style={s.body} testID="publish-status">{STATUS_TEXT[pc.status] ?? pc.status}</Text>
-      <Text style={s.sub}>이름은 표시되지 않지만 사건 내용으로 알아볼 수 있어요. 제출 전에 요약을 다시 확인해 주세요.</Text>
+    <Page>
+      {step ? <Steps labels={STEPS} current={step} /> : null}
+      <Note>
+        <Text style={p.strong} testID="publish-status">{STATUS_TEXT[pc.status] ?? pc.status}</Text>
+        <Text style={p.small}>이름은 표시되지 않지만 사건 내용으로 알아볼 수 있어요. 제출 전에 요약을 다시 확인해 주세요.</Text>
+      </Note>
       {editable ? (
-        <>
+        <View style={p.gap8}>
           <Field label="요약 (고칠 수 있어요)" value={text} onChangeText={setText} multiline maxLength={2000} testID="summary-input"
-            accessibilityLabel="공개 요약" hint={`${text.length}/2000자 · 날짜·장소·반·캠퍼스·이름은 일반적인 표현으로`} />
-          {pc.pii_masked?.length ? <Text style={s.sub}>AI가 알아볼 수 있는 정보를 가렸어요. 어색하면 고쳐 주세요.</Text> : null}
-        </>
+            accessibilityLabel="공개 요약" hint={`${text.length}/2000자 · 날짜·장소·반·캠퍼스·이름은 일반적인 표현으로`} style={[s.input, s.multi, p.tall]} />
+          {pc.pii_masked?.length ? <Text style={p.small}>AI가 알아볼 수 있는 정보를 가렸어요. 어색하면 고쳐 주세요.</Text> : null}
+        </View>
       ) : (
-        <Text style={s.body} testID="summary-text">{pc.summary}</Text>
+        <Card>
+          <Text style={p.small}>공개 요약</Text>
+          <Text style={s.body} testID="summary-text">{pc.summary}</Text>
+        </Card>
       )}
       {problems.length ? (
         <Card testID="problems">
-          <Text style={s.h2}>이렇게 고쳐 주세요</Text>
-          {problems.map((p, i) => <Text key={i} style={s.body}>· {p}</Text>)}
+          <Text style={p.strong}>이렇게 고쳐 주세요</Text>
+          {problems.map((x, i) => <Text key={i} style={s.body}>· {x}</Text>)}
         </Card>
       ) : null}
-      {editable ? <Button title="요약 저장" kind="ghost" disabled={busy || !text.trim() || !changed} testID="summary-save" onPress={save} /> : null}
+      {editable ? (
+        <View style={p.gap8}>
+          <Button title="요약 저장" kind={changed ? 'primary' : 'ghost'} disabled={busy || !text.trim() || !changed} testID="summary-save" onPress={save} />
+          {pc.status === 'DRAFT' && changed ? <Text style={[p.small, p.center]}>고친 내용을 먼저 저장해 주세요.</Text> : null}
+        </View>
+      ) : null}
       {pc.status === 'DRAFT' && !agreed ? consentBox : null}
       {pc.status === 'DRAFT' ? (
         <Button title="이 요약으로 공개 신청" disabled={busy || changed || pc.content_version === 0 || !(agree || agreed)} testID="summary-submit" onPress={submit} />
       ) : null}
-      {pc.status === 'DRAFT' && changed ? <Text style={s.sub}>고친 내용을 먼저 저장해 주세요.</Text> : null}
       {again ? (
         <>
           {!agreed ? consentBox : null}
           <Button title="요약 다시 만들기" testID="publish-again" disabled={busy || !(agree || agreed)} onPress={start} />
         </>
       ) : null}
-      {pc.status !== 'WITHDRAWN' ? <Button title="이 사연만 내리기" kind="danger" disabled={busy} testID="publish-withdraw" onPress={withdrawOne} /> : null}
-      {agreed ? (
-        <Button title="공개 동의 철회 (공개된 내 사연이 모두 내려가요)" kind="danger" disabled={busy} testID="consent-public-withdraw" onPress={withdrawConsent} />
-      ) : null}
       <ErrorText message={consents.error} />
-      <Button title="사연으로 돌아가기" kind="ghost" testID="publish-back" onPress={() => nav.pop()} />
-    </ScrollView>
+      {pc.status !== 'WITHDRAWN' || agreed ? (
+        <Section title="공개 그만두기">
+          <Card>
+            {pc.status !== 'WITHDRAWN' ? <TextLink label="이 사연만 내리기" tone="danger" disabled={busy} testID="publish-withdraw" onPress={withdrawOne} /> : null}
+            {agreed ? (
+              <TextLink label="공개 동의 철회 (공개된 내 사연이 모두 내려가요)" tone="danger" disabled={busy} testID="consent-public-withdraw" onPress={withdrawConsent} />
+            ) : null}
+          </Card>
+        </Section>
+      ) : null}
+      <TextLink label="사연으로 돌아가기" tone="plain" testID="publish-back" onPress={() => nav.pop()} />
+    </Page>
   );
 }

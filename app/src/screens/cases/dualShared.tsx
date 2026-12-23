@@ -6,9 +6,10 @@ import { AppState, Share, Text } from 'react-native';
 
 import { casesApi, dualApi, DualStatus } from '../../api/cases';
 import { ApiError } from '../../api/client';
-import { Button, Card, s } from '../../community/ui/kit';
+import { Button, Card } from '../../community/ui/kit';
 import { errMsg } from '../../community/ui/useLoad';
 import { rememberFeatureName } from './branding';
+import { CodeBox, p, Steps, TextLink } from './parts';
 
 /** 둘이 쓰는 화면에서만 다르게 보여 줄 문구 (나머지 DUAL·INVITE 코드는 src/api/errors.ts). */
 export const DUAL_MESSAGES: Record<string, string> = {
@@ -108,29 +109,37 @@ export function fmtTime(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getMonth() + 1}월 ${d.getDate()}일 ${p(d.getHours())}:${p(d.getMinutes())}`;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getMonth() + 1}월 ${d.getDate()}일 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+const STEPS = ['초대', '연결 확인', '각자 쓰기', '비교'];
+const STEP_AT: Record<string, number> = { INVITE_NEEDED: 1, INVITED: 1, JOINED: 2, CONFIRMED: 3, CHECKING: 4, COMPARED: 4, HELD: 4 };
+/** 둘이 쓰기 진행 단계. 양쪽이 똑같이 보는 공통 상태(state)만으로 그린다. 끝난 비교에는 그리지 않는다. */
+export function DualSteps({ state }: { state?: string }) {
+  const current = STEP_AT[state ?? ''];
+  return current ? <Steps labels={STEPS} current={current} /> : null;
 }
 
 /** 참여자(B)가 초대한 사람(A)에게 알려 줄 연결 확인값. 이미 쓰는 채널로 직접 전하게 한다. */
 export function LinkCodeCard({ code, canRenew, busy, onRenew }: { code?: string | null; canRenew: boolean; busy: boolean; onRenew: () => void }) {
   return (
     <Card testID="link-card">
-      <Text style={s.h2}>연결 확인값</Text>
+      <Text style={p.strong}>연결 확인값</Text>
       {code ? (
         <>
-          <Text selectable style={[s.h1, { letterSpacing: 2 }]} testID="link-code">{code}</Text>
-          <Text style={s.sub}>이 값을 초대한 분께 이미 쓰는 채널(직접 만나서, 메신저 등)로 전해 주세요. 그분이 입력해야 연결이 확정돼요.</Text>
+          <CodeBox testID="link-code">{code}</CodeBox>
+          <Text style={p.small}>이 값을 초대한 분께 이미 쓰는 채널(직접 만나서, 메신저 등)로 전해 주세요. 그분이 입력해야 연결이 확정돼요.</Text>
         </>
       ) : (
-        <Text style={s.sub} testID="link-none">지금 쓸 수 있는 확인값이 없어요.</Text>
+        <Text style={p.small} testID="link-none">지금 쓸 수 있는 확인값이 없어요.</Text>
       )}
-      {canRenew ? <Button title="새 확인값 받기" kind="ghost" testID="link-renew" disabled={busy} onPress={onRenew} /> : null}
+      {canRenew ? <TextLink label="새 확인값 받기" testID="link-renew" disabled={busy} onPress={onRenew} /> : null}
     </Card>
   );
 }
 
 /** 초대 코드는 한 번만 보이므로 바로 옮겨 적거나 공유할 수 있게 한다. */
 export function ShareCodeButton({ code }: { code: string }) {
-  return <Button title="코드 복사·공유" kind="ghost" testID="invite-copy" onPress={() => { Share.share({ message: code }).catch(() => {}); }} />;
+  return <Button title="코드 복사·공유" testID="invite-copy" onPress={() => { Share.share({ message: code }).catch(() => {}); }} />;
 }

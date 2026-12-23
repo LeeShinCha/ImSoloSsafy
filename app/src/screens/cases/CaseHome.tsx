@@ -1,38 +1,27 @@
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { casesApi } from '../../api/cases';
 import { useNav } from '../../community/Stack';
-import { Button, Card, Empty, ErrorText, Loading, s } from '../../community/ui/kit';
+import { Button, Card, color, ErrorText, Loading, s } from '../../community/ui/kit';
 import { errMsg, useLoad } from '../../community/ui/useLoad';
 import { getFeatureName } from './branding';
-import { NoticeText, useConsents } from './Consent';
+import { ConsentStatus, useConsents } from './Consent';
 import { CoupleHome } from './CoupleHome';
 import { useCoupleEntry } from './coupleShared';
 import { useDualEnabled } from './dualShared';
-import { listStatusLabel, participatingLabel, routeFor } from './labels';
+import { listStatusLabel, listStatusTone, participatingLabel, routeFor } from './labels';
+import { Lead, Note, p, Page, Pill, PressCard, Section, TextLink, Tile, wash } from './parts';
 
 /** 동의 관리: 두 동의의 상태·고지문·철회. 동의 자체는 사연을 쓰거나 공개 신청할 때 고지문을 읽고 직접 한다. */
 function ConsentManager() {
   const { list, error, withdraw } = useConsents();
-  const [open, setOpen] = useState<string | null>(null);
   return (
-    <View testID="consent-manager" style={{ gap: 8 }}>
-      <Text style={s.h2}>동의 관리</Text>
+    <View testID="consent-manager" style={p.gap8}>
       <ErrorText message={error} />
       {list?.map(c => (
         <Card key={c.kind} testID={`cm-${c.kind}`}>
-          <Text style={s.body}>{c.notice.title}</Text>
-          <Text style={s.sub} testID={`cm-state-${c.kind}`}>
-            {c.agreed ? `동의함 · ${c.agreed_at?.slice(0, 10)}` : c.agreed_version ? '고지문이 바뀌어 다시 동의가 필요해요' : '동의하지 않았어요'}
-          </Text>
-          <Button title={open === c.kind ? '고지문 닫기' : '고지문 보기'} kind="ghost" testID={`cm-notice-${c.kind}`}
-            onPress={() => setOpen(open === c.kind ? null : c.kind)} />
-          {open === c.kind ? <NoticeText st={c} /> : null}
-          {c.agreed || c.agreed_version ? (
-            <Button title={c.kind === 'CASE_PUBLIC' ? '공개 동의 철회 (공개된 내 사연이 모두 내려가요)' : '동의 철회'} kind="danger"
-              testID={`cm-withdraw-${c.kind}`} onPress={() => withdraw(c.kind)} />
-          ) : null}
+          <ConsentStatus st={c} id={part => `cm-${part}-${c.kind}`} onWithdraw={c.agreed || c.agreed_version ? () => withdraw(c.kind) : undefined} />
         </Card>
       ))}
     </View>
@@ -52,59 +41,87 @@ export function CaseHome() {
   const featureName = getFeatureName();  // useDualEnabled 가 config 를 읽어 오면 다시 그려질 때 반영된다
   if (couple && coupleEntry) return <CoupleHome canStart={coupleEntry === 'open'} onClose={() => setCouple(false)} />;
   return (
-    <ScrollView contentContainerStyle={s.pad}>
-      <Text style={s.h1}>내 사연</Text>
-      <Text style={s.sub}>AI가 네 가지 관점으로 관계를 살펴 줘요. 실명 대신 A/B로 써 주세요.</Text>
-      <Button title="새 사연 쓰기" testID="case-new" onPress={() => nav.push('CaseWrite')} />
-      {dualEnabled ? <Button title={`${featureName} 초대 코드 입력`} kind="ghost" testID="case-join" onPress={() => nav.push('CaseJoin')} /> : null}
-      {coupleEntry ? <Button title={`${featureName} 커플 연결${coupleEntry === 'manage' ? ' 관리' : ''}`} kind="ghost" testID="couple-entry" onPress={() => setCouple(true)} /> : null}
-      <ErrorText message={error} />
-      {loading && !data ? <Loading /> : null}
-      {data && data.length === 0 ? <Empty text="아직 쓴 사연이 없어요." /> : null}
-      {data?.map(c => (
-        <Card key={c.id} testID={`case-${c.id}`} onPress={() => nav.push(routeFor(c.status, c.mode), { caseId: c.id })}>
-          <Text style={s.h2}>{c.title ?? '안전 안내가 필요한 사연'}</Text>
-          <View style={s.row}>
-            <Text style={s.sub}>{listStatusLabel(c)}</Text>
-            <Text style={s.sub}>· {c.created_at.slice(0, 10)}</Text>
-          </View>
-        </Card>
-      ))}
-      {part.data && part.data.length > 0 ? (
-        <View style={{ gap: 8 }} testID="participating">
-          <Text style={s.h2}>참여 중인 비교</Text>
-          {part.data.map(p => (
-            <Card key={p.case_id} testID={`part-${p.case_id}`} onPress={() => nav.push('CaseDualStatus', { caseId: p.case_id })}>
-              <Text style={s.h2}>{participatingLabel(p.state)}</Text>
-              <Text style={s.sub}>{p.created_at.slice(0, 10)}</Text>
-            </Card>
-          ))}
+    <Page>
+      <View style={h.hero}>
+        <Lead title="누구 말이 맞는지, 넷이 함께 살펴봐요" text="사연을 적으면 현실·마음·책임·행동 네 관점으로 정리해 드려요." />
+        <Button title="새 사연 쓰기" testID="case-new" onPress={() => nav.push('CaseWrite')} />
+        <Text style={[p.small, p.center]}>이름은 A/B로 써 주세요 · 하루 2건까지</Text>
+      </View>
+      {dualEnabled || coupleEntry ? (
+        <View style={p.grid}>
+          {dualEnabled ? (
+            <View style={p.half}>
+              <Tile mark="둘" title={`${featureName} 초대 코드 입력`} text="상대가 보낸 코드로 내 입장을 써요" testID="case-join" onPress={() => nav.push('CaseJoin')} />
+            </View>
+          ) : null}
+          {coupleEntry ? (
+            <View style={p.half}>
+              <Tile mark="연" title={`${featureName} 커플 연결${coupleEntry === 'manage' ? ' 관리' : ''}`} text="고른 것만 서로 보여 줘요" testID="couple-entry" onPress={() => setCouple(true)} />
+            </View>
+          ) : null}
         </View>
       ) : null}
+      <Section title="내 사연" right={<TextLink label="새로고침" testID="case-reload" onPress={() => { reload(); part.reload(); ended.reload(); }} />}>
+        <ErrorText message={error} />
+        {loading && !data ? <Loading /> : null}
+        {data && data.length === 0 ? (
+          <Note>
+            <Text style={[s.body, p.center]}>아직 쓴 사연이 없어요.</Text>
+            <Text style={[p.small, p.center]}>첫 사연을 쓰면 여기에서 진행 상황과 결과를 볼 수 있어요.</Text>
+          </Note>
+        ) : null}
+        {data?.map(c => (
+          <PressCard key={c.id} testID={`case-${c.id}`} onPress={() => nav.push(routeFor(c.status, c.mode), { caseId: c.id })}>
+            <Text style={p.strong} numberOfLines={2}>{c.title ?? '안전 안내가 필요한 사연'}</Text>
+            <View style={s.wrap}>
+              <Pill label={listStatusLabel(c)} tone={listStatusTone(c)} />
+              <Text style={p.small}>{c.created_at.slice(0, 10)}</Text>
+            </View>
+          </PressCard>
+        ))}
+      </Section>
+      {part.data && part.data.length > 0 ? (
+        <Section title="참여 중인 비교" testID="participating">
+          {part.data.map(x => (
+            <PressCard key={x.case_id} testID={`part-${x.case_id}`} onPress={() => nav.push('CaseDualStatus', { caseId: x.case_id })}>
+              <Text style={p.strong}>{participatingLabel(x.state)}</Text>
+              <Text style={p.small}>{x.created_at.slice(0, 10)}</Text>
+            </PressCard>
+          ))}
+        </Section>
+      ) : null}
       {ended.data && ended.data.length > 0 ? (
-        <View style={{ gap: 8 }} testID="participating-ended">
-          <Text style={s.h2}>끝난 참여</Text>
+        <Section title="끝난 참여" testID="participating-ended">
           <ErrorText message={dismissError} />
           {ended.data.map(e => (
             <Card key={e.id} testID={`ended-${e.id}`}>
               <Text style={s.body}>사연이 지워져 더는 비교할 수 없어요.</Text>
-              <Text style={s.sub}>{e.ended_at.slice(0, 10)} 종료 · 30일 뒤 자동으로 사라져요</Text>
-              <Button title="치우기" kind="ghost" testID={`ended-dismiss-${e.id}`} onPress={async () => {
-                try {
-                  setDismissError(null);
-                  await casesApi.dismissEnded(e.id);
-                } catch (err) {
-                  setDismissError(errMsg(err));
-                }
-                ended.reload();
-              }} />
+              <View style={h.endedRow}>
+                <Text style={[p.small, h.endedText]}>{e.ended_at.slice(0, 10)} 종료 · 30일 뒤 자동으로 사라져요</Text>
+                <TextLink label="치우기" testID={`ended-dismiss-${e.id}`} onPress={async () => {
+                  try {
+                    setDismissError(null);
+                    await casesApi.dismissEnded(e.id);
+                  } catch (err) {
+                    setDismissError(errMsg(err));
+                  }
+                  ended.reload();
+                }} />
+              </View>
             </Card>
           ))}
-        </View>
+        </Section>
       ) : null}
-      <Button title="새로고침" kind="ghost" testID="case-reload" onPress={() => { reload(); part.reload(); ended.reload(); }} />
-      <Button title={manage ? '동의 관리 닫기' : '동의 관리'} kind="ghost" testID="consent-manage" onPress={() => setManage(v => !v)} />
-      {manage ? <ConsentManager /> : null}
-    </ScrollView>
+      <View>
+        <TextLink label={manage ? '동의 관리 닫기' : '동의 관리'} tone="plain" expanded={manage} testID="consent-manage" onPress={() => setManage(v => !v)} />
+        {manage ? <ConsentManager /> : null}
+      </View>
+    </Page>
   );
 }
+
+const h = StyleSheet.create({
+  hero: { gap: 14, padding: 18, borderRadius: 16, borderWidth: 1, borderColor: color.line, backgroundColor: wash },
+  endedRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
+  endedText: { flexShrink: 1 },
+});

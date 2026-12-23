@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { casesApi } from '../api/cases';
 import { api, unwrap } from '../api/client';
@@ -49,10 +49,13 @@ export function Home() {
           accessibilityRole="button"
           accessibilityLabel={`${title}, ${text}`}
           onPress={() => nav.setTab(tab)}
-          style={styles.card}
+          style={({ pressed }) => [styles.card, pressed && styles.pressed]}
         >
-          <Title>{title}</Title>
-          <Text style={styles.text}>{text}</Text>
+          <View style={styles.words}>
+            <Title>{title}</Title>
+            <Text style={styles.text}>{text}</Text>
+          </View>
+          <Text aria-hidden style={styles.go}>›</Text>
         </Pressable>
       ))}
     </Screen>
@@ -60,6 +63,9 @@ export function Home() {
 }
 
 const styles = StyleSheet.create({
-  card: { minHeight: 88, justifyContent: 'center', gap: 6, padding: 16, borderRadius: 16, backgroundColor: color.card },
+  card: { minHeight: 88, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 16, backgroundColor: color.card },
+  pressed: { backgroundColor: color.primarySoft },
+  words: { flex: 1, minWidth: 0, gap: 6 },
+  go: { fontSize: 22, lineHeight: 26, color: color.sub },
   text: { fontSize: 15, lineHeight: 22, color: color.sub },
 });

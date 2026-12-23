@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
 import { consentApi, PublicMine, publicApi, summaryErrorMessages } from '../../api/cases';
 import { useNav } from '../../community/Stack';
-import { Button, Card, ErrorText, Field, Loading, s } from '../../community/ui/kit';
+import { color, Field, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
 import { errMsg } from '../../community/ui/useLoad';
 import { useSafetyExit } from './CaseSafety';
 import { ConsentCard, isConsentError, useConsents, useNoticeCheck } from './Consent';
-import { Lead, Note, p, Page, Section, Steps, TextLink } from './parts';
+import { Button, Card, Dotted, ErrorText, Foot, Lead, Loading, Note, p, Page, Section, Steps, TextLink } from './parts';
 
 const STATUS_TEXT: Record<string, string> = {
   DRAFT: '초안이에요. 확인하고 제출하면 운영팀이 검토해요.',
@@ -133,7 +133,7 @@ export function CasePublish({ params }: { params: { caseId: number } }) {
     <ConsentCard st={st} checked={checked} onToggle={toggle} testPrefix="consent-public" />
   ) : null;
 
-  if (!pc && !loaded) return <Loading />;
+  if (!pc && !loaded) return <Page><Loading /></Page>;
   if (!pc) {
     return (
       <Page>
@@ -167,7 +167,7 @@ export function CasePublish({ params }: { params: { caseId: number } }) {
         <Text style={p.small}>이름은 표시되지 않지만 사건 내용으로 알아볼 수 있어요. 제출 전에 요약을 다시 확인해 주세요.</Text>
       </Note>
       {editable ? (
-        <View style={p.gap8}>
+        <View style={p.gap10}>
           <Field label="요약 (고칠 수 있어요)" value={text} onChangeText={setText} multiline maxLength={2000} testID="summary-input"
             accessibilityLabel="공개 요약" hint={`${text.length}/2000자 · 날짜·장소·반·캠퍼스·이름은 일반적인 표현으로`} style={[s.input, s.multi, p.tall]} />
           {pc.pii_masked?.length ? <Text style={p.small}>AI가 알아볼 수 있는 정보를 가렸어요. 어색하면 고쳐 주세요.</Text> : null}
@@ -179,13 +179,15 @@ export function CasePublish({ params }: { params: { caseId: number } }) {
         </Card>
       )}
       {problems.length ? (
-        <Card testID="problems">
-          <Text style={p.strong}>이렇게 고쳐 주세요</Text>
-          {problems.map((x, i) => <Text key={i} style={s.body}>· {x}</Text>)}
-        </Card>
+        <View accessibilityRole="alert" accessibilityLiveRegion="polite">
+          <Card testID="problems" style={pb.problems}>
+            <Text style={p.strong}>이렇게 고쳐 주세요</Text>
+            {problems.map((x, i) => <Dotted key={i}>{x}</Dotted>)}
+          </Card>
+        </View>
       ) : null}
       {editable ? (
-        <View style={p.gap8}>
+        <View style={p.gap10}>
           <Button title="요약 저장" kind={changed ? 'primary' : 'ghost'} disabled={busy || !text.trim() || !changed} testID="summary-save" onPress={save} />
           {pc.status === 'DRAFT' && changed ? <Text style={[p.small, p.center]}>고친 내용을 먼저 저장해 주세요.</Text> : null}
         </View>
@@ -203,15 +205,20 @@ export function CasePublish({ params }: { params: { caseId: number } }) {
       <ErrorText message={consents.error} />
       {pc.status !== 'WITHDRAWN' || agreed ? (
         <Section title="공개 그만두기">
-          <Card>
-            {pc.status !== 'WITHDRAWN' ? <TextLink label="이 사연만 내리기" tone="danger" disabled={busy} testID="publish-withdraw" onPress={withdrawOne} /> : null}
+          <Card style={pb.stop}>
+            {pc.status !== 'WITHDRAWN' ? <TextLink left label="이 사연만 내리기" tone="danger" disabled={busy} testID="publish-withdraw" onPress={withdrawOne} /> : null}
             {agreed ? (
-              <TextLink label="공개 동의 철회 (공개된 내 사연이 모두 내려가요)" tone="danger" disabled={busy} testID="consent-public-withdraw" onPress={withdrawConsent} />
+              <TextLink left label="공개 동의 철회 (공개된 내 사연이 모두 내려가요)" tone="danger" disabled={busy} testID="consent-public-withdraw" onPress={withdrawConsent} />
             ) : null}
           </Card>
         </Section>
       ) : null}
-      <TextLink label="사연으로 돌아가기" tone="plain" testID="publish-back" onPress={() => nav.pop()} />
+      <Foot><TextLink label="사연으로 돌아가기" tone="plain" testID="publish-back" onPress={() => nav.pop()} /></Foot>
     </Page>
   );
 }
+
+const pb = StyleSheet.create({
+  problems: { borderColor: color.danger },
+  stop: { gap: 0, paddingVertical: 6 },
+});

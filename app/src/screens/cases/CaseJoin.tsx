@@ -3,11 +3,11 @@ import { Text } from 'react-native';
 
 import { dualApi } from '../../api/cases';
 import { useNav } from '../../community/Stack';
-import { Button, ErrorText, Field, s } from '../../community/ui/kit';
+import { Field, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
 import { getFeatureName } from './branding';
 import { dualMsg, DualSteps, LinkCodeCard } from './dualShared';
-import { Lead, Note, Page } from './parts';
+import { Button, ErrorText, Lead, Note, Page } from './parts';
 
 /** 초대 코드 입력. 성공하면 상대에게 알려 줄 연결 확인값을 보여 준다 (이 화면 상태로만 들고 있다). */
 export function CaseJoin() {

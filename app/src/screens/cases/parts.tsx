@@ -1,7 +1,11 @@
 // 서비스 3 화면이 함께 쓰는 배치 조각. 웹은 묶을 때 정해진 색 코드만 궁궐 색으로 바꾸므로 색은 kit 의 color 와 wash 만 쓴다.
 // 웹에서는 role="button" 의 min-height 가 0 으로 덮이고 accessibilityState 가 무시된다: 누르는 높이 44 는 padding + lineHeight 로, 상태는 aria-* 로 준다.
-import { ComponentRef, ReactNode, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, KeyDownEvent, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+// 간격·글자·버튼·상태의 규칙은 docs/impl-2-3-4/DESIGN-impl3.md 에 적어 두었다.
+import { Children, ComponentRef, ReactNode, Ref, useEffect, useRef, useState } from 'react';
+import {
+  AccessibilityInfo, ActivityIndicator, BackHandler, KeyDownEvent, Platform, Pressable, PressableStateCallbackType, ScrollView, StyleProp, StyleSheet, Text,
+  TextInput, useWindowDimensions, View, ViewStyle,
+} from 'react-native';
 
 import { LIMITS } from '../../api/cases';
 import { color, s } from '../../community/ui/kit';
@@ -10,10 +14,116 @@ export const wash = '#EEF1FB';
 export type Tone = 'plain' | 'main' | 'warn' | 'danger';
 const TONE: Record<Tone, string> = { plain: color.sub, main: color.primary, warn: color.warn, danger: color.danger };
 
-export function Page({ children }: { children: ReactNode }) {
-  return <ScrollView contentContainerStyle={[s.pad, p.page]} keyboardShouldPersistTaps="handled">{children}</ScrollView>;
+/** head 는 스크롤과 함께 올라가지 않는 줄 (BackBar). */
+export function Page({ children, head, scroller }: { children: ReactNode; head?: ReactNode; scroller?: Ref<ComponentRef<typeof ScrollView>> }) {
+  const body = <ScrollView ref={scroller} contentContainerStyle={[s.pad, p.page]} keyboardShouldPersistTaps="handled">{children}</ScrollView>;
+  return head ? <View style={p.whole}>{head}{body}</View> : body;
 }
 
+const WEB = Platform.OS === 'web';
+/** 웹의 키보드 초점 테두리를 버튼 색으로 (브라우저 기본은 검정·파랑). 초점이 없을 때는 그려지지 않는다. 앱에서는 늘 그려지므로 넣지 않는다. */
+const ring = WEB ? { outlineColor: color.primary, outlineWidth: 2, outlineOffset: 2 } : null;
+type Feel = 'box' | 'bare' | 'fill';
+/** 누르는 것의 반응: 누르는 동안과 (웹) 마우스를 올렸을 때 모양이 바뀐다. box 는 테두리 있는 칸, bare 는 글자만, fill 은 색이 찬 버튼. */
+export const feel = (base: StyleProp<ViewStyle>, kind: Feel = 'box') => (state: PressableStateCallbackType): StyleProp<ViewStyle> => [
+  ring, base, (state as { hovered?: boolean }).hovered && over[kind], state.pressed && down[kind],
+];
+
+/** kit 의 버튼과 같은 모양에 누른 반응을 더했다. 넓은 화면에서 끝없이 늘어나지 않는다 (wide 는 옆 버튼과 줄을 나눠 쓸 때). */
+export function Button({ title, onPress, kind = 'primary', disabled, testID, wide }: {
+  title: string; onPress: () => void; kind?: 'primary' | 'ghost' | 'danger'; disabled?: boolean; testID?: string; wide?: boolean;
+}) {
+  return (
+    <Pressable accessibilityRole="button" testID={testID} disabled={disabled} onPress={onPress}
+      style={feel([s.btn, p.btn, kind === 'primary' && s.btnPrimary, kind === 'danger' && s.btnDanger, wide && p.btnWide, disabled && s.disabled], kind === 'ghost' ? 'box' : 'fill')}>
+      <Text style={[s.btnText, p.btnText, kind !== 'ghost' && s.btnTextOn]}>{title}</Text>
+    </Pressable>
+  );
+}
+
+/** 글과 그 글에 딸린 버튼 하나. 넓은 화면에서는 옆에, 좁은 화면에서는 아래에 놓인다. */
+export function Split({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <View style={p.split}>
+      <View style={p.splitText}>{children}</View>
+      {action ? <View style={p.splitAct}>{action}</View> : null}
+    </View>
+  );
+}
+
+export function Card({ children, testID, style }: { children: ReactNode; testID?: string; style?: StyleProp<ViewStyle> }) {
+  return <View testID={testID} style={[s.card, p.card, style]}>{children}</View>;
+}
+
+/** 불러오는 중. 무엇을 기다리는지 글로도 말한다. */
+export function Loading({ text = '불러오는 중이에요' }: { text?: string }) {
+  return (
+    <View accessibilityLiveRegion="polite" style={p.loading}>
+      <ActivityIndicator aria-hidden color={color.primary} />
+      <Text style={p.small}>{text}</Text>
+    </View>
+  );
+}
+
+/** 오류. 화면 읽기 프로그램에 바로 알리고, onRetry 를 주면 그 자리에서 다시 불러온다. */
+export function ErrorText({ message, onRetry, retryID }: { message?: string | null; onRetry?: () => void; retryID?: string }) {
+  if (!message) return null;
+  return (
+    <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={p.problem}>
+      <View aria-hidden style={p.bang}><Text style={p.bangText}>!</Text></View>
+      <Text testID="error" style={p.problemText}>{message}</Text>
+      {onRetry ? <TextLink left label="다시 불러오기" testID={retryID} onPress={onRetry} /> : null}
+    </View>
+  );
+}
+
+/** 아직 아무것도 없을 때: 지금 상태 한 줄과, 있으면 다음에 할 일 한 줄. */
+export function Empty({ title, text, testID }: { title: string; text?: string; testID?: string }) {
+  return (
+    <Note>
+      <Text testID={testID} style={[s.body, p.center]}>{title}</Text>
+      {text ? <Text style={[p.small, p.center]}>{text}</Text> : null}
+    </Note>
+  );
+}
+
+/** 사연 첫 화면 안에서 상태로 바꿔 끼우는 화면(커플·플러스)의 머리줄. 다른 화면의 '‹ 뒤로' 줄(community/Stack)과 같은 자리·같은 모양이다.
+ *  안드로이드의 뒤로 버튼도 같은 곳으로 보낸다 (그러지 않으면 사연 화면을 통째로 벗어난다).
+ *  onBack 이 없으면 제목만 보인다: 한 번만 보이는 코드를 실수로 닫지 않게, 아래의 버튼으로만 나가는 화면. */
+export function BackBar({ title, onBack, testID }: { title: string; onBack?: () => void; testID?: string }) {
+  const go = useRef(onBack);
+  go.current = onBack;
+  const can = !!onBack;
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !can) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { go.current?.(); return true; });
+    return () => sub.remove();
+  }, [can]);
+  return (
+    <View style={p.backBar}>
+      {onBack ? (
+        <Pressable accessibilityRole="button" accessibilityLabel="뒤로" testID={testID} onPress={onBack} style={feel(p.back, 'bare')}>
+          <Text style={p.backText}>‹ 뒤로</Text>
+        </Pressable>
+      ) : null}
+      <Text accessibilityRole="header" numberOfLines={1} style={[p.backTitle, !onBack && p.backAlone]}>{title}</Text>
+    </View>
+  );
+}
+
+/** 화면 맨 아래의 글자 버튼. 돌아가기·새로고침은 한 줄에 모으고, 되돌리기 어려운 동작(danger)은 선을 그어 떼어 놓는다. */
+export function Foot({ children, danger }: { children?: ReactNode; danger?: ReactNode }) {
+  const some = Children.toArray(children).length > 0;
+  if (!some && !danger) return null;
+  return (
+    <View>
+      {some ? <View style={p.footRow}>{children}</View> : null}
+      {danger ? <View style={p.footDanger}>{danger}</View> : null}
+    </View>
+  );
+}
+
+const noRing = { outlineStyle: 'none' } as object; // 누를 수 없는 제목이라 초점 테두리는 그리지 않는다
 /** 화면을 상태로 바꿔 끼울 때 쓰는 제목: focus 면 처음 그려질 때 초점을 여기로 옮긴다.
  *  화면 읽기 프로그램이 바뀐 화면을 제목부터 읽고, 웹에서는 키보드도 여기서 이어진다. */
 function Heading({ children, style, focus }: { children: string; style: object; focus?: boolean }) {
@@ -28,7 +138,7 @@ function Heading({ children, style, focus }: { children: string; style: object; 
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return <Text ref={ref} accessibilityRole="header" {...(focus && Platform.OS === 'web' ? { tabIndex: -1 } : null)} style={style}>{children}</Text>;
+  return <Text ref={ref} accessibilityRole="header" {...(focus && WEB ? { tabIndex: -1 } : null)} style={[style, focus && WEB && noRing]}>{children}</Text>;
 }
 
 /** 화면 첫 문장. eyebrow 는 서비스 이름처럼 제목 위에 작게 붙는 말. */
@@ -44,7 +154,7 @@ export function Lead({ eyebrow, title, text, focus }: { eyebrow?: string; title?
 
 export function Section({ title, right, testID, focus, children }: { title: string; right?: ReactNode; testID?: string; focus?: boolean; children?: ReactNode }) {
   return (
-    <View testID={testID} style={p.gap8}>
+    <View testID={testID} style={p.gap10}>
       <View style={p.sectionHead}>
         <Heading focus={focus} style={p.sectionTitle}>{title}</Heading>
         {right}
@@ -54,24 +164,27 @@ export function Section({ title, right, testID, focus, children }: { title: stri
   );
 }
 
-/** 테두리 없는 글자 버튼. expanded 를 주면 무언가를 펼치는 버튼이라고 알린다. */
-export function TextLink({ label, onPress, testID, tone = 'main', disabled, expanded }: {
-  label: string; onPress: () => void; testID?: string; tone?: Tone; disabled?: boolean; expanded?: boolean;
+/** 테두리 없는 글자 버튼. expanded 를 주면 무언가를 펼치는 버튼이라고 알린다. left 는 칸 안에서 다른 글과 왼쪽을 맞출 때. */
+export function TextLink({ label, onPress, testID, tone = 'main', disabled, expanded, left }: {
+  label: string; onPress: () => void; testID?: string; tone?: Tone; disabled?: boolean; expanded?: boolean; left?: boolean;
 }) {
   return (
     <Pressable accessibilityRole="button" aria-expanded={expanded} testID={testID} disabled={disabled} onPress={onPress}
-      style={[p.link, disabled && s.disabled]}>
-      <Text style={[p.linkText, { color: TONE[tone] }]}>{label}</Text>
+      style={feel([p.link, left && p.linkLeft, disabled && s.disabled], 'bare')}>
+      <Text style={[p.linkText, left && p.textLeft, { color: TONE[tone] }]}>{label}</Text>
     </Pressable>
   );
 }
 
-/** 상태 표시. 주의·위험은 테두리로도 구분한다 (색만으로 나누지 않는다). */
-export function Pill({ label, tone = 'plain', testID, accessibilityLabel }: { label: string; tone?: Tone; testID?: string; accessibilityLabel?: string }) {
+/** 상태 표시. 주의·위험은 테두리로도 구분한다 (색만으로 나누지 않는다). 주의 색은 작은 글자로 읽기 어려워 테두리에만 쓴다.
+ *  dashed: 직접 쓴 내용이 아니라 AI 가 짐작한 것 (웹 판정단의 'AI 추정' 과 같은 점선). */
+export function Pill({ label, tone = 'plain', dashed, testID, accessibilityLabel }: {
+  label: string; tone?: Tone; dashed?: boolean; testID?: string; accessibilityLabel?: string;
+}) {
   const outlined = tone === 'warn' || tone === 'danger';
   return (
     <Text testID={testID} accessibilityLabel={accessibilityLabel}
-      style={[p.pill, { color: TONE[tone] }, outlined && { borderColor: TONE[tone], backgroundColor: color.bg }]}>
+      style={[p.pill, { color: tone === 'warn' ? color.text : TONE[tone] }, outlined && { borderColor: TONE[tone], backgroundColor: color.bg }, dashed && p.dashed]}>
       {label}
     </Text>
   );
@@ -82,7 +195,7 @@ export const Chevron = () => <Text aria-hidden style={p.chevron}>›</Text>;
 /** 다른 화면으로 가는 목록 줄. */
 export function PressCard({ children, onPress, testID }: { children: ReactNode; onPress: () => void; testID?: string }) {
   return (
-    <Pressable accessibilityRole="button" testID={testID} onPress={onPress} style={[s.card, p.pressCard]}>
+    <Pressable accessibilityRole="button" testID={testID} onPress={onPress} style={feel([s.card, p.card, p.pressCard])}>
       <View style={[p.fill, p.gap6]}>{children}</View>
       <Chevron />
     </Pressable>
@@ -98,10 +211,11 @@ export function Mark({ text, on }: { text: string; on?: boolean }) {
   );
 }
 
-/** tall: 한 줄에 셋이 놓여 글 줄 수가 달라도 옆 타일과 높이를 맞춘다. */
-export function Tile({ mark, title, text, onPress, testID, tall }: { mark: string; title: string; text: string; onPress: () => void; testID?: string; tall?: boolean }) {
+type TileProps = { mark: string; title: string; text: string; onPress: () => void; testID?: string };
+
+export function Tile({ mark, title, text, onPress, testID }: TileProps) {
   return (
-    <Pressable accessibilityRole="button" testID={testID} onPress={onPress} style={[s.card, p.pressCard, tall && p.grow]}>
+    <Pressable accessibilityRole="button" testID={testID} onPress={onPress} style={feel([s.card, p.pressCard, p.grow])}>
       <Mark text={mark} />
       <View style={p.fill}>
         <Text style={p.tileTitle}>{title}</Text>
@@ -109,6 +223,23 @@ export function Tile({ mark, title, text, onPress, testID, tall }: { mark: strin
       </View>
       <Chevron />
     </Pressable>
+  );
+}
+
+/** 나란히 놓는 입구들. 좁은 화면에서는 짧은 이름(short)만 한 줄에 세워, 아래의 목록이 첫 화면에 보이게 한다 (설명은 읽어 주기로 남는다). */
+export function Tiles({ items }: { items: (TileProps & { short: string })[] }) {
+  const narrow = useWindowDimensions().width < 560;
+  if (items.length === 0) return null;
+  if (!narrow) return <View style={p.grid}>{items.map(({ short: _, ...x }) => <View key={x.title} style={p.half}><Tile {...x} /></View>)}</View>;
+  return (
+    <View style={p.trio}>
+      {items.map(x => (
+        <Pressable key={x.title} accessibilityRole="button" accessibilityLabel={`${x.title}, ${x.text}`} testID={x.testID} onPress={x.onPress} style={feel([s.card, p.mini])}>
+          <Mark text={x.mark} />
+          <Text style={[p.miniTitle, p.center]}>{x.short}</Text>
+        </Pressable>
+      ))}
+    </View>
   );
 }
 
@@ -142,7 +273,7 @@ function Fold({ title, summary, open, onToggle, testID, children }: {
 }) {
   return (
     <View style={p.fold}>
-      <Pressable accessibilityRole="button" aria-expanded={open} testID={testID} onPress={onToggle} style={p.foldHead}>
+      <Pressable accessibilityRole="button" aria-expanded={open} testID={testID} onPress={onToggle} style={feel(p.foldHead, 'bare')}>
         <Text style={[p.foldTitle, p.fill]}>{title}</Text>
         {summary ? <View><Pill label={summary} tone="main" /></View> : null}
         <Text aria-hidden style={p.foldMark}>{open ? '−' : '+'}</Text>
@@ -166,7 +297,7 @@ export function OptionRow({ label, text, right, selected, onPress, testID, role 
   label: string; text?: string; right?: ReactNode; selected: boolean; onPress: () => void; testID?: string; role: 'radio' | 'checkbox';
 }) {
   return (
-    <Pressable accessibilityRole={role} aria-checked={selected} testID={testID} onPress={onPress} {...spaceKey(onPress)} style={[p.option, selected && p.optionOn]}>
+    <Pressable accessibilityRole={role} aria-checked={selected} testID={testID} onPress={onPress} {...spaceKey(onPress)} style={feel([p.option, selected && p.optionOn])}>
       <View aria-hidden style={[p.box, role === 'radio' && p.round, selected && p.fillPrimary]}>
         {selected ? <Text style={p.check}>✓</Text> : null}
       </View>
@@ -194,6 +325,16 @@ export function CodeBox({ children, testID }: { children: string; testID?: strin
   return (
     <View style={p.codeBox}>
       <Text selectable testID={testID} style={p.code}>{children}</Text>
+    </View>
+  );
+}
+
+/** 점으로 시작하는 한 줄. 두 줄로 넘어가도 점 아래로 말려 들어가지 않는다. */
+export function Dotted({ children, testID }: { children: string; testID?: string }) {
+  return (
+    <View style={p.dotted}>
+      <Text aria-hidden style={s.body}>•</Text>
+      <Text testID={testID} style={[s.body, p.fill]}>{children}</Text>
     </View>
   );
 }
@@ -243,18 +384,21 @@ export function MoreFields({ values, onChange }: { values: Partial<Record<MoreKe
   );
 }
 
-/** 여러 화면이 같이 쓰는 글자·칸 모양. */
+/** 여러 화면이 같이 쓰는 글자·칸 모양. 간격은 붙은 것 4·6, 한 묶음 안 10, 묶음 사이 22. */
 export const p = StyleSheet.create({
-  page: { gap: 18, paddingBottom: 28 },
+  whole: { flex: 1 },
+  page: { gap: 22, paddingBottom: 28 },
   gap4: { gap: 4 },
   gap6: { gap: 6 },
-  gap8: { gap: 8 },
-  sections: { gap: 18 },
-  empty: { paddingVertical: 12 },
+  gap10: { gap: 10 },
+  sections: { gap: 22 },
   fill: { flex: 1, minWidth: 0 },
   grow: { flexGrow: 1 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   half: { flexGrow: 1, flexShrink: 1, flexBasis: 240, minWidth: 0 },
+  wideHalf: { flexGrow: 1, flexShrink: 1, flexBasis: 280, minWidth: 0 },
+  pair: { flexGrow: 1, flexShrink: 1, flexBasis: 130, minWidth: 0 },
+  trio: { flexDirection: 'row', gap: 8 },
   unseen: { opacity: 0 },
   fillPrimary: { backgroundColor: color.primary, borderColor: color.primary },
   onPrimary: { color: '#fff' },
@@ -263,15 +407,40 @@ export const p = StyleSheet.create({
   small: { fontSize: 13, color: color.sub, lineHeight: 19 },
   center: { textAlign: 'center' },
   tall: { minHeight: 160 },
-  eyebrow: { fontSize: 12, fontWeight: '700', color: color.primary, lineHeight: 17 },
-  leadTitle: { fontSize: 19, fontWeight: '700', color: color.text, lineHeight: 27 },
+  card: { padding: 16, gap: 10 },
+  hero: { gap: 12, padding: 18, borderRadius: 16, borderWidth: 1, borderColor: color.line, backgroundColor: wash },
+  eyebrow: { fontSize: 13, fontWeight: '700', color: color.primary, lineHeight: 18 },
+  leadTitle: { fontSize: 20, fontWeight: '700', color: color.text, lineHeight: 28 },
   leadText: { fontSize: 14, color: color.sub, lineHeight: 21 },
   sectionHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8 },
-  sectionTitle: { fontSize: 15, fontWeight: '700', color: color.text, lineHeight: 22, flexShrink: 1 },
-  link: { alignSelf: 'center', paddingVertical: 12, paddingHorizontal: 8, maxWidth: '100%' },
+  sectionTitle: { fontSize: 17, fontWeight: '700', color: color.text, lineHeight: 24, flexShrink: 1 },
+  split: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16, rowGap: 12 },
+  splitText: { flexGrow: 999, flexShrink: 1, flexBasis: 290, minWidth: 0, gap: 6 },
+  splitAct: { flexGrow: 1, flexShrink: 1, flexBasis: 220, minWidth: 0, gap: 6 },
+  btn: { width: '100%', maxWidth: 440, alignSelf: 'center' },
+  btnWide: { maxWidth: '100%' },
+  btnText: { lineHeight: 22, textAlign: 'center' },
+  link: { alignSelf: 'center', paddingVertical: 12, paddingHorizontal: 8, borderRadius: 10, maxWidth: '100%' },
   linkText: { fontSize: 14, fontWeight: '600', lineHeight: 20, textAlign: 'center' },
+  linkLeft: { alignSelf: 'flex-start', marginLeft: -8 },
+  textLeft: { textAlign: 'left' },
+  backBar: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8 },
+  back: { paddingVertical: 11, paddingHorizontal: 8, borderRadius: 10 },
+  backText: { fontSize: 16, lineHeight: 22, color: color.primary },
+  backTitle: { flex: 1, minWidth: 0, fontSize: 17, fontWeight: '600', lineHeight: 24, color: color.text },
+  backAlone: { paddingVertical: 10, paddingLeft: 8 },
+  footRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 12 },
+  footDanger: { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: color.line },
+  loading: { alignItems: 'center', gap: 8, paddingVertical: 24 },
+  problem: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: color.danger, backgroundColor: color.bg },
+  problemText: { flexGrow: 1, flexShrink: 1, flexBasis: 170, minWidth: 0, fontSize: 14, color: color.danger, lineHeight: 21 },
+  bang: { width: 20, height: 20, borderRadius: 10, backgroundColor: color.danger, alignItems: 'center', justifyContent: 'center' },
+  bangText: { fontSize: 13, fontWeight: '700', color: '#fff', lineHeight: 18 },
   pill: { alignSelf: 'flex-start', fontSize: 12, fontWeight: '700', lineHeight: 16, paddingVertical: 2, paddingHorizontal: 9, borderRadius: 11, borderWidth: 1, borderColor: color.chip, backgroundColor: color.chip, overflow: 'hidden' },
+  dashed: { borderStyle: 'dashed', borderColor: color.sub, backgroundColor: color.bg },
   pressCard: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  mini: { flex: 1, minWidth: 0, alignItems: 'center', gap: 6, paddingVertical: 12, paddingHorizontal: 6 },
+  miniTitle: { fontSize: 14, fontWeight: '700', color: color.text, lineHeight: 19 },
   contact: { fontSize: 20, fontWeight: '700', color: color.text, lineHeight: 28 },
   tileTitle: { fontSize: 15, fontWeight: '700', color: color.text, lineHeight: 21 },
   mark: { width: 36, height: 36, borderRadius: 18, backgroundColor: color.chip, alignItems: 'center', justifyContent: 'center' },
@@ -287,7 +456,7 @@ export const p = StyleSheet.create({
   stepText: { fontSize: 12, color: color.sub, textAlign: 'center', lineHeight: 16, paddingHorizontal: 2 },
   stepOn: { color: color.primary, fontWeight: '700' },
   fold: { borderWidth: 1, borderColor: color.line, borderRadius: 12 },
-  foldHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 14 },
+  foldHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 13, paddingHorizontal: 14, borderRadius: 11 },
   foldTitle: { fontSize: 15, fontWeight: '600', color: color.text, lineHeight: 20 },
   foldMark: { fontSize: 18, color: color.sub, lineHeight: 20 },
   foldBody: { paddingHorizontal: 14, paddingBottom: 14, gap: 6 },
@@ -298,9 +467,13 @@ export const p = StyleSheet.create({
   round: { borderRadius: 10 },
   check: { color: '#fff', fontSize: 12, fontWeight: '700', lineHeight: 14 },
   quote: { borderLeftWidth: 3, borderLeftColor: color.line, paddingLeft: 10 },
-  codeBox: { backgroundColor: color.chip, borderRadius: 12, paddingVertical: 18, paddingHorizontal: 12, alignItems: 'center' },
-  code: { fontSize: 24, fontWeight: '700', letterSpacing: 3, color: color.text, textAlign: 'center', lineHeight: 32 },
-  note: { backgroundColor: color.chip, borderRadius: 12, padding: 14, gap: 4 },
+  codeBox: { backgroundColor: color.chip, borderRadius: 12, paddingVertical: 18, paddingHorizontal: 8, alignItems: 'center' },
+  code: { fontSize: 22, fontWeight: '700', letterSpacing: 2, color: color.text, textAlign: 'center', lineHeight: 30 },
+  dotted: { flexDirection: 'row', gap: 7 },
+  note: { backgroundColor: color.chip, borderRadius: 12, padding: 16, gap: 6 },
   meter: { height: 10, borderRadius: 5, backgroundColor: color.line, overflow: 'hidden' },
   meterFill: { height: 10, borderRadius: 5, backgroundColor: color.primary },
 });
+
+const over = StyleSheet.create<Record<Feel, ViewStyle>>({ box: { borderColor: color.primary }, bare: { backgroundColor: color.chip }, fill: { opacity: 0.9 } });
+const down = StyleSheet.create<Record<Feel, ViewStyle>>({ box: { borderColor: color.primary, backgroundColor: color.chip }, bare: { backgroundColor: color.chip, opacity: 0.7 }, fill: { opacity: 0.75 } });

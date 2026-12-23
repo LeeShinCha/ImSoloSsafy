@@ -3,13 +3,13 @@ import { Text, View } from 'react-native';
 
 import { dualApi, DualStatementInput, LIMITS } from '../../api/cases';
 import { useNav } from '../../community/Stack';
-import { Button, Card, ErrorText, Field, Loading, s } from '../../community/ui/kit';
+import { Field, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
 import { getFeatureName } from './branding';
 import { ConsentCard, isConsentError, useConsents, useNoticeCheck } from './Consent';
 import { useGen } from './coupleShared';
 import { dualMsg, DualSteps, isDenied, isEnded, useDualStatus } from './dualShared';
-import { Lead, MoreFields, Note, p, Page } from './parts';
+import { Button, Card, ErrorText, Lead, Loading, MoreFields, Note, p, Page } from './parts';
 
 /** 참여한 사람(B)이 자기 입장만 쓰는 화면. 상대가 쓴 내용은 어디에도 보이지 않는다. */
 export function CaseDualWrite({ params }: { params: { caseId: number } }) {
@@ -56,7 +56,7 @@ export function CaseDualWrite({ params }: { params: { caseId: number } }) {
       <DualSteps state={st0.data?.state} />
       <Lead eyebrow={name} title="내 입장만 편하게 적어 주세요" text="내가 쓴 글은 상대에게 그대로 보이지 않아요." />
       {st0.loading && !st0.data ? <Loading /> : null}
-      <ErrorText message={st0.error} />
+      <ErrorText message={st0.error} onRetry={st0.data ? undefined : st0.reload} />
       {st0.data && !canSubmit ? (
         <Card testID="dw-blocked">
           <Text style={s.body}>{st0.data.state === 'ENDED' ? (st0.data.message ?? '비교할 수 없어요') : '지금은 쓸 수 없어요. 진행 상황을 확인해 주세요.'}</Text>
@@ -76,7 +76,7 @@ export function CaseDualWrite({ params }: { params: { caseId: number } }) {
         accessibilityLabel="내 입장" hint={`${f.event.length}/${LIMITS.event}자`} placeholder="언제, 누가, 무엇을 했는지 순서대로 적어 주세요" style={[s.input, s.multi, p.tall]} />
       <MoreFields values={f} onChange={(k, v) => setF(prev => ({ ...prev, [k]: v }))} />
       {st ? <ConsentCard st={st} checked={checked} onToggle={toggle} onWithdraw={withdraw} testPrefix="consent-ai" /> : null}
-      <View style={p.gap8}>
+      <View style={p.gap10}>
         <ErrorText message={error ?? consents.error} />
         {missing ? <Text style={[p.small, p.center]} testID="submit-hint">{missing}</Text> : null}
         <Button title={busy ? '보내는 중…' : '제출하기'} disabled={!ok} testID="dw-submit" onPress={submit} />

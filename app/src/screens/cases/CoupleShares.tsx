@@ -2,15 +2,16 @@ import { useCallback, useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { casesApi, CaseSummary, coupleApi, CoupleShare } from '../../api/cases';
-import { Button, Card, ErrorText, Loading, s } from '../../community/ui/kit';
+import { s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
 import { confirmAlert, coupleMsg, isGone, isStaleShare, useGen } from './coupleShared';
-import { p, Pill, Section, TextLink } from './parts';
+import { Button, Card, Empty, ErrorText, Loading, p, Pill, Section, TextLink } from './parts';
+import { fmtDate } from './plusShared';
 
 /** 공유 요약은 서버가 준 그대로 보여 준다 (범주 이름과 고정 한계 문구만. 책임 비율·점수·근거·사연 본문은 오지 않는다). */
 export function ShareSummary({ share }: { share: CoupleShare }) {
   return (
-    <View style={p.gap8}>
+    <View style={p.gap10}>
       <View style={s.wrap}>{share.summary.areas.map(a => <Pill key={a.code} label={a.name} testID={`share-area-${share.share_id}-${a.code}`} />)}</View>
       <Text style={p.small} testID={`share-limits-${share.share_id}`}>{share.summary.limits}</Text>
     </View>
@@ -94,8 +95,8 @@ export function CoupleShares({ linkId, canAdd, onGone }: { linkId: number; canAd
     <View style={p.sections} testID="couple-shares">
       <Section title="공유하기">
         <Text style={p.small}>내가 승인한 항목만 상대에게 보여요. 판정 요약에는 살펴본 주제 이름과 안내 문구만 담기고, 사연 내용은 담기지 않아요.</Text>
-        {!shares ? <Loading /> : null}
-        <ErrorText message={error} />
+        {!shares && !error ? <Loading /> : null}
+        <ErrorText message={error} onRetry={shares ? undefined : load} />
         {mine.map(sh => (
           <Card key={sh.share_id} testID={`share-mine-${sh.share_id}`}>
             <Text style={p.strong}>{sh.state === 'APPROVED' ? '내가 공유 중' : canAdd ? '미리보기 — 승인하면 상대에게 보여요' : '미리보기 — 상대에게 보이지 않아요'}</Text>
@@ -110,15 +111,15 @@ export function CoupleShares({ linkId, canAdd, onGone }: { linkId: number; canAd
             <ShareSummary share={sh} />
           </Card>
         ))}
-        {shares && mine.length + theirs.length === 0 ? <Text style={[s.body, p.center, p.empty]}>아직 공유한 항목이 없어요.</Text> : null}
+        {shares && mine.length + theirs.length === 0 ? <Empty title="아직 공유한 항목이 없어요." /> : null}
       </Section>
       {canAdd ? (
         <Section title="공유할 사연 고르기">
-          {cases && eligible.length === 0 ? <Text style={[s.body, p.center, p.empty]}>공유할 수 있는 분석 끝난 사연이 없어요.</Text> : null}
+          {cases && eligible.length === 0 ? <Empty title="공유할 수 있는 분석 끝난 사연이 없어요." /> : null}
           {eligible.map(c => (
             <Card key={c.id} testID={`share-case-${c.id}`}>
               <Text style={p.tileTitle}>{c.title ?? '제목 없는 사연'}</Text>
-              <Text style={p.small}>{c.created_at.slice(0, 10)}</Text>
+              <Text style={p.small}>{fmtDate(c.created_at)}</Text>
               <Button title="공유 미리보기" kind="ghost" testID={`share-preview-${c.id}`} disabled={busy} onPress={() => preview(c.id)} />
             </Card>
           ))}

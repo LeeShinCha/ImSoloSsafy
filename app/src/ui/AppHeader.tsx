@@ -38,7 +38,7 @@ export function AppHeader() {
         accessibilityRole="button"
         accessibilityLabel="나는 쏠로싸피, 홈으로"
         onPress={() => nav.setTab('home')}
-        style={styles.button}
+        style={touch}
       >
         <Text style={styles.name}>나는 쏠로싸피</Text>
       </Pressable>
@@ -47,7 +47,7 @@ export function AppHeader() {
           accessibilityRole="button"
           accessibilityLabel={badge ? `알림, 안 읽은 알림 ${badgeLabel}` : '알림'}
           onPress={() => nav.push({ name: 'notifications' })}
-          style={styles.button}
+          style={touch}
         >
           <Text style={[styles.text, !!badge && styles.on]}>{badge ? `알림 ${badge}` : '알림'}</Text>
         </Pressable>
@@ -56,7 +56,7 @@ export function AppHeader() {
           accessibilityLabel="내 정보"
           accessibilityState={{ selected: tab === 'me' }}
           onPress={() => nav.setTab('me')}
-          style={styles.button}
+          style={touch}
         >
           <Text style={[styles.text, tab === 'me' && styles.on]}>내 정보</Text>
         </Pressable>
@@ -64,6 +64,8 @@ export function AppHeader() {
     </View>
   );
 }
+
+const touch = ({ pressed }: { pressed: boolean }) => [styles.button, pressed && styles.pressed];
 
 const styles = StyleSheet.create({
   bar: {
@@ -76,6 +78,7 @@ const styles = StyleSheet.create({
   },
   right: { flexDirection: 'row', gap: 4 },
   button: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 8 },
+  pressed: { borderRadius: 8, backgroundColor: color.primarySoft },
   name: { fontSize: 15, fontWeight: '700', color: color.ink },
   text: { fontSize: 14, color: color.sub },
   on: { color: color.primary, fontWeight: '700' },

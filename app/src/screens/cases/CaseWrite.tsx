@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 
 import { casesApi, CaseInput, LIMITS } from '../../api/cases';
 import { useNav } from '../../community/Stack';
-import { Button, ErrorText, Field, s } from '../../community/ui/kit';
+import { Field, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
 import { errMsg } from '../../community/ui/useLoad';
 import { CastExample, CastGuide, CastSection, checkCount, EXAMPLE } from './CaseCast';
@@ -13,7 +13,7 @@ import { confirmAlert, useGen } from './coupleShared';
 import { Cast, EMPTY_FIELDS, park, parkedDraft } from './draft';
 import { useSwitches } from './dualShared';
 import { routeFor } from './labels';
-import { Lead, MoreFields, Note, OptionRow, p, Page, Section } from './parts';
+import { Button, ErrorText, Lead, MoreFields, Note, OptionRow, p, Page, Section } from './parts';
 import { isPlusRequired, plusMsg, usePlus } from './plusShared';
 
 const count = (v: string, max: number) => `${v.length}/${max}자`;
@@ -122,8 +122,8 @@ export function CaseWrite() {
       {dualEnabled ? (
         <Section title="누구의 이야기로 볼까요?" testID="mode-choice">
           <View accessibilityRole="radiogroup" style={p.grid}>
-            <View style={p.half}><OptionRow role="radio" label="혼자" selected={mode === 'SOLO'} onPress={() => setMode('SOLO')} testID="mode-solo" /></View>
-            <View style={p.half}><OptionRow role="radio" label="둘이" selected={mode === 'DUAL'} onPress={() => setMode('DUAL')} testID="mode-dual" /></View>
+            <View style={p.pair}><OptionRow role="radio" label="혼자" text="내 이야기만으로 살펴봐요" selected={mode === 'SOLO'} onPress={() => setMode('SOLO')} testID="mode-solo" /></View>
+            <View style={p.pair}><OptionRow role="radio" label="둘이" text="각자 쓰고 나란히 비교해요" selected={mode === 'DUAL'} onPress={() => setMode('DUAL')} testID="mode-dual" /></View>
           </View>
           {mode === 'DUAL' ? (
             <Text style={p.small} testID="mode-dual-help">
@@ -150,12 +150,12 @@ export function CaseWrite() {
         </Note>
       )}
       <Field label="제목" value={f.title} onChangeText={set('title')} maxLength={LIMITS.title} testID="f-title"
-        accessibilityLabel="제목" hint={count(f.title, LIMITS.title)} />
+        accessibilityLabel="제목" hint={count(f.title, LIMITS.title)} placeholder="예: 약속 시간에 늦고도 말이 없었어요" />
       <Field label="무슨 일이 있었나요" value={f.event} onChangeText={set('event')} multiline maxLength={LIMITS.event} testID="f-event"
         accessibilityLabel="사연 내용" hint={count(f.event, LIMITS.event)} placeholder="언제, 누가, 무엇을 했는지 순서대로 적어 주세요" style={[s.input, s.multi, p.tall]} />
       <MoreFields values={f} onChange={(k, v) => setF(prev => ({ ...prev, [k]: v }))} />
       {st ? <ConsentCard st={st} checked={checked} onToggle={toggle} onWithdraw={withdraw} testPrefix="consent-ai" /> : null}
-      <View style={p.gap8}>
+      <View style={p.gap10}>
         <ErrorText message={error ?? consents.error} />
         {dropped ? <Note testID="cast-dropped"><Text style={s.body}>지금은 셋 이상 나오는 사연을 쓸 수 없어서 ‘둘만 나와요’로 바꿨어요.</Text></Note> : null}
         {missing ? <Text style={[p.small, p.center]} testID="submit-hint">{missing}</Text> : null}

@@ -2,11 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { CoupleAnswers, coupleApi, CoupleQuestion, LIMITS, Safety } from '../../api/cases';
-import { Button, Card, color, ErrorText, Loading, s } from '../../community/ui/kit';
+import { color, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
 import { SafetyView } from './CaseSafety';
 import { confirmAlert, coupleMsg, isGone, useGen } from './coupleShared';
-import { p, Section } from './parts';
+import { Button, Card, ErrorText, Loading, p, Section } from './parts';
 
 /** 고정 질문: 첫 제출이 최종이다. 상대의 답은 둘 다 답한 뒤(REVEALED)에만 보인다. */
 export function CoupleQuestions({ linkId, canAnswer, onGone }: { linkId: number; canAnswer: boolean; onGone: () => void }) {
@@ -60,7 +60,7 @@ export function CoupleQuestions({ linkId, canAnswer, onGone }: { linkId: number;
 
   if (safety) {
     return (
-      <View style={p.gap8} testID="couple-answer-safety">
+      <View style={p.gap10} testID="couple-answer-safety">
         <SafetyView safety={safety} />
         <Text style={p.small}>이 답은 저장되지 않았어요.</Text>
         <Button title="질문으로 돌아가기" kind="ghost" testID="couple-answer-safety-back" onPress={() => setSafety(null)} />
@@ -69,8 +69,8 @@ export function CoupleQuestions({ linkId, canAnswer, onGone }: { linkId: number;
   }
   return (
     <Section title="같이 답하는 질문" testID="couple-questions">
-      {data ? <Text style={p.small} testID="couple-questions-notice">{data.notice}</Text> : <Loading />}
-      <ErrorText message={error} />
+      {data ? <Text style={p.small} testID="couple-questions-notice">{data.notice}</Text> : error ? null : <Loading />}
+      <ErrorText message={error} onRetry={data ? undefined : load} />
       {data?.questions.map(q => (
         <Card key={q.code} testID={`cq-${q.code}`}>
           <Text style={p.strong}>{q.text}</Text>

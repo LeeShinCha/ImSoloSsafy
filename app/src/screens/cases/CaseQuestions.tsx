@@ -1,16 +1,16 @@
-import { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ComponentRef, useCallback, useRef, useState } from 'react';
+import { ActivityIndicator, LayoutChangeEvent, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
 import { casesApi, CaseStatus, LIMITS, Questions, isSafetyBlock } from '../../api/cases';
 import { useNav } from '../../community/Stack';
-import { Button, Card, ErrorText, Field, Loading, s, color } from '../../community/ui/kit';
+import { color, Field, s } from '../../community/ui/kit';
 import { shouldPoll, usePolling } from '../../community/ui/poll';
 import { useLock } from '../../community/ui/useLock';
 import { errMsg, useLoad } from '../../community/ui/useLoad';
 import { SafetyUncertainView } from './CaseSafety';
 import { STATUS_LABEL } from './labels';
-import { Note, p, Page, Pill, Steps, TextLink } from './parts';
+import { Button, Card, ErrorText, Loading, Note, p, Page, Pill, Split, Steps, TextLink } from './parts';
 
 const WAIT_TEXT: Partial<Record<CaseStatus, string>> = {
   RECEIVED: '사연을 정리하고 있어요…',
@@ -39,6 +39,8 @@ export function CaseQuestions({ params }: { params: { caseId: number } }) {
   const [text, setText] = useState('');
   const { busy, run: lock } = useLock();
   const [note, setNote] = useState<string | null>(null);
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  const at = useRef<{ turns?: number; now?: number; seen?: number }>({});
 
   const route = useCallback(
     (status: CaseStatus, failure?: Questions['failure'], safetyCheck?: Questions['safety_check']) => {
@@ -108,40 +110,48 @@ export function CaseQuestions({ params }: { params: { caseId: number } }) {
 
   if (!q) {
     return (
-      <View style={s.pad}>
+      <Page>
         {loading ? <Loading /> : null}
-        <ErrorText message={error} />
-        <Button title="다시 불러오기" kind="ghost" onPress={() => refresh().catch(e => setError(errMsg(e)))} />
-      </View>
+        <ErrorText message={error} onRetry={() => { refresh().catch(e => setError(errMsg(e))); }} retryID="q-reload" />
+      </Page>
     );
   }
 
   if (isSafetyBlock(q.failure?.code)) {
     // 전용 화면 먼저: 이전 질문·답은 보여 주지 않는다. 재시도는 사용자가 누를 때만.
     return (
-      <ScrollView contentContainerStyle={s.pad}>
+      <Page>
         <SafetyUncertainView message={q.failure.message} safety={q.safety} busy={busy} error={error}
           onRetry={() => run(async () => { await casesApi.retry(id); await refresh(); })} />
-        <Text style={s.sub}>{q.disclaimer}</Text>
-      </ScrollView>
+        <Text style={p.small}>{q.disclaimer}</Text>
+      </Page>
     );
   }
 
   const pending = q.pending_seq != null ? q.turns.find(t => t.seq === q.pending_seq) : undefined;
   const asking = !!pending && q.status === 'QUESTIONING';
+  // 앞의 문답이 쌓이면 지금 답할 질문이 화면 아래로 밀려난다: 새 질문이 놓이면 그 자리로 내려 준다 (질문마다 한 번만).
+  const place = (part: 'turns' | 'now') => (e: LayoutChangeEvent) => {
+    at.current[part] = e.nativeEvent.layout.y;
+    const { turns, now, seen } = at.current;
+    if (!asking || pending.seq === seen || turns === undefined || now === undefined || q.turns.length < 2) return;
+    at.current.seen = pending.seq;
+    scroller.current?.scrollTo({ y: turns + now - 12, animated: false });
+  };
   const step = rechecking ? undefined : STEP_AT[q.status];
 
   return (
-    <Page>
+    // key: 불러오는 중의 Page 를 이어 쓰면 웹에서 scroller 가 비어 있다
+    <Page key="turns" scroller={scroller}>
       {step ? <Steps labels={STEPS} current={step} /> : null}
       <View style={s.wrap}>
         <Pill label={rechecking ? '안전 확인 중' : STATUS_LABEL[q.status]} tone={q.status === 'FAILED' ? 'warn' : 'main'} testID="q-status" />
         {asking && q.max_questions ? <Text style={p.small} testID="q-count">질문 {q.turns.length} / 최대 {q.max_questions}</Text> : null}
       </View>
       {q.turns.length > 0 ? (
-        <View style={b.turns}>
+        <View style={b.turns} onLayout={place('turns')}>
           {q.turns.map(t => (
-            <View key={t.seq} style={p.gap8}>
+            <View key={t.seq} style={p.gap10} onLayout={asking && t.seq === q.pending_seq ? place('now') : undefined}>
               <Bubble now={asking && t.seq === q.pending_seq} text={t.question} testID={`q-${t.seq}`} />
               {t.answered ? <Bubble mine text={t.answer_unknown ? '모르겠어요' : t.answer ?? ''} testID={`a-${t.seq}`} /> : null}
             </View>
@@ -150,31 +160,34 @@ export function CaseQuestions({ params }: { params: { caseId: number } }) {
       ) : null}
       {waiting ? (
         <View testID="q-waiting" accessibilityLiveRegion="polite" style={b.waiting}>
-          <Loading />
+          <ActivityIndicator aria-hidden size="large" color={color.primary} />
           <Text style={[p.strong, p.center]}>{rechecking ? '안전을 다시 확인하고 있어요. 잠시만 기다려 주세요…' : WAIT_TEXT[q.status]}</Text>
           <Text style={[p.small, p.center]}>화면을 나가도 계속 진행돼요. ‘내 사연’에서 다시 볼 수 있어요.</Text>
         </View>
       ) : null}
       {waiting && timedOut ? (
         <Card testID="q-timeout">
-          <Text style={s.body}>시간이 오래 걸리고 있어요. 다시 확인해 볼까요?</Text>
-          <Button title="다시 확인" testID="q-recheck" onPress={() => { restart(); refresh().catch(e => setError(errMsg(e))); }} />
+          <Split action={<Button title="다시 확인" testID="q-recheck" onPress={() => { restart(); refresh().catch(e => setError(errMsg(e))); }} />}>
+            <Text style={s.body}>시간이 오래 걸리고 있어요. 다시 확인해 볼까요?</Text>
+          </Split>
         </Card>
       ) : null}
       {q.status === 'FAILED' ? (
         <Card testID="q-failed">
-          <Text style={p.strong}>처리하지 못했어요</Text>
-          <Text style={s.body}>잠시 문제가 생겼어요. 다시 시도하면 이어서 진행해요.{q.failure?.code ? ` (코드 ${q.failure.code})` : ''}</Text>
-          <Button title="다시 시도" testID="q-retry" onPress={() => run(async () => { await casesApi.retry(id); await refresh(); })} />
+          <Split action={<Button title="다시 시도" testID="q-retry" onPress={() => run(async () => { await casesApi.retry(id); await refresh(); })} />}>
+            <Text style={p.strong}>처리하지 못했어요</Text>
+            <Text style={s.body}>잠시 문제가 생겼어요. 다시 시도하면 이어서 진행해요.</Text>
+            {q.failure?.code ? <Text style={p.small}>문의할 때 알려 줄 코드: {q.failure.code}</Text> : null}
+          </Split>
         </Card>
       ) : null}
       {asking ? (
-        <View style={p.gap8}>
+        <View style={p.gap10}>
           <Field label="답하기" value={text} onChangeText={setText} multiline maxLength={LIMITS.answer} testID="q-input"
             accessibilityLabel="질문에 대한 답" hint={`${text.length}/${LIMITS.answer}자 · 모르면 '모르겠어요'를 눌러도 돼요`} />
           <View style={b.actions}>
-            <View style={b.send}><Button title="보내기" disabled={busy || !text.trim()} testID="q-send" onPress={() => send(false)} /></View>
-            <View style={b.unknown}><Button title="모르겠어요" kind="ghost" disabled={busy} testID="q-unknown" onPress={() => send(true)} /></View>
+            <View style={b.send}><Button wide title="보내기" disabled={busy || !text.trim()} testID="q-send" onPress={() => send(false)} /></View>
+            <View style={b.unknown}><Button wide title="모르겠어요" kind="ghost" disabled={busy} testID="q-unknown" onPress={() => send(true)} /></View>
           </View>
         </View>
       ) : null}
@@ -196,7 +209,7 @@ const b = StyleSheet.create({
   mine: { alignSelf: 'flex-end', borderTopRightRadius: 4, backgroundColor: color.primary },
   now: { maxWidth: '100%', paddingVertical: 14, borderWidth: 1, borderColor: color.primary },
   nowText: { fontSize: 16, fontWeight: '600', lineHeight: 24 },
-  waiting: { alignItems: 'center', gap: 8, paddingBottom: 20 },
+  waiting: { alignItems: 'center', gap: 10, paddingVertical: 24 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   send: { flexGrow: 2, flexBasis: 180 },
   unknown: { flexGrow: 1, flexBasis: 110 },

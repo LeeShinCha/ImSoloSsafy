@@ -2,11 +2,11 @@ import { Text, View } from 'react-native';
 
 import { COMPARE_DISCLAIMER, dualApi } from '../../api/cases';
 import { useNav } from '../../community/Stack';
-import { Card, ErrorText, Loading, s } from '../../community/ui/kit';
+import { s } from '../../community/ui/kit';
 import { getFeatureName } from './branding';
 import { SafetyView } from './CaseSafety';
 import { DualSteps, useGuardedLoad } from './dualShared';
-import { Lead, Mark, Note, p, Page, Pill, TextLink } from './parts';
+import { Card, Dotted, ErrorText, Foot, Lead, Loading, Mark, Note, p, Page, Pill, TextLink } from './parts';
 
 function List({ id, mark, title, items }: { id: string; mark: string; title: string; items: string[] }) {
   return (
@@ -16,7 +16,7 @@ function List({ id, mark, title, items }: { id: string; mark: string; title: str
         <Text style={[p.strong, p.fill]}>{title}</Text>
         <View><Pill label={`${items.length}개`} /></View>
       </View>
-      {items.length === 0 ? <Text style={p.small}>해당하는 내용이 없어요.</Text> : items.map((t, i) => <Text key={i} style={s.body} testID={`cmp-${id}-${i}`}>• {t}</Text>)}
+      {items.length === 0 ? <Text style={p.small}>해당하는 내용이 없어요.</Text> : items.map((t, i) => <Dotted key={i} testID={`cmp-${id}-${i}`}>{t}</Dotted>)}
     </Card>
   );
 }
@@ -31,9 +31,9 @@ export function CaseCompare({ params }: { params: { caseId: number } }) {
   return (
     <Page>
       <DualSteps state={data?.state} />
-      <Lead eyebrow={name} title="두 사람의 기억을 나란히 놓았어요" />
+      <Lead eyebrow={name} title={!data || cmp ? '두 사람의 기억을 나란히 놓았어요' : undefined} />
       {loading && !data ? <Loading /> : null}
-      <ErrorText message={error} />
+      <ErrorText message={error} onRetry={data ? undefined : reload} />
       {cmp ? (
         <>
           <List id="agree" mark="=" title="서로 같게 기억해요" items={cmp.agree} />
@@ -56,10 +56,10 @@ export function CaseCompare({ params }: { params: { caseId: number } }) {
         <Note><Text style={[p.strong, p.center]} testID="cmp-wait">아직 비교 중이에요. 잠시 뒤에 다시 확인해 주세요.</Text></Note>
       ) : null}
       {data?.safety ? <SafetyView safety={data.safety} title="도움이 필요하다면" /> : null}
-      <View>
-        <TextLink label="새로고침" testID="cmp-reload" disabled={loading} onPress={reload} />
+      <Foot>
+        {data ? <TextLink label="새로고침" testID="cmp-reload" disabled={loading} onPress={reload} /> : null}
         <TextLink label="진행 상황으로" tone="plain" testID="cmp-back" onPress={() => nav.pop()} />
-      </View>
+      </Foot>
     </Page>
   );
 }

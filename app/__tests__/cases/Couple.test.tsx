@@ -2,7 +2,7 @@
  * 커플 연결(시시비비) 화면 테스트
  * @format
  */
-import { Alert, AppState } from 'react-native';
+import { Alert, AppState, BackHandler, Platform } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 
 import { tokens } from '../../src/api/tokens';
@@ -675,7 +675,7 @@ test('끝난 참여: B 가 종료된 참여를 사연 번호·상대 정보 없�
   expect(has(tree, 'participating-ended')).toBe(true);
   const t = texts(tree);
   expect(t).toContain('끝난 참여');
-  expect(t).toContain('2026-12-20 종료');
+  expect(t).toContain('2026년 12월 20일 종료');
   expect(t).not.toMatch(/사연 \d|case|작성자|상대의/);
   expect(has(tree, 'ended-rec-uuid-1')).toBe(true);
   await press(tree, 'ended-dismiss-rec-uuid-1');
@@ -694,4 +694,26 @@ test('AI 처리 고지: 운영자 전달과 종료 참여 기록 안내가 고�
   await press(tree, 'cm-notice-CASE_AI_PROCESSING');
   expect(tree.root.findByProps({ testID: 'notice-safety-alert-CASE_AI_PROCESSING' }).props.children).toContain('운영자');
   expect(tree.root.findByProps({ testID: 'notice-participation-CASE_AI_PROCESSING' }).props.children).toContain('30일');
+});
+
+test('커플 화면의 뒤로: 화면 위에 있고, 안드로이드 뒤로 버튼도 한 단계씩만 돌아간다', async () => {
+  serve(base({ 'GET /couples': [200, [link()]], 'GET /couples/7': [200, link()], 'GET /couples/7/shares': [200, []] }));
+  const os = jest.replaceProperty(Platform, 'OS', 'android' as any);
+  const handlers: (() => boolean | null | undefined)[] = [];
+  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_, fn) => {
+    handlers.push(fn as any);
+    return { remove: () => { handlers.splice(handlers.indexOf(fn as any), 1); } } as any;
+  });
+  const back = async () => { await act(async () => { handlers[handlers.length - 1](); }); await act(async () => {}); };
+  const tree = await render(home());
+  await press(tree, 'couple-entry');
+  await press(tree, 'couple-7');
+  expect(has(tree, 'couple-link-back')).toBe(true);
+  await back();
+  expect(has(tree, 'couple-link-back')).toBe(false);
+  expect(has(tree, 'couple-close')).toBe(true);
+  await back();
+  expect(has(tree, 'couple-close')).toBe(false);
+  expect(has(tree, 'couple-entry')).toBe(true);
+  os.restore();
 });

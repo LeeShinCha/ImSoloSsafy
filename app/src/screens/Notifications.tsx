@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { listNotifications, markRead, type AppNotification } from '../api/notifications';
 import { useNav } from '../nav';
@@ -66,7 +66,7 @@ export function Notifications() {
       )}
       <ErrorText>{action.error}</ErrorText>
       {data?.map(n => {
-        const { title } = targetOf(n.kind, n.ref_id);
+        const { title, tab } = targetOf(n.kind, n.ref_id);
         const time = timeOf(n.created_at);
         return (
           <Pressable
@@ -74,13 +74,17 @@ export function Notifications() {
             accessibilityRole="button"
             accessibilityLabel={`${title}, ${time}${n.read_at ? '' : ', 안 읽음'}`}
             onPress={() => open(n)}
-            style={[styles.row, !n.read_at && styles.unread]}
+            style={({ pressed }) => [styles.row, !n.read_at && styles.unread, pressed && styles.pressed]}
           >
-            <Text style={[styles.title, !n.read_at && styles.bold]}>{title}</Text>
-            <Text style={styles.time}>
-              {time}
-              {!n.read_at && <Text style={styles.mark}> · 안 읽음</Text>}
-            </Text>
+            <View style={styles.words}>
+              <Text style={[styles.title, !n.read_at && styles.bold]}>{title}</Text>
+              <Text style={styles.time}>
+                {time}
+                {!n.read_at && <Text style={styles.mark}> · 안 읽음</Text>}
+              </Text>
+            </View>
+            {/* 눌러서 갈 곳이 있는 알림에만 붙인다 */}
+            {tab && <Text aria-hidden style={styles.go}>›</Text>}
           </Pressable>
         );
       })}
@@ -90,8 +94,11 @@ export function Notifications() {
 }
 
 const styles = StyleSheet.create({
-  row: { minHeight: 56, justifyContent: 'center', gap: 4, padding: 16, borderRadius: 12, backgroundColor: color.card },
-  unread: { backgroundColor: color.primarySoft },
+  row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 12, borderWidth: 1, borderColor: color.card, backgroundColor: color.card },
+  unread: { borderColor: color.primarySoft, backgroundColor: color.primarySoft },
+  pressed: { borderColor: color.primary },
+  words: { flex: 1, minWidth: 0, gap: 4 },
+  go: { fontSize: 22, lineHeight: 26, color: color.sub },
   title: { fontSize: 16, lineHeight: 24, color: color.ink },
   bold: { fontWeight: '700' },
   time: { fontSize: 14, color: color.sub },

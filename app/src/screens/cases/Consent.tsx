@@ -3,9 +3,10 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
 import { consentApi, ConsentKind, ConsentState, stateOf } from '../../api/cases';
-import { Card, color, s } from '../../community/ui/kit';
+import { color, s } from '../../community/ui/kit';
 import { errMsg } from '../../community/ui/useLoad';
-import { OptionRow, p, TextLink } from './parts';
+import { Card, OptionRow, p, TextLink } from './parts';
+import { fmtDate } from './plusShared';
 
 /** 고지문 한 줄. 서버 문장이 "이름: 내용" 꼴이면 이름을 굵게 따로 세워 표처럼 읽히게 한다. label 은 문장에 이름이 없을 수 있는 줄의 이름. */
 function NoticeLine({ label, children, testID }: { label?: string; children: string; testID?: string }) {
@@ -50,7 +51,7 @@ export function ConsentStatus({ st, id, onWithdraw }: { st: ConsentState; id: (p
     <>
       <Text style={p.strong}>{st.notice.title}</Text>
       <Text style={p.small} testID={id('state')}>
-        {st.agreed ? `동의함 · ${st.agreed_at?.slice(0, 10)}` : st.agreed_version ? '고지문이 바뀌어 다시 동의가 필요해요' : '동의하지 않았어요'}
+        {st.agreed ? `동의함 · ${st.agreed_at ? fmtDate(st.agreed_at) : ''}` : st.agreed_version ? '고지문이 바뀌어 다시 동의가 필요해요' : '동의하지 않았어요'}
       </Text>
       <View style={n.links}>
         <TextLink label={open ? '고지문 닫기' : '고지문 보기'} expanded={open} testID={id('notice')} onPress={() => setOpen(v => !v)} />

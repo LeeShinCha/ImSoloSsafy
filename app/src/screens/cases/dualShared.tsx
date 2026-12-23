@@ -2,14 +2,13 @@
 // 노출 원칙: 상대 진술·인용·위험 유형·누가 멈췄는지·읽음·제출 재촉은 어떤 화면에도 넣지 않는다.
 // 코드·제목·사연 id 는 이동 params 와 로그에 넣지 않는다 (params 는 caseId 숫자 하나뿐). 저장소·캐시·로그에도 쓰지 않는다.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Share, Text } from 'react-native';
+import { AppState, Share, Text, View } from 'react-native';
 
 import { casesApi, CasesConfig, dualApi, DualStatus } from '../../api/cases';
 import { ApiError } from '../../api/client';
-import { Button, Card } from '../../community/ui/kit';
 import { errMsg } from '../../community/ui/useLoad';
 import { rememberFeatureName } from './branding';
-import { CodeBox, p, Steps, TextLink } from './parts';
+import { Button, Card, CodeBox, p, Steps, TextLink } from './parts';
 
 /** 둘이 쓰는 화면에서만 다르게 보여 줄 문구 (나머지 DUAL·INVITE 코드는 src/api/errors.ts). */
 export const DUAL_MESSAGES: Record<string, string> = {
@@ -142,7 +141,27 @@ export function LinkCodeCard({ code, canRenew, busy, onRenew }: { code?: string 
   );
 }
 
-/** 초대 코드는 한 번만 보이므로 바로 옮겨 적거나 공유할 수 있게 한다. */
+/** 초대 코드는 한 번만 보이므로 바로 옮겨 적거나 공유할 수 있게 한다. 공유 창이 없는 브라우저에서는 복사하고, 어떻게 됐는지 글로 알린다. */
 export function ShareCodeButton({ code }: { code: string }) {
-  return <Button title="코드 복사·공유" testID="invite-copy" onPress={() => { Share.share({ message: code }).catch(() => {}); }} />;
+  const [told, setTold] = useState<string | null>(null);
+  const copy = async () => {
+    const clip = (globalThis as { navigator?: { clipboard?: { writeText(text: string): Promise<void> } } }).navigator?.clipboard;
+    try {
+      if (!clip) throw new Error('no clipboard');
+      await clip.writeText(code);
+      setTold('코드를 복사했어요.');
+    } catch {
+      setTold('복사하지 못했어요. 위의 코드를 직접 옮겨 적어 주세요.');
+    }
+  };
+  const share = () => {
+    setTold(null);
+    Share.share({ message: code }).catch((e: unknown) => { if ((e as { name?: string } | null)?.name !== 'AbortError') copy(); }); // 공유 창을 그냥 닫은 것은 실패가 아니다
+  };
+  return (
+    <>
+      <Button title="코드 복사·공유" testID="invite-copy" onPress={share} />
+      <View accessibilityLiveRegion="polite">{told ? <Text style={[p.small, p.center]} testID="invite-copied">{told}</Text> : null}</View>
+    </>
+  );
 }

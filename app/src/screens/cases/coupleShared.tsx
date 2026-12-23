@@ -5,10 +5,10 @@ import { Alert, Text, View } from 'react-native';
 
 import { casesApi, coupleApi, CoupleNotice } from '../../api/cases';
 import { ApiError } from '../../api/client';
-import { Card, s } from '../../community/ui/kit';
+import { s } from '../../community/ui/kit';
 import { errMsg } from '../../community/ui/useLoad';
 import { rememberFeatureName } from './branding';
-import { OptionRow, p } from './parts';
+import { Card, OptionRow, p } from './parts';
 
 /** 커플 화면 입구. 'open' = 서버 스위치가 켜짐(초대·참여 가능), 'manage' = 꺼졌지만 진행 중인 연결이 있음(확인·끊기만), null = 숨김(누락·꺼짐·오류·로딩 중).
  *  스위치를 꺼도 이미 연결된 사람이 연결을 볼 수도 끊을 수도 없게 되지 않게 한다 (서버는 꺼져 있어도 조회·거절·해제를 받는다). */

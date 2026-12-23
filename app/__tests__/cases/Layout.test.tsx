@@ -2,7 +2,7 @@
  * 사연 화면 배치: 접기, 고지문, 단계 표시, 코칭 체크, 웹의 판정단과 겹치지 않는 결과, 색 규칙
  * @format
  */
-import { Platform, Text } from 'react-native';
+import { Platform, Share, Text } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 
 import { tokens } from '../../src/api/tokens';
@@ -12,7 +12,8 @@ import { CaseQuestions } from '../../src/screens/cases/CaseQuestions';
 import { ResultView } from '../../src/screens/cases/CaseResult';
 import { CaseWrite } from '../../src/screens/cases/CaseWrite';
 import { ConsentCard } from '../../src/screens/cases/Consent';
-import { OptionRow } from '../../src/screens/cases/parts';
+import { ShareCodeButton } from '../../src/screens/cases/dualShared';
+import { ErrorText, OptionRow } from '../../src/screens/cases/parts';
 
 declare const __dirname: string;
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
@@ -159,6 +160,42 @@ test('결과: 화면 위에 판정단이 있으면 관점·점수를 되풀이�
   expect(texts(web)).toContain('이 사건에서 A 쪽 책임 비중이 조금 더 커 보여요.');
   expect(texts(web)).toContain('상대와 비교하지 않아요');
   for (const id of ['self-score-grounds', 'grounds', 'limits', 'go-coaching']) expect(has(web, id)).toBe(true);
+});
+
+test('초대 코드 공유: 공유 창이 없으면 복사하고, 어떻게 됐는지 알려 준다. 창을 그냥 닫은 것은 실패가 아니다', async () => {
+  const share = jest.spyOn(Share, 'share');
+  const writeText = jest.fn(async () => {});
+  const nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText } } });
+  try {
+    share.mockRejectedValue(Object.assign(new Error('closed'), { name: 'AbortError' }));
+    const tree = await render(<ShareCodeButton code="AB-12" />);
+    await press(tree, 'invite-copy');
+    expect(writeText).not.toHaveBeenCalled();
+    expect(has(tree, 'invite-copied')).toBe(false);
+
+    share.mockRejectedValue(new Error('Share is not supported in this browser'));
+    await press(tree, 'invite-copy');
+    expect(writeText).toHaveBeenCalledWith('AB-12');
+    expect(texts(tree)).toContain('코드를 복사했어요.');
+
+    writeText.mockRejectedValue(new Error('denied'));
+    await press(tree, 'invite-copy');
+    expect(texts(tree)).toContain('복사하지 못했어요.');
+  } finally {
+    share.mockRestore();
+    if (nav) Object.defineProperty(globalThis, 'navigator', nav); else delete (globalThis as any).navigator;
+  }
+});
+
+test('오류: 화면 읽기 프로그램에 바로 알리고, 다시 불러올 수 있을 때만 버튼을 준다', async () => {
+  const onRetry = jest.fn();
+  const tree = await render(<ErrorText message="불러오지 못했어요" onRetry={onRetry} retryID="again" />);
+  expect(tree.root.findAll(n => typeof n.type === 'string' && n.props.accessibilityRole === 'alert')).toHaveLength(1);
+  await press(tree, 'again');
+  expect(onRetry).toHaveBeenCalledTimes(1);
+  expect(texts(await render(<ErrorText message="보내지 못했어요" />))).not.toContain('다시 불러오기');
+  expect((await render(<ErrorText message={null} />)).toJSON()).toBeNull();
 });
 
 test('색: 웹이 궁궐 색으로 바꿔 주는 코드만 쓴다', () => {

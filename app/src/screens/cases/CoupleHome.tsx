@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { coupleApi, CoupleLink } from '../../api/cases';
-import { Button, color, ErrorText, Field, Loading, s } from '../../community/ui/kit';
+import { color, Field, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
 import { getFeatureName } from './branding';
 import { CoupleInvite } from './CoupleInvite';
@@ -13,7 +13,7 @@ import {
   confirmAlert, CoupleConsent, coupleMsg, END_MATCHING_NOTE, END_WARNING, isDisabled, isGone, isNoticeError, useCoupleNotice, useGen,
 } from './coupleShared';
 import { fmtTime } from './dualShared';
-import { Lead, Note, p, Page, Pill, PressCard, spaceKey, TextLink } from './parts';
+import { BackBar, Button, Empty, ErrorText, feel, Foot, Lead, Loading, Note, p, Page, Pill, PressCard, spaceKey, TextLink } from './parts';
 
 const STATE_LABEL: Record<string, string> = { PENDING: '확인 대기 중', ACTIVE: '연결됨', DECLINED: '거절됨', ENDED: '끝난 연결' };
 const stateLabel = (l: CoupleLink) => STATE_LABEL[l.state] ?? l.state;
@@ -22,7 +22,7 @@ const has = (l: CoupleLink, a: string) => l.allowed_actions.includes(a);
 
 function Tab({ label, selected, onPress, testID }: { label: string; selected: boolean; onPress: () => void; testID: string }) {
   return (
-    <Pressable accessibilityRole="tab" aria-selected={selected} testID={testID} onPress={onPress} {...spaceKey(onPress)} style={[h.tab, selected && p.fillPrimary]}>
+    <Pressable accessibilityRole="tab" aria-selected={selected} testID={testID} onPress={onPress} {...spaceKey(onPress)} style={feel([h.tab, selected && p.fillPrimary], selected ? 'fill' : 'bare')}>
       <Text style={[h.tabText, selected && p.onPrimary]}>{label}</Text>
     </Pressable>
   );
@@ -109,10 +109,9 @@ function LinkView({ id, canStart, onBack, onGone, onDisabled }: { id: number; ca
 
   const live = link && (link.state === 'PENDING' || link.state === 'ACTIVE');
   return (
-    <Page>
-      <Lead title={`${getFeatureName()} · 연결`} />
+    <Page head={<BackBar title={`${getFeatureName()} · 연결`} testID="couple-link-back" onBack={onBack} />}>
       {!link && !error ? <Loading /> : null}
-      <ErrorText message={error} />
+      <ErrorText message={error} onRetry={link ? undefined : load} />
       {link ? (
         <Note testID="couple-link">
           <Text style={p.strong} testID="couple-link-state">{stateLabel(link)}</Text>
@@ -148,14 +147,11 @@ function LinkView({ id, canStart, onBack, onGone, onDisabled }: { id: number; ca
         </>
       ) : null}
       {link && !live ? <Text style={s.body} testID="couple-closed">이 연결은 끝났어요. 공유한 항목과 답변은 삭제됐어요.</Text> : null}
-      <View>
+      <Foot danger={link?.state === 'PENDING' && has(link, 'DECLINE') ? (
+        <TextLink label={link.my_role === 'B' ? '거절하기' : '취소하기'} tone="danger" testID="couple-decline" disabled={busy} onPress={askDecline} />
+      ) : link?.state === 'ACTIVE' && has(link, 'END') ? <TextLink label="연결 끊기" tone="danger" testID="couple-end" disabled={busy} onPress={askEnd} /> : null}>
         {link?.state === 'ACTIVE' ? <TextLink label="새로고침" testID="couple-refresh" onPress={refreshTab} /> : null}
-        <TextLink label="목록으로" tone="plain" testID="couple-link-back" onPress={onBack} />
-        {link?.state === 'PENDING' && has(link, 'DECLINE') ? (
-          <TextLink label={link.my_role === 'B' ? '거절하기' : '취소하기'} tone="danger" testID="couple-decline" disabled={busy} onPress={askDecline} />
-        ) : null}
-        {link?.state === 'ACTIVE' && has(link, 'END') ? <TextLink label="연결 끊기" tone="danger" testID="couple-end" disabled={busy} onPress={askEnd} /> : null}
-      </View>
+      </Foot>
     </Page>
   );
 }
@@ -194,10 +190,8 @@ export function CoupleHome({ onClose, canStart }: { onClose: () => void; canStar
 
   if (disabled) {
     return (
-      <Page>
-        <Lead title={`${name} · 커플 연결`} />
-        <Note><Text style={s.body} testID="couple-disabled">지금은 커플 연결을 쓸 수 없어요.</Text></Note>
-        <TextLink label="돌아가기" tone="plain" testID="couple-close" onPress={onClose} />
+      <Page head={<BackBar title={`${name} · 커플 연결`} testID="couple-close" onBack={onClose} />}>
+        <Empty title="지금은 커플 연결을 쓸 수 없어요." testID="couple-disabled" />
       </Page>
     );
   }
@@ -207,16 +201,16 @@ export function CoupleHome({ onClose, canStart }: { onClose: () => void; canStar
 
   const liveLink = links?.some(l => l.state === 'PENDING' || l.state === 'ACTIVE') ?? false;
   return (
-    <Page>
-      <Lead title={`${name} · 커플 연결`} text="두 사람이 연결되면 내가 고른 항목만 상대에게 보여 주고, 같은 질문에 각자 답할 수 있어요. 연결만으로는 아무것도 보이지 않아요." />
+    <Page head={<BackBar title={`${name} · 커플 연결`} testID="couple-close" onBack={onClose} />}>
+      <Lead text="두 사람이 연결되면 내가 고른 항목만 상대에게 보여 주고, 같은 질문에 각자 답할 수 있어요. 연결만으로는 아무것도 보이지 않아요." />
       {info ? <Note><Text style={s.body} testID="couple-info">{info}</Text></Note> : null}
       <ErrorText message={error} />
       {!links && !error ? <Loading /> : null}
-      {links && links.length === 0 ? <Text style={[s.body, p.center, p.empty]}>아직 연결이 없어요.</Text> : null}
+      {links && links.length === 0 ? <Empty title="아직 연결이 없어요." /> : null}
       {links?.map(l => (
         <PressCard key={l.id} testID={`couple-${l.id}`} onPress={() => setView({ name: 'link', id: l.id })}>
           <Pill label={stateLabel(l)} tone={stateTone(l)} />
-          <Text style={p.small}>{l.my_role === 'A' ? '내가 초대했어요' : '내가 참여했어요'} · 상대</Text>
+          <Text style={p.small}>{l.my_role === 'A' ? '내가 초대했어요' : '내가 참여했어요'}</Text>
         </PressCard>
       ))}
       {!canStart ? <Text style={p.small} testID="couple-manage-only">지금은 새로 연결할 수 없어요. 있는 연결을 확인하거나 끊을 수는 있어요.</Text> : null}
@@ -226,10 +220,7 @@ export function CoupleHome({ onClose, canStart }: { onClose: () => void; canStar
           <View style={p.half}><Button title="초대 코드 입력" kind="ghost" testID="couple-join" onPress={() => setView({ name: 'join' })} /></View>
         </View>
       ) : null}
-      <View>
-        <TextLink label="새로고침" testID="couple-reload" onPress={reload} />
-        <TextLink label="돌아가기" tone="plain" testID="couple-close" onPress={onClose} />
-      </View>
+      <Foot><TextLink label="새로고침" testID="couple-reload" onPress={reload} /></Foot>
     </Page>
   );
 }

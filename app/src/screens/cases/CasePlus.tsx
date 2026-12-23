@@ -4,9 +4,10 @@ import { ReactNode, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, BackHandler, Platform, StyleSheet, Text, View } from 'react-native';
 
 import { PayMethod, plusApi, PlusMembership, PlusPlan, PlusState } from '../../api/cases';
-import { Button, Card, color, ErrorText, Loading } from '../../community/ui/kit';
+import { color } from '../../community/ui/kit';
+import { useNav } from '../../community/Stack';
 import { useLock } from '../../community/ui/useLock';
-import { Lead, Note, OptionRow, p, Page, Pill, Section, Steps, TextLink, wash } from './parts';
+import { BackBar, Button, Card, ErrorText, Foot, Lead, Loading, Note, OptionRow, p, Page, Pill, Section, Split, Steps, TextLink, wash } from './parts';
 import { fmtDate, Plus, plusMsg, won } from './plusShared';
 
 const METHODS: { code: PayMethod; label: string }[] = [
@@ -141,13 +142,16 @@ export function CasePlus({ plus, drafting = false, expired = false, onClose, onW
     ],
   );
 
-  const leave = <TextLink label={drafting ? '쓰던 사연으로 돌아가기' : '돌아가기'} tone="plain" testID="plus-close" onPress={onClose} />;
+  // 사연 첫 화면에서 열면 머리줄이 없으므로 '‹ 뒤로' 를 위에 둔다. 글쓰기 안에서 열면 위의 뒤로는 글쓰기를 닫으므로, 쓰던 글로 가는 버튼을 아래에 둔다.
+  const inWrite = useNav().depth > 1;
+  const head = inWrite ? undefined : <BackBar title="플러스" testID={stage === 'pay' ? 'pay-back' : 'plus-close'} onBack={back} />;
+  const leave = inWrite ? <Foot><TextLink label="쓰던 사연으로 돌아가기" tone="plain" testID="plus-close" onPress={onClose} /></Foot> : null;
 
   if (!data) {
     return (
-      <Page>
-        <Lead title="플러스" focus />
-        {plus.error ? <><ErrorText message={plus.error} /><Button title="다시 불러오기" kind="ghost" testID="plus-reload" onPress={reload} /></> : <Loading />}
+      <Page head={head}>
+        {inWrite ? <Lead title="플러스" focus /> : null}
+        {plus.error ? <ErrorText message={plus.error} onRetry={reload} retryID="plus-reload" /> : <Loading />}
         {leave}
       </Page>
     );
@@ -169,7 +173,7 @@ export function CasePlus({ plus, drafting = false, expired = false, onClose, onW
 
   if (stage === 'done' && membership) {
     return (
-      <Page key="done">
+      <Page key="done" head={head}>
         <Steps labels={STEPS} current={3} />
         <Lead title="결제가 끝났어요" text={`이제 ${plan.max_people}명까지 나오는 사연을 쓸 수 있어요.${drafting ? ' 쓰던 글은 그대로 있어요.' : ''}`} focus />
         <Receipt plan={plan} m={membership} />
@@ -181,23 +185,21 @@ export function CasePlus({ plus, drafting = false, expired = false, onClose, onW
 
   if (data.active && membership) {
     return (
-      <Page key="member">
+      <Page key="member" head={head}>
         <Lead eyebrow={plan.name} title="플러스를 이용하고 있어요" focus
           text={`${plan.max_people}명까지 나오는 사연을 쓰고, 나온 사람 모두의 책임 비율을 볼 수 있어요.`} />
         <Receipt plan={plan} m={membership} />
         <ErrorText message={error} />
         <Button title="사연 쓰러 가기" testID="plus-write" disabled={busy} onPress={onWrite} />
-        <View>
-          <TextLink label={busy ? '취소하는 중…' : '결제 취소'} tone="danger" testID="plus-cancel" disabled={busy} onPress={() => askCancel(membership)} />
-          {leave}
-        </View>
+        {leave}
+        <Foot danger={<TextLink label={busy ? '취소하는 중…' : '결제 취소'} tone="danger" testID="plus-cancel" disabled={busy} onPress={() => askCancel(membership)} />} />
       </Page>
     );
   }
 
   if (stage === 'pay') {
     return (
-      <Page key="pay">
+      <Page key="pay" head={head}>
         <Steps labels={STEPS} current={1} />
         {error ? <View testID="plus-failed"><Lead title="결제하지 못했어요" text={`${error} 다시 눌러도 두 번 결제되지 않아요.`} focus /></View>
           : <Lead title="결제 정보를 확인해 주세요" focus />}
@@ -209,7 +211,7 @@ export function CasePlus({ plus, drafting = false, expired = false, onClose, onW
           ]} />
         </Section>
         <Section title="결제 수단">
-          <View accessibilityRole="radiogroup" style={p.gap8}>
+          <View accessibilityRole="radiogroup" style={p.gap10}>
             {METHODS.map(m => (
               <OptionRow key={m.code} role="radio" label={m.label} selected={method === m.code} testID={`pay-${m.code}`} onPress={() => setMethod(m.code)} />
             ))}
@@ -217,10 +219,10 @@ export function CasePlus({ plus, drafting = false, expired = false, onClose, onW
           <Text style={p.small}>수단만 고르면 돼요. 카드번호나 전화번호는 묻지 않아요.</Text>
         </Section>
         <OptionRow role="checkbox" label={`매달 ${won(plan.price)}이 자동으로 결제되는 것에 동의해요`} selected={agreed} testID="pay-agree" onPress={() => setAgreed(v => !v)} />
-        <View style={p.gap8}>
+        <View style={p.gap10}>
           {!agreed ? <Text style={[p.small, p.center]} testID="pay-hint">자동 결제에 동의하면 결제할 수 있어요.</Text> : null}
           <Button title={error ? '다시 결제하기' : `${won(plan.price)} 결제하기`} testID="pay-submit" disabled={!agreed || busy} onPress={pay} />
-          <TextLink label="이전으로" tone="plain" testID="pay-back" onPress={back} />
+          {inWrite ? <TextLink label="이전으로" tone="plain" testID="pay-back" onPress={back} /> : null}
         </View>
       </Page>
     );
@@ -231,15 +233,16 @@ export function CasePlus({ plus, drafting = false, expired = false, onClose, onW
     : expired ? { id: 'plus-expired', title: '플러스 이용이 끝나서 보내지 못했어요', text: '쓰던 글은 그대로 있어요. 플러스를 다시 시작하면 이어서 보낼 수 있어요.' }
       : null;
   return (
-    <Page key={refund ? 'refunded' : 'intro'}>
+    <Page key={refund ? 'refunded' : 'intro'} head={head}>
       {why ? <Note testID={why.id}><Lead title={why.title} text={why.text} focus /></Note> : null}
       <Lead eyebrow={plan.name} title="셋 이상 얽힌 갈등도 함께 살펴봐요" focus={!why}
         text="친구나 가족의 말과 행동까지 넣어서, 나온 사람 모두의 몫을 나눠 보여 드려요." />
       <Compare plan={plan} />
-      <View style={x.offer}>
-        <Text style={x.price} testID="plus-price">월 {won(plan.price)}</Text>
-        <Text style={p.small}>매달 자동으로 결제되고, 언제든 취소할 수 있어요.</Text>
-        <Button title="플러스 시작하기" testID="plus-start" onPress={() => { setRefund(null); setStage('pay'); }} />
+      <View style={p.hero}>
+        <Split action={<Button title="플러스 시작하기" testID="plus-start" onPress={() => { setRefund(null); setStage('pay'); }} />}>
+          <Text style={x.price} testID="plus-price">월 {won(plan.price)}</Text>
+          <Text style={p.small}>매달 자동으로 결제되고, 언제든 취소할 수 있어요.</Text>
+        </Split>
       </View>
       <Text style={[p.small, p.center]}>둘만 나오는 사연은 계속 무료예요. 하루 2건까지 쓰는 것은 플러스도 같아요.</Text>
       {leave}
@@ -257,7 +260,6 @@ const x = StyleSheet.create({
   th: { fontSize: 13, fontWeight: '700', color: color.sub, lineHeight: 18 },
   free: { fontSize: 14, color: color.text, lineHeight: 20 },
   plus: { fontSize: 14, fontWeight: '700', color: color.text, lineHeight: 20 },
-  offer: { gap: 10, padding: 18, borderRadius: 16, borderWidth: 1, borderColor: color.line, backgroundColor: wash },
   price: { fontSize: 26, fontWeight: '700', color: color.text, lineHeight: 34 },
   receiptHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingBottom: 4 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12, paddingVertical: 3 },

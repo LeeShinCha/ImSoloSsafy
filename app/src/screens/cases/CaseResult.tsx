@@ -5,11 +5,11 @@ import { ApiError } from '../../api/client';
 import { Analysis, CaseResult as Result, casesApi, CoachingStatus, Ground, isSafetyBlock, Verdict } from '../../api/cases';
 import { useNav } from '../../community/Stack';
 import { Disclaimer, Bar } from '../../community/ui/Disclaimer';
-import { Button, Card, color, ErrorText, Loading, s } from '../../community/ui/kit';
+import { color, s } from '../../community/ui/kit';
 import { errMsg } from '../../community/ui/useLoad';
 import { SafetyView } from './CaseSafety';
 import { AREA_LABEL, AREA_ORDER, isLegacyRubric, PERSONA_ROLE, personaLabel, responsibilityText, SELF_SCORE_TITLE, selfScoreText } from './labels';
-import { Mark, Meter, Note, p, Page, Pill, Quote, spaceKey, TextLink, Tile, wash } from './parts';
+import { Button, Card, ErrorText, feel, Foot, Loading, Mark, Meter, Note, p, Page, Pill, Quote, spaceKey, Split, TextLink, Tile, wash } from './parts';
 import { hasPeople, PeopleShare } from './people';
 
 const BASIS: Record<string, string> = { STATED: '진술', INFERRED: '추정' };
@@ -17,7 +17,7 @@ const BASIS: Record<string, string> = { STATED: '진술', INFERRED: '추정' };
 export function BasisBadge({ basis }: { basis: string }) {
   const stated = basis === 'STATED';
   return (
-    <Pill label={BASIS[basis] ?? basis} tone={stated ? 'main' : 'warn'} testID={`badge-${basis}`}
+    <Pill label={BASIS[basis] ?? basis} tone={stated ? 'main' : 'plain'} dashed={!stated} testID={`badge-${basis}`}
       accessibilityLabel={stated ? '직접 쓴 내용에 근거' : 'AI가 추정한 내용'} />
   );
 }
@@ -39,7 +39,7 @@ function PersonaTab({ label, testID, a, selected, onPress }: { label: string; te
   const role = PERSONA_ROLE[a.persona_code];
   return (
     <Pressable accessibilityRole="tab" aria-selected={selected} accessibilityLabel={label} testID={testID} onPress={onPress} {...spaceKey(onPress)}
-      style={[r.tab, selected && r.tabOn]}>
+      style={feel([r.tab, selected && r.tabOn])}>
       <Mark text={(role ?? a.display_name).slice(0, 1)} on={selected} />
       <View style={p.fill}>
         <Text style={r.tabName}>{a.display_name}</Text>
@@ -54,7 +54,7 @@ function PersonaTabs({ analyses }: { analyses: Analysis[] }) {
   const a = analyses[Math.min(idx, analyses.length - 1)];
   if (!a) return null;
   return (
-    <View style={p.gap8}>
+    <View style={p.gap10}>
       <Text accessibilityRole="header" style={p.sectionTitle}>네 관점의 이야기</Text>
       <View accessibilityRole="tablist" style={r.tabs}>
         {analyses.map((x, i) => (
@@ -137,8 +137,8 @@ function ScoredR1({ v, judgesAbove }: { v: Verdict; judgesAbove: boolean }) {
   }
   return (
     <>
-      {people ? <View testID="responsibility" style={r.hero}><PeopleShare v={v} /></View> : (
-        <View testID="responsibility" style={r.hero}>
+      {people ? <View testID="responsibility" style={p.hero}><PeopleShare v={v} /></View> : (
+        <View testID="responsibility" style={p.hero}>
           <Text style={r.label}>책임 비중</Text>
           <Text style={r.verdict} testID="responsibility-text">{responsibilityText(a, b)}</Text>
           <View style={p.gap6}>
@@ -184,7 +184,7 @@ export function ResultView({ r: res, onCoaching, onPublish, judgesAbove = false 
       ) : null}
       {scored && v && !legacy ? <ScoredR1 v={v} judgesAbove={judgesAbove} /> : null}
       {scored && v && legacy ? (
-        <View testID="responsibility" style={r.hero}>
+        <View testID="responsibility" style={p.hero}>
           <Text style={r.label}>책임 비율</Text>
           <Bar a={v.responsibility_a!} label={`A ${v.responsibility_a}퍼센트, B ${v.responsibility_b}퍼센트`} />
           <View style={r.shares}>
@@ -226,9 +226,10 @@ export function ResultView({ r: res, onCoaching, onPublish, judgesAbove = false 
       ) : null}
       {cs && cs.status !== 'NOT_APPLICABLE' ? (
         <Card testID="coaching-card">
-          <Text style={p.strong}>{COACH_TEXT[cs.status] ?? '코칭 상태를 확인하고 있어요.'}</Text>
-          {/* 웹의 판정단 말풍선이 이 버튼을 '코칭 보기' 라는 이름으로 가리킨다 */}
-          {onCoaching ? <Button title="코칭 보기" kind={cs.status === 'READY' ? 'primary' : 'ghost'} testID="go-coaching" onPress={onCoaching} /> : null}
+          <Split action={onCoaching ? <Button title="코칭 보기" kind={cs.status === 'READY' ? 'primary' : 'ghost'} testID="go-coaching" onPress={onCoaching} /> : null}>
+            <Text style={p.strong}>{COACH_TEXT[cs.status] ?? '코칭 상태를 확인하고 있어요.'}</Text>
+            {/* 웹의 판정단 말풍선이 이 버튼을 '코칭 보기' 라는 이름으로 가리킨다 */}
+          </Split>
         </Card>
       ) : null}
       {onPublish ? (
@@ -244,6 +245,7 @@ export function CaseResult({ params, judgesAbove }: { params: { caseId: number }
   const [res, setRes] = useState<Result | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [tries, setTries] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -260,7 +262,8 @@ export function CaseResult({ params, judgesAbove }: { params: { caseId: number }
       })
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [id, nav]);
+  }, [id, nav, tries]);
+  const again = () => { setError(null); setLoading(true); setTries(n => n + 1); };
 
   const remove = () =>
     Alert.alert('사연 삭제', '삭제하면 되돌릴 수 없어요.', [
@@ -271,21 +274,20 @@ export function CaseResult({ params, judgesAbove }: { params: { caseId: number }
   return (
     <Page>
       {loading ? <Loading /> : null}
-      <ErrorText message={error} />
+      <ErrorText message={error} onRetry={res ? undefined : again} />
       {res?.safety ? <SafetyView safety={res.safety} /> : null}
       {res && !res.safety ? (
         <ResultView r={res} judgesAbove={judgesAbove} onCoaching={() => nav.push('CaseCoaching', { caseId: id })} onPublish={() => nav.push('CasePublish', { caseId: id })} />
       ) : null}
       {/* 안내 문구는 어떤 상태에서도 항상 보인다 */}
       <Disclaimer text={res?.disclaimer} />
-      {res ? <TextLink label="사연 삭제" tone="danger" testID="case-delete" onPress={remove} /> : null}
+      <Foot danger={res ? <TextLink label="사연 삭제" tone="danger" testID="case-delete" onPress={remove} /> : null} />
     </Page>
   );
 }
 
 const r = StyleSheet.create({
-  stack: { gap: 18 },
-  hero: { gap: 12, padding: 18, borderRadius: 16, borderWidth: 1, borderColor: color.line, backgroundColor: wash },
+  stack: { gap: 22 },
   label: { fontSize: 13, fontWeight: '700', color: color.primary, lineHeight: 19 },
   verdict: { fontSize: 18, fontWeight: '700', color: color.text, lineHeight: 27 },
   number: { fontSize: 28, fontWeight: '700', color: color.text, lineHeight: 36 },

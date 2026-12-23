@@ -8,10 +8,10 @@ import { useLock } from '../../community/ui/useLock';
 
 import { AiResult, PublicDetail as Detail, publicApi, VoteResult, voteResultView } from '../../api/cases';
 import { Bar, Disclaimer } from '../../community/ui/Disclaimer';
-import { Button, Card, color, ErrorText, Loading, s } from '../../community/ui/kit';
+import { color, s } from '../../community/ui/kit';
 import { errMsg, useLoad } from '../../community/ui/useLoad';
 import { VOTE_LABEL } from './labels';
-import { Meter, OptionRow, p, Page, Pill, TextLink, wash } from './parts';
+import { Button, Card, ErrorText, Foot, Loading, Meter, OptionRow, p, Page, Pill, TextLink } from './parts';
 import { PublicShare } from './people';
 
 export function VoteResultView({ result, labels, mine }: { result: VoteResult; labels: Record<string, string>; mine?: string | null }) {
@@ -67,7 +67,7 @@ export function PublicDetail({ params }: { params: { id: number } }) {
     }
     return false;
   };
-  const { data, setData, error, loading } = useLoad<Detail>(async () => {
+  const { data, setData, error, loading, reload } = useLoad<Detail>(async () => {
     try {
       return await publicApi.get(id);
     } catch (e) {
@@ -107,14 +107,14 @@ export function PublicDetail({ params }: { params: { id: number } }) {
   return (
     <Page>
       {loading && !data ? <Loading /> : null}
-      <ErrorText message={error ?? err} />
+      <ErrorText message={error ?? err} onRetry={error && !data ? reload : undefined} />
       {data ? (
         <>
-          <View style={d.story}><Text style={d.summary} testID="pub-summary">{data.summary}</Text></View>
+          <View style={p.hero}><Text style={d.summary} testID="pub-summary">{data.summary}</Text></View>
           {data.can_vote ? (
             <Card testID="vote-box">
               <Text style={p.strong}>누가 더 책임이 있다고 생각해요?</Text>
-              <View accessibilityRole="radiogroup" style={p.gap8}>
+              <View accessibilityRole="radiogroup" style={p.gap10}>
                 {data.vote_options.map(o => (
                   <OptionRow key={o.choice} role="radio" label={o.label} selected={choice === o.choice} testID={`vote-${o.choice}`} onPress={() => setChoice(o.choice)} />
                 ))}
@@ -127,11 +127,11 @@ export function PublicDetail({ params }: { params: { id: number } }) {
             <Text style={p.strong}>투표 결과</Text>
             {data.is_mine ? <Text style={p.small}>내 사연에는 투표할 수 없어요.</Text> : null}
             {data.closed && !data.my_vote ? <Text style={p.small}>투표가 마감됐어요.</Text> : null}
-            {data.my_vote && !mineInBars ? <Text style={p.small}>내 선택: {VOTE_LABEL[data.my_vote] ?? labels[data.my_vote]}</Text> : null}
+            {data.my_vote && !mineInBars ? <Text style={p.small}>내 선택: {labels[data.my_vote] ?? VOTE_LABEL[data.my_vote]}</Text> : null}
             <VoteResultView result={data.result} labels={labels} mine={data.my_vote} />
           </Card>
           {data.ai_result ? <AiResultView ai={data.ai_result} disclaimer={data.disclaimer} /> : <Disclaimer text={data.disclaimer} />}
-          {!data.is_mine ? <TextLink label="신고하기" tone="plain" testID="pub-report" onPress={() => setReporting(true)} /> : null}
+          {!data.is_mine ? <Foot><TextLink label="신고하기" tone="plain" testID="pub-report" onPress={() => setReporting(true)} /></Foot> : null}
         </>
       ) : null}
       <ReportModal visible={reporting} onPick={report} onClose={() => setReporting(false)} />
@@ -140,7 +140,6 @@ export function PublicDetail({ params }: { params: { id: number } }) {
 }
 
 const d = StyleSheet.create({
-  story: { padding: 18, borderRadius: 16, borderWidth: 1, borderColor: color.line, backgroundColor: wash },
   summary: { fontSize: 16, color: color.text, lineHeight: 25 },
   bars: { gap: 12, paddingTop: 4 },
 });

@@ -1,13 +1,13 @@
 import { useCallback, useState } from 'react';
-import { Text, View } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
 import { casesApi, Coaching, Plan } from '../../api/cases';
-import { Button, Card, ErrorText, Loading, s } from '../../community/ui/kit';
+import { color, s } from '../../community/ui/kit';
 import { usePolling } from '../../community/ui/poll';
 import { errMsg, useLoad } from '../../community/ui/useLoad';
 import { useSafetyExit } from './CaseSafety';
-import { Lead, Meter, Note, OptionRow, p, Page, Pill, TextLink } from './parts';
+import { Button, Card, ErrorText, Foot, Lead, Loading, Meter, Note, OptionRow, p, Page, Pill, TextLink } from './parts';
 
 const STATUS_TEXT: Record<string, string> = {
   PENDING: '코칭 과제를 만들고 있어요. 잠시 뒤에 자동으로 나타나요.',
@@ -55,10 +55,13 @@ export function CaseCoaching({ params }: { params: { caseId: number } }) {
   return (
     <Page>
       {loading && !data ? <Loading /> : null}
-      <ErrorText message={error ?? err} />
+      <ErrorText message={error ?? err} onRetry={error && !data ? reload : undefined} />
       {data ? <Lead title="작은 것부터 하나씩 해 봐요" text={data.note} /> : null}
       {data && data.plans.length === 0 ? (
-        <Note><Text style={[s.body, p.center]} testID="coaching-status">{STATUS_TEXT[data.coaching_status.status] ?? '준비된 과제가 없어요.'}</Text></Note>
+        <Note>
+          {data.coaching_status.status === 'PENDING' ? <ActivityIndicator aria-hidden color={color.primary} /> : null}
+          <Text style={[s.body, p.center]} testID="coaching-status">{STATUS_TEXT[data.coaching_status.status] ?? '준비된 과제가 없어요.'}</Text>
+        </Note>
       ) : null}
       {data?.plans.map(plan => {
         const done = plan.steps.filter(st => st.done).length;
@@ -72,7 +75,7 @@ export function CaseCoaching({ params }: { params: { caseId: number } }) {
               <Text style={p.small}>{plan.steps.length}개 중 {done}개 했어요</Text>
             </View>
             <Meter percent={plan.steps.length ? (done / plan.steps.length) * 100 : 0} />
-            <View style={p.gap8}>
+            <View style={p.gap10}>
               {plan.steps.map(st => (
                 <OptionRow key={st.idx} role="checkbox" label={st.text} selected={st.done} testID={`check-${plan.id}-${st.idx}`}
                   onPress={() => toggle(plan, st.idx, !st.done)} />
@@ -82,7 +85,7 @@ export function CaseCoaching({ params }: { params: { caseId: number } }) {
         );
       })}
       {timedOut ? <Button title="다시 확인" testID="coaching-recheck" onPress={() => { restart(); reload(); }} /> : null}
-      <TextLink label="새로고침" testID="coaching-reload" onPress={reload} />
+      <Foot><TextLink label="새로고침" testID="coaching-reload" onPress={reload} /></Foot>
     </Page>
   );
 }

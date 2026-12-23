@@ -126,7 +126,7 @@ const st = StyleSheet.create({
   group: { flexDirection: 'row', gap: 2 },
   track: { backgroundColor: color.line },
   cell: { height: 16, borderRadius: 2 },
-  tag: { fontSize: 11, fontWeight: '700', color: color.text, lineHeight: 15, textAlign: 'center' },
+  tag: { fontSize: 12, fontWeight: '700', color: color.text, lineHeight: 16, textAlign: 'center' },
   a: { backgroundColor: color.primary },
   b: { backgroundColor: color.warn },
   pale: { backgroundColor: color.line, borderWidth: 1, borderColor: color.sub },

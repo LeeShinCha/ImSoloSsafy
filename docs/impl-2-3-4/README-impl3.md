@@ -227,6 +227,7 @@ cd backend
 
 ### 앱·동의 (U8) 정해 둔 것
 
+- 화면을 고치거나 새로 만들 때의 색·간격·글자·버튼·상태 규칙은 `DESIGN-impl3.md` 에 있다. 공용 부품은 `app/src/screens/cases/parts.tsx`.
 - 앱은 `impl-3/app` (impl-2-4/app 구조 복제). 합칠 때 `src/screens/cases/`, `src/api/cases.ts`, `src/ui/{poll,Disclaimer,...}` 와 errors 문구를 옮긴다. 체크리스트는 `impl-3/app/README.md`.
 - 동의: 서버가 고지문과 현재 버전(`cases/consent_notice.py`, 지금 `draft-1`)을 정하고, 현재 버전 동의가 있어야 접수·공개·AI 전송이 된다. 철회·재동의 이력을 남긴다.
 - 고지문이 `draft` 인 동안 실제 Claude API 전송은 막힌다(`NOTICE_NOT_FINAL`). 가상 데이터 내부 평가만 `LLM_ALLOW_DRAFT_NOTICE=1` 로 연다.

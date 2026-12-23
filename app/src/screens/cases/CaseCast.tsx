@@ -2,10 +2,10 @@
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { PlusPlan } from '../../api/cases';
-import { Card, color, s } from '../../community/ui/kit';
+import { color, s } from '../../community/ui/kit';
 import type { Cast } from './draft';
 import { nameTags } from './labels';
-import { Note, OptionRow, p, Pill, Quote, Section, TextLink } from './parts';
+import { Card, Note, OptionRow, p, Pill, Quote, Section, TextLink } from './parts';
 import { Plus, PlusBadge } from './plusShared';
 
 const FREE_PEOPLE = 2;
@@ -104,7 +104,7 @@ export function CastExample({ filled, onFill }: { filled: boolean; onFill: () =>
       <Text style={p.optionText}>{EXAMPLE.title}</Text>
       <Quote>{EXAMPLE.event}</Quote>
       <View aria-live="polite">
-        {filled ? <Text style={[p.small, p.center, p.empty]} testID="example-filled">아래 제목과 내용에 예시를 넣었어요. 고쳐 쓸 수 있어요.</Text>
+        {filled ? <Text style={[p.small, p.center]} testID="example-filled">아래 제목과 내용에 예시를 넣었어요. 고쳐 쓸 수 있어요.</Text>
           : <TextLink label="예시로 채우기" testID="example-fill" onPress={onFill} />}
       </View>
     </Card>

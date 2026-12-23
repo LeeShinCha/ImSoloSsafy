@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
 import { casesApi, isSafetyBlock, Safety, UNCERTAIN_FALLBACK } from '../../api/cases';
-import { Button, Card, ErrorText, Loading, s } from '../../community/ui/kit';
+import { s } from '../../community/ui/kit';
 import { useLoad } from '../../community/ui/useLoad';
 import { useNav } from '../../community/Stack';
-import { Lead, p, Page } from './parts';
+import { Button, Card, ErrorText, Lead, Loading, p, Page } from './parts';
 
 /** 안전 때문에 막힌 오류면 안내 화면으로 보내고 true 를 준다 (부른 화면은 받아 둔 글을 비운다). 안전 전환은 CaseSafety,
  *  확인을 못 마쳤거나 다시 확인하는 중이면 CaseQuestions 가 안내하고 기다린다. 이미 떠난 화면에 늦게 온 오류로는 옮기지 않는다. */
@@ -33,12 +33,18 @@ export function SafetyView({ safety, title = '먼저 안전이 중요해요' }: 
       <Lead title={title} />
       <Text style={s.body} testID="safety-guidance">{guidance}</Text>
       {note ? <Text style={p.strong} testID="safety-risk-note">{note}</Text> : null}
-      {safety.contacts.map((c, i) => (
-        <Card key={i} testID={`safety-contact-${i}`}>
-          <Text style={p.tileTitle}>{c.name}</Text>
-          <Text selectable style={p.contact}>{c.contact}</Text>
-        </Card>
-      ))}
+      {safety.contacts.length > 0 ? (
+        <View style={p.grid}>
+          {safety.contacts.map((c, i) => (
+            <View key={i} style={p.wideHalf}>
+              <Card testID={`safety-contact-${i}`} style={[p.grow, p.gap4]}>
+                <Text style={p.tileTitle}>{c.name}</Text>
+                <Text selectable style={p.contact}>{c.contact}</Text>
+              </Card>
+            </View>
+          ))}
+        </View>
+      ) : null}
     </>
   );
 }
@@ -63,11 +69,11 @@ export function SafetyUncertainView({ message, safety, busy, error, onRetry }: {
 
 export function CaseSafety({ params }: { params: { caseId: number; safety?: Safety } }) {
   const nav = useNav();
-  const { data, error, loading } = useLoad(async () => params.safety ?? (await casesApi.get(params.caseId)).safety ?? null, [params.caseId]);
+  const { data, error, loading, reload } = useLoad(async () => params.safety ?? (await casesApi.get(params.caseId)).safety ?? null, [params.caseId]);
   return (
     <Page>
       {loading ? <Loading /> : null}
-      <ErrorText message={error} />
+      <ErrorText message={error} onRetry={reload} />
       {data ? <SafetyView safety={data} /> : null}
       <Text style={p.small}>이 사연은 AI 분석 없이 안내만 드려요.</Text>
       <Button title="목록으로" kind="ghost" testID="safety-home" onPress={() => nav.pop()} />

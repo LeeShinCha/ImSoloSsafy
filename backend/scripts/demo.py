@@ -270,7 +270,7 @@ def add_sample_cases() -> None:
 
     limits = "글쓴이의 이야기만 듣고 정리한 참고 의견이에요. 법적 판단이 아니에요."
     with transaction.atomic(), connection.cursor() as cur:
-        cur.execute("SET LOCAL demo.sample = 'on'")  # 올린 체험판의 하루 한도에 세지 않는다 (demo_hosting.limit_cases)
+        cur.execute("SET LOCAL demo.live = 'off'")  # 올린 체험판의 하루 한도에 세지 않는다 (demo_hosting.limit_cases)
         users = [user.id for user in members()[:2]]
         # 이미 AI 사연을 써 본 회원(사연·동의·접수 기록)과 이용이 막힌 회원은 건너뛴다.
         # DB가 접수를 막으면 체험이 켜지지 않는다.

@@ -98,7 +98,7 @@ def ai_env() -> dict[str, str]:
     """사연 분석 AI. 키가 있으면 실제 Claude Haiku, 없으면 가짜 응답이다. 키 값은 어디에도 찍지 않는다."""
     key = os.environ.get(AI_KEY, "").strip()
     if not key:
-        return {"LLM_BACKEND": "fake", AI_KEY: "", "DEMO_CASE_CALLS": "0"}
+        return {"LLM_BACKEND": "fake", AI_KEY: "", "DEMO_CASE_CALLS": "0", "PGOPTIONS": ""}
     return {
         "LLM_BACKEND": "claude",
         AI_KEY: key,
@@ -109,6 +109,7 @@ def ai_env() -> dict[str, str]:
         "LLM_LEDGER_ALIAS": "ledger",
         "LLM_MAX_RETRIES": "0",
         "DEMO_CASE_CALLS": str(CALLS_PER_CASE),
+        "PGOPTIONS": "-c demo.live=on",  # 이 연결로 접수한 사연만 세고 실제 AI로 보낸다 (limit_cases)
         "ANTHROPIC_BASE_URL": "https://api.anthropic.com",
         "ANTHROPIC_CUSTOM_HEADERS": "",
         "ANTHROPIC_LOG": "",
@@ -129,7 +130,8 @@ def limit_cases(limit: int | None) -> None:
     같은 행을 고치므로 동시에 접수해도 차례로 세고, 접수가 실패하면 센 것도 되돌아간다.
     회원과 이어지지 않은 표라서 사연을 지우거나 탈퇴해도 줄지 않는다. 운영 DB에는 만들지 않는다.
     여기서 받은 사연만 demo_paid_case에 적고 실제 AI로 보낸다 (cases/llm/ledger.py). 키를 넣기 전에 쓴 사연과
-    예시 사연(demo.sample)은 적지 않으므로 계속 가짜 응답이다. 키를 뺀 채로 한 번 켜면 그때까지 받은 사연도 그렇다.
+    예시 사연은 적지 않으므로 계속 가짜 응답이다. 키를 뺀 채로 한 번 켜면 그때까지 받은 사연도 그렇다.
+    트리거는 DB에 남으므로, 이 한도를 모르는 예전 버전으로 되돌려도 세거나 적지 않게 demo.live 연결만 본다.
     """
     from django.db import connection, transaction
 
@@ -149,7 +151,7 @@ def limit_cases(limit: int | None) -> None:
             CREATE OR REPLACE FUNCTION demo_case_limit() RETURNS trigger LANGUAGE plpgsql AS $$
             DECLARE total INT;
             BEGIN
-              IF current_setting('demo.sample', true) = 'on' THEN RETURN NEW; END IF;
+              IF current_setting('demo.live', true) IS DISTINCT FROM 'on' THEN RETURN NEW; END IF;
               INSERT INTO demo_case_count VALUES ((now() AT TIME ZONE 'Asia/Seoul')::DATE, 1)
               ON CONFLICT (day) DO UPDATE SET n = demo_case_count.n + 1 RETURNING n INTO total;
               IF total > {int(limit)} THEN
@@ -197,8 +199,8 @@ def password_gate(app: Start, domain: str, password: str, key: str) -> Start:
     wrong: list[tuple[float, str]] = []  # (시각, 접속 IP). 60개를 넘지 않는다
     lock = threading.Lock()
 
-    def sign(until: str) -> str:  # 비밀번호를 바꾸면 전에 만든 쿠키도 못 쓴다
-        return hmac.new(key.encode(), f"demo-gate:{until}:{password}".encode(), hashlib.sha256).hexdigest()
+    def sign(until: str) -> str:  # 비밀번호나 화면의 안내를 바꾸면 전에 만든 쿠키도 못 쓴다: 새 안내를 보고 들어온다
+        return hmac.new(key.encode(), f"demo-gate:{until}:{password}:{PAGE}".encode(), hashlib.sha256).hexdigest()
 
     def unlocked(env: dict[str, Any]) -> bool:
         from django.http.cookie import parse_cookie

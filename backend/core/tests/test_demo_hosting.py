@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 
 import pytest
 
-from scripts import demo
+from scripts import demo, demo_hosting
 from scripts.demo_hosting import (
     COOKIE,
     WRONG_PER_IP,
@@ -120,6 +120,9 @@ def test_bad_cookies_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     for value in bad:
         assert b.call("/web/", HTTP_COOKIE=f"{COOKIE}={value}")[0] == 401, value
     assert all(o.call("/web/", HTTP_COOKIE=good)[0] == 401 for o in others)  # 비밀번호나 키를 바꾸면 못 쓴다
+    with monkeypatch.context() as m:
+        m.setattr(demo_hosting, "PAGE", demo_hosting.PAGE.replace("전송돼요", "보내요"))
+        assert b.call("/web/", HTTP_COOKIE=good)[0] == 401  # 안내가 바뀌면 새 안내를 보고 다시 들어온다
     now = time.time()
     monkeypatch.setattr(time, "time", lambda: now + 8 * 24 * 3600)
     assert b.call("/web/", HTTP_COOKIE=good)[0] == 401  # 7일이 지나면 다시 넣는다
@@ -213,7 +216,7 @@ def test_ai_is_haiku_only_when_key_is_set(
     env = {**os.environ, **hosted_env()}  # demo.prepare_env가 이렇게 덮는다
     assert (env["LLM_BACKEND"], env["ANTHROPIC_API_KEY"]) == (backend, key.strip())
     assert (env["MODERATION_AI"], env["OPENAI_API_KEY"], env["LOG_LEVEL"]) == ("local", "", "INFO")
-    assert (int(env["DEMO_CASE_CALLS"]) > 0) == (backend == "claude")
+    assert (int(env["DEMO_CASE_CALLS"]) > 0) == (backend == "claude") == ("demo.live=on" in env["PGOPTIONS"])
     if backend == "claude":
         assert (env["LLM_MODEL"], env["LLM_REFUSAL_FALLBACK"]) == ("claude-haiku-5-5", "0")
         assert (env["ANTHROPIC_BASE_URL"], env["ANTHROPIC_LOG"]) == ("https://api.anthropic.com", "")

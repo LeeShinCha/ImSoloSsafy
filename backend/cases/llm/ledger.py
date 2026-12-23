@@ -60,11 +60,16 @@ DUAL_ATTEMPT_CAP = 10  # 양측 진술(DUAL) 사연 하나의 모델 호출 시�
 # 인터넷에 올린 체험판 (settings.DEMO_CASE_CALLS > 0). demo_paid_case 는 실제 AI 접수 한도 안에서 받은 사연과 그 사연의 호출 횟수다.
 # 접수 때 체험 DB 의 트리거가 행을 만든다 (scripts/demo_hosting.limit_cases). 운영에는 표도 설정도 없다.
 def demo_fake_only(case_id: int) -> bool:
-    """실제 AI 로 보내지 않을 사연인가: 키를 넣기 전에 쓴 사연과 예시 사연. 체험판이 아니면 늘 False."""
+    """실제 AI 로 보내지 않을 사연인가: 키를 넣기 전에 쓴 사연, 예시 사연, 한 번이라도 가짜 AI 가 답한 사연(가짜 안전 검사를 믿지 않는다).
+    체험판이 아니면 늘 False."""
     if not settings.DEMO_CASE_CALLS:
         return False
     with _Txn() as cur:
-        cur.execute("SELECT 1 FROM demo_paid_case WHERE case_id = %s", [case_id])
+        cur.execute(
+            """SELECT 1 FROM demo_paid_case p WHERE case_id = %s
+               AND NOT EXISTS (SELECT 1 FROM llm_run r WHERE r.case_id = p.case_id AND r.model_name LIKE 'fake%%')""",
+            [case_id],
+        )
         return cur.fetchone() is None
 
 

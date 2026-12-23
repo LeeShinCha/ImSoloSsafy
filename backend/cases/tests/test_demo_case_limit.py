@@ -3,7 +3,7 @@
 import threading
 
 import pytest
-from django.db import connection
+from django.db import connection, connections
 
 from cases.consent_notice import current_version
 from cases.llm import _get_gateway, claude
@@ -11,17 +11,29 @@ from cases.llm import gateway as g
 from cases.models import TOPICS, CaseStatement
 from core import jobs
 from scripts.demo import add_sample_cases
-from scripts.demo_hosting import limit_cases
+from scripts.demo_hosting import AI_MODEL, limit_cases
 
 from .test_intake_api import SAFE, consent, q
 from .test_pipeline import answer, fg, intake, question, status, submit, verdict  # noqa: F401  fg 는 fixture
-
 
 pytestmark = pytest.mark.django_db(transaction=True, databases=["default", "ledger"])
 
 
 @pytest.fixture
-def cap(db, settings):
+def live_db(db, monkeypatch):
+    """접수를 세는 DB 연결을 켜고 끈다. 설정은 새로 연결할 때 읽힌다 (demo_hosting.ai_env)."""
+
+    def switch(on):
+        monkeypatch.setenv("PGOPTIONS", "-c demo.live=on" if on else "")
+        connections.close_all()
+
+    switch(True)
+    yield switch
+    connections.close_all()
+
+
+@pytest.fixture
+def cap(live_db, settings):
     """한도를 거는 함수. 트리거와 표는 마이그레이션에 없으므로 끝나면 지운다."""
     settings.JOBS_EAGER = "off"
     settings.LLM_LEDGER_ALIAS = "ledger"  # 실제 서버처럼 따로 커밋한다: 실패한 단계가 되돌아가도 부른 횟수는 남는다
@@ -129,9 +141,12 @@ def live(cap, settings, monkeypatch, fg):  # noqa: F811
     class Counted:
         def run(self, purpose, case_id, *args):
             sent.append((purpose, case_id))
-            return fg.run(purpose, case_id, *args)
+            res = fg.run(purpose, case_id, *args)
+            res.model = AI_MODEL
+            return res
 
     monkeypatch.setattr(claude, "ClaudeGateway", Counted)
+
     def turn_on(limit=50, calls=60):
         limit_cases(limit)
         settings.LLM_BACKEND, settings.DEMO_CASE_CALLS = "claude", calls
@@ -218,6 +233,29 @@ def test_a_story_finished_without_the_key_stays_fake(live, people, api, fg, sett
     q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_PUBLIC', %s)", [a.id, current_version("CASE_PUBLIC")])
     assert api(a).post(f"/cases/{cid}/publish").status_code == 201
     assert len(sent) == count
+
+
+def test_rolling_back_to_the_version_without_a_limit(live, live_db, people, api, fg, settings):  # noqa: F811
+    """한도를 모르는 예전 버전은 트리거를 풀지 않는다. 그동안 가짜 AI가 답한 사연은 다시 올린 뒤에도 가짜로 둔다."""
+    a, b = people(2)
+    sent = live(limit=1)
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"])).push(g.QUESTION, question("CONTEXT"))
+    before = submit(api, a)
+    work()
+    count = len(sent)
+    live_db(False)
+    settings.LLM_BACKEND, settings.DEMO_CASE_CALLS = "fake", 0
+    fg.push(g.VERDICT, verdict())
+    answer(api, a, before, 1)
+    work()
+    during = submit(api, b)  # 예전 버전에는 하루 한도가 없다
+    assert (status(before), status(during), used()) == ("COMPLETED", "RECEIVED", 1)
+    live_db(True)
+    live(limit=1)
+    work()
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_PUBLIC', %s)", [a.id, current_version("CASE_PUBLIC")])
+    assert api(a).post(f"/cases/{before}/publish").status_code == 201
+    assert status(during) != "RECEIVED" and len(sent) == count
 
 
 def test_sample_stories_are_not_counted_and_stay_fake(live, make_user, api):

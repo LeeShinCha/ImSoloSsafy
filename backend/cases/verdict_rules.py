@@ -10,6 +10,7 @@
   - 숫자는 서버가 계산한다: 책임 비율은 기여 단계 두 개에서 (responsibility_split), 본인 행동 점수는 기본 단계 + 반복 가산 (self_behavior_score).
   - self_ground_idx: SCORED 일 때 A(작성자)의 행동 근거 번호만 (작성자 결과의 '내 행동 돌아보기'). B 의 행동 근거는 저장하지 않는다.
   - 안전 단서 영역(SAFETY_SIGNAL)이 표시되면 점수를 매기지 않고 DEFERRED (안전 절차에 맡긴다).
+  - 3명 이상 사연(rubric r2-g1): 책임 비율은 등장인물 전체를 합쳐 100 (people_split). 위 SCORED 요건은 두 사람 사연과 같다. 제3자만 쓰는 틀린 인용은 빼고 검사한다.
 """
 
 from __future__ import annotations
@@ -19,7 +20,8 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from cases.llm import residual
-from cases.llm.schemas import AREAS, QUOTE_MAX, QUOTE_MIN, RUBRIC_VERSION, VerdictOut
+from cases.llm.prompts import group_labels
+from cases.llm.schemas import AREAS, GROUP_RUBRIC_VERSION, QUOTE_MAX, QUOTE_MIN, RUBRIC_VERSION, VerdictOut
 
 REF_RE = re.compile(r"^(?:S:(?:event|own_view|partner_view|background)|T:[1-7])$")
 STATEMENT_FIELDS = ("event", "own_view", "partner_view", "background", "question")
@@ -119,6 +121,120 @@ def responsibility_split(level_a: int, level_b: int) -> tuple[int, int] | None:
     units = fl + 1 if rem > Fraction(1, 2) else fl  # 높은 쪽 비율은 항상 50 이상이라 '중간'이면 내림 = 50 에 가까운 쪽
     share = min(units * RESPONSIBILITY_STEP, RESPONSIBILITY_CAP)
     return (share, 100 - share) if level_a >= level_b else (100 - share, share)
+
+
+# ---------------------------------------------------------------- 3명 이상 (r2-g1)
+# A·B 의 기여 단계 a, b 와 제3자 중 가장 높은 단계 t 하나로 제3자 '합'을 정한다 (제3자가 여럿이라고 단계를 더하지 않는다).
+#   t 가 없거나 0: responsibility_split 그대로 (전원 0 이면 보류).
+#   w = t + (a = b = 0 이면 1),  제3자 합 = 100*w/(a+b+2+w) 를 10 단위로 (정확히 중간이면 내림),  R = 100 - 제3자 합
+#   A·B 중 높은 쪽 = R*(높은 단계+1)/(a+b+2) 를 5 단위로 (중간이면 내림), 낮은 쪽 = R - 높은 쪽. 같은 단계면 R/2 씩 (R 은 10 의 배수).
+#   제3자 개인 = 제3자 합을 기여 단계에 비례해 1% 단위 최대 나머지로 (나머지가 같으면 이름표 순). '최소 5%' 는 없다.
+THIRD_TOTAL_STEP = 10
+
+
+def _round_half_down(x: Fraction, step: int) -> int:
+    units = x / step
+    fl = units.__floor__()
+    return (fl + 1 if units - fl > Fraction(1, 2) else fl) * step
+
+
+def _proportional(total: int, levels: list[int]) -> list[int]:
+    """total 을 levels 에 비례해 1 단위로 (최대 나머지, 같으면 앞쪽). levels 의 합은 0 보다 크다."""
+    quotas = [Fraction(total * x, sum(levels)) for x in levels]
+    got = [q.__floor__() for q in quotas]
+    for i in sorted(range(len(levels)), key=lambda k: (got[k] - quotas[k], k))[:total - sum(got)]:
+        got[i] += 1
+    return got
+
+
+def people_split(level_a: int, level_b: int, others: list[int]) -> tuple[int, int, list[int]] | None:
+    """기여 단계(0~4) → (A 몫, B 몫, 제3자 몫 목록(others 와 같은 순서 = 이름표 순)). 모두 0 이면 None(보류)."""
+    top = max(others, default=0)
+    if top == 0:
+        two = responsibility_split(level_a, level_b)
+        return None if two is None else (two[0], two[1], [0] * len(others))
+    weight = top + (1 if level_a == level_b == 0 else 0)
+    third = _round_half_down(Fraction(100 * weight, level_a + level_b + 2 + weight), THIRD_TOTAL_STEP)
+    rest = 100 - third
+    high = _round_half_down(Fraction(rest * (max(level_a, level_b) + 1), level_a + level_b + 2), RESPONSIBILITY_STEP)
+    a, b = (high, rest - high) if level_a >= level_b else (rest - high, high)
+    return a, b, _proportional(third, others)
+
+
+NO_STATED_ROLE = "글에서 뒷받침하는 진술을 확인하지 못해 몫을 두지 않았어요."
+NEUTRAL_WHO, NEUTRAL_ROLE = "다른 사람", "글에 나온 말과 행동만 보고 정리했어요."
+HIDDEN_NAME = "[이름]"
+# 낙인 표현 (짧게). '쓰레기' 는 집안일 다툼의 낱말이기도 해서 역할 문장에서는 사람을 가리키는 꼴만 본다 (who 는 관계만 적는 칸이라 어떤 꼴이든)
+_STIGMA = re.compile(r"상간[녀남]|불륜[녀남]|꼬드[기긴겨겼길김]|나쁜\s*(?:놈|년|사람)|쓰레기\s*(?:같|놈|년|인간|새끼|처럼|취급)|인간\s*쓰레기|양아치")
+_SCHOOL_OR_AGE = re.compile(r"[가-힣A-Za-z]{2,}(?:초등학교|중학교|고등학교|대학교|대학원)|\d{1,3}\s*(?:살|세(?![가-힣])|학년)")
+
+
+def _unfit(text: str) -> bool:
+    """제3자 문구에 낙인 표현이나 식별 정보(가림 자리표시자·가명 표기·잔존 신호·학교·반·기수·캠퍼스·나이)가 있나."""
+    from cases.public import deidentify  # 공개 요약과 같은 비식별 규칙 (public 이 이 모듈의 사용자를 import 하므로 여기서)
+
+    return (bool(_STIGMA.search(text) or _SCHOOL_OR_AGE.search(text) or residual.find_residual(text)) or any(ch in text for ch in "[〈〉")
+            or bool({"CLASS", "CAMPUS"} & set(deidentify(text)[1])))
+
+
+def hide_third_party_names(res, out: VerdictOut) -> VerdictOut:
+    """모델이 제3자 문구에 가명(〈 〉) 을 썼으면 되돌린 실명이 남지 않게 표시해 둔다 (check 가 고정 문구로 바꾼다). res: LLMResult."""
+    others = getattr(out, "others", None)
+    if not others or res.unmasked is None:
+        return out
+    literal = res.unmasked.literal.get("others") or []
+    fixed = []
+    for i, o in enumerate(others):
+        upd = {k: HIDDEN_NAME for k in ("who", "role") if len(literal) != len(others) or "〈" in literal[i][k] or "〉" in literal[i][k]}
+        fixed.append(o.model_copy(update=upd) if upd else o)
+    return out.model_copy(update={"others": fixed})
+
+
+def _third_parties(out, valid: set[int], headcount: int) -> list[dict]:
+    """인원 안의 이름표만, 이름표마다 처음 것 하나 (이름표 순). 유효한 STATED 근거가 없는 기여는 0 으로 내리고 모델이 쓴 역할 문장도 쓰지 않는다."""
+    labels = group_labels(headcount)
+    seen: dict[str, dict] = {}
+    for o in getattr(out, "others", []):
+        label = o.label.strip().upper()
+        if label not in labels or label in seen:
+            continue
+        unsupported = o.contribution > 0 and not any(i in valid for i in o.contribution_ground_idx)
+        who, role = norm(o.who), norm(o.role)
+        seen[label] = {"label": label, "who": NEUTRAL_WHO if not who or _unfit(who) or "쓰레기" in who else who,
+                       "contribution": 0 if unsupported else o.contribution,
+                       "role": NO_STATED_ROLE if unsupported else NEUTRAL_ROLE if not role or _unfit(role) else role}
+    return [seen[k] for k in labels if k in seen]
+
+
+def _drop_third_only_bad_quotes(out: VerdictOut, src: dict[str, str]) -> VerdictOut:
+    """제3자만 가리키는 틀린 STATED 인용(A·B 와 영역이 가리키지 않는 것)은 먼저 빼고 번호를 다시 매긴다: 교정 호출 없이 그 제3자만 근거를 잃는다.
+    A·B 나 영역이 쓰는 틀린 인용은 그대로 둔다 (check 가 BAD_QUOTE 로 교정한다)."""
+    third = {i for o in getattr(out, "others", []) for i in o.contribution_ground_idx}
+    core = {i for a in out.areas for i in a.ground_idx}
+    parties = [p for p in (out.party_a, out.party_b) if p is not None]
+    for p in parties:
+        core.update(p.contribution_ground_idx, p.behavior_ground_idx)
+        if p.repetition and p.repetition_ground_idx is not None:
+            core.add(p.repetition_ground_idx)
+    drop = {i for i, gd in enumerate(out.grounds)
+            if i in third - core and gd.basis == "STATED" and not (gd.ref in src and QUOTE_MIN <= len(norm(gd.quote)) <= QUOTE_MAX and norm(gd.quote) in src[gd.ref])}
+    if not drop:
+        return out
+    new = {old: n for n, old in enumerate(i for i in range(len(out.grounds)) if i not in drop)}
+
+    def remap(idx: list[int]) -> list[int]:
+        return [new[i] for i in idx if i in new]
+
+    upd = {
+        "grounds": [gd for i, gd in enumerate(out.grounds) if i not in drop],
+        "areas": [a.model_copy(update={"ground_idx": remap(a.ground_idx)}) for a in out.areas],
+        "others": [o.model_copy(update={"contribution_ground_idx": remap(o.contribution_ground_idx)}) for o in out.others],
+    }
+    for key, p in (("party_a", out.party_a), ("party_b", out.party_b)):
+        if p is not None:
+            upd[key] = p.model_copy(update={"contribution_ground_idx": remap(p.contribution_ground_idx), "behavior_ground_idx": remap(p.behavior_ground_idx),
+                                            "repetition_ground_idx": new.get(p.repetition_ground_idx)})
+    return out.model_copy(update=upd)
 
 
 def self_behavior_score(base: int, repetition_confirmed: bool) -> int:
@@ -223,7 +339,9 @@ def drop_unseen_quotes(res, original: dict[str, str]) -> VerdictOut:
     return out.model_copy(update={"grounds": grounds})
 
 
-def check(out: VerdictOut, src: dict[str, str]) -> Checked:
+def check(out: VerdictOut, src: dict[str, str], headcount: int = 2) -> Checked:
+    if headcount > 2:
+        out = _drop_third_only_bad_quotes(out, src)
     grounds, bad = [], False
     for gd in out.grounds:
         ref_ok = gd.ref is not None and bool(REF_RE.match(gd.ref)) and gd.ref in src
@@ -237,7 +355,7 @@ def check(out: VerdictOut, src: dict[str, str]) -> Checked:
         else:  # 추정: ref·quote 는 있으면 확인하고, 틀리면 비운다
             grounds.append({"text": gd.text, "basis": "INFERRED", "ref": gd.ref if ref_ok else None, "quote": q if quote_ok else None})
     scored = out.result == "SCORED"
-    base = {"rubric_version": RUBRIC_VERSION}
+    base = {"rubric_version": GROUP_RUBRIC_VERSION if headcount > 2 else RUBRIC_VERSION, "responsibility_others": 0, "others": []}
     deferred = {**base, "result": "DEFERRED", "responsibility_a": None, "responsibility_b": None, "trash_a": None, "trash_b": None, "areas": [], "self_ground_idx": []}
     if not scored:
         return Checked(row={**deferred, "grounds": grounds, "limits": out.limits}, needs_retry=False, downgraded=False)
@@ -267,13 +385,16 @@ def check(out: VerdictOut, src: dict[str, str]) -> Checked:
         reasons.append("PARTY_GROUNDS")
     if not (pa[1] and pb[1]):
         reasons.append("BEHAVIOR_GROUNDS")
-    split = None if reasons else responsibility_split(out.party_a.contribution, out.party_b.contribution)
-    if not reasons and split is None:  # 양쪽 기여 0: 비율을 만들 수 없다 (0 을 임의로 나누지 않는다). 교정으로 해결되는 문제가 아니다
+    thirds = _third_parties(out, valid, headcount) if headcount > 2 else []
+    split = None if reasons else people_split(out.party_a.contribution, out.party_b.contribution, [t["contribution"] for t in thirds])
+    if not reasons and split is None:  # 모두(양쪽·제3자) 기여 0: 비율을 만들 수 없다 (0 을 임의로 나누지 않는다). 교정으로 해결되는 문제가 아니다
         return Checked(row={**deferred, "grounds": grounds, "limits": INSUFFICIENT + out.limits}, needs_retry=False, downgraded=True)
     if reasons:
         # 거짓 인용은 아니므로 grounds 는 저장한다 (STATED 는 모두 검증됨)
         return Checked(row={**deferred, "grounds": grounds, "limits": INSUFFICIENT + out.limits}, needs_retry=True, downgraded=True, reasons=tuple(reasons))
+    others = [{"label": t["label"], "who": t["who"], "role": t["role"], "percent": p} for t, p in zip(thirds, split[2], strict=True)]
     row = {**base, "result": "SCORED", "responsibility_a": split[0], "responsibility_b": split[1],
+           "responsibility_others": sum(split[2]), "others": others,
            "trash_a": self_behavior_score(pa[2], pa[3]), "trash_b": self_behavior_score(pb[2], pb[3]),
            "grounds": grounds, "areas": areas, "limits": out.limits,
            "self_ground_idx": _self_ground_idx(out.party_a, valid, pa[3])}

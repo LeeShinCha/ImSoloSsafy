@@ -109,6 +109,11 @@
             ],
             "title": "Responsibility B"
           },
+          "responsibility_others": {
+            "default": 0,
+            "title": "Responsibility Others",
+            "type": "integer"
+          },
           "result": {
             "title": "Result",
             "type": "string"
@@ -695,6 +700,11 @@
             "default": "시시비비",
             "title": "Feature Name",
             "type": "string"
+          },
+          "plus_enabled": {
+            "default": false,
+            "title": "Plus Enabled",
+            "type": "boolean"
           }
         },
         "required": [
@@ -795,6 +805,13 @@
             "title": "Event",
             "type": "string"
           },
+          "headcount": {
+            "default": 2,
+            "maximum": 10,
+            "minimum": 2,
+            "title": "Headcount",
+            "type": "integer"
+          },
           "mode": {
             "default": "SOLO",
             "title": "Mode",
@@ -884,6 +901,17 @@
               }
             ],
             "title": "Failure"
+          },
+          "headcount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headcount"
           },
           "id": {
             "title": "Id",
@@ -5004,6 +5032,34 @@
         "title": "OptionOut",
         "type": "object"
       },
+      "OtherShareOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "percent": {
+            "title": "Percent",
+            "type": "integer"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "who": {
+            "title": "Who",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "who",
+          "role",
+          "percent"
+        ],
+        "title": "OtherShareOut",
+        "type": "object"
+      },
       "OtpIn": {
         "properties": {
           "email": {
@@ -5539,6 +5595,125 @@
           "steps"
         ],
         "title": "PlanOut",
+        "type": "object"
+      },
+      "PlusCheckoutIn": {
+        "properties": {
+          "agreed": {
+            "title": "Agreed",
+            "type": "boolean"
+          },
+          "method": {
+            "maxLength": 10,
+            "title": "Method",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "agreed"
+        ],
+        "title": "PlusCheckoutIn",
+        "type": "object"
+      },
+      "PlusMembershipOut": {
+        "properties": {
+          "approval_no": {
+            "title": "Approval No",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "paid_at": {
+            "format": "date-time",
+            "title": "Paid At",
+            "type": "string"
+          },
+          "price": {
+            "title": "Price",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approval_no",
+          "method",
+          "price",
+          "paid_at",
+          "expires_at"
+        ],
+        "title": "PlusMembershipOut",
+        "type": "object"
+      },
+      "PlusOut": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "membership": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlusMembershipOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plan": {
+            "$ref": "#/components/schemas/PlusPlanOut"
+          }
+        },
+        "required": [
+          "enabled",
+          "active",
+          "plan"
+        ],
+        "title": "PlusOut",
+        "type": "object"
+      },
+      "PlusPlanOut": {
+        "properties": {
+          "free_people": {
+            "title": "Free People",
+            "type": "integer"
+          },
+          "max_people": {
+            "title": "Max People",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "period_days": {
+            "title": "Period Days",
+            "type": "integer"
+          },
+          "price": {
+            "title": "Price",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "price",
+          "period_days",
+          "free_people",
+          "max_people"
+        ],
+        "title": "PlusPlanOut",
         "type": "object"
       },
       "PointOut": {
@@ -8168,6 +8343,14 @@
             "title": "Limits",
             "type": "string"
           },
+          "others": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/OtherShareOut"
+            },
+            "title": "Others",
+            "type": "array"
+          },
           "responsibility_a": {
             "anyOf": [
               {
@@ -8189,6 +8372,11 @@
               }
             ],
             "title": "Responsibility B"
+          },
+          "responsibility_others": {
+            "default": 0,
+            "title": "Responsibility Others",
+            "type": "integer"
           },
           "result": {
             "title": "Result",
@@ -10137,6 +10325,107 @@
           }
         ],
         "summary": "Dismiss Participation Ended",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/cases/plus": {
+      "get": {
+        "operationId": "cases_api_plus_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlusOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Plus Status",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/cases/plus/cancel": {
+      "post": {
+        "operationId": "cases_api_plus_cancel",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlusOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Plus Cancel",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/api/v1/cases/plus/checkout": {
+      "post": {
+        "operationId": "cases_api_plus_checkout",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlusCheckoutIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlusOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlusOut"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Plus Checkout",
         "tags": [
           "cases"
         ]

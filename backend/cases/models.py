@@ -34,6 +34,7 @@ class RelationCase(models.Model):
     id = models.BigAutoField(primary_key=True)
     author = models.ForeignKey(AppUser, on_delete=models.DO_NOTHING, related_name="+")
     mode = models.CharField(max_length=5, default="SOLO")
+    headcount = models.SmallIntegerField(default=2)  # U16: 사연에 나오는 사람 수 (2~10, DUAL 은 2)
     title = models.CharField(max_length=100)
     relationship_note = models.CharField(max_length=100, null=True)
     status = models.CharField(max_length=15, default="RECEIVED")
@@ -175,6 +176,8 @@ class CaseVerdict(models.Model):
     areas = models.JSONField(default=list)  # U5: 평가 영역별 판단 가능 여부
     self_ground_idx = models.JSONField(default=list)  # U14: 작성자(A) 행동 점수의 근거 번호
     rubric_version = models.CharField(max_length=20, null=True)
+    responsibility_others = models.SmallIntegerField(default=0)  # U16: 제3자 몫의 합 (A + B + others = 100)
+    others = models.JSONField(default=list)  # U16: 제3자별 [{label, who, role, percent}]
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -416,3 +419,20 @@ class CaseComparison(models.Model):  # U11: 비교 결과 최소 산출물 (비�
     class Meta:
         managed = False
         db_table = "case_comparison"
+
+
+class CasePlusMembership(models.Model):  # U16: 발표용 회원권 (실제 청구 없음, 결제 정보 칸 없음)
+    id = models.BigAutoField(primary_key=True)
+    user = models.ForeignKey(AppUser, on_delete=models.DO_NOTHING, related_name="+")
+    status = models.CharField(max_length=10, default="ACTIVE")  # ACTIVE | CANCELED | EXPIRED
+    method = models.CharField(max_length=5)  # CARD | EASY | PHONE
+    price = models.IntegerField()
+    provider = models.CharField(max_length=10, default="DEMO")
+    approval_no = models.CharField(max_length=20, unique=True)
+    paid_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    canceled_at = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "case_plus_membership"

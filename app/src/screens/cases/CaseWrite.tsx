@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { casesApi, CaseInput, LIMITS } from '../../api/cases';
@@ -6,18 +6,33 @@ import { useNav } from '../../community/Stack';
 import { Button, ErrorText, Field, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
 import { errMsg } from '../../community/ui/useLoad';
+import { CastExample, CastGuide, CastSection, checkCount, EXAMPLE } from './CaseCast';
+import { CasePlus } from './CasePlus';
 import { ConsentCard, isConsentError, useConsents, useNoticeCheck } from './Consent';
-import { useDualEnabled } from './dualShared';
+import { confirmAlert } from './coupleShared';
+import { Cast, EMPTY_FIELDS, park, parkedDraft } from './draft';
+import { useSwitches } from './dualShared';
 import { routeFor } from './labels';
 import { Lead, MoreFields, Note, OptionRow, p, Page, Section } from './parts';
+import { isPlusRequired, plusMsg, usePlus } from './plusShared';
 
 const count = (v: string, max: number) => `${v.length}/${max}자`;
 
 export function CaseWrite() {
   const nav = useNav();
-  const [f, setF] = useState({ title: '', event: '', own_view: '', partner_view: '', background: '', question: '', relationship_period: '' });
+  const [kept] = useState(parkedDraft); // 플러스 화면에서 '뒤로' 로 나갔다가 돌아왔으면 쓰던 글
+  const [f, setF] = useState(kept?.f ?? EMPTY_FIELDS);
   const [mode, setMode] = useState<'SOLO' | 'DUAL'>('SOLO');
-  const dualEnabled = useDualEnabled();
+  const switches = useSwitches();
+  const dualEnabled = switches.dual;
+  const plus = usePlus(switches.plus);
+  const [cast, setCast] = useState<Cast>(kept?.cast ?? 'TWO');
+  const [headcount, setHeadcount] = useState(kept?.count ?? '');
+  const [plusView, setPlusView] = useState<'open' | 'expired' | null>(null); // 플러스 화면을 대신 보여 주는 중. 쓰던 글은 이 화면이 그대로 들고 있다
+  const [returned, setReturned] = useState(false);
+  const asking = plus.on && mode === 'SOLO'; // 스위치가 꺼졌거나 둘이 쓰기면 인원을 묻지도 보내지도 않는다
+  const many = asking && cast === 'MANY';
+  const people = checkCount(headcount, plus.data?.plan);
   const [error, setError] = useState<string | null>(null);
   const { busy, run } = useLock();
   const consents = useConsents();
@@ -25,7 +40,31 @@ export function CaseWrite() {
   const { checked, toggle, clear, grant } = useNoticeCheck(st, consents.reload);
   const agreed = !!st?.agreed;
   const set = (k: 'title' | 'event') => (v: string) => setF(prev => ({ ...prev, [k]: v }));
-  const ok = !!(f.title.trim() && f.event.trim() && st && (checked || agreed) && !busy);
+  const ok = !!(f.title.trim() && f.event.trim() && st && (checked || agreed) && !busy && !(many && people.hint));
+  useEffect(() => () => park(null), []); // 넘긴 글은 화면이 바뀌는 순간에만 둔다
+
+  const openPlus = (why: 'open' | 'expired') => {
+    park({ f, cast, count: headcount });
+    setPlusView(why);
+  };
+  const closePlus = () => {
+    park(null);
+    setPlusView(null);
+    setReturned(true);
+  };
+  const pickMany = () => {
+    if (plus.active) { setCast('MANY'); return; }
+    plus.reload(); // 다른 기기에서 이미 시작했을 수 있다
+    openPlus('open');
+  };
+  const fillExample = () => {
+    const fill = () => {
+      setF(prev => ({ ...prev, title: EXAMPLE.title, event: EXAMPLE.event }));
+      setHeadcount(EXAMPLE.count);
+    };
+    if (f.title.trim() || f.event.trim()) confirmAlert('예시로 바꿀까요?', '지금 쓴 제목과 내용이 지워지고, 되돌릴 수 없어요.', '예시로 바꾸기', fill);
+    else fill();
+  };
 
   const submit = () => run(async () => {
     // 동의 기록은 사용자가 현재 고지문에 직접 체크한 경우에만 한다.
@@ -36,6 +75,7 @@ export function CaseWrite() {
       if (!agreed) await grant();
       const body: CaseInput = { title: f.title, event: f.event };
       if (mode === 'DUAL') body.mode = 'DUAL';
+      if (many && people.n) body.headcount = people.n;
       (['own_view', 'partner_view', 'background', 'question', 'relationship_period'] as const).forEach(k => {
         if (f[k].trim()) body[k] = f[k];
       });
@@ -46,8 +86,12 @@ export function CaseWrite() {
         setError('AI 분석 동의를 확인해 주세요. 고지문이 바뀌었다면 다시 읽고 동의해야 해요.');
         clear();
         consents.reload();
+      } else if (isPlusRequired(e)) { // 그사이 이용이 끝났거나 취소했다: 글을 지키면서 플러스 화면으로
+        await plus.reload();
+        setError(null);
+        openPlus('expired');
       } else {
-        setError(errMsg(e)); // CASE_LIMIT 은 '오늘은 사연을 2건까지…' 문구로 나온다
+        setError(many ? plusMsg(e) : errMsg(e)); // CASE_LIMIT 은 '오늘은 사연을 2건까지…' 문구로 나온다
       }
     }
   });
@@ -58,8 +102,11 @@ export function CaseWrite() {
     }
   };
 
-  const missing = !f.title.trim() || !f.event.trim() ? '제목과 무슨 일이 있었는지 적어 주세요.' : st && !checked && !agreed ? 'AI 처리 동의가 필요해요.' : null;
+  const missing = many && people.hint ? people.hint : !f.title.trim() || !f.event.trim() ? '제목과 무슨 일이 있었는지 적어 주세요.' : st && !checked && !agreed ? 'AI 처리 동의가 필요해요.' : null;
 
+  if (plusView && plus.on) {
+    return <CasePlus plus={plus} drafting expired={plusView === 'expired'} onClose={closePlus} onWrite={() => { closePlus(); setCast('MANY'); }} />;
+  }
   return (
     <Page>
       <Lead title="있었던 일을 적어 주세요" text={mode === 'SOLO' ? '부족한 부분이 있으면 AI가 몇 가지 더 물어본 뒤, 네 관점으로 정리해 드려요.' : undefined} />
@@ -76,13 +123,23 @@ export function CaseWrite() {
           ) : null}
         </Section>
       ) : null}
-      <Note testID="guide-ab">
-        <Text style={p.strong}>이름은 A/B로 써 주세요</Text>
-        <Text style={p.small}>
-          실명, 학교·반, 연락처 대신 “나(A)”, “상대(B)”처럼 써 주세요. 이름과 연락처 같은 정보는 서버가 한 번 더 가리지만 완벽하지 않아요.
-          추측은 “추측인데”라고 적어 주세요. 하루에 2건까지 쓸 수 있어요.
-        </Text>
-      </Note>
+      {asking ? (
+        <CastSection cast={cast} count={headcount} plus={plus} clarify={dualEnabled} focus={returned} onTwo={() => setCast('TWO')} onMany={pickMany} onCount={setHeadcount} />
+      ) : null}
+      {many ? (
+        <>
+          <CastGuide n={people.n} />
+          <CastExample filled={f.title === EXAMPLE.title && f.event === EXAMPLE.event} onFill={fillExample} />
+        </>
+      ) : (
+        <Note testID="guide-ab">
+          <Text style={p.strong}>이름은 A/B로 써 주세요</Text>
+          <Text style={p.small}>
+            실명, 학교·반, 연락처 대신 “나(A)”, “상대(B)”처럼 써 주세요. 이름과 연락처 같은 정보는 서버가 한 번 더 가리지만 완벽하지 않아요.
+            추측은 “추측인데”라고 적어 주세요. 하루에 2건까지 쓸 수 있어요.
+          </Text>
+        </Note>
+      )}
       <Field label="제목" value={f.title} onChangeText={set('title')} maxLength={LIMITS.title} testID="f-title"
         accessibilityLabel="제목" hint={count(f.title, LIMITS.title)} />
       <Field label="무슨 일이 있었나요" value={f.event} onChangeText={set('event')} multiline maxLength={LIMITS.event} testID="f-event"

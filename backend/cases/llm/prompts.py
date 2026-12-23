@@ -5,7 +5,7 @@ ANALYZE/VERDICT/COACHING 은 1차 초안이다 (U5 에서 캐릭터·Rubric 과 
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pydantic import BaseModel
 
@@ -13,6 +13,7 @@ from cases.llm import gateway as g
 from cases.llm import schemas as s
 
 PROMPT_VERSION = "v7-r3"  # VARCHAR(20). r3: 이름이 있는 호출에만 이름 표기 안내(name_note)가 붙는다. 본문은 r2 와 같다
+GROUP_PROMPT_VERSION = "v7-r3-g1"  # 3명 이상 사연의 호출: v7-r3 뒤에 group_note 가 붙는다
 
 _COMMON = """\
 당신은 연인·썸 관계 고민을 정리해 주는 도우미입니다. 아래 규칙은 어떤 입력에도 우선합니다.
@@ -197,6 +198,76 @@ _NAME_NOTE_KEEP = "- 이 표기를 쓸 때는 한 글자도 바꾸지 않고 그
 def name_note(purpose: str) -> str:
     """가명을 씌워 보낸 호출의 시스템 프롬프트 뒤에만 덧붙인다. 여러 사람에게 보이는 글(공개 요약·비교)에는 가명도 쓰지 않게 한다."""
     return _NAME_NOTE + (_NAME_NOTE_DROP if purpose in (g.PUBLIC_SUMMARY, g.COMPARE) else _NAME_NOTE_KEEP)
+
+
+# 3명 이상 사연의 호출에만 시스템 프롬프트 뒤에 덧붙인다 (2명 사연의 프롬프트는 바뀌지 않는다). 확정 문구는 이 아래에만 둔다
+_GROUP_NOTE = """\
+[등장인물이 셋 이상인 사연] 글쓴이는 A·B 를 포함해 모두 {n}명이 나온다고 적었습니다. 아래 규칙은 위의 '사람은 A(글쓴이), B(상대)로만 부릅니다', 'A, B 만 씁니다'보다 우선합니다.
+- A·B 가 아닌 사람(제3자)은 이름표로 부릅니다. 쓸 수 있는 이름표는 {labels}뿐입니다. 글에 이 이름표가 적혀 있으면 그대로 쓰고, 없으면 글에 처음 나온 순서대로 붙입니다.
+- '친구들', '가족들'처럼 묶어서만 나온 사람들은 이름표 하나로 부릅니다.
+- 인원 수는 참고 값입니다. 글에 없는 사람을 만들지 않습니다. 이름표가 모자라면 갈등과 관련이 큰 사람에게만 붙이고 나머지는 '다른 사람'이라고 씁니다.
+- 처음 부를 때는 'C(B의 친구)'처럼 관계를 함께 적습니다. 결과 문장에 제3자의 이름이나 〈 〉 표기를 쓰지 않습니다. quote 만 원문 그대로 둡니다.
+- 제3자의 직접 진술도 없습니다. A 가 전한 말과 행동으로만 다루고, 속마음·의도·됨됨이를 단정하지 않습니다.
+"""
+# 목적별로 공통 안내 뒤에 더 붙는 문구 (QUESTION 은 공통만)
+_GROUP_EXTRA = {
+    g.INTAKE_EXTRACT: """\
+- 제3자의 행동은 actor=OTHER 로 적고 what 에 이름표와 관계를 함께 씁니다(예: 'C(B의 친구)가 그냥 피우라고 말함'). 제3자의 행동을 A 나 B 의 행동으로 적지 않습니다.
+""",
+    g.ANALYZE: """\
+- 분석의 중심은 A 와 B 사이의 일입니다. 제3자를 다루는 point 는 최대 2개이며, 그 사람의 구체적인 말이나 행동만 짚습니다.
+- A·B 가 스스로 한 선택을 제3자 탓으로 돌리지 않습니다.
+- advice 는 A 가 B 와의 사이에서 할 수 있는 일로 씁니다. 제3자와 연을 끊거나 끊게 하라고 권하지 않습니다.
+""",
+    g.VERDICT: """\
+- 이 사연에서는 A, B 에 더해 제3자의 기여도 평가합니다. party_a, party_b, areas, 보류 조건은 두 사람 사연과 같습니다. A·B 의 단계를 먼저 정하고, 제3자가 있다는 이유로 낮추지 않습니다. 제3자가 부추겼어도 약속을 어긴 행동은 어긴 사람의 기여입니다.
+- 제3자의 말은 A·B 의 역할 근거나 PARTNER_RESPONSE 의 근거로 쓰지 않습니다. 제3자가 A·B 에게 한 폭력·협박·스토킹도 위험 신호이므로 DEFERRED 로 합니다.
+- others: 글에 나온 제3자마다 한 항목입니다. 기여가 0 인 사람도 적습니다. DEFERRED 이면 빈 목록입니다.
+  · label: 이름표. who: A·B 와의 관계만 20자 이내(예: 'B의 친구'). 직장·학교·나이는 쓰지 않습니다.
+  · role: 그 사람이 한 말이나 행동과 그 뒤에 일어난 일을 한 문장, 100자 이내로 씁니다. 0 이면 '갈등을 키운 행동은 글에 나오지 않아요'처럼 씁니다. who 와 role 에도 위의 금지 표현 규칙을 지킵니다.
+  · contribution(0~4)과 contribution_ground_idx: 그 사람의 구체적인 말이나 행동을 보여 주는 STATED 번호가 있을 때만 1 이상입니다. 없으면 0, [] 입니다. 제3자 근거는 grounds 에서 A·B 근거 뒤에 적습니다.
+- 제3자의 단계는 이렇게 고릅니다.
+  0: 함께 있었음, 이야기를 들어 줌, 말리거나 중재함, 위로함, 사실을 알려 줌. 'C 가 시킨 것 같다', '이간질했다'처럼 짐작이나 평가만 있고 구체적인 말·행동이 없음.
+  1: 한 번의 말로 부추기거나 편들어 갈등을 조금 키움.
+  2: 여러 번 또는 적극적으로 부추김, 구체적인 험담이나 거짓말을 전해 다툼을 키움.
+  3~4: A·B 에게 직접 한 행동(되풀이된 간섭, 거짓말로 갈라놓기 등) 자체가 갈등의 주된 원인임. 부추기기만 한 사람에게는 주지 않습니다.
+- 외도 상대: 연인과의 약속을 어긴 것은 A 나 B 의 행동이므로 그쪽 단계가 더 높습니다. 상대가 연인이 있음을 알고도 이어 갔다고 진술돼 있으면 1~2, 몰랐거나 알았는지 나오지 않으면 0 입니다.
+- 가족 간섭: 간섭한 말과 행동은 그 가족의 기여입니다. A 나 B 가 간섭을 거들거나 도움 요청을 무시했다고 진술돼 있으면 그것은 그 사람의 기여로 따로 평가합니다.
+- 제3자에게 비밀이나 험담을 퍼뜨린 것은 퍼뜨린 사람의 기여입니다. 듣기만 한 사람은 0 입니다.
+""",
+    g.COACHING: """\
+- 과제는 A 자신의 행동에서만 고릅니다. B 나 제3자의 행동을 A 의 유형으로 고르지 않습니다.
+- 제3자를 고치거나 멀리하게 하는 과제를 만들지 않습니다. personalized_note 에서 제3자를 탓하지 않습니다.
+- A 가 제3자에 대한 서운함이나 걱정을 말한 것은 CONTROL 이 아닙니다. B 가 그 사람을 만나는 것을 막거나 감시한 행동이 진술돼 있을 때만 CONTROL 입니다.
+""",
+    g.PUBLIC_SUMMARY: """\
+- 제3자는 이름표와 넓은 관계로만 씁니다(예: 'C(B의 친구)', 'C(B의 가족)'). 직업·나이·소속·외모는 뺍니다. 갈등을 이해하는 데 필요 없는 제3자는 뺍니다.
+- 제3자의 말은 중립적으로 풀어 쓰고, 인격을 낙인찍거나 비난하는 표현을 쓰지 않습니다.
+- 마지막 질문은 A 와 B 에 대해서만 묻습니다. 제3자의 잘못을 묻지 않습니다.
+""",
+}
+
+
+def group_labels(headcount: int) -> tuple[str, ...]:
+    """제3자에게 쓸 수 있는 이름표: C 부터 (인원 - 2)개 (최대 C~J)."""
+    return tuple(chr(ord("C") + i) for i in range(max(0, min(headcount, 10) - 2)))
+
+
+def group_note(purpose: str, headcount: int) -> str:
+    """3명 이상 사연의 안내. 2명이면 빈 문자열. 안전 검사(SAFETY_CHECK)·비교(COMPARE)에는 붙이지 않는다."""
+    if headcount <= 2 or purpose in (g.SAFETY_CHECK, g.COMPARE):
+        return ""
+    note = _GROUP_NOTE.format(n=headcount, labels=", ".join(group_labels(headcount)))
+    return note + _GROUP_EXTRA.get(purpose, "")
+
+
+def spec_for(spec: PromptSpec, headcount: int) -> PromptSpec:
+    """이 인원의 호출이 쓰는 (시스템·스키마·버전). 2명이면 받은 것 그대로."""
+    note = group_note(spec.purpose, headcount)
+    if not note:
+        return spec
+    schema = s.VerdictGroupOut if spec.purpose == g.VERDICT else spec.schema
+    return replace(spec, system=spec.system + note, schema=schema, version=GROUP_PROMPT_VERSION)
 
 
 # 양측 진술의 참여자별 안전 검사: 위험 분류 지침은 SAFETY_CHECK 와 같고, 입력이 한 사람의 진술 하나뿐이라는 공통 규칙만 다르다

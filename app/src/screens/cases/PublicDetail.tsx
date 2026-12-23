@@ -12,6 +12,7 @@ import { Button, Card, color, ErrorText, Loading, s } from '../../community/ui/k
 import { errMsg, useLoad } from '../../community/ui/useLoad';
 import { VOTE_LABEL } from './labels';
 import { Meter, OptionRow, p, Page, Pill, TextLink, wash } from './parts';
+import { PublicShare } from './people';
 
 export function VoteResultView({ result, labels, mine }: { result: VoteResult; labels: Record<string, string>; mine?: string | null }) {
   const v = voteResultView(result);
@@ -36,10 +37,11 @@ export function VoteResultView({ result, labels, mine }: { result: VoteResult; l
 
 export function AiResultView({ ai, disclaimer }: { ai: AiResult; disclaimer: string }) {
   const scored = ai.result === 'SCORED' && ai.responsibility_a != null && ai.responsibility_b != null;
+  const others = ai.responsibility_others ?? 0; // 세 사람 이상 사연: A 와 B 만으로는 100 이 되지 않는다
   return (
     <Card testID="ai-result">
       <Text style={p.strong}>AI 의견</Text>
-      {scored ? (
+      {scored && others > 0 ? <PublicShare a={ai.responsibility_a!} b={ai.responsibility_b!} others={others} /> : scored ? (
         <>
           <Bar a={ai.responsibility_a!} label={`책임 비율 A ${ai.responsibility_a}퍼센트, B ${ai.responsibility_b}퍼센트`} />
           <Text style={s.body}>책임 비율 A {ai.responsibility_a}% · B {ai.responsibility_b}%</Text>

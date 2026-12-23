@@ -603,13 +603,14 @@ def _result(pc_id: int, closed: bool) -> dict:
 def _ai_result(case_id: int, pc_id: int, viewer_id) -> dict | None:
     """AI 책임 비율만. 개인 지수·근거·분석 본문·모델이 쓴 한계 문구는 읽지도 않는다 (한계 문구는 서버 고정 문장).
     조회하는 사람 기준 노출 조건(_VIEW_COND)과 같은 문장에서 읽는다: 그사이 안전 전환·삭제·철회가 커밋됐으면 없는 것(None)."""
-    v = _q(f"""SELECT v.result, v.responsibility_a, v.responsibility_b FROM case_verdict v
+    v = _q(f"""SELECT v.result, v.responsibility_a, v.responsibility_b, v.responsibility_others FROM case_verdict v
                  JOIN public_case p ON p.case_id = v.case_id JOIN relation_case c ON c.id = p.case_id
                 WHERE v.case_id = %s AND p.id = %s AND {_VIEW_COND}""", [case_id, pc_id, str(viewer_id), str(viewer_id)])
     if not v:
         return None
     scored = v[0][0] == "SCORED"
     return {"result": v[0][0], "responsibility_a": v[0][1] if scored else None, "responsibility_b": v[0][2] if scored else None,
+            "responsibility_others": v[0][3] if scored else 0,  # 합만: 사람별 목록(who·role)은 읽지도 않는다
             "limits": AI_LIMITS, "disclaimer": DISCLAIMER, "note": AI_NOTE}
 
 

@@ -41,7 +41,7 @@ from cases import consent_notice as cn
 from cases import safety_gate
 from cases.llm import _get_gateway, inputs, ledger, pseudonym, residual
 from cases.llm import gateway as g
-from cases.llm.prompts import SPECS, VERDICT_CONCISE_RETRY, name_note
+from cases.llm.prompts import SPECS, VERDICT_CONCISE_RETRY, group_note, name_note, spec_for
 
 log = logging.getLogger(__name__)
 
@@ -275,6 +275,10 @@ def call_llm(
     if solo_ver is not None and (is_dual or purpose == g.SAFETY_CHECK or solo_ver <= 0):
         raise g.LLMBlocked("EXTRA_INVALID")  # solo_ver 는 안전 검사가 아닌 SOLO 호출의 확인된 버전(> 0)만
     spec = SPECS[g.SAFETY_CHECK_DUAL if is_dual and purpose == g.SAFETY_CHECK else purpose]
+    # 3명 이상 사연(SOLO)이면 안전 검사를 뺀 목적에 안내를 덧붙인다 (prompts.group_note). 인원은 여기서 DB 를 읽는다
+    headcount = 2 if is_dual or purpose == g.SAFETY_CHECK else inputs.case_headcount(case_id)
+    base_system, note = spec.system, group_note(purpose, headcount)
+    spec = spec_for(spec, headcount)
     if step is not None and not _STEP.match(step):
         raise g.LLMBlocked("EXTRA_INVALID")
     if getattr(settings, "LLM_BACKEND", "fake") == "claude" and cn.is_draft() and not cn.draft_send_allowed():
@@ -295,7 +299,7 @@ def call_llm(
         payload, masked = sanitize_payload(raw)
         if masked:  # 접수 단계 마스킹을 빠져나온 것이 있었다는 신호. 유형만 남긴다
             log.warning("llm send boundary re-masked purpose=%s case=%s types=%s", purpose, case_id, ",".join(masked))
-        system = spec.system + VERDICT_CONCISE_RETRY if quota and quota.truncated else spec.system
+        system = base_system + note + VERDICT_CONCISE_RETRY if quota and quota.truncated else spec.system
         stored = inputs.name_sources(purpose, case_id, extra)  # 원문과, 가린 뒤에만 보이는 이름꼴을 찾을 가린 사본
         aliases = pseudonym.build([raw, payload], [*stored, *masked_copy(stored)])  # 시도마다 새로 (저장하지 않는다)
         wire = payload

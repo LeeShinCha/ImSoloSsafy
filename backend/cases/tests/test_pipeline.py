@@ -577,7 +577,7 @@ def test_result_never_exposes_partner_index(user, api, fg):
     ks = set(_keys(res))
     assert "trash_b" not in ks and "trash_a" in ks and res["verdict"]["trash_a"] == 20
     assert "reference_note" not in ks and "prompt_version" not in ks
-    assert set(res["verdict"]) == {"result", "responsibility_a", "responsibility_b", "trash_a", "self_ground_idx", "grounds", "limits", "areas", "rubric_version"}
+    assert set(res["verdict"]) == {"result", "responsibility_a", "responsibility_b", "trash_a", "self_ground_idx", "grounds", "limits", "areas", "rubric_version", "responsibility_others", "others"}
     assert set(res["analyses"][0]["body"]) == {"headline", "points", "advice", "limits"}
 
 

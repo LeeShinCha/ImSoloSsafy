@@ -1,7 +1,7 @@
 // 서비스 3 화면이 함께 쓰는 배치 조각. 웹은 묶을 때 정해진 색 코드만 궁궐 색으로 바꾸므로 색은 kit 의 color 와 wash 만 쓴다.
 // 웹에서는 role="button" 의 min-height 가 0 으로 덮이고 accessibilityState 가 무시된다: 누르는 높이 44 는 padding + lineHeight 로, 상태는 aria-* 로 준다.
-import { ReactNode, useState } from 'react';
-import { KeyDownEvent, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ComponentRef, ReactNode, useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, KeyDownEvent, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { LIMITS } from '../../api/cases';
 import { color, s } from '../../community/ui/kit';
@@ -14,22 +14,39 @@ export function Page({ children }: { children: ReactNode }) {
   return <ScrollView contentContainerStyle={[s.pad, p.page]} keyboardShouldPersistTaps="handled">{children}</ScrollView>;
 }
 
+/** 화면을 상태로 바꿔 끼울 때 쓰는 제목: focus 면 처음 그려질 때 초점을 여기로 옮긴다.
+ *  화면 읽기 프로그램이 바뀐 화면을 제목부터 읽고, 웹에서는 키보드도 여기서 이어진다. */
+function Heading({ children, style, focus }: { children: string; style: object; focus?: boolean }) {
+  const ref = useRef<ComponentRef<typeof Text>>(null);
+  useEffect(() => {
+    if (!focus) return undefined;
+    if (Platform.OS === 'web') {
+      ref.current?.focus();
+      return undefined;
+    }
+    const t = setTimeout(() => { if (ref.current) AccessibilityInfo.sendAccessibilityEvent(ref.current, 'focus'); }, 100); // 앱은 다 그려진 뒤에야 옮길 수 있다
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <Text ref={ref} accessibilityRole="header" {...(focus && Platform.OS === 'web' ? { tabIndex: -1 } : null)} style={style}>{children}</Text>;
+}
+
 /** 화면 첫 문장. eyebrow 는 서비스 이름처럼 제목 위에 작게 붙는 말. */
-export function Lead({ eyebrow, title, text }: { eyebrow?: string; title?: string; text?: string }) {
+export function Lead({ eyebrow, title, text, focus }: { eyebrow?: string; title?: string; text?: string; focus?: boolean }) {
   return (
     <View style={p.gap4}>
       {eyebrow ? <Text style={p.eyebrow}>{eyebrow}</Text> : null}
-      {title ? <Text accessibilityRole="header" style={p.leadTitle}>{title}</Text> : null}
+      {title ? <Heading focus={focus} style={p.leadTitle}>{title}</Heading> : null}
       {text ? <Text style={p.leadText}>{text}</Text> : null}
     </View>
   );
 }
 
-export function Section({ title, right, testID, children }: { title: string; right?: ReactNode; testID?: string; children?: ReactNode }) {
+export function Section({ title, right, testID, focus, children }: { title: string; right?: ReactNode; testID?: string; focus?: boolean; children?: ReactNode }) {
   return (
     <View testID={testID} style={p.gap8}>
       <View style={p.sectionHead}>
-        <Text accessibilityRole="header" style={p.sectionTitle}>{title}</Text>
+        <Heading focus={focus} style={p.sectionTitle}>{title}</Heading>
         {right}
       </View>
       {children}
@@ -81,9 +98,10 @@ export function Mark({ text, on }: { text: string; on?: boolean }) {
   );
 }
 
-export function Tile({ mark, title, text, onPress, testID }: { mark: string; title: string; text: string; onPress: () => void; testID?: string }) {
+/** tall: 한 줄에 셋이 놓여 글 줄 수가 달라도 옆 타일과 높이를 맞춘다. */
+export function Tile({ mark, title, text, onPress, testID, tall }: { mark: string; title: string; text: string; onPress: () => void; testID?: string; tall?: boolean }) {
   return (
-    <Pressable accessibilityRole="button" testID={testID} onPress={onPress} style={[s.card, p.pressCard]}>
+    <Pressable accessibilityRole="button" testID={testID} onPress={onPress} style={[s.card, p.pressCard, tall && p.grow]}>
       <Mark text={mark} />
       <View style={p.fill}>
         <Text style={p.tileTitle}>{title}</Text>
@@ -143,16 +161,22 @@ export const spaceKey = (onPress: () => void) => Platform.OS === 'web' ? {
   },
 } : null;
 
-/** 한 줄 전체를 누르는 고르기. */
-export function OptionRow({ label, selected, onPress, testID, role }: {
-  label: string; selected: boolean; onPress: () => void; testID?: string; role: 'radio' | 'checkbox';
+/** 한 줄 전체를 누르는 고르기. text 는 이름 아래 작은 설명, right 는 오른쪽 끝의 표시. */
+export function OptionRow({ label, text, right, selected, onPress, testID, role }: {
+  label: string; text?: string; right?: ReactNode; selected: boolean; onPress: () => void; testID?: string; role: 'radio' | 'checkbox';
 }) {
   return (
     <Pressable accessibilityRole={role} aria-checked={selected} testID={testID} onPress={onPress} {...spaceKey(onPress)} style={[p.option, selected && p.optionOn]}>
       <View aria-hidden style={[p.box, role === 'radio' && p.round, selected && p.fillPrimary]}>
         {selected ? <Text style={p.check}>✓</Text> : null}
       </View>
-      <Text style={[p.optionText, p.fill]}>{label}</Text>
+      {text ? (
+        <View style={p.fill}>
+          <Text style={p.optionText}>{label}</Text>
+          <Text style={p.small}>{text}</Text>
+        </View>
+      ) : <Text style={[p.optionText, p.fill]}>{label}</Text>}
+      {right}
     </Pressable>
   );
 }
@@ -228,6 +252,7 @@ export const p = StyleSheet.create({
   sections: { gap: 18 },
   empty: { paddingVertical: 12 },
   fill: { flex: 1, minWidth: 0 },
+  grow: { flexGrow: 1 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   half: { flexGrow: 1, flexShrink: 1, flexBasis: 240, minWidth: 0 },
   unseen: { opacity: 0 },

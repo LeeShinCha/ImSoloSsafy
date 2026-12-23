@@ -467,7 +467,7 @@ def test_ai_result_hidden_before_own_vote_and_never_leaks_private_fields(user, m
     from cases import public
 
     assert after["ai_result"] == {
-        "result": "SCORED", "responsibility_a": 45, "responsibility_b": 55,
+        "result": "SCORED", "responsibility_a": 45, "responsibility_b": 55, "responsibility_others": 0,
         "limits": public.AI_LIMITS, "disclaimer": after["ai_result"]["disclaimer"], "note": after["ai_result"]["note"]}
     assert "법적 과실" in after["ai_result"]["disclaimer"]
     # 어떤 공개 응답에도 개인 지수·근거·분석·진술·작성자가 없다

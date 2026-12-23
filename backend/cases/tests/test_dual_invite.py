@@ -727,8 +727,12 @@ def test_migration_0008_covers_only_u10_and_0007_stops_before():
 def _reverse_refused():
     """0008 을 되돌려 보라고 하면 거절돼야 한다: 거절 뒤 DB 는 그대로 (이 함수는 거절 메시지를 돌려준다)."""
     ex = MigrationExecutor(connection)
-    with pytest.raises(IrreversibleError) as e:
-        ex.migrate([("cases", "0007_u9_step_recovery")])
+    try:
+        with pytest.raises(IrreversibleError) as e:
+            ex.migrate([("cases", "0007_u9_step_recovery")])
+    finally:  # 거절하기 전까지의 뒤 마이그레이션은 이미 되돌아갔다 (마이그레이션마다 따로 커밋). 뒤 테스트가 새 칸을 쓰므로 다시 올린다
+        ex = MigrationExecutor(connection)
+        ex.migrate(ex.loader.graph.leaf_nodes())
     return str(e.value)
 
 

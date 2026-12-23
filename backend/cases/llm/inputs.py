@@ -89,7 +89,7 @@ class VerdictIn(_Strict):
     responsibility_b: int | None = Field(default=None, ge=0, le=100)
     trash_a: int | None = Field(default=None, ge=0, le=100)
     trash_b: int | None = Field(default=None, ge=0, le=100)
-    grounds: list[s.Ground] = Field(max_length=8)
+    grounds: list[s.Ground] = Field(max_length=s.GROUP_GROUNDS_MAX)  # 3명 이상 판정은 근거가 8개를 넘을 수 있다
     limits: str = Field(max_length=300)
 
 
@@ -202,6 +202,12 @@ def _q(sql: str, params: list) -> list[tuple]:
     with connection.cursor() as cur:
         cur.execute(sql, params)
         return cur.fetchall()
+
+
+def case_headcount(case_id: int) -> int:
+    """사연에 나오는 사람 수. 호출자가 주지 않고 전송 경계가 DB 에서 읽는다 (사연이 없으면 2: 뒤의 입력 빌드가 막는다)."""
+    rows = _q("SELECT headcount FROM relation_case WHERE id = %s", [case_id])
+    return rows[0][0] if rows else 2
 
 
 def _statement(case_id: int) -> dict:

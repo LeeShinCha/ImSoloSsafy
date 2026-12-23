@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { casesApi } from '../../api/cases';
@@ -6,12 +6,15 @@ import { useNav } from '../../community/Stack';
 import { Button, Card, color, ErrorText, Loading, s } from '../../community/ui/kit';
 import { errMsg, useLoad } from '../../community/ui/useLoad';
 import { getFeatureName } from './branding';
+import { CasePlus } from './CasePlus';
 import { ConsentStatus, useConsents } from './Consent';
 import { CoupleHome } from './CoupleHome';
-import { useCoupleEntry } from './coupleShared';
-import { useDualEnabled } from './dualShared';
+import { confirmAlert, useCoupleEntry } from './coupleShared';
+import { park, parkedDraft } from './draft';
+import { useSwitches } from './dualShared';
 import { listStatusLabel, listStatusTone, participatingLabel, routeFor } from './labels';
 import { Lead, Note, p, Page, Pill, PressCard, Section, TextLink, Tile, wash } from './parts';
+import { usePlus } from './plusShared';
 
 /** 동의 관리: 두 동의의 상태·고지문·철회. 동의 자체는 사연을 쓰거나 공개 신청할 때 고지문을 읽고 직접 한다. */
 function ConsentManager() {
@@ -35,33 +38,47 @@ export function CaseHome() {
   const ended = useLoad(() => casesApi.participatingEnded(), []);
   const [dismissError, setDismissError] = useState<string | null>(null);
   const [manage, setManage] = useState(false);
-  const dualEnabled = useDualEnabled();
+  const switches = useSwitches();
+  const dualEnabled = switches.dual;
+  const plus = usePlus(switches.plus);
+  const [plusOpen, setPlusOpen] = useState(false);
+  const [kept, setKept] = useState(parkedDraft); // 글을 쓰다가 플러스 화면에서 '뒤로' 를 눌러 나왔으면 그 글
+  useEffect(() => () => park(null), []);
   const coupleEntry = useCoupleEntry();
   const [couple, setCouple] = useState(false);
-  const featureName = getFeatureName();  // useDualEnabled 가 config 를 읽어 오면 다시 그려질 때 반영된다
+  const featureName = getFeatureName();  // useSwitches 가 config 를 읽어 오면 다시 그려질 때 반영된다
+  const write = () => { park(kept); nav.push('CaseWrite'); };
+  if (plusOpen && plus.on) return <CasePlus plus={plus} drafting={!!kept} onClose={() => setPlusOpen(false)} onWrite={write} />;
   if (couple && coupleEntry) return <CoupleHome canStart={coupleEntry === 'open'} onClose={() => setCouple(false)} />;
   return (
     <Page>
       <View style={h.hero}>
         <Lead title="누구 말이 맞는지, 넷이 함께 살펴봐요" text="사연을 적으면 현실·마음·책임·행동 네 관점으로 정리해 드려요." />
-        <Button title="새 사연 쓰기" testID="case-new" onPress={() => nav.push('CaseWrite')} />
+        <Button title={kept ? '쓰던 사연 이어 쓰기' : '새 사연 쓰기'} testID="case-new" onPress={write} />
+        {kept ? <TextLink label="쓰던 글 지우기" tone="plain" testID="draft-drop" onPress={() => confirmAlert('쓰던 글을 지울까요?', '지우면 되돌릴 수 없어요.', '지우기', () => setKept(null))} /> : null}
         <Text style={[p.small, p.center]}>이름은 A/B로 써 주세요 · 하루 2건까지</Text>
       </View>
-      {dualEnabled || coupleEntry ? (
+      {dualEnabled || coupleEntry || plus.on ? (
         <View style={p.grid}>
           {dualEnabled ? (
             <View style={p.half}>
-              <Tile mark="둘" title={`${featureName} 초대 코드 입력`} text="상대가 보낸 코드로 내 입장을 써요" testID="case-join" onPress={() => nav.push('CaseJoin')} />
+              <Tile mark="둘" title={`${featureName} 초대 코드 입력`} text="상대가 보낸 코드로 내 입장을 써요" testID="case-join" tall={plus.on} onPress={() => nav.push('CaseJoin')} />
             </View>
           ) : null}
           {coupleEntry ? (
             <View style={p.half}>
-              <Tile mark="연" title={`${featureName} 커플 연결${coupleEntry === 'manage' ? ' 관리' : ''}`} text="고른 것만 서로 보여 줘요" testID="couple-entry" onPress={() => setCouple(true)} />
+              <Tile mark="연" title={`${featureName} 커플 연결${coupleEntry === 'manage' ? ' 관리' : ''}`} text="고른 것만 서로 보여 줘요" testID="couple-entry" tall={plus.on} onPress={() => setCouple(true)} />
+            </View>
+          ) : null}
+          {plus.on ? (
+            <View style={p.half}>
+              <Tile mark="플" title={plus.data?.plan.name ?? `${featureName} 플러스`} testID="plus-entry" tall onPress={() => { plus.reload(); setPlusOpen(true); }}
+                text={plus.active ? `이용 중 · ${plus.data!.plan.max_people}명까지 쓸 수 있어요` : '셋 이상 얽힌 사연도 볼 수 있어요'} />
             </View>
           ) : null}
         </View>
       ) : null}
-      <Section title="내 사연" right={<TextLink label="새로고침" testID="case-reload" onPress={() => { reload(); part.reload(); ended.reload(); }} />}>
+      <Section title="내 사연" right={<TextLink label="새로고침" testID="case-reload" onPress={() => { reload(); part.reload(); ended.reload(); if (plus.on) plus.reload(); }} />}>
         <ErrorText message={error} />
         {loading && !data ? <Loading /> : null}
         {data && data.length === 0 ? (

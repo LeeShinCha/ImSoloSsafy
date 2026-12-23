@@ -60,8 +60,8 @@ export function listStatusTone(c: Pick<CaseSummary, 'status' | 'safety_check' | 
 }
 
 // ---------------------------------------------------------------- 판정 기준 r1 (2026-12-22) 표시 상수
-// 결과의 rubric_version 에 따라 표시를 가른다. r1·r2 만 지금 표시를 쓰고, r0-draft·버전 없음·모르는 버전은 예전 표시를 그대로 쓴다 (다시 계산하지 않는다).
-const CURRENT_RUBRICS: readonly string[] = ['r1', 'r2'];
+// 결과의 rubric_version 에 따라 표시를 가른다. r1·r2 와 r2-g1(세 사람 이상)만 지금 표시를 쓰고, r0-draft·버전 없음·모르는 버전은 예전 표시를 그대로 쓴다 (다시 계산하지 않는다).
+const CURRENT_RUBRICS: readonly string[] = ['r1', 'r2', 'r2-g1'];
 export const isLegacyRubric = (version?: string | null): boolean => !version || !CURRENT_RUBRICS.includes(version);
 
 /** 평가 영역 9개: 화면 이름과 판단 가능 기준 (코드·순서는 서버 AREAS 와 같다). */
@@ -105,3 +105,31 @@ export function selfScoreText(score: number): string {
   if (score < 80) return '우선 돌아볼 행동이 있어요.';
   return '같은 행동이 반복되지 않도록 구체적인 변화를 계획해 보세요.';
 }
+
+// ---------------------------------------------------------------- 세 사람 이상 사연 (r2-g1)
+/** 이름표: 나는 A, 연인은 B, 다른 사람은 나온 순서대로 C 부터. */
+export const nameTags = (headcount: number): string[] => 'ABCDEFGHIJ'.slice(0, Math.max(0, headcount)).split('');
+
+type Portion = { label: string; percent: number };
+/** 세 사람 이상일 때의 책임 비중 문구. 가장 큰 몫과 5%p 안이면 비슷한 것으로 본다.
+ *  따로 보면 A·B 가 크지만 제3자 여러 명의 작은 몫을 합치면 그보다 클 때는 합친 몫을 말한다. */
+export function peopleText(a: number, b: number, others: Portion[]): string {
+  const all = [{ label: 'A', percent: a }, { label: 'B', percent: b }, ...others].filter(x => x.percent > 0);
+  const hi = Math.max(...all.map(x => x.percent));
+  const top = all.filter(x => hi - x.percent <= 5);
+  if (100 - a - b > hi && top.every(x => x.label === 'A' || x.label === 'B')) return '이 사건에서는 다른 사람들의 책임을 합친 비중이 가장 커 보여요.';
+  if (top.length === 1) return `이 사건에서 ${top[0].label} 쪽 책임 비중이 가장 커 보여요.`;
+  if (top.length === all.length) return `이 사건에서 ${all.length === 2 ? '두 사람' : '모두'}의 책임 비중이 비슷해 보여요.`;
+  return `이 사건에서 ${top.map(x => x.label).join('·')} 쪽 책임 비중이 비슷하게 커 보여요.`;
+}
+
+/** 나와 상대의 비율만으로는 100 이 되지 않는 까닭. 웹은 화면 위쪽(판정단)에 '나 a% · 상대 b%' 만 나오므로 그 숫자에서 이어 말한다. */
+export function peopleSumText(a: number, b: number, others: Portion[]): string {
+  const rest = 100 - a - b;
+  if (rest <= 0) return '다른 사람의 책임은 드러나지 않아서, 나와 상대의 비율만으로 100%예요.';
+  const names = others.filter(x => x.percent > 0).map(x => x.label).join('·') || '다른 사람';
+  return `나 ${a}%와 상대 ${b}%를 뺀 나머지 ${rest}%는 ${names}의 몫이에요. 모두 합치면 100%예요.`;
+}
+export const NO_SHARE_TEXT = '이 갈등에 책임이 드러나지 않았어요.';
+/** 사람별 책임 비중 아래에 늘 붙는 두 문장 (판정 기준 담당이 정한 문구 그대로). */
+export const PEOPLE_NOTES = ['제3자의 이야기는 글쓴이가 전한 내용만 보고 정리했어요.', '제3자의 몫이 있어도 A와 B가 스스로 한 선택은 그대로 돌아봐야 해요.'] as const;

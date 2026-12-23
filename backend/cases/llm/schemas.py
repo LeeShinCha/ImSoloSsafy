@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
 TOPICS = (
     "PRIOR_AGREEMENT", "ACTUAL_BEHAVIOR", "REPETITION", "PARTNER_EXPLANATION",
@@ -104,6 +104,7 @@ AreaCode = Literal[
     "COMMUNICATION", "EMOTIONAL_IMPACT", "ACCOUNTABILITY", "SAFETY_SIGNAL",
 ]
 RUBRIC_VERSION = "r2"  # VARCHAR(20). 새 판정·보류에 적는다. 이전 결과(r0-draft·r1)는 저장된 값 그대로 두고 다시 계산하지 않는다
+GROUP_RUBRIC_VERSION = "r2-g1"  # 3명 이상 사연 (제3자 몫 포함)
 BEHAVIOR_BASES = (0, 20, 40, 65, 90)  # 본인 행동 점수의 기본 단계
 BehaviorBase = Literal[0, 20, 40, 65, 90]
 
@@ -159,6 +160,40 @@ class VerdictOut(BaseModel):
         elif self.party_a is not None or self.party_b is not None:
             raise ValueError("deferred_has_parties")
         return self
+
+
+WHO_MAX, ROLE_MAX = 20, 100
+
+
+def _clip(limit: int):
+    """모델 API 는 글자 수 상한을 강제하지 않는다. 조금 넘겼다고 판정 전체를 실패시키지 않고 상한에서 자른다."""
+    return BeforeValidator(lambda v: v[: limit - 1] + "…" if isinstance(v, str) and len(v) > limit else v)
+
+
+class OtherAssessment(BaseModel):
+    """3명 이상 사연의 제3자 한 사람. 이름표·근거 번호는 서버(verdict_rules)가 걸러 낸다. 몫(%)은 서버가 계산한다."""
+
+    label: str = Field(max_length=10)  # C ~ J
+    who: Annotated[str, _clip(WHO_MAX), Field(max_length=WHO_MAX)]  # A·B 와의 관계 (예: 'B의 친구')
+    contribution: int = Field(ge=0, le=4)
+    contribution_ground_idx: list[int] = Field(default_factory=list, max_length=4)
+    role: Annotated[str, _clip(ROLE_MAX), Field(max_length=ROLE_MAX)]
+
+
+GROUP_GROUNDS_MAX = 12  # 제3자 근거 자리까지 (두 사람 사연은 8)
+
+
+class PartyGroupAssessment(PartyAssessment):
+    repetition_ground_idx: int | None = Field(default=None, ge=0, le=GROUP_GROUNDS_MAX - 1)
+
+
+class VerdictGroupOut(VerdictOut):
+    """VERDICT (3명 이상 사연 전용): VerdictOut + 제3자 평가. others 는 마지막 필드다 (A·B 를 먼저 정하게)."""
+
+    party_a: PartyGroupAssessment | None = None
+    party_b: PartyGroupAssessment | None = None
+    grounds: list[Ground] = Field(max_length=GROUP_GROUNDS_MAX)
+    others: list[OtherAssessment] = Field(default_factory=list, max_length=8)
 
 
 class CoachingItem(BaseModel):

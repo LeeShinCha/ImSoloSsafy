@@ -10,6 +10,7 @@ import { errMsg } from '../../community/ui/useLoad';
 import { SafetyView } from './CaseSafety';
 import { AREA_LABEL, AREA_ORDER, isLegacyRubric, PERSONA_ROLE, personaLabel, responsibilityText, SELF_SCORE_TITLE, selfScoreText } from './labels';
 import { Mark, Meter, Note, p, Page, Pill, Quote, spaceKey, TextLink, Tile, wash } from './parts';
+import { hasPeople, PeopleShare } from './people';
 
 const BASIS: Record<string, string> = { STATED: '진술', INFERRED: '추정' };
 
@@ -99,10 +100,12 @@ const SHARE_NOTE = '작성자의 진술을 전제로 한 참고 값이에요.';
 const SELF_NOTE = '책임 비중과 따로 계산한, 나의 행동만 돌아보는 참고 값이에요. 상대와 비교하지 않아요.';
 
 /** r1 결과: 책임 비율 문구와 '내 행동 돌아보기' (행동 근거를 점수 옆에 보여 준다). 개인 점수는 본인 결과에서만 온다.
- *  judgesAbove: 점수가 화면 위(웹의 판정단)에 이미 크게 나올 때. 숫자를 되풀이하지 않고 읽는 법과 바탕 진술만 남긴다. */
+ *  judgesAbove: 점수가 화면 위(웹의 판정단)에 이미 크게 나올 때. 숫자를 되풀이하지 않고 읽는 법과 바탕 진술만 남긴다.
+ *  세 사람 이상 사연은 위에 나오지 않는 제3자 몫이 있으므로 어느 쪽에서든 사람별 비중을 모두 보여 준다. */
 function ScoredR1({ v, judgesAbove }: { v: Verdict; judgesAbove: boolean }) {
   const a = v.responsibility_a!;
   const b = v.responsibility_b!;
+  const people = hasPeople(v);
   // 서버가 고른 작성자 본인의 행동 근거만 보인다. 영역 근거에는 상대의 행동이 섞이므로 대신 쓰지 않는다 (없으면 묶음을 숨긴다)
   const shown = (v.self_ground_idx ?? []).map(i => v.grounds[i]).filter((g): g is Ground => !!g && g.basis === 'STATED');
   const self = v.trash_a != null ? (
@@ -121,26 +124,33 @@ function ScoredR1({ v, judgesAbove }: { v: Verdict; judgesAbove: boolean }) {
     return (
       <Card testID="score-guide">
         <Text style={p.strong}>점수는 이렇게 읽어 주세요</Text>
-        <Text style={s.body} testID="responsibility-text">{responsibilityText(a, b)}</Text>
-        <Text style={p.small}>{SHARE_NOTE}</Text>
+        {people ? <PeopleShare v={v} /> : (
+          <>
+            <Text style={s.body} testID="responsibility-text">{responsibilityText(a, b)}</Text>
+            <Text style={p.small}>{SHARE_NOTE}</Text>
+          </>
+        )}
+        {people ? <Text style={[r.label, r.apart]}>{SELF_SCORE_TITLE}</Text> : null}
         {self}
       </Card>
     );
   }
   return (
     <>
-      <View testID="responsibility" style={r.hero}>
-        <Text style={r.label}>책임 비중</Text>
-        <Text style={r.verdict} testID="responsibility-text">{responsibilityText(a, b)}</Text>
-        <View style={p.gap6}>
-          <View style={r.shares}>
-            <Share who="나(A)" percent={a} tint={color.primary} />
-            <Share who="상대(B)" percent={b} tint={color.warn} end />
+      {people ? <View testID="responsibility" style={r.hero}><PeopleShare v={v} /></View> : (
+        <View testID="responsibility" style={r.hero}>
+          <Text style={r.label}>책임 비중</Text>
+          <Text style={r.verdict} testID="responsibility-text">{responsibilityText(a, b)}</Text>
+          <View style={p.gap6}>
+            <View style={r.shares}>
+              <Share who="나(A)" percent={a} tint={color.primary} />
+              <Share who="상대(B)" percent={b} tint={color.warn} end />
+            </View>
+            <Bar a={a} label={`A ${a}퍼센트, B ${b}퍼센트`} />
           </View>
-          <Bar a={a} label={`A ${a}퍼센트, B ${b}퍼센트`} />
+          <Text style={p.small}>{SHARE_NOTE}</Text>
         </View>
-        <Text style={p.small}>{SHARE_NOTE}</Text>
-      </View>
+      )}
       {v.trash_a != null ? (
         <Card testID="self-score">
           <Text style={r.label}>{SELF_SCORE_TITLE}</Text>
@@ -291,4 +301,5 @@ const r = StyleSheet.create({
   bubble: { gap: 14, padding: 18, borderRadius: 18, borderTopLeftRadius: 4, borderWidth: 1, borderColor: color.line, backgroundColor: color.bg },
   headline: { fontSize: 17, fontWeight: '700', color: color.text, lineHeight: 25 },
   block: { gap: 10, paddingTop: 8 },
+  apart: { paddingTop: 10 },
 });

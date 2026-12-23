@@ -1,0 +1,91 @@
+/* 시작 영상, 문지기 안내, 로그인·가입. 벚꽃 궁궐 그림을 화면 가득 쓰는 곳은 여기뿐이다. */
+dialog.intro { position: fixed; inset: 0; width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; background: #0b0b0d; }
+dialog.intro:focus { outline: none; }
+body:has(dialog.intro[open]), body:has(.gate-stage) { overflow: hidden; }
+/* 화면 비율이 달라도 원본 영상의 가장자리와 자막을 모두 보여 준다. */
+.intro-film { position: fixed; inset: 0; z-index: 5; display: grid; grid-template: 100% / 100%; align-items: center; overflow: hidden; background: #0b0b0d; transition: opacity .7s ease; }
+.intro-film.leaving { opacity: 0; pointer-events: none; }
+.intro-film > video { grid-area: 1 / 1; display: block; width: 100%; height: 100%; object-fit: contain; }
+.intro-film-tools { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: calc(18px + env(safe-area-inset-bottom)); display: flex; gap: 8px; }
+.intro-film-tools button { padding: 10px 18px; background: #ffffff24; color: #fff; font-size: 15px; }
+.intro-film-tools button:hover { background: #ffffff3d; }
+.intro-film-tools .intro-film-skip { background: #fff; color: var(--ink); }
+
+/* 문지기: 그림 앞에 서 있고, 말은 아래 판에 나온다. 답은 엄지가 닿는 아래쪽에 있다 */
+.gate-stage { position: fixed; inset: 0; z-index: 260; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; overflow: auto; isolation: isolate; background: var(--paper); }
+.intro-landscape { position: fixed; inset: 0; z-index: -2; overflow: hidden; pointer-events: none; }
+.intro-landscape img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 45%; }
+.intro-theme { position: absolute; top: calc(14px + env(safe-area-inset-top)); right: 16px; z-index: 4; }
+#stageOut { min-height: 44px; padding: 8px 16px; background: var(--paper); font-size: 15px; }
+.intro-guard { position: absolute; z-index: -1; left: 50%; bottom: 170px; height: min(66dvh, 640px); max-width: none; translate: -46% 0; pointer-events: none; }
+.intro-dialogue { flex: none; width: min(560px, 100%); margin-bottom: 28px; padding: 22px 24px 24px; border-radius: 26px; background: var(--paper); }
+.intro-speaker-row { display: flex; align-items: center; gap: 8px; min-height: 24px; color: var(--muted); font-size: 14px; }
+.intro-speaker { color: var(--ink); font-weight: 800; }
+.intro-skip { min-height: 32px; margin-left: auto; padding: 4px 0; background: none !important; color: var(--muted); font-size: 14px; font-weight: 500; }
+.intro-line { display: grid; margin: 6px 0 20px; font-size: 20px; font-weight: 700; letter-spacing: -.02em; line-height: 1.5; }
+.intro-line-space, .intro-line-text { grid-area: 1 / 1; }
+.intro-line-space { visibility: hidden; }
+.intro-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.intro-actions[data-count="1"] { grid-template-columns: 1fr; }
+.intro-actions[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.intro-choice { min-height: 56px; padding: 12px; border-radius: 16px; font-size: 17px; }
+.intro-actions[data-count="1"] .intro-choice, .intro-actions[data-count="2"] .intro-choice:first-child { background: var(--button-fill); color: var(--button-text); }
+.intro-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* 앞으로 걸어 나온 문지기: 허리 아래는 화면 끝에서 자른다. 몸이 가운데 오도록 내민 손만큼 오른쪽으로 민다 */
+.guard-near { display: none; position: absolute; z-index: -1; left: 50%; bottom: 0; height: min(84dvh, 810px); aspect-ratio: 690 / 430; overflow: hidden; translate: -41% 0; transform-origin: 41% 100%; pointer-events: none; }
+.guard-near img { display: block; width: 100%; max-width: none; height: auto; }
+.gate-stage[data-mode="near"] .guard-near { display: block; }
+.gate-stage[data-mode="near"] .intro-guard { display: none; }
+
+/* 문항을 푸는 동안에는 그림을 치우고 질문만 남긴다 */
+.gate-stage[data-mode="work"] { justify-content: flex-start; padding: max(76px, 13dvh) 20px 32px; }
+.gate-stage[data-mode="work"] :is(.intro-guard, .intro-landscape) { display: none; }
+.gate-stage[data-mode="work"] #stageOut { background: var(--lavender); }
+.stage-work { width: min(560px, 100%); }
+.stage-note:not(:empty) { position: absolute; top: calc(16px + env(safe-area-inset-top)); left: 20px; z-index: 3; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; max-width: calc(100% - 150px); line-height: 1.4; animation: sheet .3s var(--ease); }
+.stage-note strong { color: var(--love-ink); }
+.gate-stage:not([data-mode="work"]) .stage-note:not(:empty) { padding: 10px 16px; border-radius: 14px; background: var(--paper); }
+.versus-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 26px; }
+.versus-choices > span { display: none; }
+.versus-choices button { min-height: 220px; padding: 20px; border-radius: 24px; font-size: 24px; font-weight: 800; letter-spacing: -.03em; line-height: 1.35; }
+.versus-choices button:is(:active, [aria-pressed="true"]) { background: var(--petal); }
+
+/* 로그인·가입 */
+.login { max-width: 420px; margin: 5vh auto 0; }
+.login h1 { margin-bottom: 10px; font-size: 30px; }
+.login form { margin-top: 28px; }
+.login form .flex { flex-wrap: nowrap; }
+.login #go { flex: 1; min-height: 56px; font-size: 17px; }
+.login #back { min-height: 56px; }
+.login .check { margin: 0; border-top: 1px solid var(--line); }
+.login .check:last-of-type { margin-bottom: 20px; }
+#showPrivacy { flex: none; min-height: 44px; margin-left: auto; padding: 6px 0 6px 10px; background: none; color: var(--muted); font-size: 14px; font-weight: 500; text-decoration: underline; text-underline-offset: 4px; }
+.entry-test { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 14px; margin: 14px 0 0; color: var(--muted); font-size: 15px; }
+.entry-test :is(a, button) { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 0; background: none; color: var(--ink); font-weight: 650; text-decoration: underline; text-underline-offset: 4px; }
+.login details { margin-top: 34px; padding-top: 10px; border-top: 1px solid var(--line); }
+.login summary { min-height: 44px; padding: 10px 0; color: var(--muted); font-size: 15px; cursor: pointer; }
+.demo-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 10px; }
+.demo-bar button { font-size: 15px; }
+
+/* 20문답을 마치고 온 가입 화면: 봉인된 결과 편지 */
+.has-result { text-align: center; }
+.has-result > :is(form, details) { text-align: start; }
+.has-result h1 { font-size: 26px; }
+.sealed-letter { display: block; width: 168px; margin: 0 auto 18px; overflow: visible; }
+.letter-paper { fill: #fff; stroke: var(--frame); animation: letter-peek .9s .35s var(--ease) backwards; }
+.letter-lines { fill: none; stroke: var(--frame); stroke-width: 3; stroke-linecap: round; animation: letter-peek .9s .35s var(--ease) backwards; }
+.letter-body { fill: var(--petal); }
+.letter-fold { fill: none; stroke: #f29bb4; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+.letter-seal { fill: var(--love); }
+.letter-heart { fill: #fff; }
+@keyframes letter-peek { from { translate: 0 22px; } }
+
+@media (max-width: 640px) {
+  .intro-dialogue { margin-bottom: 0; padding: 22px 20px calc(22px + env(safe-area-inset-bottom)); border-radius: 26px 26px 0 0; }
+  .intro-actions[data-count="3"] { grid-template-columns: 1fr; }
+  .intro-guard { bottom: 200px; height: 58dvh; }
+  .guard-near { height: 72dvh; }
+  .versus-choices { grid-template-columns: 1fr; }
+  .versus-choices button { min-height: 21dvh; }
+}

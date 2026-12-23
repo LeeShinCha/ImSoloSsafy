@@ -113,6 +113,14 @@ def members() -> list[Any]:
     return sorted(users.order_by("identity_id"), key=lambda user: user.email not in EMAILS)
 
 
+def viewers() -> dict[int, Any]:
+    """로그인 버튼으로 들어갈 수 있는 회원 (번호 → 회원). 누가 탈퇴해도 뒤 회원으로 채우거나 번호를 당기지 않는다."""
+    from scripts.seed_dummy_users import EMAILS
+
+    fixed = {email: i for i, email in enumerate(EMAILS[:VIEWERS])}
+    return {fixed[user.email]: user for user in members() if user.email in fixed}
+
+
 def portrait(color: str, number: int = 1) -> bytes:
     """사람 모양만 있는 그림 (실제 사진을 쓰지 않는다)."""
     from PIL import Image, ImageDraw
@@ -170,7 +178,7 @@ def add_demo_photos() -> None:
     for i, user in enumerate(members()):
         if ProfilePhoto.objects.filter(user_id=user.id).count() != 1:
             continue
-        key = f"fake/{user.id.hex}-second"
+        key = photos.new_key()
         main, thumb = photos.process(portrait(COLORS[(i + 1) % len(COLORS)]))
         photos.store().put(key, main)
         photos.store().put(photos.thumb_key(key), thumb)
@@ -387,11 +395,10 @@ def demo_app(django_app: Start, port: int, domain: str = "") -> Start:
 
                 data = samples()
                 return send("200 OK", "application/json", json.dumps(data, ensure_ascii=False).encode())
-            viewers = members()[:VIEWERS]
             if path == "/demo/members" and method == "GET":
                 genders = {"MALE": "남", "FEMALE": "여"}
                 names = [
-                    {"who": i, "label": f"{u.identity.real_name} ({genders[u.gender]})"} for i, u in enumerate(viewers)
+                    {"who": i, "label": f"{u.identity.real_name} ({genders[u.gender]})"} for i, u in viewers().items()
                 ]
                 return send("200 OK", "application/json", json.dumps(names).encode())
             if path == "/demo/code" and method == "POST":  # 메일 대신 방금 만든 인증 코드를 알려 준다
@@ -399,14 +406,17 @@ def demo_app(django_app: Start, port: int, domain: str = "") -> Start:
 
                 size = min(int(env.get("CONTENT_LENGTH") or 0), 1000)
                 to = str(json.loads(env["wsgi.input"].read(size) or b"{}").get("email", "")).strip().lower()
+                if to.endswith("@fake.example"):  # 가상 회원은 로그인 버튼으로만 들어간다
+                    return send("404 Not Found", "text/plain", b"")
                 sent = [m for m in getattr(mail, "outbox", []) if [t.lower() for t in m.to] == [to]]
                 found = re.search(r"\b\d{6}\b", sent[-1].body) if sent else None
                 if not found:
                     return send("404 Not Found", "text/plain", b"")
                 return send("200 OK", "application/json", json.dumps({"code": found[0]}).encode())
             who = parse_qs(env.get("QUERY_STRING", "")).get("who", ["0"])[0]
-            if path == "/demo/session" and method == "POST" and who in {str(i) for i in range(len(viewers))}:
-                pair = issue_pair(viewers[int(who)])
+            user = {str(i): u for i, u in viewers().items()}.get(who)
+            if path == "/demo/session" and method == "POST" and user:
+                pair = issue_pair(user)
                 body = json.dumps({"access": pair.access, "refresh": pair.refresh})
                 return send("200 OK", "application/json", body.encode())
             return send("404 Not Found", "text/plain", b"")

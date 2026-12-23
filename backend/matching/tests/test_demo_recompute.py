@@ -1,18 +1,24 @@
 """체험 화면(scripts/demo.py)의 추천: 더미 회원이 나오고, cron이 없어도 새로 참여한 회원이 바로 추천을 받는다."""
 
+import io
+import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 from django.db import connection
+from django.test import Client, TestCase
 
 from accounts.models import AppUser
+from accounts.tokens import TokenPair
 from board.models import Post
 from friends.models import FriendIntro, FriendPair, Gathering
 from matching.models import MatchCandidate, RecomputeRequest
 from matching.services import MatchingService
+from profiles.models import ProfilePhoto
 from scripts.demo import (
     add_community,
+    add_demo_photos,
     add_dummy_members,
     add_sample_cases,
     demo_app,
@@ -58,9 +64,10 @@ def test_twenty_dummy_members_are_enough_for_the_friend_demo(
     assert Gathering.objects.filter(status="OPEN").count() == len(GATHERINGS)
 
     Post.objects.all().delete()
+    FriendPair.objects.all().delete()
     AppUser.objects.filter(id=members()[10].id).update(status="SUSPENDED")
-    add_community()  # 예시 글을 쓸 회원이 제재돼도 멈추지 않고, 이미 있던 예시는 남는다
-    assert pairs() == first
+    add_community()  # 예시 글을 쓸 회원이 제재돼도 멈추지 않는다. 앞에서 다시 만든 친구 연결까지 모두 되돌린다
+    assert pairs() == set()
 
     AppUser.objects.filter(id__in=[user.id for user in members()[-3:]]).delete()
     add_community()  # 가상 회원이 탈퇴해 17명만 남아도 멈추지 않는다
@@ -166,3 +173,52 @@ def test_sample_cases_skip_a_member_who_already_used_them(settings: Any, tmp_pat
         assert cur.fetchone() == (0,)
         cur.execute("SELECT count(*) FROM consent WHERE version = 'test'")
         assert cur.fetchone() == (int(used == "consent"),)  # 회원이 직접 한 동의는 남는다
+
+
+def test_only_the_first_ten_dummy_members_can_log_in(
+    settings: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings.PHOTO_BUCKET, settings.PHOTO_LOCAL_DIR = "", str(tmp_path)
+    add_dummy_members()
+    monkeypatch.setattr(
+        "accounts.tokens.issue_pair", lambda user: TokenPair(access=str(user.id), refresh="", expires_in=0)
+    )
+    monkeypatch.setattr(connection, "close", lambda: None)  # 시험은 한 트랜잭션 안에서 돈다
+    app = demo_app(lambda env, start: [b""], 8027)
+
+    def call(path: str, method: str = "POST", query: str = "", body: Any = None) -> tuple[str, Any]:
+        raw = json.dumps(body).encode()
+        status: list[str] = []
+        env = {
+            "HTTP_HOST": "127.0.0.1:8027",
+            "PATH_INFO": path,
+            "REQUEST_METHOD": method,
+            "QUERY_STRING": query,
+            "CONTENT_LENGTH": str(len(raw)),
+            "wsgi.input": io.BytesIO(raw),
+        }
+        out = b"".join(app(env, lambda code, headers: status.append(code)))
+        return status[0][:3], json.loads(out or b"null")
+
+    first = members()
+    AppUser.objects.filter(id=first[3].id).delete()  # 탈퇴한 자리는 비워 두고 다른 번호는 그대로다
+    assert [m["who"] for m in call("/demo/members", "GET")[1]] == [0, 1, 2, 4, 5, 6, 7, 8, 9]
+    assert call("/demo/session", query="who=9")[1]["access"] == str(first[9].id)
+    assert call("/demo/session", query="who=3")[0] == call("/demo/session", query="who=10")[0] == "404"
+
+    for email, status in ((first[10].email, "404"), (first[10].email.upper(), "404"), ("new@example.com", "200")):
+        with TestCase.captureOnCommitCallbacks(execute=True):
+            Client().post("/api/v1/auth/otp", {"email": email}, content_type="application/json")
+        assert call("/demo/code", body={"email": email})[0] == status, email
+
+
+def test_demo_photos_survive_deleting_the_original(settings: Any, tmp_path: Path) -> None:
+    """사진을 지우고 다시 켜기를 되풀이해도 채워 넣은 사진끼리 부딪히지 않는다."""
+    settings.PHOTO_BUCKET, settings.PHOTO_LOCAL_DIR = "", str(tmp_path)
+    user = make_member()
+    AppUser.objects.filter(id=user.id).update(email="fakeabc123-0@fake.example")
+    for _ in range(3):
+        add_demo_photos()
+        photos = ProfilePhoto.objects.filter(user=user).order_by("id")
+        assert photos.count() == 2
+        photos[0].delete()

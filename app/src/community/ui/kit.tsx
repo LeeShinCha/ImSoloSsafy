@@ -150,7 +150,7 @@ export const s = StyleSheet.create({
   multi: { minHeight: 96, textAlignVertical: 'top' },
   hint: { fontSize: 13, color: color.sub, lineHeight: 19 },
   // 칸은 상자를 그리지 않고 위쪽 줄로 나눈다
-  card: { paddingVertical: 18, borderTopWidth: 1, borderColor: color.line, gap: 6, backgroundColor: color.bg },
+  card: { paddingVertical: 18, borderRadius: 0, borderTopWidth: 1, borderColor: color.line, gap: 6, backgroundColor: color.bg },
   loading: { marginTop: 32 },
   error: { color: color.danger, fontSize: 14 },
   empty: { color: color.sub, fontSize: 15, lineHeight: 23, textAlign: 'center', marginVertical: 32 },

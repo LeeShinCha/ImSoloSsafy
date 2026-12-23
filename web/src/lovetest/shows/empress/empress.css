@@ -1,4 +1,4 @@
-/* 재혼황후 시뮬레이션: 금박 그림책 비주얼 노벨. 정사각형 배경 위에 인물, 어둠, 말 상자가 차례로 얹힌다. 장이 바뀔 때는 검은 막이 닫힌다. */
+/* 재혼황후 시뮬레이션: 로판 표지 비주얼 노벨. 정사각형 무대 그림 위에 인물 컷, 금가루, 어둠, 말 상자가 차례로 얹힌다. 장이 바뀔 때는 검은 막이 닫힌다. */
 [data-show=empress] { --navy: #0b1030; --gold: #e6c26c; --pale: #fdf0c6; --ink: #f6eddb; --ruby: #7b1230; --song: 'em-song', 'Song Myung', 'Batang', serif; --book: 'em-gowun', 'Gowun Batang', 'Batang', serif; --leaf: linear-gradient(115deg, #9a7230, #f7e3a4 28%, #c4963f 48%, #fff4ca 64%, #b1822f); --w: min(100vw, 1180px); width: var(--w); margin: -30px calc(50% - var(--w) / 2) 0; background: #060817; color: var(--ink); font: 17px/1.62 var(--book); word-break: keep-all; }
 [data-show=empress] :where(h1, h2, h3, p, ol, ul, figure) { margin: 0; padding: 0; border: 0; font: inherit; color: inherit; letter-spacing: 0; }
 [data-show=empress] :where(ol, ul) { list-style: none; }
@@ -12,25 +12,17 @@
 /* 그림 */
 .em-stage { position: relative; height: var(--room); min-height: 520px; overflow: clip; background: #060817; isolation: isolate; user-select: none; }
 .em-view { position: absolute; inset: 0; }
-.em-set { --side: max(var(--w), var(--room), 520px); position: absolute; left: 50%; top: calc((var(--room) - var(--side)) * .22); width: var(--side); height: var(--side); margin-left: calc(var(--side) / -2); transition: transform 2.2s cubic-bezier(.35, 0, .15, 1); }
+.em-set { --side: max(var(--w), var(--room), 520px); position: absolute; left: 50%; top: clamp(calc(var(--room) - var(--side)), calc(var(--room) * .4 - var(--side) * var(--cy, .5)), 0px); width: var(--side); height: var(--side); margin-left: calc(var(--side) / -2); transition: transform 2.2s cubic-bezier(.35, 0, .15, 1); }
 .em-stage.near .em-set { transform: translate(var(--nx), var(--ny)) scale(var(--nz)); }
 .em-stage.asking .em-set, .em-stage.told .em-set { transform: scale(1.05); }
 .em-bg { position: absolute; inset: 0; width: 100%; height: 100%; animation: em-sway 26s ease-in-out infinite alternate; }
 @keyframes em-sway { from { transform: scale(1.01); } to { transform: scale(1.06) translate(-1%, -.8%); } }
-.em-layer { position: absolute; animation: em-sway 26s ease-in-out infinite alternate; }
-.em-layer.mask { transform-origin: 50% -40%; animation: em-swing 5s ease-in-out infinite alternate; }
-@keyframes em-swing { from { transform: rotate(-3.5deg) translateY(-4px); } to { transform: rotate(3.5deg) translateY(6px); } }
-.em-layer.hand { transform-origin: 50% 50%; animation: em-tick 5s 1.4s cubic-bezier(.6, 0, .3, 1) backwards; }
+.em-layer { position: absolute; animation: em-tick 5s 1.4s cubic-bezier(.6, 0, .3, 1) backwards; }
 @keyframes em-tick { from { transform: rotate(-58deg); } 88% { transform: rotate(3deg); } to { transform: rotate(0); } }
-.em-layer.ship { animation: em-bob 6s ease-in-out infinite alternate; }
-@keyframes em-bob { from { transform: rotate(-1.2deg) translateY(-3px); } to { transform: rotate(1.4deg) translateY(7px); } }
-.em-light { position: absolute; aspect-ratio: 1; margin: calc(var(--side) * -.1) 0 0; translate: -50% 0; border-radius: 50%; background: radial-gradient(closest-side, #ffe9a8aa, #ffb84d3d 45%, transparent); mix-blend-mode: screen; animation: em-flick calc(1.6s + var(--d) * 1.8s) calc(var(--d) * -3s) ease-in-out infinite alternate; }
-.em-light { translate: -50% -50%; margin: 0; }
+.em-light { position: absolute; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: radial-gradient(closest-side, #ffe9a8aa, #ffb84d3d 45%, transparent); mix-blend-mode: screen; animation: em-flick calc(1.6s + var(--d) * 1.8s) calc(var(--d) * -3s) ease-in-out infinite alternate; }
 @keyframes em-flick { from { opacity: .45; scale: .92; } 40% { opacity: .8; } 60% { opacity: .55; } to { opacity: 1; scale: 1.08; } }
 .em-star { position: absolute; width: 26px; height: 26px; margin: -13px; background: radial-gradient(closest-side, #fffbe6, #ffe59a66 34%, transparent 70%); clip-path: polygon(50% 0, 56% 44%, 100% 50%, 56% 56%, 50% 100%, 44% 56%, 0 50%, 44% 44%); animation: em-glint calc(2.6s + var(--d) * 2s) calc(var(--d) * -4s) ease-in-out infinite; }
 @keyframes em-glint { 0%, 100% { transform: scale(.2) rotate(0); opacity: 0; } 50% { transform: scale(1.35) rotate(40deg); opacity: 1; } }
-.em-rays { position: absolute; width: 190%; aspect-ratio: 1; translate: -50% -50%; background: repeating-conic-gradient(#ffe7a01f 0 3deg, transparent 3deg 9deg); mask: radial-gradient(closest-side, transparent 12%, #000 22%, transparent 78%); mix-blend-mode: screen; animation: em-turn 90s linear infinite; }
-@keyframes em-turn { to { transform: rotate(360deg); } }
 
 /* 떠다니는 금가루 */
 .em-air { position: absolute; inset: 0; pointer-events: none; overflow: clip; }
@@ -50,15 +42,25 @@
 
 /* 인물 */
 .em-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(#05071acc, #05071a00 92px, #05071a00 48%, #05071ab3 78%, #05071af2); }
+.em-stage.asking .em-shade { background: linear-gradient(#05071acc, #05071a00 92px, #05071a00 calc(100% - 440px), #05071ad0 calc(100% - 310px), #05071af5); }
 .em-stage.near .em-shade { background: linear-gradient(#05071a 74px, transparent 75px, transparent calc(100% - 91px), #05071a calc(100% - 90px)); }
-.em-cast { position: absolute; inset: 0; pointer-events: none; overflow: clip; }
-.em-face { position: absolute; left: 50%; bottom: 168px; width: min(84vw, 340px, calc((var(--room) - 300px) * .8)); margin-left: calc(min(84vw, 340px, (var(--room) - 300px) * .8) / -2); mask: linear-gradient(#000 84%, transparent); animation: em-enter .55s ease backwards; }
-.em-face.me { animation-name: em-enter-me; }
-.em-face.out { animation: em-leave .4s ease forwards; }
-@keyframes em-enter { from { opacity: 0; transform: translateX(46px); } }
-@keyframes em-enter-me { from { opacity: 0; transform: translateX(-46px); } }
-@keyframes em-leave { to { opacity: 0; transform: translateY(14px); } }
-.em-stage.asking .em-face { bottom: 296px; width: min(74vw, 310px, calc((var(--room) - 370px) * .8)); margin-left: calc(min(74vw, 310px, (var(--room) - 370px) * .8) / -2); }
+/* 인물 컷: 그림 폭의 --f 자리가 화면 가운데로 온다. 눈매만 보이는 컷은 비스듬한 띠로 스쳐 지나간다 */
+.em-cast { position: absolute; inset: 0; pointer-events: none; overflow: clip; --ch: calc(var(--room) - 136px); --cw: max(100%, calc(var(--ch) * 1.2)); }
+.em-stage.asking .em-cast { --ch: max(calc(var(--room) - 296px), 250px); }
+.em-stage.told .em-cast { --ch: calc(var(--room) - 186px); }
+.em-cut { position: absolute; left: 0; top: 0; width: 100%; height: var(--ch); overflow: hidden; mask: linear-gradient(#000 76%, transparent); animation: em-enter .6s ease backwards; }
+.em-cut span { position: absolute; inset: 0; transform-origin: 50% 40%; animation: em-push 9s cubic-bezier(.2, .6, .4, 1) both; }
+.em-cut img { position: absolute; top: 0; left: clamp(calc(100% - var(--cw)), calc(50% - var(--cw) * var(--f)), 0px); width: var(--cw); max-width: none; }
+.em-cut.out { animation: em-leave .5s ease forwards; }
+@keyframes em-enter { from { opacity: 0; transform: scale(1.05); } }
+@keyframes em-push { from { transform: scale(1.02); } to { transform: scale(1.09); } }
+@keyframes em-leave { to { opacity: 0; } }
+.em-cut.strip { left: -4%; top: calc(var(--room) * .27); width: 108%; height: min(50vw, 330px); mask: none; border: solid var(--gold); border-width: 2px 0; box-shadow: 0 0 0 5px #0b1030, 0 0 0 6px #e6c26c80, 0 0 0 100vmax #05071ab0; transform: skewY(-5deg); animation-name: em-slash; }
+.em-cut.strip span { inset: -14% 0; animation-name: em-glide; }
+.em-cut.strip img { left: 0; width: 100%; height: 100%; object-fit: cover; }
+@keyframes em-slash { from { opacity: 0; transform: translateX(-60%) skewY(-5deg); } }
+@keyframes em-glide { from { transform: skewY(5deg) translateX(-3%) scale(1.1); } to { transform: skewY(5deg) translateX(2%) scale(1.1); } }
+.em-dust { position: absolute; inset: 0; pointer-events: none; }
 
 /* 위쪽: 왕관 보석이 장마다 하나씩 켜진다 */
 .em-bar { position: absolute; z-index: 3; top: 0; left: 0; right: 0; display: flex; align-items: flex-start; gap: 6px; padding: 12px 12px 0; }
@@ -121,7 +123,6 @@
 .em-mine { display: flex; align-items: center; gap: 10px; width: fit-content; max-width: 100%; margin: 0 auto 14px; padding: 8px 20px 9px 10px; border: 1px solid var(--gold); background: linear-gradient(#8f1a3bf0, #560a21f5); color: #fff3dc; font: 17px/1.4 var(--song); box-shadow: inset 0 0 0 3px #560a21, inset 0 0 0 4px #e6c26c70, 0 8px 22px #000a; animation: em-lift .45s ease backwards; }
 .em-mine .em-wax { flex: none; width: 38px; height: 38px; }
 .em-stage.told .em-box { min-height: 0; padding-bottom: 18px; text-align: center; }
-.em-stage.told .em-face { bottom: 250px; width: min(76vw, 320px, calc((var(--room) - 340px) * .8)); margin-left: calc(min(76vw, 320px, (var(--room) - 340px) * .8) / -2); }
 .em-stage.told .em-btn { margin-top: 14px; }
 
 /* 검은 막 */
@@ -208,9 +209,12 @@
   .em-text { font-size: 20px; }
   .em-box.say .em-text { font-size: 23px; }
   .em-name { left: 34px; font-size: 21px; }
-  .em-face { left: auto; right: 10%; bottom: 150px; width: min(430px, calc((var(--room) - 210px) * .8)); margin: 0; }
-  .em-stage.told .em-face { bottom: 190px; right: 10%; width: min(430px, calc((var(--room) - 260px) * .8)); margin: 0; }
-  .em-stage.asking .em-face { left: 5%; right: auto; bottom: 0; width: min(560px, calc((var(--room) - 90px) * .8)); margin: 0; }
+  .em-stage.near .em-set { transform: translate(var(--nx), 0) scale(var(--nz)); }
+  .em-stage.asking .em-cast { --ch: var(--room); }
+  .em-stage.asking .em-shade { background: linear-gradient(90deg, #05071a00 44%, #05071ac0 72%); }
+  .em-stage.asking .em-cut { width: 66%; mask: linear-gradient(90deg, #000 68%, transparent); }
+  .em-cut img { top: calc((var(--ch) - var(--w) / 1.2) * .12); }
+  .em-stage.asking .em-cut img { top: 0; }
   .em-stage.asking .em-foot { left: auto; right: 5%; bottom: 50%; width: min(48%, 520px); padding: 0; transform: translateY(54%); }
   .em-ask { margin-bottom: 18px; padding: 12px 20px 14px; border: solid #e6c26c99; border-width: 1px 0; background: #0b1030d9; font-size: 27px; }
   .em-letters { gap: 16px; }
@@ -232,5 +236,4 @@
 }
 @media (max-height: 640px) and (max-width: 719px) {
   .em-teaser { display: none; }
-  .em-stage.asking .em-face { opacity: .35; }
 }

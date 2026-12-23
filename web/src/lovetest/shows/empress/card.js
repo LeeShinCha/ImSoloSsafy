@@ -14,17 +14,6 @@ export async function drawCard({ title, copy, art, seals }) {
   ['#8a6424', '#f8e2a0', '#c08f3a', '#fff2c4', '#a87a2c', '#f0d080'].forEach((c, i) => gold.addColorStop(i / 5, c));
 
   g.strokeStyle = gold;
-  g.save();
-  g.globalAlpha = 0.35;
-  g.lineWidth = 3;
-  for (let i = 0; i < 48; i += 1) {
-    const a = i * Math.PI / 24;
-    g.beginPath();
-    g.moveTo(540 + Math.cos(a) * 380, 450 + Math.sin(a) * 380);
-    g.lineTo(540 + Math.cos(a) * 1200, 450 + Math.sin(a) * 1200);
-    g.stroke();
-  }
-  g.restore();
   const arch = d => {
     g.beginPath();
     g.moveTo(170 - d, 850 + d);

@@ -1,8 +1,8 @@
-// 재혼황후 시뮬레이션: 금박 그림책 같은 비주얼 노벨. 그림이 먼저 나오고 화면을 누르면 말이 이어진다.
+// 재혼황후 시뮬레이션: 로판 표지 같은 인물 컷이 화면을 채우는 비주얼 노벨. 소품 그림이 먼저 나오고 화면을 누르면 말이 이어진다.
 // 선택지는 밀랍으로 봉한 편지 세 통이고, 봉인을 뜯으면 답이 돌아온다. 장이 바뀔 때마다 검은 막이 닫혔다 열린다.
 import { bindKeep, dice, font, pauseLabel, preload, sequence } from '../kit.js';
 import { drawCard } from './card.js';
-import { ALT, CAST, FROM, SETS } from './sets.js';
+import { ALT, CAST, FOCUS, FROM, SETS, STRIPS } from './sets.js';
 
 const url = name => `assets/em-${name}.webp`;
 const NUMBERS = ['첫', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '마지막'];
@@ -21,21 +21,20 @@ export default function show(game) {
   // ── 그림 ───────────────────────────────────────────
   const bits = (kind, n = 16) => `<span class="em-air ${kind}" aria-hidden="true">${Array.from({ length: n }, (_, k) => `<i style="--x:${(dice(k, 4) * 100).toFixed(1)}%;--y:${(dice(k, 8) * 100).toFixed(1)}%;--d:${dice(k, 12).toFixed(2)};--z:${(0.5 + dice(k, 16)).toFixed(2)}"></i>`).join('')}</span>`;
   function set(key) {
-    const { near, lights = [], stars = [], rays, layer, air } = SETS[key];
+    const { near, lights = [], stars = [], layer } = SETS[key];
     // 다가간 자리가 화면 가운데로 오되 그림 밖이 드러나지 않게 한다
     let zoom = '';
     if (near) {
       const [x, y, z] = near;
       const fit = (p, to) => Math.min(p * z, Math.max(100 - (100 - p) * z, to)) - p;
-      zoom = `--nx:${fit(x, 50).toFixed(1)}%;--ny:${fit(y, 42).toFixed(1)}%;--nz:${z};transform-origin:${x}% ${y}%`;
+      zoom = `--cy:${y / 100};--nx:${fit(x, 50).toFixed(1)}%;--ny:${fit(y, 42).toFixed(1)}%;--nz:${z};transform-origin:${x}% ${y}%`;
     }
     return `<div class="em-set" data-set="${key}" style="${zoom}">
         <img class="em-bg" src="${url(key)}" alt="${esc(ALT[key])}">
-        ${rays ? `<b class="em-rays" style="left:${rays[0]}%;top:${rays[1]}%"></b>` : ''}
         ${layer ? `<img class="em-layer ${layer[0]}" src="${url(`l-${layer[0]}`)}" alt="" style="left:${layer[1]}%;top:${layer[2]}%;width:${layer[3]}%">` : ''}
         ${lights.map(([x, y, d], i) => `<b class="em-light" style="left:${x}%;top:${y}%;width:${d}%;--d:${(i * 0.37 % 1).toFixed(2)}"></b>`).join('')}
         ${stars.map(([x, y], i) => `<b class="em-star" style="left:${x}%;top:${y}%;--d:${(i * 0.31 % 1).toFixed(2)}"></b>`).join('')}
-      </div>${bits(air)}`;
+      </div>`;
   }
   const wax = k => `<span class="em-wax" aria-hidden="true"><img src="${url(`wax-${k}`)}" alt=""><img src="${url(`wax-${k}`)}" alt=""></span>`;
   const quotes = text => esc(text).replace(/“[^”]*”/g, q => `<q>${q}</q>`);
@@ -54,6 +53,7 @@ export default function show(game) {
     section = game.mount(`
       <div class="em-stage em-cover">
         ${set(0)}
+        ${bits(SETS[0].air)}
         <div class="em-shade"></div>
         <div class="em-front">
           <h1 class="em-title"><span>${esc(first)}</span><small>${esc(rest.join(' '))}</small></h1>
@@ -77,10 +77,10 @@ export default function show(game) {
     section.querySelector('[data-exit]').onclick = game.exit;
     ready(step);
   }
-  const face = (i, tail) => url(`p${i + 1}-${tail}`);
+  const cut = name => url(`c-${name}`);
   function ready(i) {
     const { layer } = SETS[i + 1];
-    preload([url(i + 1), ...(layer ? [url(`l-${layer[0]}`)] : []), ...(CAST[i].line ? [face(i, '0')] : []), face(i, CAST[i].ask), url('wax-1'), url('wax-2'), url('wax-3')]);
+    preload([url(i + 1), ...(layer ? [url(`l-${layer[0]}`)] : []), ...Object.values(CAST[i].line ?? {}).slice(0, 1).map(cut), cut(CAST[i].ask), url('wax-1'), url('wax-2'), url('wax-3')]);
   }
 
   // ── 무대 ───────────────────────────────────────────
@@ -89,6 +89,7 @@ export default function show(game) {
       <div class="em-stage">
         <div class="em-view"></div>
         <div class="em-cast"></div>
+        <div class="em-dust"></div>
         <div class="em-shade"></div>
         <header class="em-bar">
           <button type="button" class="em-key" data-back>‹</button>
@@ -159,6 +160,7 @@ export default function show(game) {
     const [land, place = ''] = s.where.split(' · ');
     curtain(`<b>${NUMBERS[i]} ${i === count - 1 ? '장' : '번째 장'}</b><span>${esc(place || land)}</span><small>${place ? esc(land) : ''}</small>`, () => {
       section.querySelector('.em-view').innerHTML = set(i + 1);
+      section.querySelector('.em-dust').innerHTML = bits(SETS[i + 1].air);
       const left = count - i - 1;
       section.querySelector('.em-count').innerHTML = `${tiara(i, i)}<span><b>${i + 1}</b> / ${count}장${left ? `, ${left}장 남음` : ', 마지막 장'}</span>`;
       section.querySelector('[data-back]').setAttribute('aria-label', '뒤로');
@@ -167,22 +169,22 @@ export default function show(game) {
       draw();
       if (at === 0) beats.play([[2900, advance]]);
       ready(Math.min(count - 1, i + 1));
-      preload(['a', 'b', 'c'].map(t => face(i, t)));
+      preload([...new Set([...Object.values(CAST[i].tell), ...(back4(i) ? [CAST[i].echo[back4(i)], CAST[i].extra?.[back4(i)]] : [])])].filter(Boolean).map(cut));
     });
   }
 
   // ── 말 ────────────────────────────────────────────
   const back4 = i => FROM[i] !== undefined && game.scene(FROM[i]).picked?.axis;
-  function cast(tail, side) {
+  /** 인물 컷을 바꾼다. 이름이 비면 무대 그림만 남는다 */
+  function cast(name) {
     const box = section.querySelector('.em-cast');
-    const src = tail ? face(game.step, tail) : '';
-    const old = box.querySelector('.em-face:not(.out)');
-    if (old?.dataset.src === src) return;
+    const old = box.querySelector('.em-cut:not(.out)');
+    if ((old?.dataset.cut ?? '') === name) return;
     if (old) {
       if (game.still()) old.remove();
-      else { old.classList.add('out'); game.later(() => old.remove(), 420); }
+      else { old.classList.add('out'); game.later(() => old.remove(), 520); }
     }
-    if (src) box.insertAdjacentHTML('beforeend', `<img class="em-face ${side}" data-src="${src}" src="${src}" alt="">`);
+    if (name) box.insertAdjacentHTML('beforeend', `<div class="em-cut${STRIPS.includes(name) ? ' strip' : ''}" data-cut="${name}" style="--f:${(FOCUS[name] ?? 50) / 100}"><span><img src="${cut(name)}" alt=""></span></div>`);
   }
 
   /** 한 글자씩 적는다. 자리는 처음부터 다 잡아 두어 글이 밀리지 않는다 */
@@ -227,7 +229,7 @@ export default function show(game) {
     const letter = /편지|답장/.test(line.name ?? '');
     const kind = line.side === 'story' ? 'mind' : letter ? 'note' : 'say';
     const tail = letter ? '' : line.side === 'story' ? (at > 1 && CAST[i].extra?.[back4(i)]) || '' : CAST[i].line?.[line.name] ?? '';
-    cast(tail, 'other');
+    cast(tail);
     const el = box(kind, line.side === 'story' ? '' : line.name, '<button type="button" class="em-more" aria-label="다음"></button>');
     section.querySelector('.em-more').onclick = () => { if (!game.early()) advance(); };
     write(el, line.text, `${at === 1 ? `${s.where}. ` : ''}${line.name ? `${line.name}: ` : ''}`);
@@ -247,7 +249,7 @@ export default function show(game) {
   function ask() {
     const i = game.step;
     const s = game.scene();
-    cast(CAST[i].ask, 'me');
+    cast(CAST[i].ask);
     section.querySelector('.em-foot').innerHTML = `
       <h2 class="em-ask" tabindex="-1">${esc(s.ask)}</h2>
       <div class="em-letters">${s.options.map((o, k) => `<button type="button" class="em-letter${s.picked?.id === o.id ? ' before' : ''}" data-option="${o.id}" style="--k:${k}">${wax(k + 1)}<span>${esc(o.label)}</span></button>`).join('')}</div>`;
@@ -269,7 +271,7 @@ export default function show(game) {
       stage.classList.remove('asking');
       stage.classList.add('told');
       const tail = (echo === option.axis && CAST[i].echo?.[option.axis]) || CAST[i].tell[option.axis];
-      cast(tail, 'other');
+      cast(tail);
       const seal = [...button.parentNode.children].indexOf(button) + 1;
       const el = box('mind', '', `<button type="button" class="em-btn" data-next>${last ? '마지막 편지 열기' : '다음 장으로'}</button>`);
       el.closest('.em-box').insertAdjacentHTML('beforebegin', `<div class="em-mine">${wax(seal)}<p><b class="sr-only">나의 답: </b>${esc(option.label)}</p></div>`);
@@ -296,7 +298,8 @@ export default function show(game) {
     preload([url(`r${found}`)]);
     if (game.still()) return result();
     curtain('', () => {
-      section.querySelector('.em-view').innerHTML = `<div class="em-dark"></div>${bits('rise', 22)}`;
+      section.querySelector('.em-view').innerHTML = '<div class="em-dark"></div>';
+      section.querySelector('.em-dust').innerHTML = bits('rise', 22);
       cast('');
       stage.classList.remove('told');
       stage.classList.add('end');

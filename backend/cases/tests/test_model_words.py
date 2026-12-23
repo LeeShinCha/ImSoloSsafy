@@ -20,7 +20,7 @@ from cases.tests.test_pseudonym_flow import add_turn, fake, make_case, publish_w
 pytestmark = pytest.mark.django_db
 
 # 모두 '성 글자 + 2자 + 는/가' 꼴이지만 사람이 아니다
-WORDS = "반복되는 일과 부담하는 몫, 기다리는 쪽의 선택지가 있고 왜 오는지는 몰라요"
+WORDS = "반복되는 일과 어렵다는 말, 기다리는 쪽의 선택지가 있고 왜 오는지는 몰라요"
 STORY = "약속에 늦어서 다퉜어요"
 
 
@@ -84,7 +84,7 @@ def test_words_that_cannot_be_names_are_kept(word):
 
 # 이름일 수 있는 꼴은 평범한 말이라도 가린다. 사람 조사가 붙은 것도 마찬가지다
 @pytest.mark.parametrize("word", (
-    "조율하는 정산하는 진단하는 정하지는 인사라는 기대와는 주도자가 반복되한테 반복되랑 반복되에게 반복되이가 반복되이는"
+    "조율하는 정산하는 진단하는 부담하는 정해두는 정하지는 인사라는 기대와는 주도자가 반복되한테 반복되랑 반복되에게 반복되이가 반복되이는"
 ).split())
 def test_words_that_may_be_names_are_masked(word):
     assert residual.mask_names(f"{word} 것 같아요") == ("[이름] 것 같아요", 1)
@@ -97,8 +97,8 @@ def test_no_dictionary_name_fits_the_new_shapes():
                 m = residual._NAME.match(surname + given + josa)
                 assert not (m and m.group("word") == surname + given and residual._cannot_be_name(m)), surname + given + josa
     # 낱말로 적어 둔 예외의 뒤 두 글자도 이름이 아니다
-    listed = "기대치 선택지 서비스 마무리 기다리 함께하 마주치 어울리 부딪히 어긋나 나타나 전해보 정해보 정해두 나누자 나누려 나누기 고르자 나간다 모른다 원한다 여긴다 남긴다 전까지"
-    stems = "이해 구분 제안 공개 공감 공격 방어 마련 부담"
+    listed = "기대치 선택지 서비스 마무리 기다리 함께하 마주치 어울리 부딪히 어긋나 나타나 나누자 나누려 나누기 고르자 나간다 모른다 원한다 여긴다 남긴다 전까지"
+    stems = "이해 구분 제안 공개 방어"
     assert set(listed.split()) <= residual.COMMON_WORDS | residual._EXACT_COMMON_WORDS and set(stems.split()) <= residual._HADA_STEMS
     assert not GIVEN_NAMES & {*(w[1:] for w in listed.split()), *(w[1] + end for w in stems.split() for end in residual._HADA_ENDS)}
 

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import itertools
 import re
-import unicodedata
 
 from cases.llm.gateway import LLMBlocked
 from cases.llm.given_names import GIVEN_NAMES
@@ -95,75 +94,6 @@ def _is_common_dict(m: re.Match) -> bool:
         nxt = m.string[old.end() :].lstrip(" ").split(" ", 1)[0]  # 바로 뒤가 이름이거나 가려진 자리면 앞 낱말도 사람으로 본다
         return "[" not in nxt and all(_is_common_dict(a) for a in _DICT.finditer(nxt))
     return False
-
-
-# ---- AI 가 지어 쓴 말 가려내기 (DEFERRED #55) ----
-# 사용자 글에 이 약어만 있으면 로마자 이름으로 보지 않는다
-_ABBREVIATIONS = frozenset("sns dm pc ok tv pt mt ot cctv mbti ktx srt atm vip pdf app lol ott".split())
-_LATIN_WORD = re.compile(r"[A-Za-z]{2,}")
-_HANGUL_RUN = re.compile(r"[가-힣]+")
-# 낱자 뭉치: 낱자 사이에 글자·숫자가 아닌 문자가 몇 개든 끼어도 하나로 본다 ('ㅂ / ㅏ ~ ㄷ')
-_JAMO_RUN = re.compile(r"[ㄱ-ㆎ](?:[\W_]*[ㄱ-ㆎ])*")
-_JAMO = re.compile(r"[ㄱ-ㆎ]")
-_OTHER_JAMO = re.compile(r"[\u1100-\u11ff\ua960-\ua97f\ud7b0-\ud7ff\uffa0-\uffdc]")  # NFC 뒤에도 남은 조합용 자모, 반각 자모
-_CONSONANTS, _VOWELS = re.compile(r"[ㄱ-ㅎㅥ-ㆆ]+"), re.compile(r"[ㅏ-ㅣㆇ-ㆎ]+")
-_BATCHIM_APART = re.compile(r"[가-힣](?![ㅋㅎ]+[가-힣])[ㄱ-ㅎ]+[가-힣]")  # '다ㄴ비'. 웃음 '늦어ㅋㅋ그래서' 는 뺀다
-
-
-def _is_laugh(letters: str) -> bool:
-    """웃음·울음 글자가 저마다 두 번 이상씩 이어진 것('ㅋㅋㅠㅠ'). 정규식으로 쓰면 반복이 겹쳐 짧은 글에서도 몇 초씩 걸린다."""
-    return all(ch in "ㅋㅎㅠㅜㅡ" and len(list(same)) > 1 for ch, same in itertools.groupby(letters))
-
-
-def _may_spell_in_jamo(text: str) -> bool:
-    """풀어 쓴 이름일 수 있는 낱자가 있나. 자음만('ㅇㅋ')·모음만('ㅡㅡ')·웃음과 울음이 이어진 것('ㅋㅋㅠㅠ')은 아니다."""
-    if _OTHER_JAMO.search(text) or _BATCHIM_APART.search(text):
-        return True
-    for run in _JAMO_RUN.findall(text):
-        letters = "".join(_JAMO.findall(run))
-        if not (_CONSONANTS.fullmatch(letters) or _VOWELS.fullmatch(letters) or _is_laugh(letters)):
-            return True
-    return False
-
-
-def _may_hold_other_script_name(text: str) -> bool:
-    """AI 가 한글로 옮겨 쓸 수 있는 글자(약어가 아닌 로마자 낱말, 한자·가나 등)가 있는지. 한글 낱자(ㅋㅋ·ㅠㅠ)는 괜찮다."""
-    if any(w.lower() not in _ABBREVIATIONS for w in _LATIN_WORD.findall(text)):
-        return True
-    return any(c.isalpha() and not c.isascii() and "HANGUL" not in unicodedata.name(c, "") for c in text)
-
-
-def model_words(user_texts: list[str]):
-    """residual 의 keep 함수: 사용자가 쓴 글로는 알 수 없는 '성+2자+는/가' 는 AI 가 지어 쓴 말로 보고 가리지 않는다. 예외를 못 쓰는 사연은 None.
-    AI 가 성과 이름을 합쳐 쓸 수 있어, 낱말 전체뿐 아니라 뒤 2자가 사용자 글의 어떤 한글 낱말 첫머리에도 없어야 한다.
-    줄여 쓴 '김소란데요'(김소라 + ㄴ데요)도 '김소라' 로 보도록 초성·중성·종성으로 풀어(NFD) 견준다: 끝에 받침이 더 붙은 것까지 같은 말이다.
-    한계: '남친태쿵이가' 처럼 앞말에 붙여 쓴 사전 밖 이름, 모음을 바꿔 쓴 이름('소랴')은 못 본다. 사용자 글로 정규식을 만들지 않는다."""
-    joined: list[str] = []
-    starts = [""]  # 낱말 첫머리부터 한글이 아닌 글자를 건너뛰며 읽은 2자
-    for text in user_texts:
-        text = unicodedata.normalize("NFC", text)
-        if _may_hold_other_script_name(text) or _may_spell_in_jamo(text):
-            return None
-        runs = _HANGUL_RUN.findall(text)
-        hangul, at = "".join(runs), 0
-        for run in runs:
-            starts.append(hangul[at : at + 2])
-            at += len(run)
-        joined.append(hangul)
-    whole, heads = (unicodedata.normalize("NFD", "\n".join(x)) for x in (joined, starts))
-
-    def keep(m: re.Match) -> bool:
-        word = m.group("word")
-        given = word[1:]
-        spelled = unicodedata.normalize("NFD", word)
-        return (
-            m.group(0)[len(word) :] in ("는", "가")
-            and given not in GIVEN_NAMES
-            and "\n" + unicodedata.normalize("NFD", given) not in heads
-            and spelled not in whole
-        )
-
-    return keep
 
 
 def find_names(text: str) -> list[str]:

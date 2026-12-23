@@ -35,6 +35,7 @@ _NOT_NAME_END = set("에게서로도은는의")
 COMMON_WORDS = frozenset(
     "연락처 이야기 나머지 어머니 전화기 선생님 사장님 부모님 어머님 아버님 할머님 교수님 고객님 간호사 소개팅 주인공 "
     "연락 문자 정말 조금 진짜 이번 장소 시간 주소지 사진기 노래방 전화번호 문제점 마지막 우리집 한국어 영어 "
+    "기대치 선택지 서비스 마무리 "
     "여자친구 남자친구 신경질 오해가 기분이 고민이 민감해 반응이 성격이 표정이 말투가 인정이 지금이 오늘이 어제가".split()
 )
 
@@ -48,14 +49,18 @@ _HADA_STEMS = frozenset(
     "공유 관찰 구속 금지 기억 대화 대답 도발 동의 동정 만족 무시 문의 반박 반응 방치 배려 배신 변명 보고 복수 부탁 분노 비교 비난 사용 상담 "
     "선호 설정 소리 속상 수용 심각 안심 암시 약속 양보 억울 연애 예상 외면 용서 우려 위로 의존 의심 이별 입장 자랑 자책 작성 재촉 저장 적응 "
     "전환 전송 제외 제한 제공 제시 조사 주목 중단 증명 진행 진심 질투 차단 참여 책임 처리 청구 체크 초대 취소 치료 포함 표시 해석 행동 "
-    "협조 호응 확신 활용 회피 훼손".split()
+    "협조 호응 확신 활용 회피 훼손 이해 구분 제안 공개 공감 공격 방어 마련 부담".split()
 )
 _HADA_ENDS = set("하히해")
 # 이름 글자 조합과 겹치는 몇몇 예외 낱말(고민하·유지하·이유하 …)은 위 목록에 넣지 않았다. 그 밖의 3음절 용언 어간+는(소리치는·기억나는·오히려는 …)은 낱말 그대로 적는다.
-_EXACT_COMMON_WORDS = frozenset("오히려 기억나 소리치 신경쓰 서운해 서운하 한심해".split())
+_EXACT_COMMON_WORDS = frozenset(
+    "오히려 기억나 소리치 신경쓰 서운해 서운하 한심해 기다리 함께하 마주치 어울리 부딪히 어긋나 나타나 전해보 정해보 정해두 "
+    "나누자 나누려 나누기 고르자 나간다 모른다 원한다 여긴다 남긴다 전까지".split()
+)
 
 
 _PREDICATE_END = set("다요까죠네")
+_NAME_FINALS = {0, 1, 4, 8, 16, 21}  # 이름 글자에 흔한 받침의 번호: 없음·ㄱ·ㄴ·ㄹ·ㅁ·ㅇ
 
 
 def _verb_context(m: re.Match) -> bool:
@@ -69,23 +74,38 @@ def _verb_context(m: re.Match) -> bool:
     return not (nxt and nxt[-1] in _PREDICATE_END)
 
 
+def _cannot_be_name(m: re.Match) -> bool:
+    """글자 꼴만으로 이름이 아닌 말. AI 가 지어 쓴 '반복되는·주고받는·어렵다는·이어지는·하는지는' 이 [이름] 으로 바뀌던 문제 (DEFERRED #55).
+    누가 썼는지·사용자 글에 있는지는 보지 않는다. 이름일 수 있는 꼴은 넣지 않는다: 조율하는(율하), 정하지는(하지), 소라와는·민지라는(이름 + 조사)."""
+    w = m.group("word")
+    mid, last, josa = w[1], w[2], m.group(0)[len(w) :]
+    if last == "지" and mid in "는던떤할갈눌될볼킬":  # 하는지는 · 정할지가
+        return josa in ("는", "가")
+    if josa != "는":
+        return False
+    return (
+        last in "되받"
+        or (last == "다" and (ord(mid) - 0xAC00) % 28 not in _NAME_FINALS)  # 전했다는 · 어렵다는 · 소용없다는
+        or (last in "지보가오두" and mid in "어겨켜쳐춰워눠쭤")  # 이어지는 · 지켜보는
+    )
+
+
 def _is_common(m: re.Match) -> bool:
     w = m.group("word")
-    if w in COMMON_WORDS or w[:2] in COMMON_WORDS or m.group("y") in _NOT_NAME_END:
+    if w in COMMON_WORDS or w[:2] in COMMON_WORDS or m.group("y") in _NOT_NAME_END or _cannot_be_name(m):
         return True
     if w in _EXACT_COMMON_WORDS or (w[:2] in _HADA_STEMS and m.group("y") in _HADA_ENDS):
         return _verb_context(m)
     return False
 
 
-def mask_names(text: str, placeholder: str = "[이름]", keep=None) -> tuple[str, int]:
-    """이름꼴(성+이름+조사)을 자리표시자로 바꾼다. 흔한 낱말은 건드리지 않는다. 조사까지 한 덩어리로 바뀐다 ('김민수가 늦었다' → '[이름] 늦었다').
-    keep(match) 이 참이면 그 이름꼴은 그대로 둔다 (pseudonym.model_words). 없으면 모두 가린다."""
+def mask_names(text: str, placeholder: str = "[이름]") -> tuple[str, int]:
+    """이름꼴(성+이름+조사)을 자리표시자로 바꾼다. 흔한 낱말은 건드리지 않는다. 조사까지 한 덩어리로 바뀐다 ('김민수가 늦었다' → '[이름] 늦었다')."""
     n = 0
 
     def sub(m: re.Match) -> str:
         nonlocal n
-        if _is_common(m) or (keep and keep(m)):
+        if _is_common(m):
             return m.group(0)
         n += 1
         return placeholder
@@ -93,7 +113,7 @@ def mask_names(text: str, placeholder: str = "[이름]", keep=None) -> tuple[str
     return _NAME.sub(sub, text or ""), n
 
 
-def signals(text: str, keep=None) -> list[str]:
+def signals(text: str) -> list[str]:
     s = _PLACEHOLDER.sub(" ", text or "")
     out: list[str] = []
     if _DIGITS.search(s) or any(len(re.sub(r"\D", "", m.group(0))) >= 9 for m in _SPLIT.finditer(s)):
@@ -108,7 +128,7 @@ def signals(text: str, keep=None) -> list[str]:
             out.append("SNS_ID")
             break
     for m in _NAME.finditer(s):
-        if not (_is_common(m) or (keep and keep(m))):
+        if not _is_common(m):
             out.append("NAME")
             break
     return out
@@ -126,10 +146,10 @@ def strings_of(obj):
             yield from strings_of(v)
 
 
-def find_residual(obj, keep=None) -> list[str]:
+def find_residual(obj) -> list[str]:
     found: list[str] = []
     for t in strings_of(obj):
-        for k in signals(t, keep):
+        for k in signals(t):
             if k not in found:
                 found.append(k)
     return found

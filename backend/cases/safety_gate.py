@@ -52,8 +52,6 @@ _PHONE = re.compile(
     rf"|공일공(?:[\s.-]?{_KO_DIGIT}){{7,8}}"  # 공일공일이삼사...
     r"|공일공[\s.-]?\d{4}[\s.-]?\d{4}"  # 공일공 1234 5678
 )
-# 휴대전화를 넓게 벌려 쓰면 그대로 AI 로 나갔다: 묶음 사이 20자까지. '+82' 나 01x 로 시작할 때만 ('+' 없는 82 는 숫자 목록을 잡는다)
-_PHONE_WIDE = re.compile(r"(?<!\d)(?:\+82[\s.-]{0,20}0?1[016789]|01[016789])[\s.-]{0,20}\d{3,4}[\s.-]{0,20}\d{4}(?!\d)")
 _ACCOUNT_DASHED = re.compile(r"(?<!\d)\d{2,6}(?:-\d{2,8}){1,3}(?!\d)")
 _ACCOUNT_PLAIN = re.compile(r"(?<!\d)\d{10,14}(?!\d)")
 _SNS_LABELED = re.compile(
@@ -142,45 +140,6 @@ def _ko_phone_sub(text: str) -> tuple[str, bool]:
     return _KO_NUM_RUN.sub(sub, text), hit
 
 
-def _account_spans(text: str) -> list[tuple[int, int]]:
-    """짧은 꼴의 번호를 가린 뒤 계좌 규칙이 차례로 가져갈 구간 (원문 위치). 가린 자리는 글자로 채워 길이를 그대로 둔다."""
-    rest = _PHONE.sub(lambda m: "x" * len(m[0]), text)
-    spans: list[tuple[int, int]] = []
-    for pattern, repl in ((_ACCOUNT_DASHED, _account_sub), (_ACCOUNT_PLAIN, _account_sub), (_SPLIT_NUM, lambda m: _split_num_sub(m, []))):
-        found = [m.span() for m in pattern.finditer(rest) if repl(m) != m[0]]
-        for start, end in found:
-            rest = rest[:start] + "x" * (end - start) + rest[end:]
-        spans += found
-    return spans
-
-
-def _mask_phones(text: str) -> str:
-    """짧은·넓은 규칙의 후보를 같은 원문에서 겹치는 것까지 모두 찾고, 겹치거나 맞닿은 구간을 합쳐 한 번에 바꾼다
-    (차례로 바꾸거나 겹친 후보를 버리면 번호 끝자리가 남는다). 계좌 규칙이 가져갈 구간이 번호와 겹치면 함께 가린다
-    (번호만 먼저 바꾸면 계좌 규칙이 나머지 숫자를 못 알아본다). 그 밖으로는 넓히지 않는다 (뒤의 아이디·주소가 잘려 남는다)."""
-    spans: list[tuple[int, int]] = []
-    for pattern in (_PHONE, _PHONE_WIDE):
-        pos = 0
-        while m := pattern.search(text, pos):
-            spans.append(m.span())
-            pos = m.start() + 1
-    if not spans:
-        return text
-    accounts = _account_spans(text)
-    spans += [(a, b) for a, b in accounts if any(a < end and start < b for start, end in spans)]
-    merged: list[list[int]] = []
-    for start, end in sorted(spans):
-        if merged and start <= merged[-1][1]:
-            merged[-1][1] = max(merged[-1][1], end)
-        else:
-            merged.append([start, end])
-    out, last = [], 0
-    for start, end in merged:
-        out += [text[last:start], PII_PLACEHOLDER["PHONE"]]
-        last = end
-    return "".join(out) + text[last:]
-
-
 def mask_pii(text: str) -> tuple[str, list[str]]:
     """(마스킹된 글, 발견된 개인정보 유형 목록).
     먼저 전각→ASCII, 제로폭 문자 제거. 순서: 이메일(난독 포함)→링크→주민번호→전화(한글 숫자 포함)→계좌→주소→SNS."""
@@ -199,10 +158,7 @@ def mask_pii(text: str) -> tuple[str, list[str]]:
     apply("EMAIL", _EMAIL_OBF)  # test 골뱅이 naver 점 com
     apply("URL", _URL)
     apply("RRN", _RRN)
-    new = _mask_phones(s)
-    if new != s:
-        types.append("PHONE")
-        s = new
+    apply("PHONE", _PHONE)
     s2, hit = _ko_phone_sub(s)
     if hit:
         s = s2

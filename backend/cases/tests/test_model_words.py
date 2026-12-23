@@ -195,11 +195,13 @@ def test_unmasked_texts_stay_out_of_repr_and_serialization(user, fake):
     ("남친 이름은 김ㅈㅣㅎㅗㅏ야", "김지화가"),
     ("남친은 김ㅂ/ㅏ~ㄷ...ㅏ야", "김바다가"),
     ("ㅎㅜㅋㅋ 남친이 또 늦었어", "김바다가"),
+    ("남친은 김바ㄷㄷㅏㅏ야", "김바다가"),  # PR #24 3차 검수 3: 낱자를 겹쳐 쓴 이름, 받침만 떼어 쓴 이름
+    ("여친 이름은 김다ㄴ비야", "김단비가"),
 ])
 def test_jamo_that_cannot_be_read_turns_the_exception_off(user, fake, event, name):
     assert ask(user, fake, f"{name} 늦었나요?", event) == "[이름] 늦었나요?"
 
 
-@pytest.mark.parametrize("event", ["늦었어 ㅋㅋ", "ㅇㅋ 알겠대 ㅠㅠ", "ㅋㅋㅠㅠ 또 늦었어", "ㅎㅎ ㅜㅜ 늦었어", "하 ㅡㅡ 늦었어"])
+@pytest.mark.parametrize("event", ["늦었어 ㅋㅋ", "ㅇㅋ 알겠대 ㅠㅠ", "ㅋㅋㅠㅠ 또 늦었어", "ㅎㅎ ㅜㅜ 늦었어", "하 ㅡㅡ 늦었어", "늦었어ㅋㅋ그래서 화냄", "했어ㅋ근데 또"])
 def test_emoticon_jamo_keeps_the_exception(event):
     assert pseudonym.model_words([event]) is not None

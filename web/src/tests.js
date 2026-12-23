@@ -64,7 +64,7 @@ export async function runLoveTest(root, perspective, { onDone, onExit, guest = f
     }
     const last = step === questions.length - 1;
     root.innerHTML = `<div class="box question ${questionMotion(root, step)}"><small>${perspective === 'GIVE' ? '표현하는 방식' : '유형 테스트'} ${step + 1} / ${questions.length}</small>
-        <progress value="${step + 1}" max="${questions.length}"></progress>
+        <progress aria-label="유형 테스트 진행도" value="${step + 1}" max="${questions.length}"></progress>
         <h2>${perspective === 'GIVE' ? '어떻게 마음을 표현할까요?' : esc(q.body)}</h2>
         <div class="answer-list">${q.options
           .map(o => `<button type="button" data-choice="${o.index}" aria-pressed="${answers[q.id] === o.index}">${esc(o.label)}</button>`)

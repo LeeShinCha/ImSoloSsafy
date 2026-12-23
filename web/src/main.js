@@ -27,7 +27,8 @@ import { lovetestPage } from './lovetests.js';
 import { leaveCommunity, showCommunity } from './community.js';
 import { refreshNews } from './news.js';
 import { compatPage, feedPage, feedTabs, matchesPage, matchPage, sentPage } from './people.js';
-import { dealbreakersPage, idealPage, joinPage, mePage, profilePage, top5Page, traitsPage } from './me.js';
+import { joinPage, remindOnJoinExit } from './join.js';
+import { dealbreakersPage, idealPage, mePage, profilePage, top5Page, traitsPage } from './me.js';
 import { loveResultPage, loveTestPage, manualPage, testHubPage, valuesPage, valueStatsPage } from './tests.js';
 import { $, bindChips, closeModal, failed, flower, head, icon, loading } from './ui.js';
 import { playScene, startMotion } from './motion.js';
@@ -132,7 +133,7 @@ const ROUTES = {
   sent: () => sentPage(app),
   match: ([id]) => matchPage(app, id),
   report: ([id]) => compatPage(app, id),
-  join: () => joinPage(app),
+  join: ([step]) => joinPage(app, step),
   me: async ([sub]) => {
     const view = app;
     const couple = (await journey()).relation === 'COUPLE';
@@ -235,6 +236,7 @@ $('body > footer').firstChild.textContent = ''; // 이름은 위쪽 줄에 이�
 startMotion(page => SECTION[page] ?? page);
 bindChips(document);
 addEventListener('hashchange', () => {
+  remindOnJoinExit(app);
   render();
   scrollTo(0, 0);
 });

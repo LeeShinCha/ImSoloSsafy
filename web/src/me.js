@@ -58,7 +58,7 @@ export async function mePage(app, onSignedOut) {
   const face = photos?.find(p => p.is_primary) ?? photos?.[0];
   const agreedNow = new Set(consents.filter(c => c.agreed).map(c => c.kind));
   app.innerHTML = `<div class="narrow"><h1 class="sr-only">내 프로필</h1>
-    <div class="me-top"><a class="me-face" href="#me/profile" aria-label="프로필 고치기">${
+    <div class="me-top"><a class="me-face" href="#me/profile" aria-label="프로필 사진 편집">${
       face ? `<img src="${esc(face.thumb_url || face.url)}" alt="">` : icon('me')
     }</a>
       ${profile ? `<strong class="me-name">${esc(profile.name)}</strong><span class="muted">${esc(labelOf(CAMPUSES, profile.campus))} 캠퍼스</span>` : '<strong class="me-name">아직 프로필이 없어요</strong>'}
@@ -67,9 +67,9 @@ export async function mePage(app, onSignedOut) {
         couple
           ? '<a class="btn" href="#feed/friends">친구 찾기</a>'
           : settings.mode !== 'MATCHING'
-            ? '<a class="btn love" href="#join">매칭 참여하기</a>'
-            : '<a class="btn" href="#me/profile">프로필 고치기</a>'
-      }</div>
+            ? '<a class="btn love" href="#join">매칭 준비 이어하기</a>'
+            : ''
+      }<a class="btn" href="#me/profile">매칭 프로필 편집</a></div>
     ${sanctions
       .filter(s => s.active)
       .map(
@@ -79,7 +79,7 @@ export async function mePage(app, onSignedOut) {
       )
       .join('')}
     <nav class="box menu" aria-label="내 프로필 메뉴">
-      ${menuRow('#me/profile', '프로필', '사진 포함')}${menuRow('#me/friends', '친구 프로필')}${menuRow('#me/traits', '내 특성')}
+      ${menuRow('#me/profile', '매칭 프로필', '소개 · 취미 · 사진')}${menuRow('#me/friends', '친구 프로필')}${menuRow('#me/traits', '내 특성', '흡연 · 음주 등')}
       ${couple ? '' : menuRow('#me/ideal', '이상형') + menuRow('#me/top5', '이상형 우선순위') + menuRow('#me/dealbreakers', '양보할 수 없는 가치관')}
       ${menuRow('#test', '내 성향 테스트', '유형 결과·가치관')}${menuRow('#start/relation', '현재 상태 다시 고르기', '솔로·커플·둘러보기')}
     </nav>
@@ -132,74 +132,7 @@ export async function mePage(app, onSignedOut) {
     });
 }
 
-const STEPS = {
-  ADULT: ['성인 확인', null, '연애 매칭은 연 나이 19세부터 참여할 수 있어요.'],
-  WANT_GENDERS: ['만나고 싶은 사람 정하기', '#me/ideal'],
-  PROFILE: ['프로필 만들기', '#me/profile'],
-  INTERESTS: ['취미 고르기', '#me/profile'],
-  SECOND_PHOTO: ['승인된 사진이 두 장 필요해요', '#me/profile'],
-  PRIMARY_PHOTO: ['사진 올리기', '#me/profile'],
-  PHOTO_REVIEW: ['사진 확인', null, '운영자가 사진을 확인하고 있어요. 승인되면 참여할 수 있어요.'],
-  LOVE_LANGUAGE: ['사랑의 언어 테스트', '#love-test/RECEIVE'],
-};
-const stepFor = code =>
-  code.startsWith('TRAIT_') ? ['흡연·음주 알려 주기', '#me/traits'] : STEPS[code] ?? [code, null, '이 항목이 더 필요해요.'];
-
-export async function joinPage(app) {
-  if ((await journey()).relation === 'COUPLE') {
-    app.innerHTML = `<div class="narrow">${head('매칭 참여', back())}<div class="box"><p>현재 상태가 커플이에요. 솔로나 둘러보기로 바꾸면 연애 추천에 참여할 수 있어요.</p><a class="btn primary" href="#start/relation">현재 상태 다시 고르기</a></div></div>`;
-    return;
-  }
-  app.innerHTML = loading();
-  let s;
-  try {
-    s = await api.get('/me/match-settings');
-  } catch (e) {
-    app.innerHTML = failed(e);
-    return;
-  }
-  const needsConsent = s.missing.includes('DATING_ADULT_CONSENT');
-  const steps = [...new Map(s.missing.filter(m => m !== 'DATING_ADULT_CONSENT').map(m => [stepFor(m)[0], stepFor(m)])).values()];
-  const ready = s.missing.length === 0;
-  app.innerHTML = `<div class="narrow">${head('매칭 참여', back())}
-    <p>참여하면 추천 카드에 실명, 나이, 사진과 공개한 프로필이 보여요. 언제든 끌 수 있어요.</p>
-    ${
-      needsConsent && !s.missing.includes('ADULT')
-        ? `<div class="box"><p>성인이며, 내 프로필을 다른 참여자에게 보여 주고 추천받는 데 동의해요.</p><button type="button" id="consent" class="primary">동의하고 계속</button><p class="error"></p></div>`
-        : ''
-    }
-    ${steps.length ? `<div class="box"><h3>남은 준비</h3><ul class="todo">${steps
-      .map(([label, href, wait]) => `<li>${href ? `<a href="${href}">${esc(label)}</a>` : `<strong>${esc(label)}</strong> <small>${esc(wait)}</small>`}</li>`)
-      .join('')}</ul></div>` : ''}
-    ${s.mode === 'MATCHING' ? '<div class="box"><h3>이미 매칭에 참여하고 있어요.</h3><a class="btn primary" href="#feed">추천 보러 가기</a></div>' : ''}
-    ${ready && s.mode !== 'MATCHING' ? '<h3>준비가 끝났어요.</h3>' : ''}
-    ${s.mode === 'MATCHING' ? '' : `<button type="button" id="start" class="primary" ${ready ? '' : 'disabled'}>참여 시작</button><p class="error"></p>`}</div>`;
-  const consent = app.querySelector('#consent');
-  if (consent) {
-    consent.onclick = () =>
-      busy(consent, async () => {
-        await agree('DATING_ADULT');
-        joinPage(app);
-      });
-  }
-  const start = app.querySelector('#start');
-  if (start) start.onclick = e =>
-    busy(e.currentTarget, async () => {
-      await api.put('/me/match-settings', {
-        mode: 'MATCHING',
-        paused: false,
-        want_genders: s.want_genders,
-        age_min: s.age_min,
-        age_max: s.age_max,
-        match_campuses: s.match_campuses,
-        exclude_same_class: s.exclude_same_class,
-      });
-      location.hash = 'feed';
-    });
-}
-
-async function photoSection(root) {
-  const box = root.querySelector('#photos');
+export async function photoSection(box) {
   const [photos, consents] = await Promise.all([api.get('/me/photos'), api.get('/me/consents')]);
   const agreed = agreedSet(consents).has('PHOTO_PROCESSING');
   box.innerHTML = `<h3>사진</h3><small>사진은 2~6장 등록해 주세요. 추천에는 대표 사진만, 매칭 후에는 승인된 사진 전체가 보여요. 사진 속 위치 정보는 자동으로 지워요. 사진은 고르는 즉시 저장돼요.</small>
@@ -215,7 +148,7 @@ async function photoSection(root) {
     ${agreed ? '<label class="btn wide">사진 고르기<input type="file" id="file" accept="image/jpeg,image/png,image/webp" hidden></label>' : ''}
     <p class="error"></p>`;
   const err = box.querySelector('.error');
-  const again = () => photoSection(root);
+  const again = () => photoSection(box);
   const c = box.querySelector('#photoConsent');
   if (c) {
     c.onclick = () => busy(c, async () => (await agree('PHOTO_PROCESSING'), again()), err);
@@ -241,7 +174,7 @@ async function photoSection(root) {
         form.append('file', f, f.name);
         toast('올리는 중이에요…');
         await api.post('/me/photos', undefined, { form });
-        again();
+        await again();
       }, err);
   }
 }
@@ -268,7 +201,7 @@ export async function profilePage(app) {
   }
   const p = profile ?? {};
   const religionOk = agreedSet(consents).has('SENSITIVE_RELIGION');
-  app.innerHTML = `<div class="narrow">${head('프로필', back())}
+  app.innerHTML = `<div class="narrow">${head('매칭 프로필 편집', back())}
     ${profile ? `<p>${esc(profile.name)} · ${esc(labelOf(CAMPUSES, profile.campus))}</p>` : ''}
     <section class="box" id="photos">${loading()}</section>
     <form class="box" id="profileForm">
@@ -295,8 +228,9 @@ export async function profilePage(app) {
       <label class="check"><input type="checkbox" name="hide" ${p.hide_campus ? 'checked' : ''}>추천 카드에서 내 캠퍼스 숨기기</label>
       <small>이름과 나이는 카드에 보이고, 반과 이메일은 보이지 않아요.</small>
       <div class="save-bar"><p class="error"></p><button class="primary wide">저장</button></div></form></div>`;
-  photoSection(app).catch(e => {
-    app.querySelector('#photos').innerHTML = failed(e);
+  const photos = app.querySelector('#photos');
+  photoSection(photos).catch(e => {
+    photos.innerHTML = failed(e);
   });
   const rc = app.querySelector('#religionConsent');
   if (rc) {

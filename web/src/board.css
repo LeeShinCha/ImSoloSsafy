@@ -22,15 +22,152 @@
 .duel.small strong { font-size: 17px; }
 .past-duel + .past-duel { margin-top: 24px; }
 
+/* 오늘의 보기만 한 장처럼 붙이고 그림이 커져도 50:50 경계는 고정한다. */
+.duel-illustrated {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--line);
+}
+.duel-illustrated .duel-side {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  min-height: clamp(182px, 22vw, 290px);
+  overflow: hidden;
+  align-items: center;
+  justify-content: end;
+  gap: 8px;
+  padding: 14px clamp(10px, 2vw, 22px);
+  border-radius: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.duel-illustrated button.duel-side { cursor: pointer; }
+.duel-illustrated .duel-side.has-art { background: #3e3034; color: white; text-shadow: 0 1px 4px rgb(0 0 0 / 75%); }
+.duel-illustrated .duel-side strong { font-size: clamp(15px, 1.8vw, 21px); }
+.duel-illustrated .duel-side small { color: inherit; }
+.duel-illustrated .duel-side b { font-size: clamp(24px, 3.5vw, 42px); }
+.duel-illustrated .duel-label { display: grid; justify-items: center; gap: 3px; }
+.duel-art {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  container-type: size;
+  pointer-events: none;
+  transition: transform 260ms ease;
+}
+.duel-art img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: block;
+  width: max(200%, 300cqh);
+  max-width: none;
+  height: auto;
+}
+.duel-art .top-left { transform: translate(-25%, -25%); }
+.duel-art .top-right { transform: translate(-75%, -25%); }
+.duel-art .bottom-left { transform: translate(-25%, -75%); }
+.duel-art .bottom-right { transform: translate(-75%, -75%); }
+.duel-illustrated .has-art::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(0deg, rgb(24 16 22 / 94%), rgb(24 16 22 / 52%) 30%, transparent 68%);
+  content: "";
+}
+.duel-illustrated .duel-side::after {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgb(18 10 16 / var(--duel-shade, 0));
+  transition: background-color 260ms ease;
+  content: "";
+}
+.duel-illustrated .duel-side:is([aria-pressed="true"], .is-picked)::after {
+  box-shadow: inset 0 0 0 3px var(--love);
+}
+.duel-illustrated .duel-side:focus-visible { outline: 3px solid var(--focus); outline-offset: -5px; }
+.duel-illustrated button:focus-visible .duel-art { transform: scale(1.055); }
+.duel-illustrated:has(> button:focus-visible) > button:not(:focus-visible) { --duel-shade: .36; }
+@media (hover: hover) and (pointer: fine) {
+  .duel-illustrated button:hover .duel-art { transform: scale(1.055); }
+  .duel-illustrated:has(> button:hover) > button:not(:hover) { --duel-shade: .36; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .duel-art, .duel-illustrated .duel-side::after { transition: none; }
+  .duel-illustrated button:is(:hover, :focus-visible) .duel-art { transform: none; }
+}
+
 .comments-locked { display: flex; align-items: center; gap: 10px; padding: 20px 0; color: var(--muted); }
+
+.popular-comments .board-title { margin: 26px 0 10px; }
+.popular-comments-more {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.popular-comments-more:hover { color: var(--ink); text-decoration: underline; }
+.popular-comments-preview {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: 18px 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper);
+}
+.popular-comments-placeholder {
+  display: grid;
+  width: min(100%, 400px);
+  padding-inline: 10px;
+  gap: 12px;
+  filter: blur(4px);
+}
+.popular-comments-placeholder span {
+  display: block;
+  width: 68%;
+  height: 22px;
+  border-radius: 99px;
+  background: var(--lavender);
+}
+.popular-comments-placeholder span:nth-child(2) { justify-self: end; width: 64%; background: var(--petal); }
+.popular-comments-placeholder span:last-child { width: 55%; }
+.popular-comments-preview p {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 99px;
+  background: var(--paper);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.popular-comments-preview .icon { flex: none; width: 14px; height: 14px; }
 
 /* 고른 답이 있는 쪽에서 말한다 */
 .duel-talk { display: grid; gap: 16px; margin: 10px 0 0; padding: 0; list-style: none; }
 .duel-talk li { display: grid; grid-template-columns: fit-content(82%) auto; justify-content: start; align-items: end; gap: 4px 10px; }
-.duel-talk li > small:first-child { grid-column: 1 / -1; }
-.duel-talk li > small b { margin-right: 7px; color: var(--ink); }
-.duel-talk p { margin: 0; padding: 11px 16px; border-radius: 6px 20px 20px 20px; background: var(--lavender); white-space: pre-wrap; }
+.duel-talk-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 7px; color: var(--muted); font-size: 13px; }
+.duel-talk-meta b { color: var(--ink); }
+.duel-choice { padding: 1px 6px; border-radius: 99px; background: var(--choice-chip, var(--line)); color: var(--choice-ink, var(--ink)); font-size: 12px; font-weight: 750; }
+.duel-talk p { margin: 0; padding: 11px 16px; border-radius: 6px 20px 20px 20px; background: var(--choice-bubble, var(--lavender)); white-space: pre-wrap; overflow-wrap: anywhere; }
+.duel-talk .from-left { --choice-bubble: #fff0e9; --choice-chip: #f8ddcf; --choice-ink: #8a422c; }
+.duel-talk .from-right { --choice-bubble: #edf0fc; --choice-chip: #dfe5fa; --choice-ink: #394e89; }
 .duel-talk .from-right { grid-template-columns: auto fit-content(82%); justify-content: end; text-align: right; }
+.duel-talk .from-right .duel-talk-meta { justify-content: end; }
 .duel-talk .from-right p { grid-column: 2; border-radius: 20px 6px 20px 20px; text-align: left; }
 .duel-talk .from-right > :last-child { grid-row: 2; grid-column: 1; }
 .recommend { gap: 5px; min-width: 44px; min-height: 44px; padding: 0 6px; background: none; color: var(--muted); font-size: 14px; }

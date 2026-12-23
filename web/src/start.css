@@ -11,45 +11,90 @@ body:has(dialog.intro[open]), body:has(.gate-stage) { overflow: hidden; }
 .intro-film-tools button:hover { background: #ffffff3d; }
 .intro-film-tools .intro-film-skip { background: #fff; color: var(--ink); }
 
-/* 문지기: 그림 앞에 서 있고, 말은 아래 판에 나온다. 답은 엄지가 닿는 아래쪽에 있다 */
-.gate-stage { position: fixed; inset: 0; z-index: 260; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; overflow: auto; isolation: isolate; background: var(--paper); }
-.intro-landscape { position: fixed; inset: 0; z-index: -2; overflow: hidden; pointer-events: none; }
-.intro-landscape img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 45%; }
+
+/* 궁궐과 입력 영역은 문지기가 자리를 비워도 같은 위치에 둔다. */
+.gate-stage, .match-setup {
+  --journey-paper: #fdf8f3;
+  display: grid;
+  grid-template-columns: minmax(0, 36fr) minmax(0, 64fr);
+  background: var(--journey-paper);
+}
+.gate-stage { position: fixed; inset: 0; z-index: 260; overflow: auto; isolation: isolate; }
+.journey-art { position: relative; isolation: isolate; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); align-items: end; justify-items: center; overflow: hidden; min-width: 0; background: #e8c8ad; }
+.gate-stage .journey-art { position: sticky; top: 0; align-self: start; height: 100dvh; }
+.journey-palace { position: absolute; inset: 0; z-index: -1; display: block; width: 100%; height: 100%; object-fit: cover; object-position: 52% 44%; }
+.journey-guide { display: block; width: 94%; height: min(77dvh, 700px); min-height: 0; max-width: 455px; object-fit: contain; object-position: 50% 100%; }
+.gate-stage[data-mode="work"] .journey-guide, .gate-stage:not([data-mode="complete"]) .journey-guide-return,
+.gate-stage[data-mode="complete"] .journey-guide:not(.journey-guide-return) { display: none; }
+.journey-side { min-width: 0; display: flex; align-items: center; position: relative; padding: clamp(76px, 11vh, 120px) clamp(22px, 6vw, 90px) 40px; }
+.journey-content { width: min(100%, 560px); margin-inline: auto; }
 .intro-theme { position: absolute; top: calc(14px + env(safe-area-inset-top)); right: 16px; z-index: 4; }
-#stageOut { min-height: 44px; padding: 8px 16px; background: var(--paper); font-size: 15px; }
-.intro-guard { position: absolute; z-index: -1; left: 50%; bottom: 170px; height: min(66dvh, 640px); max-width: none; translate: -46% 0; pointer-events: none; }
-.intro-dialogue { flex: none; width: min(560px, 100%); margin-bottom: 28px; padding: 22px 24px 24px; border-radius: 26px; background: var(--paper); }
+#stageOut { min-height: 44px; padding: 8px 16px; background: #f3e9e3; font-size: 15px; }
+.intro-dialogue { padding: 0; }
 .intro-speaker-row { display: flex; align-items: center; gap: 8px; min-height: 24px; color: var(--muted); font-size: 14px; }
-.intro-speaker { color: var(--ink); font-weight: 800; }
+.intro-speaker { color: var(--love-ink); font-weight: 750; }
+.intro-step { margin: 8px 0 14px; font-size: clamp(27px, 4vw, 46px); line-height: 1.18; letter-spacing: -.055em; }
+.intro-step:empty { display: none; }
 .intro-skip { min-height: 32px; margin-left: auto; padding: 4px 0; background: none !important; color: var(--muted); font-size: 14px; font-weight: 500; }
-.intro-line { display: grid; margin: 6px 0 20px; font-size: 20px; font-weight: 700; letter-spacing: -.02em; line-height: 1.5; }
+.intro-line { display: grid; margin: 0 0 26px; font-size: clamp(16px, 2vw, 20px); line-height: 1.6; }
 .intro-line-space, .intro-line-text { grid-area: 1 / 1; }
 .intro-line-space { visibility: hidden; }
 .intro-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .intro-actions[data-count="1"] { grid-template-columns: 1fr; }
 .intro-actions[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.intro-choice { min-height: 56px; padding: 12px; border-radius: 16px; font-size: 17px; }
-.intro-actions[data-count="1"] .intro-choice, .intro-actions[data-count="2"] .intro-choice:first-child { background: var(--button-fill); color: var(--button-text); }
+.intro-choice { min-height: 52px; padding: 12px; border-radius: 15px; font-size: 16px; background: #f3e9e3; }
+.intro-actions[data-count="1"] .intro-choice, .intro-actions[data-count="2"] .intro-choice:first-child { background: var(--love-ink); color: white; }
 .intro-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-/* 앞으로 걸어 나온 문지기: 허리 아래는 화면 끝에서 자른다. 몸이 가운데 오도록 내민 손만큼 오른쪽으로 민다 */
-.guard-near { display: none; position: absolute; z-index: -1; left: 50%; bottom: 0; height: min(84dvh, 810px); aspect-ratio: 690 / 430; overflow: hidden; translate: -41% 0; transform-origin: 41% 100%; pointer-events: none; }
-.guard-near img { display: block; width: 100%; max-width: none; height: auto; }
-.gate-stage[data-mode="near"] .guard-near { display: block; }
-.gate-stage[data-mode="near"] .intro-guard { display: none; }
-
-/* 문항을 푸는 동안에는 그림을 치우고 질문만 남긴다 */
-.gate-stage[data-mode="work"] { justify-content: flex-start; padding: max(76px, 13dvh) 20px 32px; }
-.gate-stage[data-mode="work"] :is(.intro-guard, .intro-landscape) { display: none; }
-.gate-stage[data-mode="work"] #stageOut { background: var(--lavender); }
-.stage-work { width: min(560px, 100%); }
-.stage-note:not(:empty) { position: absolute; top: calc(16px + env(safe-area-inset-top)); left: 20px; z-index: 3; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; max-width: calc(100% - 150px); line-height: 1.4; animation: sheet .3s var(--ease); }
-.stage-note strong { color: var(--love-ink); }
-.gate-stage:not([data-mode="work"]) .stage-note:not(:empty) { padding: 10px 16px; border-radius: 14px; background: var(--paper); }
-.versus-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 26px; }
+.stage-work { width: 100%; }
+.stage-work .question { padding: 0; }
+.stage-work .question progress { margin-bottom: 20px; }
+.stage-work .question h2 { font-size: clamp(21px, 3vw, 30px); letter-spacing: -.04em; }
+.stage-work .answer-list button { border: 1px solid #eddbd8; background: #fffaf7; }
+.stage-work .answer-list button:is(:hover, [aria-pressed="true"]) { background: var(--petal); }
+.stage-work .test-nav .primary:not(:disabled) { background: var(--love-ink); }
+.stage-note:not(:empty) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-bottom: 20px; color: var(--love-ink); font-weight: 700; }
+.stage-note small { color: inherit; }
+.versus-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
 .versus-choices > span { display: none; }
-.versus-choices button { min-height: 220px; padding: 20px; border-radius: 24px; font-size: 24px; font-weight: 800; letter-spacing: -.03em; line-height: 1.35; }
+.versus-choices button { min-height: clamp(105px, 17vh, 155px); padding: 14px; border-radius: 16px; font-size: clamp(16px, 2.3vw, 22px); font-weight: 750; line-height: 1.35; background: #f3e9e3; }
 .versus-choices button:is(:active, [aria-pressed="true"]) { background: var(--petal); }
+
+.match-setup { min-height: min(650px, 73dvh); border: 1px solid #efdfd6; border-radius: 24px; overflow: hidden; }
+.match-setup .journey-side { padding: clamp(34px, 6vw, 68px) clamp(22px, 5vw, 64px); }
+.match-setup .journey-guide { height: min(66dvh, 540px); }
+.join-progress { display: flex; justify-content: space-between; gap: 12px; color: var(--love-ink); font-weight: 750; font-size: 14px; }
+.match-setup progress { height: 6px; margin: 10px 0 24px; background: #f1e5df; }
+.match-setup progress::-webkit-progress-bar { background: #f1e5df; }
+.match-setup h1 { font-size: clamp(23px, 3vw, 36px); letter-spacing: -.045em; overflow-wrap: break-word; }
+.match-setup h1:focus { outline: none; }
+.join-note { margin: 10px 0 22px; color: var(--muted); }
+.join-form fieldset { min-width: 0; margin: 0 0 14px; padding: 0; border: 0; }
+.join-form legend { margin: 0 0 5px; font-weight: 750; }
+.join-form .chips button { min-height: 44px; background: #fffaf7; border: 1px solid #ecd9d4; }
+.join-form .chips button[aria-pressed="true"] { color: var(--love-ink); background: var(--petal); border-color: var(--love); }
+.join-form textarea { margin-top: 7px; background: #fff; }
+.join-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.join-actions :is(a, button) { min-height: 48px; }
+.join-actions .btn { background: #f3e9e3; }
+.join-actions .primary:not(:disabled), .match-setup .btn.primary { background: var(--love-ink); color: #fff; }
+.join-later { min-height: 44px; margin-top: 11px; padding-inline: 0; background: transparent; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.join-later:hover { background: transparent; }
+.join-reminder { margin: 0; color: var(--muted); font-size: 13px; }
+.join-photos { min-width: 0; }
+
+@media (max-width: 680px) {
+  .gate-stage, .match-setup { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .gate-stage .journey-art { position: relative; height: clamp(138px, 25dvh, 195px); }
+  .journey-palace { object-position: 50% 50%; }
+  .journey-guide { width: auto; height: 94%; }
+  .journey-side { padding: 64px 20px max(28px, env(safe-area-inset-bottom)); align-items: flex-start; }
+  .intro-theme { top: 10px; }
+  .intro-actions[data-count="3"] { grid-template-columns: 1fr; }
+  .match-setup .journey-art { height: 112px; }
+  .match-setup .journey-guide { height: 94%; }
+  .match-setup .journey-side { padding: 24px 18px; }
+}
 
 /* 로그인·가입 */
 .login { max-width: 420px; margin: 5vh auto 0; }
@@ -80,12 +125,3 @@ body:has(dialog.intro[open]), body:has(.gate-stage) { overflow: hidden; }
 .letter-seal { fill: var(--love); }
 .letter-heart { fill: #fff; }
 @keyframes letter-peek { from { translate: 0 22px; } }
-
-@media (max-width: 640px) {
-  .intro-dialogue { margin-bottom: 0; padding: 22px 20px calc(22px + env(safe-area-inset-bottom)); border-radius: 26px 26px 0 0; }
-  .intro-actions[data-count="3"] { grid-template-columns: 1fr; }
-  .intro-guard { bottom: 200px; height: 58dvh; }
-  .guard-near { height: 72dvh; }
-  .versus-choices { grid-template-columns: 1fr; }
-  .versus-choices button { min-height: 21dvh; }
-}

@@ -1,4 +1,5 @@
 import { api } from './api.js';
+import { choiceArt } from './board-art.js';
 import { $, esc, failed, head, icon, loading } from './ui.js';
 
 const BASE = '/board/daily-balance';
@@ -7,18 +8,21 @@ const dayFormat = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'long', timeZone
 const dateLabel = day => dayFormat.format(new Date(`${day}T00:00:00+09:00`));
 
 /** 두 답을 나란히 크게. 투표하면 비율이 숫자로 크게 보이고, 내가 고른 쪽만 분홍이다. */
-function options(game) {
+function options(game, { illustrated = false } = {}) {
   const voting = !game.my_vote;
   const firstShare = game.total ? Math.round(game.options[0].votes * 100 / game.total) : 0;
-  return `<div class="duel">${game.options.map(option => {
+  return `<div class="duel${illustrated ? ' duel-illustrated' : ''}">${game.options.map(option => {
     const picked = game.my_vote === option.idx;
+    const art = illustrated ? choiceArt(option.label) : null;
+    const image = art ? `<span class="duel-art" aria-hidden="true"><img src="/web/assets/${art.file}" class="${art.position}" alt="" draggable="false"></span>` : '';
+    const side = `duel-side${art ? ' has-art' : ''}`;
+    const caption = `<span class="duel-label">${illustrated ? `<small aria-hidden="true">${option.idx}번</small>` : ''}<strong>${esc(option.label)}</strong></span>`;
     if (voting) {
-      return `<button type="button" class="duel-side" data-vote="${option.idx}" aria-pressed="false"><strong>${esc(option.label)}</strong></button>`;
+      return `<button type="button" class="${side}" data-vote="${option.idx}" aria-pressed="false">${image}${caption}</button>`;
     }
     const share = option.idx === 1 ? firstShare : 100 - firstShare;
-    return `<div class="duel-side${picked ? ' is-picked' : ''}">
-      <strong>${esc(option.label)}</strong>
-      <span><b>${share}%</b><small>${option.votes}표${picked ? ' · 내 선택' : ''}</small></span>
+    return `<div class="${side}${picked ? ' is-picked' : ''}">${image}${caption}
+      <span class="duel-result"><b>${share}%</b><small>${option.votes}표${picked ? ' · 내 선택' : ''}</small></span>
     </div>`;
   }).join('')}</div>`;
 }
@@ -39,6 +43,13 @@ const row = (href, title, note) => `<a href="${href}">${title}<small>${note}</sm
 
 const lockedComments = () => `<p class="comments-locked">${icon('lock')}투표를 마치면 댓글이 열려요.</p>`;
 
+const popularCommentsPreview = () => `<div class="popular-comments-preview">
+  <div class="popular-comments-placeholder" aria-hidden="true">
+    <span></span><span></span><span></span>
+  </div>
+  <p>${icon('lock')}투표하면 인기 댓글을 볼 수 있어요.</p>
+</div>`;
+
 const commentForm = `<form class="comment-form" data-comment-form>
   <label for="dailyCommentBody">익명 댓글 쓰기</label>
   <textarea id="dailyCommentBody" name="comment" maxlength="1000" rows="2" required placeholder="왜 이 보기를 골랐나요?"></textarea>
@@ -57,11 +68,15 @@ function commentList(rows, game, { interactive = false } = {}) {
   return `<ul class="duel-talk">${rows.map(row => {
     const place = row.recommend_rank ? `<b>추천 ${row.recommend_rank}위</b>` : '';
     const choice = game.options.find(option => option.idx === row.option);
+    const side = choice?.idx === 2 ? 'from-right' : choice?.idx === 1 ? 'from-left' : '';
     const recommendation = interactive
       ? `<button type="button" class="recommend" aria-label="추천 ${row.recommend_count}" aria-pressed="${row.recommended}" data-recommend="${row.id}">${icon('heart')}<span>${row.recommend_count}</span></button>`
       : `<small>추천 ${row.recommend_count}</small>`;
-    return `<li class="${choice?.idx === 2 ? 'from-right' : ''}">
-      <small>${place}익명 ${row.alias_no}${choice ? ` · ${esc(choice.label)}` : ''}</small>
+    return `<li class="${side}">
+      <div class="duel-talk-meta">
+        ${place}${choice ? `<span class="duel-choice">${choice.idx}번</span>` : ''}
+        <span>익명 ${row.alias_no}${choice ? ` · ${esc(choice.label)}` : ''}</span>
+      </div>
       <p>${esc(row.body)}</p>
       ${recommendation}
     </li>`;
@@ -90,8 +105,10 @@ export async function dailyBoardPage(app) {
       <p class="muted" data-game-date></p>
       <div data-game-options>${loading()}</div>
       <p class="muted" role="status" data-game-status></p>
-      <div class="board-title"><h2 id="boardCommentsTitle">추천 댓글</h2>${moreLink('#board/comments', '댓글 더보기')}</div>
-      <div data-game-comments>${lockedComments()}</div>
+      <section class="popular-comments" aria-labelledby="boardCommentsTitle">
+        <div class="board-title"><h2 id="boardCommentsTitle">인기 댓글</h2><a class="popular-comments-more" href="#board/comments" aria-label="인기 댓글 더보기">더보기</a></div>
+        <div data-game-comments>${loading()}</div>
+      </section>
     </section>
     <section aria-labelledby="boardPostsTitle">
       <div class="board-title"><h2 id="boardPostsTitle">익명 게시판</h2>${moreLink('#board/posts', '게시글 더보기')}</div>
@@ -112,30 +129,32 @@ export async function dailyBoardPage(app) {
   let selected = null;
   let submitting = false;
   async function showGame(updatedGame) {
-    let commentMarkup = lockedComments();
-    if (updatedGame.my_vote) {
-      try {
-        const rows = await getComments(updatedGame.day, true);
-        commentMarkup = commentList(rows.slice(0, 3), updatedGame);
-      } catch (error) {
-        commentMarkup = failed(error);
-      }
-    }
-    if (!app.isConnected) return;
+    if (!comments.isConnected) return;
     game = updatedGame;
     selected = null;
     gameDate.textContent = `${dateLabel(game.day)} · 밤 12시 마감 (한국 시간)`;
-    gameOptions.innerHTML = options(game);
-    comments.innerHTML = commentMarkup;
+    gameOptions.innerHTML = options(game, { illustrated: true });
     status.textContent = game.my_vote
       ? `총 ${game.total}표 · 댓글이 열렸어요.`
       : '보기를 고른 뒤 같은 보기를 한 번 더 눌러 투표를 확정하세요.';
+    if (!game.my_vote) {
+      comments.innerHTML = popularCommentsPreview();
+      return;
+    }
+    comments.innerHTML = loading();
+    try {
+      const rows = await getComments(updatedGame.day, true);
+      if (comments.isConnected) comments.innerHTML = commentList(rows.slice(0, 3), updatedGame);
+    } catch (error) {
+      if (comments.isConnected) comments.innerHTML = failed(error);
+    }
   }
 
   try {
     await showGame(await api.get(BASE));
   } catch (error) {
     gameOptions.innerHTML = failed(error);
+    comments.innerHTML = '';
     return;
   }
 

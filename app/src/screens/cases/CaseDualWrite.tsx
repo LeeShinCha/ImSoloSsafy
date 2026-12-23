@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
-import { ApiError } from '../../api/client';
-import { dualApi, consentApi, DualStatementInput, LIMITS } from '../../api/cases';
+import { dualApi, DualStatementInput, LIMITS } from '../../api/cases';
 import { useNav } from '../../community/Stack';
 import { Button, Card, ErrorText, Field, Loading, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
 import { getFeatureName } from './branding';
-import { ConsentCard, useConsents, useNoticeCheck } from './Consent';
+import { ConsentCard, isConsentError, useConsents, useNoticeCheck } from './Consent';
 import { dualMsg, DualSteps, isDenied, isEnded, useDualStatus } from './dualShared';
 import { Lead, MoreFields, Note, p, Page } from './parts';
 
@@ -22,7 +21,7 @@ export function CaseDualWrite({ params }: { params: { caseId: number } }) {
   const { busy, run } = useLock();
   const consents = useConsents();
   const st = consents.state('CASE_AI_PROCESSING');
-  const { checked, toggle, clear } = useNoticeCheck(st);
+  const { checked, toggle, clear, grant } = useNoticeCheck(st, consents.reload);
   const agreed = !!st?.agreed;
   const canSubmit = st0.data?.me.can_submit ?? false;
   const ok = !!(f.event.trim() && st && (checked || agreed) && canSubmit && !busy);
@@ -30,7 +29,7 @@ export function CaseDualWrite({ params }: { params: { caseId: number } }) {
   const submit = () => run(async () => {
     if (!st || (!agreed && !checked) || !canSubmit) return;
     try {
-      if (!agreed) await consentApi.grant('CASE_AI_PROCESSING', st.current_version);
+      if (!agreed) await grant();
       const body: DualStatementInput = { event: f.event };
       (['own_view', 'partner_view', 'background', 'question'] as const).forEach(k => { if (f[k].trim()) body[k] = f[k]; });
       await dualApi.statement(caseId, body);
@@ -38,8 +37,8 @@ export function CaseDualWrite({ params }: { params: { caseId: number } }) {
     } catch (e) {
       setError(dualMsg(e));
       // 동의가 없다는 403 은 접근 거부가 아니다: 쓴 글은 두고 고지문을 다시 받는다
-      const needConsent = e instanceof ApiError && e.code === 'CONSENT_REQUIRED';
-      if (!needConsent && (isEnded(e) || isDenied(e))) { setF({ event: '', own_view: '', partner_view: '', background: '', question: '' }); st0.reload(); }
+      if (isConsentError(e)) { clear(); consents.reload(); }
+      else if (isEnded(e) || isDenied(e)) { setF({ event: '', own_view: '', partner_view: '', background: '', question: '' }); st0.reload(); }
       else consents.reload();
     }
   });

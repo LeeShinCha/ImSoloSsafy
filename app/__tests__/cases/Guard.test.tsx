@@ -1,5 +1,5 @@
 /**
- * 동의·안전 지키기: 고지문이 바뀌면 이전 체크가 풀리는지, 안전 확인에 막히면 받아 둔 요약·코칭이 사라지는지
+ * 동의·안전 지키기: 고지문이 바뀌거나 한 번 쓴 체크가 풀리는지, 안전 확인에 막히면 받아 둔 요약·코칭이 사라지는지
  * @format
  */
 import { Text } from 'react-native';
@@ -20,8 +20,9 @@ type Tree = ReactTestRenderer.ReactTestRenderer;
 type Reply = [number, unknown];
 const calls: { key: string; body: any }[] = [];
 const count = (key: string) => calls.filter(c => c.key === key).length;
+type Routes = Record<string, Reply | ((body: any) => Reply | Promise<Reply>)>;
 /** 없는 경로는 빈 200. 함수면 부를 때마다 새로 만든다. */
-function serve(routes: Record<string, Reply | ((body: any) => Reply | Promise<Reply>)>) {
+function serve(routes: Routes) {
   calls.length = 0;
   globalThis.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const req = input instanceof Request ? input : new Request(String(input), init);
@@ -67,7 +68,7 @@ const NOTICE = {
 };
 const consent = (kind: string, version: string, agreed = false) => ({ kind, current_version: version, notice: NOTICE, agreed, agreed_version: agreed ? version : null, agreed_at: agreed ? '2026-12-23T00:00:00Z' : null });
 
-// ---------------------------------------------------------------- 고지문 버전
+// ---------------------------------------------------------------- 동의 체크
 const writeEvent = (tree: Tree) => change(tree, 'f-event', '있었던 일');
 const DRAFT = { id: 9, case_id: 1, status: 'DRAFT', summary: '비밀 요약이에요', content_version: 2 };
 describe.each([
@@ -79,39 +80,106 @@ describe.each([
     fill: async () => {} },
   { name: '공개 제출', el: <CasePublish params={{ caseId: 1 }} />, kind: 'CASE_PUBLIC', check: 'consent-public-check', send: 'summary-submit', api: 'POST /public-cases/9/submit', mine: DRAFT,
     fill: async () => {} },
-])('고지문이 바뀌면 이전 체크는 풀린다: $name', ({ el, kind, check, send, api, mine, fill }) => {
-  test.each([
-    ['동의를 기록할 때', 'POST /cases/consents', 'CONSENT_VERSION_INVALID'],
-    ['동의를 기록한 뒤', api, 'CONSENT_REQUIRED'],
-  ])('%s 바뀜', async (_, at, code) => {
-    let version = 'v1';
-    const routes = serve({
-      'GET /cases/consents': () => [200, [consent(kind, version)]],
-      'GET /cases/1/dual': [200, { state: 'CONFIRMED', me: { can_submit: true } }],
-      'GET /cases/1/public': mine ? [200, mine] : [404, { code: 'CONTENT_NOT_FOUND', message: 'x' }],
-      [at]: () => { version = 'v2'; return [at === api ? 403 : 422, { code, message: 'x' }]; },
-    });
+])('이전 체크를 다시 쓰지 않는다: $name', ({ el, kind, check, send, api, mine, fill }) => {
+  const base = (state: () => unknown): Routes => ({
+    'GET /cases/consents': () => [200, [state()]],
+    'GET /cases/1/dual': [200, { state: 'CONFIRMED', me: { can_submit: true } }],
+    'GET /cases/1/public': mine ? [200, mine] : [404, { code: 'CONTENT_NOT_FOUND', message: 'x' }],
+  });
+  /** 화면을 열어 채우고, 고지문에 체크해서 보낸다 */
+  const checkAndSend = async () => {
     const tree = await render(<Nav.Stack initial={{ name: 'S' }} screens={{ S: () => el }} />);
     await fill(tree);
     await press(tree, check);
     expect(prop(tree, send, 'disabled')).toBe(false);
     await press(tree, send);
-
-    expect(shows(tree, 'v2')).toBe(true);
+    return tree;
+  };
+  /** 체크가 풀려 있고, 막힌 버튼을 억지로 눌러도 동의를 기록하지 않는다 */
+  const expectUnchecked = async (tree: Tree) => {
     expect(prop(tree, check, 'aria-checked')).toBe(false);
     expect(prop(tree, send, 'disabled')).toBe(true);
     const before = count('POST /cases/consents');
-    await press(tree, send); // 막혀 있어도 억지로 눌러 본다
+    await press(tree, send);
     expect(count('POST /cases/consents')).toBe(before);
+  };
+
+  test.each([
+    ['동의를 기록할 때', 'POST /cases/consents', 'CONSENT_VERSION_INVALID'],
+    ['동의를 기록한 뒤', api, 'CONSENT_REQUIRED'],
+  ])('%s 고지문이 바뀜', async (_, at, code) => {
+    let version = 'v1';
+    const routes = serve({
+      ...base(() => consent(kind, version)),
+      [at]: () => { version = 'v2'; return [at === api ? 403 : 422, { code, message: 'x' }]; },
+    });
+    const tree = await checkAndSend();
+    expect(shows(tree, 'v2')).toBe(true);
+    await expectUnchecked(tree);
 
     delete routes[at];
     await press(tree, check);
     await press(tree, send);
     expect(calls.filter(c => c.key === 'POST /cases/consents').map(c => c.body.version)).toEqual(['v1', 'v2']);
   });
+
+  test('동의를 기록한 뒤 다른 기기에서 철회함 (고지문은 그대로)', async () => {
+    let agreed = false;
+    const routes = serve({
+      ...base(() => consent(kind, 'v1', agreed)),
+      'POST /cases/consents': () => { agreed = true; return [200, consent(kind, 'v1', true)]; },
+      [api]: () => { agreed = false; return [403, { code: 'CONSENT_REQUIRED', message: 'x' }]; },
+    });
+    const tree = await checkAndSend();
+    await expectUnchecked(tree);
+
+    delete routes[api];
+    await press(tree, check);
+    await press(tree, send);
+    expect(count('POST /cases/consents')).toBe(2);
+    expect(count(api)).toBe(2);
+  });
+
+  test('동의는 기록됐고 다음 요청만 실패하면, 그대로 다시 누를 수 있고 동의는 한 번만 기록한다', async () => {
+    let agreed = false;
+    serve({
+      ...base(() => consent(kind, 'v1', agreed)),
+      'POST /cases/consents': () => { agreed = true; return [200, consent(kind, 'v1', true)]; },
+      [api]: [500, { code: 'INTERNAL', message: 'x' }],
+    });
+    const tree = await checkAndSend();
+    expect(prop(tree, send, 'disabled')).toBe(false);
+    await press(tree, send);
+    expect(count(api)).toBe(2);
+    expect(count('POST /cases/consents')).toBe(1);
+  });
+});
+
+test('공개 신청: 요약을 만들 때 쓴 체크로, 철회한 뒤의 제출에서 동의를 다시 기록하지 않는다', async () => {
+  let agreed = false;
+  serve({
+    'GET /cases/consents': () => [200, [consent('CASE_PUBLIC', 'v1', agreed)]],
+    'GET /cases/1/public': [404, { code: 'CONTENT_NOT_FOUND', message: 'x' }],
+    'POST /cases/consents': () => { agreed = true; return [200, consent('CASE_PUBLIC', 'v1', true)]; },
+    'POST /cases/1/publish': [200, DRAFT],
+    'POST /public-cases/9/submit': () => { agreed = false; return [403, { code: 'CONSENT_REQUIRED', message: 'x' }]; },
+  });
+  const tree = await render(<Nav.Stack initial={{ name: 'S' }} screens={{ S: () => <CasePublish params={{ caseId: 1 }} /> }} />);
+  await press(tree, 'consent-public-check');
+  await press(tree, 'publish-start');
+  await press(tree, 'summary-submit');
+  expect(prop(tree, 'consent-public-check', 'aria-checked')).toBe(false);
+  expect(prop(tree, 'summary-submit', 'disabled')).toBe(true);
+  await press(tree, 'summary-submit');
+  expect(count('POST /cases/consents')).toBe(1);
+  expect(count('POST /public-cases/9/submit')).toBe(1);
 });
 
 // ---------------------------------------------------------------- 안전 확인에 막힘
+const coaching = (word: string, status = 'READY') => ({
+  case_status: 'COMPLETED', coaching_status: { status }, note: `${word} 안내`,
+  plans: [{ id: 3, case_id: 1, behavior: 'B', label: `${word} 과제`, status: 'ACTIVE', note: `${word} 코칭`, steps: [{ idx: 0, text: `${word} 걸음`, done: false }] }],
+});
 const BLOCKED: [string, object, string][] = [
   ['SAFETY_UNCERTAIN', {}, 'CaseQuestions'],
   ['SAFETY_CHECK_ERROR', {}, 'CaseQuestions'],
@@ -163,10 +231,7 @@ describe.each(BLOCKED)('안전 확인에 막히면(%s) 받아 둔 글을 비우�
     jest.useFakeTimers();
     const replace = stubNav();
     const routes = serve({
-      'GET /cases/1/coaching': [200, {
-        case_status: 'COMPLETED', coaching_status: { status: 'PENDING' }, note: '비밀 안내',
-        plans: [{ id: 3, case_id: 1, behavior: 'B', label: '비밀 과제', status: 'ACTIVE', note: '비밀 코칭', steps: [{ idx: 0, text: '비밀 걸음', done: false }] }],
-      }],
+      'GET /cases/1/coaching': [200, coaching('비밀', 'PENDING')],
     });
     if (how === '처음 열 때') routes[at] = blocked;
     const tree = await render(<CaseCoaching params={{ caseId: 1 }} />);
@@ -182,6 +247,29 @@ describe.each(BLOCKED)('안전 확인에 막히면(%s) 받아 둔 글을 비우�
     await act(async () => { await jest.advanceTimersByTimeAsync(60000); });
     expect(replace).toHaveBeenCalledTimes(1); // 비운 뒤에는 더 묻지도, 또 옮기지도 않는다
   });
+});
+
+// 안전 전환 때 서버가 과제를 지우므로, 열어 둔 화면의 체크에는 409 가 아니라 404 가 온다
+const GONE: Reply = [404, { code: 'CONTENT_NOT_FOUND', message: 'x' }];
+test.each<[string, Reply, unknown[]]>([
+  ['안전 전환됨', [409, { code: 'CASE_SAFETY_LOCKED', message: 'x' }], [['CaseSafety', { caseId: 1 }]]],
+  ['새 코칭이 있음', [200, coaching('새로운')], []],
+  ['사연도 없음', GONE, []],
+])('코칭 체크가 404 면 바로 비우고 한 번만 다시 읽는다: %s', async (how, again, moved) => {
+  jest.useFakeTimers();
+  const replace = stubNav();
+  const routes = serve({ 'GET /cases/1/coaching': [200, coaching('비밀')], 'POST /coaching/3/checks/0': GONE });
+  const tree = await render(<CaseCoaching params={{ caseId: 1 }} />);
+  let answer = (_: Reply) => {};
+  routes['GET /cases/1/coaching'] = () => new Promise<Reply>(done => { answer = done; });
+  await press(tree, 'check-3-0');
+  expect(shows(tree, '비밀')).toBe(false); // 다시 읽은 답이 오기 전에 이미 비어 있다
+  await act(async () => { answer(again); });
+  await act(async () => { await jest.advanceTimersByTimeAsync(60000); });
+  expect(shows(tree, '비밀')).toBe(false);
+  expect(shows(tree, '새로운 코칭')).toBe(how === '새 코칭이 있음');
+  expect(replace.mock.calls).toEqual(moved);
+  expect(count('GET /cases/1/coaching')).toBe(2);
 });
 
 const SCREENS: Nav.ScreenMap = {

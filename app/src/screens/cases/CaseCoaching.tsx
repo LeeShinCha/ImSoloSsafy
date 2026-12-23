@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 
+import { ApiError } from '../../api/client';
 import { casesApi, Coaching, Plan } from '../../api/cases';
 import { Button, Card, ErrorText, Loading, s } from '../../community/ui/kit';
 import { usePolling } from '../../community/ui/poll';
@@ -42,7 +43,12 @@ export function CaseCoaching({ params }: { params: { caseId: number } }) {
       setErr(null);
     } catch (e) {
       if (exit(e)) setData(null);
-      else setErr(errMsg(e));
+      else if (e instanceof ApiError && e.status === 404) {
+        // 과제가 없어졌다. 안전 전환 때 서버가 과제를 지우므로 옛 코칭을 바로 비우고 한 번만 다시 읽는다 (전환됐다면 그 응답이 안내 화면으로 보낸다)
+        setData(null);
+        setErr(null);
+        reload();
+      } else setErr(errMsg(e));
     }
   };
 

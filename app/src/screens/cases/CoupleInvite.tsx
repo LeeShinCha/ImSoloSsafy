@@ -26,7 +26,7 @@ export function CoupleInvite({ onBack, onChanged, onDisabled }: { onBack: () => 
     const n = gen.start();
     try {
       const r = await coupleApi.issue(notice.version);
-      if (gen.ok(n)) { setIssued(r); setError(null); onChanged(); }
+      if (gen.ok(n)) { setIssued(r); setChecked(false); setError(null); onChanged(); } // 쓴 체크는 지운다: 코드를 취소하고 새로 만들 때 다시 동의한다
     } catch (e) {
       if (!gen.ok(n)) return;
       setError(coupleMsg(e));

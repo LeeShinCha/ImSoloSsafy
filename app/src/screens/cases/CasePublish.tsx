@@ -8,7 +8,7 @@ import { Button, Card, ErrorText, Field, Loading, s } from '../../community/ui/k
 import { useLock } from '../../community/ui/useLock';
 import { errMsg } from '../../community/ui/useLoad';
 import { useSafetyExit } from './CaseSafety';
-import { ConsentCard, useConsents, useNoticeCheck } from './Consent';
+import { ConsentCard, isConsentError, useConsents, useNoticeCheck } from './Consent';
 import { Lead, Note, p, Page, Section, Steps, TextLink } from './parts';
 
 const STATUS_TEXT: Record<string, string> = {
@@ -32,7 +32,7 @@ export function CasePublish({ params }: { params: { caseId: number } }) {
   const { busy, run } = useLock();
   const consents = useConsents();
   const st = consents.state('CASE_PUBLIC');
-  const { checked, toggle, clear } = useNoticeCheck(st);
+  const { checked, toggle, clear, grant } = useNoticeCheck(st, consents.reload);
   const agreed = !!st?.agreed;
 
   // 안전 때문에 막힌 사연: 요약·초안을 모두 지우고 안내 화면으로 간다
@@ -71,8 +71,9 @@ export function CasePublish({ params }: { params: { caseId: number } }) {
         reloadMine();
         return;
       }
-      if (e.code === 'CONSENT_REQUIRED' || e.code === 'CONSENT_VERSION_INVALID') {
+      if (isConsentError(e)) {
         setProblems(['공개 동의를 확인해 주세요. 고지문이 바뀌었다면 다시 읽고 동의해야 해요.']);
+        clear();
         consents.reload();
         return;
       }
@@ -101,19 +102,13 @@ export function CasePublish({ params }: { params: { caseId: number } }) {
   const start = () => guarded(async () => {
     // 동의 기록은 현재 고지문에 직접 체크한 경우에만 (철회 뒤에는 다시 체크해야 한다)
     if (!st || (!agreed && !checked)) return;
-    if (!agreed) {
-      await consentApi.grant('CASE_PUBLIC', st.current_version);
-      await consents.reload();
-    }
+    if (!agreed) await grant();
     take(await publicApi.publish(caseId));
   });
   const save = () => guarded(async () => take(await publicApi.edit(pc!.id, text)));
   const submit = () => guarded(async () => {
     if (!st || (!agreed && !checked)) return; // 철회 뒤에는 고지문에 다시 체크해야 제출할 수 있다
-    if (!agreed) {
-      await consentApi.grant('CASE_PUBLIC', st.current_version);
-      await consents.reload();
-    }
+    if (!agreed) await grant();
     take(await publicApi.submit(pc!.id, pc!.content_version));
   });
   const withdrawOne = () => guarded(async () => {

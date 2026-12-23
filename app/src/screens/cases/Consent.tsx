@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { ApiError } from '../../api/client';
 import { consentApi, ConsentKind, ConsentState, stateOf } from '../../api/cases';
 import { Card, color, s } from '../../community/ui/kit';
 import { errMsg } from '../../community/ui/useLoad';
@@ -111,11 +112,21 @@ export function useConsents() {
   return { list, error, reload, withdraw, state: (k: ConsentKind) => stateOf(list, k) };
 }
 
+/** 서버에 지금 고지문의 동의가 없다 (다른 기기에서 철회했거나 고지문이 바뀜). 부른 화면은 체크를 지우고 동의 상태를 다시 읽는다. */
+export const isConsentError = (e: unknown) => e instanceof ApiError && (e.code === 'CONSENT_REQUIRED' || e.code === 'CONSENT_VERSION_INVALID');
+
 /** 고지문 체크. 체크할 때 본 버전을 기억해서, 고지문이 바뀌면 저절로 풀린 것으로 본다. */
-export function useNoticeCheck(st: ConsentState | null) {
+export function useNoticeCheck(st: ConsentState | null, reload: () => Promise<void>) {
   const [version, setVersion] = useState<string | null>(null);
   const checked = !!st && version === st.current_version;
-  return { checked, toggle: () => setVersion(checked || !st ? null : st.current_version), clear: () => setVersion(null) };
+  const clear = () => setVersion(null);
+  /** 체크한 고지문에 동의를 기록한다. 기록에 쓴 체크는 지운다: 뒤이은 요청이 실패해도 다시 읽은 agreed 로 이어지고, 그사이 철회했다면 새로 체크해야 한다. */
+  const grant = async () => {
+    await consentApi.grant(st!.kind, st!.current_version);
+    clear();
+    await reload();
+  };
+  return { checked, toggle: () => setVersion(checked || !st ? null : st.current_version), clear, grant };
 }
 
 const n = StyleSheet.create({

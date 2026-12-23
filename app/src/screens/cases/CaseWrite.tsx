@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
-import { ApiError } from '../../api/client';
-import { casesApi, CaseInput, consentApi, LIMITS } from '../../api/cases';
+import { casesApi, CaseInput, LIMITS } from '../../api/cases';
 import { useNav } from '../../community/Stack';
 import { Button, ErrorText, Field, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
 import { errMsg } from '../../community/ui/useLoad';
-import { ConsentCard, useConsents, useNoticeCheck } from './Consent';
+import { ConsentCard, isConsentError, useConsents, useNoticeCheck } from './Consent';
 import { useDualEnabled } from './dualShared';
 import { routeFor } from './labels';
 import { Lead, MoreFields, Note, OptionRow, p, Page, Section } from './parts';
@@ -23,7 +22,7 @@ export function CaseWrite() {
   const { busy, run } = useLock();
   const consents = useConsents();
   const st = consents.state('CASE_AI_PROCESSING');
-  const { checked, toggle, clear } = useNoticeCheck(st);
+  const { checked, toggle, clear, grant } = useNoticeCheck(st, consents.reload);
   const agreed = !!st?.agreed;
   const set = (k: 'title' | 'event') => (v: string) => setF(prev => ({ ...prev, [k]: v }));
   const ok = !!(f.title.trim() && f.event.trim() && st && (checked || agreed) && !busy);
@@ -34,9 +33,7 @@ export function CaseWrite() {
       return;
     }
     try {
-      if (!agreed) {
-        await consentApi.grant('CASE_AI_PROCESSING', st.current_version);
-      }
+      if (!agreed) await grant();
       const body: CaseInput = { title: f.title, event: f.event };
       if (mode === 'DUAL') body.mode = 'DUAL';
       (['own_view', 'partner_view', 'background', 'question', 'relationship_period'] as const).forEach(k => {
@@ -45,8 +42,9 @@ export function CaseWrite() {
       const c = await casesApi.create(body);
       nav.replace(mode === 'DUAL' ? 'CaseInvite' : routeFor(c.status), { caseId: c.id });
     } catch (e) {
-      if (e instanceof ApiError && (e.code === 'CONSENT_REQUIRED' || e.code === 'CONSENT_VERSION_INVALID')) {
+      if (isConsentError(e)) {
         setError('AI 분석 동의를 확인해 주세요. 고지문이 바뀌었다면 다시 읽고 동의해야 해요.');
+        clear();
         consents.reload();
       } else {
         setError(errMsg(e)); // CASE_LIMIT 은 '오늘은 사연을 2건까지…' 문구로 나온다

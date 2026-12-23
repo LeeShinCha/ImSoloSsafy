@@ -197,6 +197,10 @@ test('초대: 고지문에 동의하기 전에는 코드를 만들 수 없고, �
   await press(tree, 'couple-invite-cancel');
   expect(sent(calls, 'DELETE /couples/invites/5')).toHaveLength(1);
   expect(has(tree, 'couple-invite-code')).toBe(false);
+  // 앞 코드를 만들 때 쓴 체크로 새 코드를 만들지 않는다
+  expect(isDisabled(tree, 'couple-invite-issue')).toBe(true);
+  await press(tree, 'couple-invite-issue');
+  expect(sent(calls, 'POST /couples/invites')).toHaveLength(1);
 });
 
 test('고지문 버전이 바뀌면(CONSENT_VERSION_INVALID) 고지문을 다시 받고 동의 체크를 푼다', async () => {

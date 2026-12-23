@@ -313,7 +313,11 @@ def call_llm(
         if quota:  # 예약이 된 요청만 센다 (예약에서 막히면 모델을 부르지 않는다)
             quota.left -= 1
         try:
-            res = clean_output(gateway.run(purpose, case_id, system, wire, spec.schema, max_tokens), in_strings, aliases)
+            out = gateway.run(purpose, case_id, system, wire, spec.schema, max_tokens)
+            literal = None
+            if purpose in (g.VERDICT, g.COMPARE):  # 가리기 전 출력: 호출자가 인용·복사를 확인한다
+                literal = out.data.model_dump() if isinstance(out.data, BaseModel) else out.data
+            res = clean_output(out, in_strings, aliases)
         except g.LLMError as e:
             known = (e.input_tokens + e.output_tokens) > 0
             ledger.settle(case_id, purpose, e.model or getattr(settings, "LLM_MODEL", ""), spec.version, est,
@@ -338,6 +342,9 @@ def call_llm(
                 err.late_risks = list(getattr(res.data, "risks", None) or [])  # 종류만 (DUAL B 자해 알림용). 호출한 쪽이 조건을 다시 확인해서만 쓴다
             raise err
         res.masked = masked
+        if literal is not None:
+            tight, revealed = (aliases.tighten(literal), aliases.reveal(literal)) if aliases else (literal, literal)
+            res.unmasked = g.Unmasked(wire, literal, tight, revealed)
         if purpose in (g.PUBLIC_SUMMARY, g.COMPARE):  # 저장 전에 이름을 '아무개' 로 바꿀 호출자만 대응표를 받는다
             res.aliases = aliases
         if quota:

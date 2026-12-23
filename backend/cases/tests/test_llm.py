@@ -378,6 +378,7 @@ def test_claude_request_with_fallback(settings):
     kw = client.beta.messages.create.call_args.kwargs
     assert kw["model"] == "claude-opus-5-5" and kw["max_tokens"] == 1500 and kw["system"] == "시스템"
     assert kw["betas"] == [FALLBACK_BETA] and kw["fallbacks"] == "default"
+    assert kw["inference_geo"] == "us"  # 고지문: 이전 국가 미국
     assert kw["output_config"]["effort"] == "medium"
     fmt = kw["output_config"]["format"]
     assert fmt["type"] == "json_schema" and fmt["schema"]["additionalProperties"] is False and "done" in fmt["schema"]["properties"]
@@ -394,6 +395,7 @@ def test_claude_request_without_fallback(settings):
     client.beta.messages.create.assert_not_called()
     kw = client.messages.create.call_args.kwargs
     assert "betas" not in kw and "fallbacks" not in kw and kw["output_config"]["effort"] == "high"
+    assert kw["inference_geo"] == "us"
 
 
 @pytest.mark.parametrize(

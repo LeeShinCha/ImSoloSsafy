@@ -15,7 +15,7 @@ from cases.llm import ledger
 from cases.llm.fake import SAMPLES
 from cases.llm.send_boundary import call_llm, dual_token_budget, dual_worst_estimates
 from cases.tests._ownership_util import raw_conn
-from cases.tests.test_dual_invite import B_STORY, STORY, a, b, b_submit, c, confirm_a, dstat, invite, joined, q, redeem  # noqa: F401  (a·b·c 는 fixture)
+from cases.tests.test_dual_invite import B_STORY, STORY, a, b, b_submit, c, confirm_a, dstat, invite, joined, make_case, q, redeem  # noqa: F401  (a·b·c 는 fixture)
 from cases.tests.test_pipeline import fg as _fg
 from cases.verdict_rules import validate_compare
 from core import jobs as core_jobs
@@ -375,7 +375,9 @@ def item(text, *ev):
 def check(**kw):
     from cases.llm.schemas import CompareOut
 
-    return validate_compare(CompareOut(**kw), A_ST, B_ST)
+    out = CompareOut(**kw)
+    d = out.model_dump()
+    return validate_compare(out, A_ST, B_ST, (A_ST, B_ST), g.Unmasked({"a": A_ST, "b": B_ST}, d, d, d))
 
 
 def test_evidence_must_cover_both_speakers_for_agree_and_differ():
@@ -701,3 +703,74 @@ def test_participating_skips_case_deleted_after_id_query(a, b, api, fg, monkeypa
     r = api(b).get("/cases/participating")
     assert r.status_code == 200
     assert [x["case_id"] for x in r.json()] == [keep]
+
+
+# ---------------------------------------------------------------- 가명이 없는 비교의 복사 검사 (실제 step_compare)
+UNLISTED = "그날 저녁에 김태쿵는 약속 시간에 한참 늦게 와서 서로 크게 다퉜어요"  # 사전 밖 이름: 가명 없이 '[이름]' 으로 나간다
+OWN_WORDS = "늦은 까닭을 두 사람이 서로 다르게 기억해요"
+
+
+def compare_with_copy(api, a, b, fg, length, *, only_copy=False):
+    """A 진술을 모델이 받은 그대로 length 자 베낀 문장으로 비교를 돌린다. (사연 id, 결과, 본문, 베낀 문장)."""
+    seen = {}
+
+    def respond(call):
+        sent = call.user_payload["a"]["event"]
+        assert "[이름]" in sent and "〈" not in str(call.user_payload)
+        seen["copy"] = sent[:length]
+        differ = [item(seen["copy"], "A:event", "B:event")]
+        if only_copy:
+            return {"held": False, "agree": [], "differ": differ, "unknown": []}
+        return {"held": False, "agree": [item("약속 시간에 늦었다는 점은 같아요", "A:event", "B:event")], "differ": differ,
+                "unknown": [item(OWN_WORDS, "A:event")]}
+
+    fg.push(g.COMPARE, respond)
+    cid = make_case(api, a, event=UNLISTED)
+    assert redeem(api, b, invite(api, a, cid)).status_code == 200
+    go(api, a, b, cid)
+    assert fg.counts[g.COMPARE] == 1 and len(seen["copy"]) == length == len(seen["copy"].strip())
+    result, body = q("SELECT result, body FROM case_comparison WHERE case_id=%s", [cid])[0]
+    return cid, result, json.loads(body) if isinstance(body, str) else body, seen["copy"]
+
+
+def test_a_copy_of_the_masked_text_is_not_stored_without_aliases(a, b, api, fg):
+    cid, result, body, copied = compare_with_copy(api, a, b, fg, 24)
+    assert "[이름]" in copied and copied not in UNLISTED
+    assert result == "DONE" and body["differ"] == []
+    assert body["agree"] == ["약속 시간에 늦었다는 점은 같아요"] and body["unknown"] == [OWN_WORDS]  # 베끼지 않은 문장은 그대로
+    assert status(cid) == "COMPLETED"
+
+
+def test_a_copy_of_23_characters_passes(a, b, api, fg):
+    _, result, body, copied = compare_with_copy(api, a, b, fg, 23)
+    assert result == "DONE" and body["differ"] == [copied]
+
+
+def test_only_a_copied_sentence_becomes_hold(a, b, api, fg):
+    cid, result, body, _ = compare_with_copy(api, a, b, fg, 24, only_copy=True)
+    assert result == "HELD" and body == {"agree": [], "differ": [], "unknown": []}
+    assert status(cid) == "DEFERRED"
+
+
+def test_a_number_that_appears_only_after_squeezing_spaces_is_not_stored(a, b, api, fg):
+    spaced = "연락처는 02    1234    5678 이라고 해요"  # 가림은 지나고, 공백을 정리하면 번호가 된다
+    fg.push(g.COMPARE, {"held": False, "agree": [item("약속 시간에 늦었다는 점은 같아요", "A:event", "B:event")],
+                        "differ": [item(spaced, "A:event", "B:event")], "unknown": [item(OWN_WORDS, "A:event")]})
+    cid, _ = joined(api, a, b)
+    go(api, a, b, cid)
+    assert fg.counts[g.COMPARE] == 1
+    result, body = q("SELECT result, body FROM case_comparison WHERE case_id=%s", [cid])[0]
+    body = json.loads(body) if isinstance(body, str) else body
+    assert result == "DONE" and body == {"agree": ["약속 시간에 늦었다는 점은 같아요"], "differ": [], "unknown": [OWN_WORDS]}
+
+
+def test_a_copy_is_checked_before_the_output_is_masked(a, b, api, fg):  # PR #24 검수 4
+    event = "지난 주말 김태쿵가 먼저 사과하고 나서 김바다한테도 사과했어요"
+    copied = "지난 주말 [이름] 먼저 사과하고 나서 김바다한테 연락했는지는 기억이 달라요"
+    fg.push(g.COMPARE, {"held": False, "agree": [], "differ": [item(copied, "A:event", "B:event")], "unknown": []})
+    cid = make_case(api, a, event=event)
+    assert redeem(api, b, invite(api, a, cid)).status_code == 200
+    go(api, a, b, cid)
+    sent = fg.calls_for(g.COMPARE)[0].user_payload["a"]["event"]
+    assert sent == "지난 주말 [이름] 먼저 사과하고 나서 김바다한테도 사과했어요" and copied.startswith(sent[:27])
+    assert q("SELECT result FROM case_comparison WHERE case_id=%s", [cid])[0][0] == "HELD"

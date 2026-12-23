@@ -6,4 +6,5 @@
 - 다른 모듈의 models를 import하지 않는다. 비동기 후속 작업은 `core.jobs.enqueue()`로 등록한다(signal 금지).
 - 오류는 `core.errors.ApiError(code, message)`로 던지고 code는 `docs/error-codes.md`에 추가한다.
 - API를 바꾸면 `make openapi`로 `docs/openapi.json`을 갱신한다.
+- `front_*` 브랜치는 팀이 고르는 프론트 시안이다. 팀이 쓰기로 정했다고 사용자가 말하기 전에는 main으로 가는 PR을 만들거나 합치지 않는다. 이름은 `front_<프론트 느낌>_ver<번호>`로 짓는다 (README 19장).
 - 끝내기 전에 `make lint test schema-check`를 돌린다.

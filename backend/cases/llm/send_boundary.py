@@ -21,6 +21,7 @@ payload 는 호출자가 주지 않는다. 경계가 inputs.build_payload() 로 
 토큰 추정(예약): 글자 수 / 2 (한국어는 토큰당 1~2자 안팎이라 보수적) + max_tokens x LLM_OUTPUT_ESTIMATE_RATIO(기본 0.5). VERDICT 는 max_tokens 전액.
 
 이름 가림의 한계: '김민수 씨', '민수님' 꼴은 [이름] 으로, '성+이름+사람 조사' 꼴은 residual 이 [이름] 으로 바꾸고(일반 명사+님은 오탐할 수 있다),
+  단 SOLO 비공개 호출은 사용자가 쓴 글로는 알 수 없는 '…는/가' 를 AI 가 지어 쓴 말로 보고 둔다 (pseudonym.model_words, 보내는 글·받는 글 같은 기준).
   그 뒤에 남은 흔한 이름(성 + 이름 사전)은 가명으로 바꾼다. 성 없는 이름·띄어 쓴 이름·외자·영문 이름·별명, 사전에 없는 이름의 일부 꼴은 그대로 나간다.
   모델이 가명을 서로 바꿔 쓰면 알아낼 수 없다 (판정 인용은 원문 대조로 걸러진다).
 
@@ -78,8 +79,8 @@ def _mask_text(s: str) -> tuple[str, list[str]]:
     return out, ([*types, "NAME"] if n else types)
 
 
-def _mask_residual_names(s: str) -> tuple[str, list[str]]:
-    out, n = residual.mask_names(s, NAME_PLACEHOLDER)
+def _mask_residual_names(s: str, keep=None) -> tuple[str, list[str]]:
+    out, n = residual.mask_names(s, NAME_PLACEHOLDER, keep)
     return out, (["NAME"] if n else [])
 
 
@@ -95,23 +96,23 @@ def _walk(obj, types: list[str], fn=_mask_text):
     return obj
 
 
-def _mask_all(obj, types: list[str]):
+def _mask_all(obj, types: list[str], keep=None):
     """전송 직전의 두 가림(개인정보·씨/님 → residual 의 이름꼴)을 같은 순서로 한 사본. 검사(PII_REMAINING)는 하지 않는다."""
-    return _walk(_walk(obj, types), types, _mask_residual_names)  # 이름꼴은 막지 않고 가린다 (오탐으로 멀쩡한 사연이 실패하지 않게)
+    return _walk(_walk(obj, types), types, lambda s: _mask_residual_names(s, keep))  # 이름꼴은 막지 않고 가린다 (오탐으로 멀쩡한 사연이 실패하지 않게)
 
 
-def masked_copy(obj):
+def masked_copy(obj, keep=None):
     """보내지 않는 글(저장된 원문)을 보낸 글과 같은 방식으로 가린 사본. 이름 찾기와 비교 복사 검사에 쓴다."""
-    return _mask_all(obj, [])
+    return _mask_all(obj, [], keep)
 
 
-def sanitize_payload(payload: dict) -> tuple[dict, list[str]]:
+def sanitize_payload(payload: dict, keep=None) -> tuple[dict, list[str]]:
     """(마스킹된 payload, 이번에 새로 마스킹한 유형). 멱등이 아니거나 독립 탐지기에 걸리면 LLMBlocked('PII_REMAINING')."""
     types: list[str] = []
-    out = _mask_all(payload, types)
+    out = _mask_all(payload, types, keep)
     if _walk(out, []) != out:
         raise g.LLMBlocked("PII_REMAINING")
-    found = residual.find_residual(out)
+    found = residual.find_residual(out, keep)
     if found:
         log.warning("llm send boundary blocked residual=%s", ",".join(found))  # 유형만
         raise g.LLMBlocked("PII_REMAINING")
@@ -207,17 +208,17 @@ def _copies_input(out_strings: list[str], grams: set[str]) -> bool:
     return False
 
 
-def _clean_text(s: str) -> tuple[str, list[str]]:
+def _clean_text(s: str, keep=None) -> tuple[str, list[str]]:
     out, types = _mask_text(s)
-    out, n = residual.mask_names(out, NAME_PLACEHOLDER)  # 이름꼴은 가리고, 그 밖의 잔존 신호(숫자·@·URL·SNS)만 통째로 지운다
+    out, n = residual.mask_names(out, NAME_PLACEHOLDER, keep)  # 이름꼴은 가리고, 그 밖의 잔존 신호(숫자·@·URL·SNS)만 통째로 지운다
     if n and "NAME" not in types:
         types = [*types, "NAME"]
-    if residual.signals(out):
+    if residual.signals(out, keep):
         return REMOVED, [*types, "RESIDUAL"]
     return out, types
 
 
-def clean_output(res: g.LLMResult, input_strings: list[str], aliases: pseudonym.Aliases | None = None) -> g.LLMResult:
+def clean_output(res: g.LLMResult, input_strings: list[str], aliases: pseudonym.Aliases | None = None, keep=None) -> g.LLMResult:
     """출력 문자열을 마스킹하고(잔존 신호가 있으면 [삭제됨]) 입력 원문 80자 이상 통째 복사는 LLM_BAD_OUTPUT 으로 거른다.
     aliases: 이번 시도에 가명을 씌워 보냈으면 그 대응표. 가명 글을 그대로 베꼈는지 먼저 보고(가명 중간에서 잘린 복사도 잡는다), 가명을 되돌린 뒤 검사한다."""
     def bad(detail: str):
@@ -231,7 +232,7 @@ def clean_output(res: g.LLMResult, input_strings: list[str], aliases: pseudonym.
     if _copies_input(list(residual.strings_of(raw)), _grams(input_strings)):
         raise bad(g.DETAIL_COPY) from None
     types: list[str] = []
-    cleaned = _walk(raw, types, _clean_text)
+    cleaned = _walk(raw, types, lambda s: _clean_text(s, keep))
     if isinstance(res.data, BaseModel):
         try:
             res.data = type(res.data).model_validate(cleaned)
@@ -292,12 +293,14 @@ def call_llm(
 
     for attempt in range(1, attempts + 1):
         raw = inputs.build_payload(purpose, case_id, extra)
-        payload, masked = sanitize_payload(raw)
+        texts = inputs.user_texts(purpose, case_id, extra)
+        keep = None if texts is None else pseudonym.model_words(texts)
+        payload, masked = sanitize_payload(raw, keep)
         if masked:  # 접수 단계 마스킹을 빠져나온 것이 있었다는 신호. 유형만 남긴다
             log.warning("llm send boundary re-masked purpose=%s case=%s types=%s", purpose, case_id, ",".join(masked))
         system = spec.system + VERDICT_CONCISE_RETRY if quota and quota.truncated else spec.system
         stored = inputs.name_sources(purpose, case_id, extra)  # 원문과, 가린 뒤에만 보이는 이름꼴을 찾을 가린 사본
-        aliases = pseudonym.build([raw, payload], [*stored, *masked_copy(stored)])  # 시도마다 새로 (저장하지 않는다)
+        aliases = pseudonym.build([raw, payload], [*stored, *masked_copy(stored, keep)])  # 시도마다 새로 (저장하지 않는다)
         wire = payload
         if aliases:
             wire = aliases.hide(payload)
@@ -313,7 +316,7 @@ def call_llm(
         if quota:  # 예약이 된 요청만 센다 (예약에서 막히면 모델을 부르지 않는다)
             quota.left -= 1
         try:
-            res = clean_output(gateway.run(purpose, case_id, system, wire, spec.schema, max_tokens), in_strings, aliases)
+            res = clean_output(gateway.run(purpose, case_id, system, wire, spec.schema, max_tokens), in_strings, aliases, keep)
         except g.LLMError as e:
             known = (e.input_tokens + e.output_tokens) > 0
             ledger.settle(case_id, purpose, e.model or getattr(settings, "LLM_MODEL", ""), spec.version, est,

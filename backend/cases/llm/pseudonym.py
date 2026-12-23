@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import itertools
 import re
+import unicodedata
 
 from cases.llm.gateway import LLMBlocked
 from cases.llm.given_names import GIVEN_NAMES
@@ -94,6 +95,50 @@ def _is_common_dict(m: re.Match) -> bool:
         nxt = m.string[old.end() :].lstrip(" ").split(" ", 1)[0]  # 바로 뒤가 이름이거나 가려진 자리면 앞 낱말도 사람으로 본다
         return "[" not in nxt and all(_is_common_dict(a) for a in _DICT.finditer(nxt))
     return False
+
+
+# ---- AI 가 지어 쓴 말 가려내기 (DEFERRED #55) ----
+# 사용자 글에 이 약어만 있으면 로마자 이름으로 보지 않는다
+_ABBREVIATIONS = frozenset("sns dm pc ok tv pt mt ot cctv mbti ktx srt atm vip pdf app lol ott".split())
+_LATIN_WORD = re.compile(r"[A-Za-z]{2,}")
+_HANGUL_RUN = re.compile(r"[가-힣]+")
+
+
+def _may_hold_other_script_name(text: str) -> bool:
+    """AI 가 한글로 옮겨 쓸 수 있는 글자(약어가 아닌 로마자 낱말, 한자·가나 등)가 있는지. 한글 낱자(ㅋㅋ·ㅠㅠ)는 괜찮다."""
+    if any(w.lower() not in _ABBREVIATIONS for w in _LATIN_WORD.findall(text)):
+        return True
+    return any(c.isalpha() and not c.isascii() and "HANGUL" not in unicodedata.name(c, "") for c in text)
+
+
+def model_words(user_texts: list[str]):
+    """residual 의 keep 함수: 사용자가 쓴 글로는 알 수 없는 '성+2자+는/가' 는 AI 가 지어 쓴 말로 보고 가리지 않는다. 예외를 못 쓰는 사연은 None.
+    AI 가 성과 이름을 합쳐 쓸 수 있어, 낱말 전체뿐 아니라 뒤 2자가 사용자 글의 어떤 한글 낱말 첫머리에도 없어야 한다.
+    한계: '남친태쿵이가' 처럼 앞말에 붙여 쓴 사전 밖 이름은 못 본다. 사용자 글로 정규식을 만들지 않는다."""
+    joined: list[str] = []
+    starts: set[str] = set()  # 낱말 첫머리부터 한글이 아닌 글자를 건너뛰며 읽은 2자
+    for text in user_texts:
+        text = unicodedata.normalize("NFC", text)
+        if _may_hold_other_script_name(text):
+            return None
+        runs = _HANGUL_RUN.findall(text)
+        hangul, at = "".join(runs), 0
+        for run in runs:
+            starts.add(hangul[at : at + 2])
+            at += len(run)
+        joined.append(hangul)
+
+    def keep(m: re.Match) -> bool:
+        word = m.group("word")
+        given = word[1:]
+        return (
+            m.group(0)[len(word) :] in ("는", "가")
+            and given not in GIVEN_NAMES
+            and given not in starts
+            and not any(word in t for t in joined)
+        )
+
+    return keep
 
 
 def find_names(text: str) -> list[str]:

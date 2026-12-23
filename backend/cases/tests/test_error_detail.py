@@ -118,7 +118,7 @@ def test_schema_failure_after_masking_is_schema_detail(case, fake, monkeypatch):
     from cases.llm import send_boundary as sb
 
     real = sb._clean_text
-    monkeypatch.setattr(sb, "_clean_text", lambda s: ("", []))  # 마스킹 뒤 빈 문자열: min_length 등 스키마 위반을 흉내
+    monkeypatch.setattr(sb, "_clean_text", lambda s, keep=None: ("", []))  # 마스킹 뒤 빈 문자열: min_length 등 스키마 위반을 흉내
     fake.push(g.QUESTION, {"done": False, "topic": "CONTEXT", "question": "맥락을 알려 주세요", "reason": "r"})
     try:
         call_llm(g.QUESTION, case.id, gateway=fake)

@@ -321,6 +321,15 @@ def name_sources(purpose: str, case_id: int, extra: dict | None = None) -> list[
     return list(residual.strings_of([_statement(case_id), _turns(case_id), extraction, _analyses(case_id)]))
 
 
+def user_texts(purpose: str, case_id: int, extra: dict | None = None) -> list[str] | None:
+    """SOLO 비공개 호출에서 사용자가 직접 쓴 글(진술 칸 전부 + 답변). AI 가 쓴 질문·추출·분석·판정은 넣지 않는다.
+    DUAL(COMPARE, side 가 있는 안전 검사)·공개 요약은 None: 이름꼴 예외를 쓰지 않는다."""
+    if purpose in (g.COMPARE, g.PUBLIC_SUMMARY) or (extra or {}).get("side"):
+        return None
+    texts = [*_statement(case_id).values(), *(t["answer"] for t in _turns(case_id))]
+    return [t for t in texts if t]
+
+
 def build_payload(purpose: str, case_id: int, extra: dict | None = None) -> dict:
     """그 사연의 행만으로 payload dict 를 만든다 (입력 스키마로 검증된 형태). 실패는 LLMBlocked(코드)."""
     ex = validate_extra(purpose, extra)

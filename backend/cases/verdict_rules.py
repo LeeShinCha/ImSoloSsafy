@@ -330,8 +330,9 @@ def finish_compare(checked: dict, a: dict, b: dict, aliases, masked: tuple[dict,
         for t in texts:
             neutral, names = aliases.anonymize(t)
             mixed = names > 1 or (names and "[이름]" in neutral)
-            tight = aliases.tighten(aliases.hide(t))
-            if mixed or _copies(neutral, src) or _copies(tight, hidden) or _copies(tight, sent) or residual.find_residual(neutral):
+            plain = aliases.hide(t)
+            tight = aliases.tighten(plain)  # 공백을 붙이면 짧아져 24자 복사를 놓칠 수 있어 붙이기 전 글도 본다
+            if mixed or _copies(neutral, src) or any(_copies(x, y) for x in (plain, tight) for y in (hidden, sent)) or residual.find_residual(neutral):
                 dropped += 1
             else:
                 kept.append(norm(neutral))

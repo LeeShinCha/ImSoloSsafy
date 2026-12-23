@@ -78,13 +78,14 @@ def _is_common(m: re.Match) -> bool:
     return False
 
 
-def mask_names(text: str, placeholder: str = "[이름]") -> tuple[str, int]:
-    """이름꼴(성+이름+조사)을 자리표시자로 바꾼다. 흔한 낱말은 건드리지 않는다. 조사까지 한 덩어리로 바뀐다 ('김민수가 늦었다' → '[이름] 늦었다')."""
+def mask_names(text: str, placeholder: str = "[이름]", keep=None) -> tuple[str, int]:
+    """이름꼴(성+이름+조사)을 자리표시자로 바꾼다. 흔한 낱말은 건드리지 않는다. 조사까지 한 덩어리로 바뀐다 ('김민수가 늦었다' → '[이름] 늦었다').
+    keep(match) 이 참이면 그 이름꼴은 그대로 둔다 (pseudonym.model_words). 없으면 모두 가린다."""
     n = 0
 
     def sub(m: re.Match) -> str:
         nonlocal n
-        if _is_common(m):
+        if _is_common(m) or (keep and keep(m)):
             return m.group(0)
         n += 1
         return placeholder
@@ -92,7 +93,7 @@ def mask_names(text: str, placeholder: str = "[이름]") -> tuple[str, int]:
     return _NAME.sub(sub, text or ""), n
 
 
-def signals(text: str) -> list[str]:
+def signals(text: str, keep=None) -> list[str]:
     s = _PLACEHOLDER.sub(" ", text or "")
     out: list[str] = []
     if _DIGITS.search(s) or any(len(re.sub(r"\D", "", m.group(0))) >= 9 for m in _SPLIT.finditer(s)):
@@ -107,7 +108,7 @@ def signals(text: str) -> list[str]:
             out.append("SNS_ID")
             break
     for m in _NAME.finditer(s):
-        if not _is_common(m):
+        if not (_is_common(m) or (keep and keep(m))):
             out.append("NAME")
             break
     return out
@@ -125,10 +126,10 @@ def strings_of(obj):
             yield from strings_of(v)
 
 
-def find_residual(obj) -> list[str]:
+def find_residual(obj, keep=None) -> list[str]:
     found: list[str] = []
     for t in strings_of(obj):
-        for k in signals(t):
+        for k in signals(t, keep):
             if k not in found:
                 found.append(k)
     return found

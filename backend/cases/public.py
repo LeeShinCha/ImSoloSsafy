@@ -316,7 +316,7 @@ def _generate_summary(case_id: int, ver: int) -> tuple[str, list[str]]:
         return text, masked
     text, names = res.aliases.anonymize(text)  # 처음 저장되기 전에 이름을 지운다
     signals = residual.find_residual(text)
-    if signals or len(text) > PUBLIC_SUMMARY_MAX:
+    if signals or not SUMMARY_MIN <= len(text) <= PUBLIC_SUMMARY_MAX:  # '아무개' 로 바꾸면 짧아질 수 있다
         raise ApiError("PUBLIC_SUMMARY_UNSAFE", "개인을 알아볼 수 있는 내용이 남아 있어요. 요약을 고쳐 주세요", status=422,
                        reasons=signals or ["LENGTH"])
     if names and "NAME" not in masked:

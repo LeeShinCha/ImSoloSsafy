@@ -160,3 +160,21 @@ def test_unmasked_texts_stay_out_of_repr_and_serialization(user, fake):
             dump(res)
     fake.push(g.QUESTION, {"done": True})
     assert send_boundary.call_llm(g.QUESTION, case.id, gateway=fake).unmasked is None  # 판정·비교에만 단다
+
+
+@pytest.mark.parametrize("text, kept", [
+    ("저를 이해하는 민준이가 고마워요", "이해하는"), ("저를 잘 이해하는 김민수가 좋았어요", "이해하는"), ("저를 사랑하는 민준이가 고마워요", "사랑하는"),
+    ("휴대폰을 공개하는 민준이가 이상해요", "공개하는"), ("저를 방어하는 민준이가 고마웠다", "방어하는"),
+])
+def test_verb_before_a_masked_name_does_not_block(user, fake, text, kept):
+    """이름을 가린 뒤 앞의 '~하는' 이 이름으로 보여 사연 전송·AI 질문·직접 쓴 공개 요약이 막히던 것 (PR #24 검수 반영)."""
+    event = f"약속에 늦어서 크게 다퉜어요. 그래도 {text}."
+    saved, again = ask(user, fake, f"{text}?", event)
+    sent = fake.calls[-1].user_payload["statement"]["event"]
+    for out in (saved, again, sent, public.clean_summary(event, strict=True)[0]):
+        assert kept in out and "민준" not in out and "민수" not in out and send_boundary.REMOVED not in out
+
+
+def test_unmasked_names_are_still_detected():
+    assert residual.signals("저를 이해하는 민준이가 고마워요") == ["NAME"]
+    assert residual.signals("[이름] 김민수가 늦었다") == ["NAME"] and residual.signals("[이름]김민수가 늦었다") == ["NAME"]

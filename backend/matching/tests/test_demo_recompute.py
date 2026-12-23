@@ -7,6 +7,7 @@ import pytest
 from django.db import connection
 
 from accounts.models import AppUser
+from board.models import Post
 from friends.models import FriendIntro, FriendPair, Gathering
 from matching.models import MatchCandidate, RecomputeRequest
 from matching.services import MatchingService
@@ -55,6 +56,11 @@ def test_twenty_dummy_members_are_enough_for_the_friend_demo(
     assert pairs() == first
     assert FriendIntro.objects.count() == len(list(intro_examples()))
     assert Gathering.objects.filter(status="OPEN").count() == len(GATHERINGS)
+
+    Post.objects.all().delete()
+    AppUser.objects.filter(id=members()[10].id).update(status="SUSPENDED")
+    add_community()  # 예시 글을 쓸 회원이 제재돼도 멈추지 않고, 이미 있던 예시는 남는다
+    assert pairs() == first
 
     AppUser.objects.filter(id__in=[user.id for user in members()[-3:]]).delete()
     add_community()  # 가상 회원이 탈퇴해 17명만 남아도 멈추지 않는다
@@ -131,3 +137,32 @@ def test_first_dummy_members_get_sample_cases_in_an_old_demo_db(settings: Any, t
     with connection.cursor() as cur:
         cur.execute("SELECT user_id FROM case_daily_count")
         assert cur.fetchall() == [(old[0].id,)]
+
+
+@pytest.mark.parametrize("used", ["consent", "daily_count", "sanction"])
+def test_sample_cases_skip_a_member_who_already_used_them(settings: Any, tmp_path: Path, used: str) -> None:
+    """예시를 모두 지운 회원에게 동의·오늘 접수 기록·이용 제한이 남아 있어도 체험이 다시 켜진다."""
+    settings.PHOTO_BUCKET, settings.PHOTO_LOCAL_DIR = "", str(tmp_path)
+    add_dummy_members()
+    add_sample_cases()
+    first = members()[0]
+    with connection.cursor() as cur:
+        cur.execute("DELETE FROM relation_case WHERE author_id = %s", [first.id])
+        if used == "consent":
+            cur.execute(
+                "INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_AI_PROCESSING', 'test')", [first.id]
+            )
+        elif used == "daily_count":
+            cur.execute(
+                "INSERT INTO case_daily_count (user_id, day, n) "
+                "VALUES (%s, (now() AT TIME ZONE 'Asia/Seoul')::DATE, 1)",
+                [first.id],
+            )
+        else:
+            AppUser.objects.filter(id=first.id).update(status="SUSPENDED")
+
+        add_sample_cases()
+        cur.execute("SELECT count(*) FROM relation_case WHERE author_id = %s", [first.id])
+        assert cur.fetchone() == (0,)
+        cur.execute("SELECT count(*) FROM consent WHERE version = 'test'")
+        assert cur.fetchone() == (int(used == "consent"),)  # 회원이 직접 한 동의는 남는다

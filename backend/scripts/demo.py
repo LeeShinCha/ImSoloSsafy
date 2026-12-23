@@ -137,12 +137,17 @@ def add_dummy_members() -> None:
 
 
 def add_community() -> None:
-    """친구·모집 글·게시글 예시. 가상 회원이 탈퇴해 모자라면 건너뛰어서, 체험이 다시 켜지게 한다."""
+    """친구·모집 글·게시글 예시. 회원이 탈퇴해 모자라거나 차단·제재로 넣을 수 없으면 건너뛰어서, 체험은 켜지게 한다."""
+    from common.errors import ApiError
     from scripts.demo_community import seed_community
 
     users = members()
-    if len(users) >= 20:
-        seed_community(users)
+    if len(users) < 20:
+        return
+    try:
+        seed_community(users)  # 한 번에 넣거나 모두 되돌린다
+    except ApiError as e:
+        print(f"친구·게시글 예시를 새로 넣지 못해 그대로 켭니다 ({e.code}).", flush=True)
 
 
 def finish_recommendations() -> None:
@@ -258,9 +263,16 @@ def add_sample_cases() -> None:
     limits = "글쓴이의 이야기만 듣고 정리한 참고 의견이에요. 법적 판단이 아니에요."
     with transaction.atomic(), connection.cursor() as cur:
         users = [user.id for user in members()[:2]]
-        cur.execute("SELECT DISTINCT author_id FROM relation_case WHERE author_id = ANY(%s)", [users])
-        written = {row[0] for row in cur.fetchall()}
-        users = [uid for uid in users if uid not in written]
+        # 이미 AI 사연을 써 본 회원(사연·동의·접수 기록)과 이용이 막힌 회원은 건너뛴다.
+        # DB가 접수를 막으면 체험이 켜지지 않는다.
+        cur.execute(
+            "SELECT id FROM app_user u WHERE id = ANY(%s) AND user_can_use(id, 'CASE') "
+            "AND NOT EXISTS (SELECT 1 FROM relation_case WHERE author_id = u.id) "
+            "AND NOT EXISTS (SELECT 1 FROM consent WHERE user_id = u.id AND kind = %s AND withdrawn_at IS NULL) "
+            "AND NOT EXISTS (SELECT 1 FROM case_daily_count WHERE user_id = u.id)",
+            [users, AI_CONSENT],
+        )
+        users = [row[0] for row in cur.fetchall()]
         for uid in users:  # 접수에는 AI 처리 동의가 있어야 한다. 넣고 나면 지워서 체험에서 직접 동의해 볼 수 있게 한다
             cur.execute("INSERT INTO consent (user_id, kind, version) VALUES (%s, %s, 'sample')", [uid, AI_CONSENT])
         for uid in users:

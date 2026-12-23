@@ -263,7 +263,7 @@ SAMPLE_CASES: list[dict[str, Any]] = [
 
 
 def add_sample_cases() -> None:
-    """AI 사연 분석의 예시 결과. 체험에서는 외부 AI를 부르지 않아서, 화면을 볼 수 있게 써 둔 결과를 넣는다."""
+    """AI 사연 분석의 예시 결과. 사연을 쓰지 않아도 화면을 볼 수 있게 써 둔 결과를 넣는다 (AI를 부르지 않는다)."""
     import json
 
     from django.db import connection, transaction
@@ -493,7 +493,14 @@ def main() -> None:
             [(user.id,) for user in members()],
         )
     add_community()
-    add_sample_cases()
+    if HOSTED:
+        from scripts.demo_hosting import cases_per_day, limit_cases
+
+        limit_cases(None)  # 예시 사연은 AI를 부르지 않으므로 세지 않는다. 한도가 차 있어도 서버는 켜져야 한다
+        add_sample_cases()
+        limit_cases(cases_per_day() if os.environ["LLM_BACKEND"] == "claude" else None)
+    else:
+        add_sample_cases()
     MatchingService.recompute_all()
     from django.contrib.staticfiles.handlers import StaticFilesHandler
 

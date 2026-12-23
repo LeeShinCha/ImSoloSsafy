@@ -1,6 +1,7 @@
 """인터넷에 올린 체험판의 잠금 (scripts/demo_hosting.py): 비밀번호 없이는 아무것도 열리지 않는다."""
 
 import io
+import os
 import time
 from email.message import Message
 from pathlib import Path
@@ -11,7 +12,15 @@ from urllib.parse import urlencode
 import pytest
 
 from scripts import demo
-from scripts.demo_hosting import COOKIE, WRONG_PER_IP, WRONG_TOTAL, hosted_env, load_keys, password_gate
+from scripts.demo_hosting import (
+    COOKIE,
+    WRONG_PER_IP,
+    WRONG_TOTAL,
+    cases_per_day,
+    hosted_env,
+    load_keys,
+    password_gate,
+)
 
 DOMAIN = "demo.example"
 PASSWORD = "맞는-비밀번호-1"
@@ -82,6 +91,7 @@ def test_password_page_and_health() -> None:
     b = Browser()
     text = b.call("/web/")[2]
     assert "실제 이름·사진·연락처는 넣지 마세요" in text and 'action="/unlock"' in text
+    assert "외부 AI(Anthropic)로 전송돼요" in text
     assert b.call("/healthz", HTTP_HOST="healthcheck.railway.app")[0] == 200
     assert b.call("/web/", HTTP_HOST="other.example", HTTP_COOKIE=b.cookie())[0] == 403
     assert b.reached == []
@@ -165,19 +175,56 @@ def railway(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setenv("DEMO_PASSWORD", PASSWORD)
     monkeypatch.setenv("RAILWAY_PUBLIC_DOMAIN", DOMAIN)
     monkeypatch.setenv("RAILWAY_VOLUME_MOUNT_PATH", str(tmp_path))
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("DEMO_CASES_PER_DAY", raising=False)
     monkeypatch.setattr(demo, "HOSTED", True)
     return tmp_path
 
 
-def test_hosted_env_never_uses_published_values(railway: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "real")
+def test_hosted_env_never_uses_published_values(railway: Path) -> None:
     env = hosted_env()
     example = (demo.BACKEND / ".env.example").read_text("utf-8")
     keys = [env[k] for k in ("DJANGO_SECRET_KEY", "JWT_SIGNING_KEY", "OTP_PEPPER")]
     assert len(set(keys)) == 3 and all(len(k) >= 60 and k not in example for k in keys)
-    assert (env["DJANGO_DEBUG"], env["LLM_BACKEND"], env["ANTHROPIC_API_KEY"]) == ("false", "fake", "")
+    assert env["DJANGO_DEBUG"] == "false"
     assert env["APP_ENV"] != "local" and env["PHOTO_LOCAL_DIR"].startswith(str(railway))
     assert hosted_env() == env  # 다시 켜도 같은 키라 로그인이 남는다
+
+
+@pytest.mark.parametrize(("key", "backend"), [("", "fake"), (" \n", "fake"), (" test-key\n", "claude")])
+def test_ai_is_haiku_only_when_key_is_set(
+    railway: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], key: str, backend: str
+) -> None:
+    others = {
+        "LLM_BACKEND": "claude",
+        "LLM_MODEL": "claude-opus-5-6",
+        "LLM_REFUSAL_FALLBACK": "1",
+        "ANTHROPIC_BASE_URL": "https://other.example",
+        "ANTHROPIC_LOG": "debug",
+        "OPENAI_API_KEY": "real",
+        "MODERATION_AI": "openai",
+    }
+    for name, value in {**others, "ANTHROPIC_API_KEY": key}.items():
+        monkeypatch.setenv(name, value)
+    env = {**os.environ, **hosted_env()}  # demo.prepare_env가 이렇게 덮는다
+    assert (env["LLM_BACKEND"], env["ANTHROPIC_API_KEY"]) == (backend, key.strip())
+    assert (env["MODERATION_AI"], env["OPENAI_API_KEY"]) == ("local", "")
+    if backend == "claude":
+        assert (env["LLM_MODEL"], env["LLM_REFUSAL_FALLBACK"]) == ("claude-haiku-5-5", "0")
+        assert (env["ANTHROPIC_BASE_URL"], env["ANTHROPIC_LOG"]) == ("https://api.anthropic.com", "")
+    assert capsys.readouterr() == ("", "")
+
+
+def test_daily_case_limit_setting(railway: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert cases_per_day() == 50
+    for raw, limit in [(" ", 50), ("0", 0), (" 7 ", 7)]:
+        monkeypatch.setenv("DEMO_CASES_PER_DAY", raw)
+        assert cases_per_day() == limit
+    for raw in ("-1", "1.5", "많이", "²", "9" * 5000):
+        monkeypatch.setenv("DEMO_CASES_PER_DAY", raw)
+        with pytest.raises(SystemExit, match="DEMO_CASES_PER_DAY") as stop:  # DB를 건드리기 전에 멈춘다
+            demo.prepare_env(False)
+        assert raw not in str(stop.value)
 
 
 @pytest.mark.parametrize("name", ["DEMO_PASSWORD", "RAILWAY_PUBLIC_DOMAIN", "RAILWAY_VOLUME_MOUNT_PATH"])

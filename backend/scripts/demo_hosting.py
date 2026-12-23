@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -20,6 +21,9 @@ from urllib.parse import parse_qs
 Start = Callable[..., Any]
 MIN_PASSWORD = 8
 KEYS = ("DJANGO_SECRET_KEY", "JWT_SIGNING_KEY", "OTP_PEPPER")
+AI_KEY = "ANTHROPIC_API_KEY"
+AI_MODEL = "claude-haiku-5-5"  # 비용 때문에 실제 호출은 Haiku만 쓴다
+CASES_PER_DAY = 50  # 사연 1건에 약 $0.01
 
 COOKIE = "__Host-demo"  # __Host-: HTTPS에서만, 이 주소에서만 만들 수 있는 쿠키
 COOKIE_SECONDS = 7 * 24 * 3600
@@ -42,6 +46,7 @@ button {{ margin-top: 12px; border: 0; background: #a8324f; color: #fff; font-we
 </style></head><body><main><form method="post" action="/unlock">
 <h1>나는 쏠로싸피 체험판</h1>
 <p>체험용이에요. 실제 이름·사진·연락처는 넣지 마세요.</p>
+<p>사연을 쓰면 글이 외부 AI(Anthropic)로 전송돼요.</p>
 <label for="password">접속 비밀번호</label>
 <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
 {message}<button>들어가기</button>
@@ -87,11 +92,71 @@ def load_keys(path: Path) -> dict[str, str]:
     return keys
 
 
+def ai_env() -> dict[str, str]:
+    """사연 분석 AI. 키가 있으면 실제 Claude Haiku, 없으면 가짜 응답이다. 키 값은 어디에도 찍지 않는다."""
+    key = os.environ.get(AI_KEY, "").strip()
+    if not key:
+        return {"LLM_BACKEND": "fake", AI_KEY: ""}
+    return {
+        "LLM_BACKEND": "claude",
+        AI_KEY: key,
+        # 다른 환경 변수로 모델·보내는 곳이 바뀌거나 사연이 로그에 남지 않게 여기서 정한다
+        "LLM_MODEL": AI_MODEL,
+        "LLM_REFUSAL_FALLBACK": "0",
+        "ANTHROPIC_BASE_URL": "https://api.anthropic.com",
+        "ANTHROPIC_CUSTOM_HEADERS": "",
+        "ANTHROPIC_LOG": "",
+    }
+
+
+def cases_per_day() -> int:
+    raw = os.environ.get("DEMO_CASES_PER_DAY", "").strip() or str(CASES_PER_DAY)
+    if not re.fullmatch(r"[0-9]{1,6}", raw):
+        sys.exit("DEMO_CASES_PER_DAY는 0부터 999999까지의 숫자여야 해요.")
+    return int(raw)
+
+
+def limit_cases(limit: int | None) -> None:
+    """체험판 전체에서 하루(한국 날짜)에 받을 사연 수를 체험 DB에 건다. None이면 푼다.
+
+    한 사람당 하루 2건은 이미 있지만, 새로 가입하면 다시 쓸 수 있어서 전체 비용은 막지 못한다.
+    같은 행을 고치므로 동시에 접수해도 차례로 세고, 접수가 실패하면 센 것도 되돌아간다.
+    회원과 이어지지 않은 표라서 사연을 지우거나 탈퇴해도 줄지 않는다. 운영 DB에는 만들지 않는다.
+    """
+    from django.db import connection, transaction
+
+    with transaction.atomic(), connection.cursor() as cur:
+        cur.execute("DROP TRIGGER IF EXISTS zz_demo_case_limit_trg ON relation_case")
+        if limit is None:
+            return
+        cur.execute("CREATE TABLE IF NOT EXISTS demo_case_count (day DATE PRIMARY KEY, n INT NOT NULL)")
+        cur.execute(
+            f"""
+            CREATE OR REPLACE FUNCTION demo_case_limit() RETURNS trigger LANGUAGE plpgsql AS $$
+            DECLARE total INT;
+            BEGIN
+              INSERT INTO demo_case_count VALUES ((now() AT TIME ZONE 'Asia/Seoul')::DATE, 1)
+              ON CONFLICT (day) DO UPDATE SET n = demo_case_count.n + 1 RETURNING n INTO total;
+              IF total > {int(limit)} THEN
+                RAISE EXCEPTION 'DEMO_CASE_LIMIT' USING ERRCODE = 'check_violation';
+              END IF;
+              RETURN NEW;
+            END $$
+            """
+        )
+        # 이름이 zz로 시작해 한 사람당 한도를 확인한 다음에 센다 (트리거는 이름 순서로 돈다)
+        cur.execute(
+            "CREATE TRIGGER zz_demo_case_limit_trg BEFORE INSERT ON relation_case "
+            "FOR EACH ROW EXECUTE FUNCTION demo_case_limit()"
+        )
+
+
 def hosted_env() -> dict[str, str]:
-    """저장소에 공개된 개발용 값 대신 쓸 환경. 바깥 API 키는 빈 값으로 덮어 어떤 유료 호출도 나가지 않게 한다."""
+    """저장소에 공개된 개발용 값 대신 쓸 환경. 바깥으로 나가는 유료 호출은 사연 분석(ai_env) 하나뿐이다."""
     read_password()  # 비밀번호가 없으면 DB를 건드리기 전에 멈춘다
     domain = need("RAILWAY_PUBLIC_DOMAIN", "Settings의 Networking에서 도메인을 먼저 만들어 주세요.")
     volume = Path(need("RAILWAY_VOLUME_MOUNT_PATH", "사진과 로그인 키를 둘 볼륨을 연결해 주세요."))
+    cases_per_day()  # 잘못 적은 한도도 DB를 건드리기 전에 알린다
     return {
         **load_keys(volume / "demo-keys.json"),
         "APP_ENV": "demo",
@@ -104,10 +169,9 @@ def hosted_env() -> dict[str, str]:
         "PHOTO_LOCAL_DIR": str(volume / "photos"),
         "MEDIA_ROOT": str(volume / "media"),
         "JOBS_EAGER": "off",
-        "LLM_BACKEND": "fake",
         "MODERATION_AI": "local",
         "OPENAI_API_KEY": "",
-        "ANTHROPIC_API_KEY": "",
+        **ai_env(),
     }
 
 

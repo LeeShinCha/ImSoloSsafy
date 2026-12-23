@@ -105,6 +105,9 @@ def ai_env() -> dict[str, str]:
         # 다른 환경 변수로 모델·보내는 곳이 바뀌거나 사연이 로그에 남지 않게 여기서 정한다
         "LLM_MODEL": AI_MODEL,
         "LLM_REFUSAL_FALLBACK": "0",
+        # 부른 횟수를 업무와 따로 커밋해야 실패한 단계가 되돌아가도 남는다. SDK가 몰래 다시 부르면 세지 못한다
+        "LLM_LEDGER_ALIAS": "ledger",
+        "LLM_MAX_RETRIES": "0",
         "DEMO_CASE_CALLS": str(CALLS_PER_CASE),
         "ANTHROPIC_BASE_URL": "https://api.anthropic.com",
         "ANTHROPIC_CUSTOM_HEADERS": "",
@@ -126,13 +129,16 @@ def limit_cases(limit: int | None) -> None:
     같은 행을 고치므로 동시에 접수해도 차례로 세고, 접수가 실패하면 센 것도 되돌아간다.
     회원과 이어지지 않은 표라서 사연을 지우거나 탈퇴해도 줄지 않는다. 운영 DB에는 만들지 않는다.
     여기서 받은 사연만 demo_paid_case에 적고 실제 AI로 보낸다 (cases/llm/ledger.py). 키를 넣기 전에 쓴 사연과
-    예시 사연(demo.sample)은 적지 않으므로 계속 가짜 응답이다.
+    예시 사연(demo.sample)은 적지 않으므로 계속 가짜 응답이다. 키를 뺀 채로 한 번 켜면 그때까지 받은 사연도 그렇다.
     """
     from django.db import connection, transaction
 
     with transaction.atomic(), connection.cursor() as cur:
         cur.execute("DROP TRIGGER IF EXISTS zz_demo_case_limit_trg ON relation_case")
         if limit is None:
+            # 키를 뺀 동안에는 가짜 안전 검사가 통과시킨다.
+            # 그 결과를 믿고 나중에 실제 AI로 보내지 않게, 받아 둔 사연도 가짜로 돌린다
+            cur.execute("DROP TABLE IF EXISTS demo_paid_case")
             return
         cur.execute("CREATE TABLE IF NOT EXISTS demo_case_count (day DATE PRIMARY KEY, n INT NOT NULL)")
         cur.execute(

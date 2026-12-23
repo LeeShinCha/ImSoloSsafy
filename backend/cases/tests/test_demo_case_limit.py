@@ -199,6 +199,27 @@ def test_stories_from_before_the_key_never_reach_the_real_ai(live, people, api, 
     assert sent[count:] == [(g.PUBLIC_SUMMARY, new)]
 
 
+def test_a_story_finished_without_the_key_stays_fake(live, people, api, fg, settings):  # noqa: F811
+    """키를 뺀 동안 가짜 안전 검사가 통과시킨 글을, 키를 다시 넣은 뒤 실제 AI로 보내지 않는다."""
+    [a] = people(1)
+    sent = live()
+    fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"])).push(g.QUESTION, question("CONTEXT"))
+    cid = submit(api, a)
+    work()
+    assert status(cid) == "QUESTIONING" and sent
+    limit_cases(None)
+    settings.LLM_BACKEND, settings.DEMO_CASE_CALLS = "fake", 0
+    count = len(sent)
+    fg.push(g.VERDICT, verdict())
+    answer(api, a, cid, 1)
+    work()
+    assert status(cid) == "COMPLETED"
+    live()
+    q("INSERT INTO consent (user_id, kind, version) VALUES (%s, 'CASE_PUBLIC', %s)", [a.id, current_version("CASE_PUBLIC")])
+    assert api(a).post(f"/cases/{cid}/publish").status_code == 201
+    assert len(sent) == count
+
+
 def test_sample_stories_are_not_counted_and_stay_fake(live, make_user, api):
     users = [make_user(), make_user()]
     for i, user in enumerate(users):

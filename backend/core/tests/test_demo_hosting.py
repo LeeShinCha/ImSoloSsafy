@@ -203,6 +203,8 @@ def test_ai_is_haiku_only_when_key_is_set(
         "ANTHROPIC_LOG": "debug",
         "LOG_LEVEL": "DEBUG",
         "DEMO_CASE_CALLS": "0",
+        "LLM_LEDGER_ALIAS": "default",
+        "LLM_MAX_RETRIES": "5",
         "OPENAI_API_KEY": "real",
         "MODERATION_AI": "openai",
     }
@@ -215,6 +217,7 @@ def test_ai_is_haiku_only_when_key_is_set(
     if backend == "claude":
         assert (env["LLM_MODEL"], env["LLM_REFUSAL_FALLBACK"]) == ("claude-haiku-5-5", "0")
         assert (env["ANTHROPIC_BASE_URL"], env["ANTHROPIC_LOG"]) == ("https://api.anthropic.com", "")
+        assert (env["LLM_LEDGER_ALIAS"], env["LLM_MAX_RETRIES"]) == ("ledger", "0")
     assert capsys.readouterr() == ("", "")
 
 

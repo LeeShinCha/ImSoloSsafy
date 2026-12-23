@@ -9,7 +9,7 @@ import { color, s } from '../../community/ui/kit';
 import { errMsg } from '../../community/ui/useLoad';
 import { SafetyView } from './CaseSafety';
 import { AREA_LABEL, AREA_ORDER, isLegacyRubric, PERSONA_ROLE, personaLabel, responsibilityText, SELF_SCORE_TITLE, selfScoreText } from './labels';
-import { Button, Card, ErrorText, feel, Foot, Loading, Mark, Meter, Note, p, Page, Pill, Quote, spaceKey, Split, TextLink, Tile, wash } from './parts';
+import { Button, Card, ErrorText, feel, Foot, Loading, Mark, Meter, Note, p, Page, Pill, Quote, spaceKey, Split, TextLink, Tile } from './parts';
 import { hasPeople, PeopleShare } from './people';
 
 const BASIS: Record<string, string> = { STATED: '진술', INFERRED: '추정' };
@@ -143,8 +143,8 @@ function ScoredR1({ v, judgesAbove }: { v: Verdict; judgesAbove: boolean }) {
           <Text style={r.verdict} testID="responsibility-text">{responsibilityText(a, b)}</Text>
           <View style={p.gap6}>
             <View style={r.shares}>
-              <Share who="나(A)" percent={a} tint={color.primary} />
-              <Share who="상대(B)" percent={b} tint={color.warn} end />
+              <Share who="나(A)" percent={a} tint={color.love} />
+              <Share who="상대(B)" percent={b} tint={color.leaf} end />
             </View>
             <Bar a={a} label={`A ${a}퍼센트, B ${b}퍼센트`} />
           </View>
@@ -233,7 +233,7 @@ export function ResultView({ r: res, onCoaching, onPublish, judgesAbove = false 
         </Card>
       ) : null}
       {onPublish ? (
-        <Tile mark="투" title="이 사연 공개해서 투표 받기" text="운영팀 확인 뒤 이름을 뺀 요약이 공개돼요. 투표한 사람에게는 AI 책임 비율도 보여요" testID="go-publish" onPress={onPublish} />
+        <Tile title="이 사연 공개해서 투표 받기" text="운영팀 확인 뒤 이름을 뺀 요약이 공개돼요. 투표한 사람에게는 AI 책임 비율도 보여요" testID="go-publish" onPress={onPublish} />
       ) : null}
     </View>
   );
@@ -288,20 +288,20 @@ export function CaseResult({ params, judgesAbove }: { params: { caseId: number }
 
 const r = StyleSheet.create({
   stack: { gap: 22 },
-  label: { fontSize: 13, fontWeight: '700', color: color.primary, lineHeight: 19 },
-  verdict: { fontSize: 18, fontWeight: '700', color: color.text, lineHeight: 27 },
-  number: { fontSize: 28, fontWeight: '700', color: color.text, lineHeight: 36 },
+  label: { fontSize: 14, fontWeight: '700', color: color.sub, lineHeight: 20 },
+  verdict: { fontSize: 20, fontWeight: '800', color: color.text, letterSpacing: -0.5, lineHeight: 29 },
+  number: { fontSize: 34, fontWeight: '800', color: color.text, letterSpacing: -1, lineHeight: 42 },
   shares: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   shareEnd: { alignItems: 'flex-end' },
   dot: { width: 10, height: 10, borderRadius: 5 },
   claim: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tab: { flexDirection: 'row', alignItems: 'center', gap: 10, flexGrow: 1, flexShrink: 1, flexBasis: 140, minWidth: 0, padding: 9, borderRadius: 12, borderWidth: 1, borderColor: color.line },
-  tabOn: { borderColor: color.primary, backgroundColor: wash },
+  tab: { flexDirection: 'row', alignItems: 'center', gap: 10, flexGrow: 1, flexShrink: 1, flexBasis: 140, minWidth: 0, padding: 9, borderRadius: 14, borderWidth: 1.5, borderColor: color.wash, backgroundColor: color.wash },
+  tabOn: { borderColor: color.love, backgroundColor: color.petalSoft },
   tabName: { fontSize: 14, fontWeight: '700', color: color.text, lineHeight: 19 },
   tabRole: { fontSize: 12, color: color.sub, lineHeight: 16 },
-  bubble: { gap: 14, padding: 18, borderRadius: 18, borderTopLeftRadius: 4, borderWidth: 1, borderColor: color.line, backgroundColor: color.bg },
-  headline: { fontSize: 17, fontWeight: '700', color: color.text, lineHeight: 25 },
+  bubble: { gap: 14, padding: 18, borderRadius: 20, borderTopLeftRadius: 5, backgroundColor: color.wash },
+  headline: { fontSize: 18, fontWeight: '800', color: color.text, letterSpacing: -0.4, lineHeight: 27 },
   block: { gap: 10, paddingTop: 8 },
   apart: { paddingTop: 10 },
 });

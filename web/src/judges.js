@@ -1,5 +1,6 @@
 // 연애숙려캠프 판정단: 우리가 만든 동물 캐릭터 네 명. 실존 인물의 이름·얼굴·말투는 쓰지 않는다 (기능명세서 F3-04 확정).
-// 이름과 관점은 구현점 3의 persona와 같다. 그림은 여기서 그린 SVG다.
+// 부르는 이름은 서버가 준 것(display_name)을 쓰고, 여기의 role은 그 옆에 붙는 역할이다. 그림은 여기서 그린 SVG다.
+import { esc } from './ui.js';
 
 const hanbok = (main, trim) => `<g><path d="M34 240c2-44 30-66 86-66s84 22 86 66z" fill="${main}"/>
   <path d="M88 178l34 62h16l-30-66z" fill="${trim}"/><path d="M152 178l-34 62h-14l28-66z" fill="#fffaf2"/><path d="M152 178l-34 62h-5l31-64z" fill="${trim}"/></g>`;
@@ -49,17 +50,17 @@ const FACES = {
 };
 
 export const JUDGES = {
-  REALITY: { name: '현실 판단가', animal: '곰', badge: '상식·책임감' },
-  MIND: { name: '마음 분석가', animal: '수달', badge: '공감·감정' },
-  RESPONSIBILITY: { name: '책임 분석가', animal: '부엉이', badge: '앞뒤 사정·근거' },
-  COACH: { name: '행동 코치', animal: '호랑이', badge: '반복 행동·습관' },
+  REALITY: { role: '현실 판단가', animal: '곰' },
+  MIND: { role: '마음 분석가', animal: '수달' },
+  RESPONSIBILITY: { role: '책임 분석가', animal: '부엉이' },
+  COACH: { role: '행동 코치', animal: '호랑이' },
 };
 export const SPEAKERS = ['REALITY', 'MIND', 'RESPONSIBILITY']; // 판정 이유를 말하는 셋. 호랑이 코치는 따로 나타난다
 
 export const judgeFace = code =>
-  `<svg class="judge-face" viewBox="0 0 240 240" role="img" aria-label="${JUDGES[code].name} (${JUDGES[code].animal} 캐릭터)">${FACES[code]}</svg>`;
+  `<svg class="judge-face" viewBox="0 0 240 240" role="img" aria-label="${JUDGES[code].animal} 캐릭터">${FACES[code]}</svg>`;
 
-/** 얼굴 + 말풍선 */
-export const judgeSays = (code, body, extra = '') => `<div class="judge ${code === 'COACH' ? 'coach' : ''}">
-  <div class="judge-who">${judgeFace(code)}<strong>${JUDGES[code].name}</strong><small>${JUDGES[code].badge}</small></div>
-  <div class="judge-bubble">${body}${extra}</div></div>`;
+/** 얼굴과 이름, 그 아래로 이어지는 말풍선들. bubbles의 항목 하나가 말풍선 하나다. */
+export const judgeSays = (code, name, bubbles) => `<div class="judge${code === 'COACH' ? ' coach' : ''}">
+  ${judgeFace(code)}<div class="judge-says"><p class="judge-who"><strong>${esc(name)}</strong><small>${JUDGES[code].role}</small></p>
+  ${bubbles.filter(Boolean).map(body => `<div class="judge-bubble">${body}</div>`).join('')}</div></div>`;

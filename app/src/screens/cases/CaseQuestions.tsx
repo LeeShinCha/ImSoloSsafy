@@ -26,7 +26,7 @@ const STEP_AT: Partial<Record<CaseStatus, number>> = { RECEIVED: 1, QUESTIONING:
 function Bubble({ mine, now, text, testID }: { mine?: boolean; now?: boolean; text: string; testID?: string }) {
   return (
     <View testID={testID} style={[b.bubble, mine ? b.mine : b.ask, now && b.now]}>
-      <Text style={[s.body, mine && p.onPrimary, now && b.nowText]}>{text}</Text>
+      <Text style={[s.body, now && b.nowText]}>{text}</Text>
     </View>
   );
 }
@@ -204,11 +204,11 @@ export function CaseQuestions({ params }: { params: { caseId: number } }) {
 
 const b = StyleSheet.create({
   turns: { gap: 12 },
-  bubble: { maxWidth: '85%', paddingVertical: 10, paddingHorizontal: 14, borderRadius: 16 },
-  ask: { alignSelf: 'flex-start', borderTopLeftRadius: 4, backgroundColor: color.chip },
-  mine: { alignSelf: 'flex-end', borderTopRightRadius: 4, backgroundColor: color.primary },
-  now: { maxWidth: '100%', paddingVertical: 14, borderWidth: 1, borderColor: color.primary },
-  nowText: { fontSize: 16, fontWeight: '600', lineHeight: 24 },
+  bubble: { maxWidth: '85%', paddingVertical: 11, paddingHorizontal: 16, borderRadius: 20 },
+  ask: { alignSelf: 'flex-start', borderBottomLeftRadius: 5, backgroundColor: color.chip },
+  mine: { alignSelf: 'flex-end', borderBottomRightRadius: 5, backgroundColor: color.petal },
+  now: { maxWidth: '100%', paddingVertical: 14 },
+  nowText: { fontSize: 18, fontWeight: '700', lineHeight: 27 },
   waiting: { alignItems: 'center', gap: 10, paddingVertical: 24 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   send: { flexGrow: 2, flexBasis: 180 },

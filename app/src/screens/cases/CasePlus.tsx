@@ -186,7 +186,7 @@ export function CasePlus({ plus, drafting = false, expired = false, onClose, onW
   if (data.active && membership) {
     return (
       <Page key="member" head={head}>
-        <Lead eyebrow={plan.name} title="플러스를 이용하고 있어요" focus
+        <Lead name={plan.name} title="플러스를 이용하고 있어요" focus
           text={`${plan.max_people}명까지 나오는 사연을 쓰고, 나온 사람 모두의 책임 비율을 볼 수 있어요.`} />
         <Receipt plan={plan} m={membership} />
         <ErrorText message={error} />
@@ -235,7 +235,7 @@ export function CasePlus({ plus, drafting = false, expired = false, onClose, onW
   return (
     <Page key={refund ? 'refunded' : 'intro'} head={head}>
       {why ? <Note testID={why.id}><Lead title={why.title} text={why.text} focus /></Note> : null}
-      <Lead eyebrow={plan.name} title="셋 이상 얽힌 갈등도 함께 살펴봐요" focus={!why}
+      <Lead name={plan.name} title="셋 이상 얽힌 갈등도 함께 살펴봐요" focus={!why}
         text="친구나 가족의 말과 행동까지 넣어서, 나온 사람 모두의 몫을 나눠 보여 드려요." />
       <Compare plan={plan} />
       <View style={p.hero}>

@@ -66,10 +66,10 @@ export function CaseHome() {
         </Split>
       </View>
       <Tiles items={[
-        ...(dualEnabled ? [{ mark: '둘', short: '초대 코드 입력', title: `${featureName} 초대 코드 입력`, text: '상대가 보낸 코드로 내 입장을 써요', testID: 'case-join', onPress: () => nav.push('CaseJoin') }] : []),
-        ...(coupleEntry ? [{ mark: '연', short: `커플 연결${manageOnly}`, title: `${featureName} 커플 연결${manageOnly}`, text: '고른 것만 서로 보여 줘요', testID: 'couple-entry', onPress: () => setCouple(true) }] : []),
+        ...(dualEnabled ? [{ short: '초대 코드 입력', title: `${featureName} 초대 코드 입력`, text: '상대가 보낸 코드로 내 입장을 써요', testID: 'case-join', onPress: () => nav.push('CaseJoin') }] : []),
+        ...(coupleEntry ? [{ short: `커플 연결${manageOnly}`, title: `${featureName} 커플 연결${manageOnly}`, text: '고른 것만 서로 보여 줘요', testID: 'couple-entry', onPress: () => setCouple(true) }] : []),
         ...(plus.on ? [{
-          mark: '플', short: plus.active ? '플러스\n이용 중' : '플러스', title: plus.data?.plan.name ?? `${featureName} 플러스`, testID: 'plus-entry',
+          short: plus.active ? '플러스 이용 중' : '플러스', title: plus.data?.plan.name ?? `${featureName} 플러스`, testID: 'plus-entry',
           text: plus.active ? `이용 중 · ${plus.data!.plan.max_people}명까지 쓸 수 있어요` : '셋 이상 얽힌 사연도 볼 수 있어요', onPress: () => { plus.reload(); setPlusOpen(true); },
         }] : []),
       ]} />

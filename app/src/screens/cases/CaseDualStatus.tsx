@@ -57,7 +57,7 @@ export function CaseDualStatus({ params }: { params: { caseId: number } }) {
   return (
     <Page>
       <DualSteps state={st} />
-      <Lead eyebrow={name} text="각자 따로 쓰고, 같은 점과 다른 점을 나란히 봐요." />
+      <Lead name={name} text="각자 따로 쓰고, 같은 점과 다른 점을 나란히 봐요." />
       {loading && !data ? <Loading /> : null}
       <ErrorText message={error} onRetry={data ? undefined : reload} />
       {st === 'ENDED' ? (

@@ -54,7 +54,7 @@ export function CaseDualWrite({ params }: { params: { caseId: number } }) {
   return (
     <Page>
       <DualSteps state={st0.data?.state} />
-      <Lead eyebrow={name} title="내 입장만 편하게 적어 주세요" text="내가 쓴 글은 상대에게 그대로 보이지 않아요." />
+      <Lead name={name} title="내 입장만 편하게 적어 주세요" text="내가 쓴 글은 상대에게 그대로 보이지 않아요." />
       {st0.loading && !st0.data ? <Loading /> : null}
       <ErrorText message={st0.error} onRetry={st0.data ? undefined : st0.reload} />
       {st0.data && !canSubmit ? (

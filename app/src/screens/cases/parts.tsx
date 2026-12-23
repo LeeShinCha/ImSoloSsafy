@@ -1,4 +1,4 @@
-// 서비스 3 화면이 함께 쓰는 배치 조각. 웹은 묶을 때 정해진 색 코드만 궁궐 색으로 바꾸므로 색은 kit 의 color 와 wash 만 쓴다.
+// 서비스 3 화면이 함께 쓰는 배치 조각. 색은 kit 의 color 만 쓴다.
 // 웹에서는 role="button" 의 min-height 가 0 으로 덮이고 accessibilityState 가 무시된다: 누르는 높이 44 는 padding + lineHeight 로, 상태는 aria-* 로 준다.
 // 간격·글자·버튼·상태의 규칙은 docs/impl-2-3-4/DESIGN-impl3.md 에 적어 두었다.
 import { Children, ComponentRef, ReactNode, Ref, useEffect, useRef, useState } from 'react';
@@ -10,9 +10,9 @@ import {
 import { LIMITS } from '../../api/cases';
 import { color, s } from '../../community/ui/kit';
 
-export const wash = '#EEF1FB';
+export const wash = color.wash;
 export type Tone = 'plain' | 'main' | 'warn' | 'danger';
-const TONE: Record<Tone, string> = { plain: color.sub, main: color.primary, warn: color.warn, danger: color.danger };
+const TONE: Record<Tone, string> = { plain: color.sub, main: color.text, warn: color.warn, danger: color.danger };
 
 /** head 는 스크롤과 함께 올라가지 않는 줄 (BackBar). */
 export function Page({ children, head, scroller }: { children: ReactNode; head?: ReactNode; scroller?: Ref<ComponentRef<typeof ScrollView>> }) {
@@ -87,7 +87,7 @@ export function Empty({ title, text, testID }: { title: string; text?: string; t
   );
 }
 
-/** 사연 첫 화면 안에서 상태로 바꿔 끼우는 화면(커플·플러스)의 머리줄. 다른 화면의 '‹ 뒤로' 줄(community/Stack)과 같은 자리·같은 모양이다.
+/** 사연 첫 화면 안에서 상태로 바꿔 끼우는 화면(커플·플러스)의 머리줄. 다른 화면의 '‹' 줄(community/Stack)과 같은 자리·같은 모양이다.
  *  안드로이드의 뒤로 버튼도 같은 곳으로 보낸다 (그러지 않으면 사연 화면을 통째로 벗어난다).
  *  onBack 이 없으면 제목만 보인다: 한 번만 보이는 코드를 실수로 닫지 않게, 아래의 버튼으로만 나가는 화면. */
 export function BackBar({ title, onBack, testID }: { title: string; onBack?: () => void; testID?: string }) {
@@ -103,7 +103,7 @@ export function BackBar({ title, onBack, testID }: { title: string; onBack?: () 
     <View style={p.backBar}>
       {onBack ? (
         <Pressable accessibilityRole="button" accessibilityLabel="뒤로" testID={testID} onPress={onBack} style={feel(p.back, 'bare')}>
-          <Text style={p.backText}>‹ 뒤로</Text>
+          <Text aria-hidden style={p.backText}>‹</Text>
         </Pressable>
       ) : null}
       <Text accessibilityRole="header" numberOfLines={1} style={[p.backTitle, !onBack && p.backAlone]}>{title}</Text>
@@ -141,13 +141,17 @@ function Heading({ children, style, focus }: { children: string; style: object; 
   return <Text ref={ref} accessibilityRole="header" {...(focus && WEB ? { tabIndex: -1 } : null)} style={[style, focus && WEB && noRing]}>{children}</Text>;
 }
 
-/** 화면 첫 문장. eyebrow 는 서비스 이름처럼 제목 위에 작게 붙는 말. */
-export function Lead({ eyebrow, title, text, focus }: { eyebrow?: string; title?: string; text?: string; focus?: boolean }) {
+/** 화면 첫 문장. name 은 서비스 이름이고, 제목 위에 따로 올리지 않고 아래 설명과 한 줄로 읽힌다. */
+export function Lead({ name, title, text, focus }: { name?: string; title?: string; text?: string; focus?: boolean }) {
   return (
     <View style={p.gap4}>
-      {eyebrow ? <Text style={p.eyebrow}>{eyebrow}</Text> : null}
       {title ? <Heading focus={focus} style={p.leadTitle}>{title}</Heading> : null}
-      {text ? <Text style={p.leadText}>{text}</Text> : null}
+      {name || text ? (
+        <View style={p.leadLine}>
+          {name ? <Text style={[p.leadText, p.leadName]}>{name}</Text> : null}
+          {text ? <Text style={[p.leadText, p.shrinkText]}>{text}</Text> : null}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -211,12 +215,11 @@ export function Mark({ text, on }: { text: string; on?: boolean }) {
   );
 }
 
-type TileProps = { mark: string; title: string; text: string; onPress: () => void; testID?: string };
+type TileProps = { title: string; text: string; onPress: () => void; testID?: string };
 
-export function Tile({ mark, title, text, onPress, testID }: TileProps) {
+export function Tile({ title, text, onPress, testID }: TileProps) {
   return (
     <Pressable accessibilityRole="button" testID={testID} onPress={onPress} style={feel([s.card, p.pressCard, p.grow])}>
-      <Mark text={mark} />
       <View style={p.fill}>
         <Text style={p.tileTitle}>{title}</Text>
         <Text style={p.small}>{text}</Text>
@@ -230,13 +233,13 @@ export function Tile({ mark, title, text, onPress, testID }: TileProps) {
 export function Tiles({ items }: { items: (TileProps & { short: string })[] }) {
   const narrow = useWindowDimensions().width < 560;
   if (items.length === 0) return null;
-  if (!narrow) return <View style={p.grid}>{items.map(({ short: _, ...x }) => <View key={x.title} style={p.half}><Tile {...x} /></View>)}</View>;
+  if (!narrow) return <View style={[p.grid, p.entries]}>{items.map(({ short: _, ...x }) => <View key={x.title} style={p.half}><Tile {...x} /></View>)}</View>;
   return (
     <View style={p.trio}>
       {items.map(x => (
-        <Pressable key={x.title} accessibilityRole="button" accessibilityLabel={`${x.title}, ${x.text}`} testID={x.testID} onPress={x.onPress} style={feel([s.card, p.mini])}>
-          <Mark text={x.mark} />
-          <Text style={[p.miniTitle, p.center]}>{x.short}</Text>
+        <Pressable key={x.title} accessibilityRole="button" accessibilityLabel={`${x.title}, ${x.text}`} testID={x.testID} onPress={x.onPress} style={feel(p.mini, 'bare')}>
+          <Text style={p.miniTitle}>{x.short}</Text>
+          <Chevron />
         </Pressable>
       ))}
     </View>
@@ -298,7 +301,7 @@ export function OptionRow({ label, text, right, selected, onPress, testID, role 
 }) {
   return (
     <Pressable accessibilityRole={role} aria-checked={selected} testID={testID} onPress={onPress} {...spaceKey(onPress)} style={feel([p.option, selected && p.optionOn])}>
-      <View aria-hidden style={[p.box, role === 'radio' && p.round, selected && p.fillPrimary]}>
+      <View aria-hidden style={[p.box, role === 'radio' && p.round, selected && p.fillLove]}>
         {selected ? <Text style={p.check}>✓</Text> : null}
       </View>
       {text ? (
@@ -345,10 +348,10 @@ export function Note({ children, testID }: { children: ReactNode; testID?: strin
 }
 
 /** 채워진 만큼 보여 주는 막대. 값은 옆의 글자가 말한다. */
-export function Meter({ percent }: { percent: number }) {
+export function Meter({ percent, quiet }: { percent: number; quiet?: boolean }) {
   return (
     <View aria-hidden style={p.meter}>
-      <View style={[p.meterFill, { width: `${percent}%` }]} />
+      <View style={[p.meterFill, quiet && p.meterQuiet, { width: `${percent}%` }]} />
     </View>
   );
 }
@@ -387,7 +390,7 @@ export function MoreFields({ values, onChange }: { values: Partial<Record<MoreKe
 /** 여러 화면이 같이 쓰는 글자·칸 모양. 간격은 붙은 것 4·6, 한 묶음 안 10, 묶음 사이 22. */
 export const p = StyleSheet.create({
   whole: { flex: 1 },
-  page: { gap: 22, paddingBottom: 28 },
+  page: { gap: 26, paddingBottom: 36 },
   gap4: { gap: 4 },
   gap6: { gap: 6 },
   gap10: { gap: 10 },
@@ -395,25 +398,30 @@ export const p = StyleSheet.create({
   fill: { flex: 1, minWidth: 0 },
   grow: { flexGrow: 1 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  entries: { columnGap: 28 },
   half: { flexGrow: 1, flexShrink: 1, flexBasis: 240, minWidth: 0 },
   wideHalf: { flexGrow: 1, flexShrink: 1, flexBasis: 280, minWidth: 0 },
   pair: { flexGrow: 1, flexShrink: 1, flexBasis: 130, minWidth: 0 },
-  trio: { flexDirection: 'row', gap: 8 },
+  trio: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 18 },
   unseen: { opacity: 0 },
   fillPrimary: { backgroundColor: color.primary, borderColor: color.primary },
+  fillLove: { backgroundColor: color.love, borderColor: color.love },
   onPrimary: { color: '#fff' },
   primaryText: { color: color.primary },
-  strong: { fontSize: 16, fontWeight: '700', color: color.text, lineHeight: 23 },
-  small: { fontSize: 13, color: color.sub, lineHeight: 19 },
+  strong: { fontSize: 17, fontWeight: '700', color: color.text, letterSpacing: -0.3, lineHeight: 25 },
+  small: { fontSize: 14, color: color.sub, lineHeight: 21 },
   center: { textAlign: 'center' },
   tall: { minHeight: 160 },
-  card: { padding: 16, gap: 10 },
-  hero: { gap: 12, padding: 18, borderRadius: 16, borderWidth: 1, borderColor: color.line, backgroundColor: wash },
-  eyebrow: { fontSize: 13, fontWeight: '700', color: color.primary, lineHeight: 18 },
-  leadTitle: { fontSize: 20, fontWeight: '700', color: color.text, lineHeight: 28 },
-  leadText: { fontSize: 14, color: color.sub, lineHeight: 21 },
+  card: { gap: 10 },
+  hero: { gap: 14 },
+  eyebrow: { fontSize: 14, fontWeight: '700', color: color.sub, lineHeight: 20 },
+  leadTitle: { fontSize: 25, fontWeight: '800', color: color.text, letterSpacing: -0.9, lineHeight: 34 },
+  leadLine: { gap: 2 },
+  leadName: { fontWeight: '600' },
+  shrinkText: { flexShrink: 1 },
+  leadText: { fontSize: 16, color: color.sub, lineHeight: 25 },
   sectionHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8 },
-  sectionTitle: { fontSize: 17, fontWeight: '700', color: color.text, lineHeight: 24, flexShrink: 1 },
+  sectionTitle: { fontSize: 20, fontWeight: '800', color: color.text, letterSpacing: -0.6, lineHeight: 28, flexShrink: 1 },
   split: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16, rowGap: 12 },
   splitText: { flexGrow: 999, flexShrink: 1, flexBasis: 290, minWidth: 0, gap: 6 },
   splitAct: { flexGrow: 1, flexShrink: 1, flexBasis: 260, minWidth: 0, gap: 6 },
@@ -421,29 +429,29 @@ export const p = StyleSheet.create({
   btnWide: { maxWidth: '100%' },
   btnText: { lineHeight: 22, textAlign: 'center' },
   link: { alignSelf: 'center', paddingVertical: 12, paddingHorizontal: 8, borderRadius: 10, maxWidth: '100%' },
-  linkText: { fontSize: 14, fontWeight: '600', lineHeight: 20, textAlign: 'center' },
+  linkText: { fontSize: 15, fontWeight: '600', lineHeight: 20, textAlign: 'center', textDecorationLine: 'underline' },
   linkLeft: { alignSelf: 'flex-start', marginLeft: -8 },
   textLeft: { textAlign: 'left' },
-  backBar: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8 },
-  back: { paddingVertical: 11, paddingHorizontal: 8, borderRadius: 10 },
-  backText: { fontSize: 16, lineHeight: 22, color: color.primary },
-  backTitle: { flex: 1, minWidth: 0, fontSize: 17, fontWeight: '600', lineHeight: 24, color: color.text },
-  backAlone: { paddingVertical: 10, paddingLeft: 8 },
+  backBar: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 8, paddingVertical: 4 },
+  back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
+  backText: { fontSize: 34, lineHeight: 38, color: color.text },
+  backTitle: { flex: 1, minWidth: 0, fontSize: 17, fontWeight: '700', lineHeight: 24, color: color.text },
+  backAlone: { paddingVertical: 10, paddingLeft: 12 },
   footRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 12 },
   footDanger: { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: color.line },
   loading: { alignItems: 'center', gap: 8, paddingVertical: 24 },
-  problem: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: color.danger, backgroundColor: color.bg },
-  problemText: { flexGrow: 1, flexShrink: 1, flexBasis: 170, minWidth: 0, fontSize: 14, color: color.danger, lineHeight: 21 },
+  problem: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 14, borderWidth: 1, borderColor: color.danger, backgroundColor: color.bg },
+  problemText: { flexGrow: 1, flexShrink: 1, flexBasis: 170, minWidth: 0, fontSize: 15, color: color.danger, lineHeight: 21 },
   bang: { width: 20, height: 20, borderRadius: 10, backgroundColor: color.danger, alignItems: 'center', justifyContent: 'center' },
   bangText: { fontSize: 13, fontWeight: '700', color: '#fff', lineHeight: 18 },
-  pill: { alignSelf: 'flex-start', fontSize: 12, fontWeight: '700', lineHeight: 16, paddingVertical: 2, paddingHorizontal: 9, borderRadius: 11, borderWidth: 1, borderColor: color.chip, backgroundColor: color.chip, overflow: 'hidden' },
+  pill: { alignSelf: 'flex-start', fontSize: 13, fontWeight: '600', lineHeight: 18, paddingVertical: 2, paddingHorizontal: 8, borderRadius: 7, borderWidth: 1, borderColor: color.chip, backgroundColor: color.chip, overflow: 'hidden' },
   dashed: { borderStyle: 'dashed', borderColor: color.sub, backgroundColor: color.bg },
   pressCard: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  mini: { flex: 1, minWidth: 0, alignItems: 'center', gap: 6, paddingVertical: 12, paddingHorizontal: 6 },
-  miniTitle: { fontSize: 14, fontWeight: '700', color: color.text, lineHeight: 19 },
+  mini: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 11 },
+  miniTitle: { fontSize: 15, fontWeight: '700', color: color.text, lineHeight: 22 },
   contact: { fontSize: 20, fontWeight: '700', color: color.text, lineHeight: 28 },
-  tileTitle: { fontSize: 15, fontWeight: '700', color: color.text, lineHeight: 21 },
-  mark: { width: 36, height: 36, borderRadius: 18, backgroundColor: color.chip, alignItems: 'center', justifyContent: 'center' },
+  tileTitle: { fontSize: 16, fontWeight: '700', color: color.text, lineHeight: 23 },
+  mark: { width: 40, height: 40, borderRadius: 20, backgroundColor: color.chip, alignItems: 'center', justifyContent: 'center' },
   markText: { fontSize: 15, fontWeight: '700', color: color.primary, lineHeight: 20 },
   chevron: { fontSize: 20, color: color.sub, lineHeight: 22 },
   steps: { flexDirection: 'row' },
@@ -451,29 +459,30 @@ export const p = StyleSheet.create({
   stepTop: { flexDirection: 'row', alignItems: 'center' },
   stepLine: { flex: 1, height: 2, backgroundColor: color.line },
   dot: { width: 26, height: 26, borderRadius: 13, borderWidth: 1, borderColor: color.line, backgroundColor: color.bg, alignItems: 'center', justifyContent: 'center' },
-  dotDone: { backgroundColor: color.chip, borderColor: color.primary },
+  dotDone: { backgroundColor: color.chip, borderColor: color.chip },
   dotText: { fontSize: 12, fontWeight: '700', color: color.sub, lineHeight: 16 },
-  stepText: { fontSize: 12, color: color.sub, textAlign: 'center', lineHeight: 16, paddingHorizontal: 2 },
+  stepText: { fontSize: 13, color: color.sub, textAlign: 'center', lineHeight: 18, paddingHorizontal: 2 },
   stepOn: { color: color.primary, fontWeight: '700' },
-  fold: { borderWidth: 1, borderColor: color.line, borderRadius: 12 },
-  foldHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 13, paddingHorizontal: 14, borderRadius: 11 },
-  foldTitle: { fontSize: 15, fontWeight: '600', color: color.text, lineHeight: 20 },
-  foldMark: { fontSize: 18, color: color.sub, lineHeight: 20 },
-  foldBody: { paddingHorizontal: 14, paddingBottom: 14, gap: 6 },
-  option: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: color.line, backgroundColor: color.bg },
-  optionOn: { borderColor: color.primary, backgroundColor: wash },
-  optionText: { fontSize: 15, lineHeight: 21, color: color.text },
-  box: { width: 20, height: 20, borderRadius: 6, borderWidth: 2, borderColor: color.sub, alignItems: 'center', justifyContent: 'center' },
-  round: { borderRadius: 10 },
+  fold: { borderBottomWidth: 1, borderColor: color.line },
+  foldHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 15, borderRadius: 11 },
+  foldTitle: { fontSize: 16, fontWeight: '600', color: color.text, lineHeight: 22 },
+  foldMark: { fontSize: 22, color: color.sub, lineHeight: 24 },
+  foldBody: { paddingBottom: 16, gap: 6 },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 14, borderRadius: 14, borderWidth: 1.5, borderColor: color.wash, backgroundColor: color.wash },
+  optionOn: { borderColor: color.love, backgroundColor: color.petalSoft },
+  optionText: { fontSize: 16, lineHeight: 23, color: color.text },
+  box: { width: 22, height: 22, borderRadius: 7, borderWidth: 2, borderColor: color.sub, alignItems: 'center', justifyContent: 'center' },
+  round: { borderRadius: 11 },
   check: { color: '#fff', fontSize: 12, fontWeight: '700', lineHeight: 14 },
-  quote: { borderLeftWidth: 3, borderLeftColor: color.line, paddingLeft: 10 },
-  codeBox: { backgroundColor: color.chip, borderRadius: 12, paddingVertical: 18, paddingHorizontal: 8, alignItems: 'center' },
+  quote: { paddingVertical: 9, paddingHorizontal: 13, borderRadius: 14, borderBottomLeftRadius: 4, alignSelf: 'flex-start', backgroundColor: color.wash },
+  codeBox: { backgroundColor: color.petalSoft, borderRadius: 16, paddingVertical: 18, paddingHorizontal: 8, alignItems: 'center' },
   code: { fontSize: 22, fontWeight: '700', letterSpacing: 2, color: color.text, textAlign: 'center', lineHeight: 30 },
   dotted: { flexDirection: 'row', gap: 7 },
-  note: { backgroundColor: color.chip, borderRadius: 12, padding: 16, gap: 6 },
+  note: { backgroundColor: color.wash, borderRadius: 16, padding: 18, gap: 6 },
   meter: { height: 10, borderRadius: 5, backgroundColor: color.line, overflow: 'hidden' },
-  meterFill: { height: 10, borderRadius: 5, backgroundColor: color.primary },
+  meterQuiet: { backgroundColor: color.mute },
+  meterFill: { height: 10, borderRadius: 5, backgroundColor: color.love },
 });
 
-const over = StyleSheet.create<Record<Feel, ViewStyle>>({ box: { borderColor: color.primary }, bare: { backgroundColor: color.chip }, fill: { opacity: 0.9 } });
-const down = StyleSheet.create<Record<Feel, ViewStyle>>({ box: { borderColor: color.primary, backgroundColor: color.chip }, bare: { backgroundColor: color.chip, opacity: 0.7 }, fill: { opacity: 0.75 } });
+const over = StyleSheet.create<Record<Feel, ViewStyle>>({ box: { opacity: 0.82 }, bare: { opacity: 0.7 }, fill: { opacity: 0.88 } });
+const down = StyleSheet.create<Record<Feel, ViewStyle>>({ box: { opacity: 0.6 }, bare: { opacity: 0.5 }, fill: { opacity: 0.75 } });

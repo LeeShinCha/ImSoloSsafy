@@ -49,7 +49,7 @@ export function CaseJoin() {
       <DualSteps state={joined ? 'JOINED' : 'INVITED'} />
       {!joined ? (
         <>
-          <Lead eyebrow={name} title="받은 코드를 입력해 주세요" text="코드를 입력해도 바로 분석이 시작되지는 않아요." />
+          <Lead name={name} title="받은 코드를 입력해 주세요" text="코드를 입력해도 바로 분석이 시작되지는 않아요." />
           <Field label="초대 코드" value={code} onChangeText={setCode} autoCapitalize="characters" autoCorrect={false} maxLength={40}
             testID="join-code" accessibilityLabel="초대 코드" />
           <ErrorText message={error} />
@@ -57,7 +57,7 @@ export function CaseJoin() {
         </>
       ) : (
         <>
-          <Lead eyebrow={name} title="참여했어요" />
+          <Lead name={name} title="참여했어요" />
           <Note testID="join-done">
             <Text style={s.body}>아래 확인값을 초대한 분께 이미 쓰는 채널로 알려 주세요. 그분이 확인해야 내 진술을 보낼 수 있어요.</Text>
           </Note>

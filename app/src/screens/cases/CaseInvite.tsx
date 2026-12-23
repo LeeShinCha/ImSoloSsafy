@@ -46,7 +46,7 @@ export function CaseInvite({ params }: { params: { caseId: number } }) {
   return (
     <Page>
       <DualSteps state={state} />
-      <Lead eyebrow={name} title="상대에게 초대 코드를 전해 주세요" />
+      <Lead name={name} title="상대에게 초대 코드를 전해 주세요" />
       {open && issued ? (
         <Card testID="invite-issued">
           <CodeBox testID="invite-code">{issued.code}</CodeBox>

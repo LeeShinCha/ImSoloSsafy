@@ -31,7 +31,7 @@ export function CaseCompare({ params }: { params: { caseId: number } }) {
   return (
     <Page>
       <DualSteps state={data?.state} />
-      <Lead eyebrow={name} title={!data || cmp ? '두 사람의 기억을 나란히 놓았어요' : undefined} />
+      <Lead name={name} title={!data || cmp ? '두 사람의 기억을 나란히 놓았어요' : undefined} />
       {loading && !data ? <Loading /> : null}
       <ErrorText message={error} onRetry={data ? undefined : reload} />
       {cmp ? (

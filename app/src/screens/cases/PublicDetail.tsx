@@ -27,7 +27,7 @@ export function VoteResultView({ result, labels, mine }: { result: VoteResult; l
             <Text style={b.choice === mine ? p.strong : s.body}>{labels[b.choice] ?? b.choice} {b.percent}%</Text>
             {b.choice === mine ? <Pill label="내 선택" tone="main" /> : null}
           </View>
-          <Meter percent={b.percent} />
+          <Meter percent={b.percent} quiet={b.choice !== mine} />
         </View>
       ))}
       <Text style={p.small}>{v.note}</Text>

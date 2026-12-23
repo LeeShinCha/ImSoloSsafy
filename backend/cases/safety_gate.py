@@ -54,9 +54,6 @@ _PHONE = re.compile(
 )
 # 휴대전화를 넓게 벌려 쓰면 그대로 AI 로 나갔다: 묶음 사이 20자까지. '+82' 나 01x 로 시작할 때만 ('+' 없는 82 는 숫자 목록을 잡는다)
 _PHONE_WIDE = re.compile(r"(?<!\d)(?:\+82[\s.-]{0,20}0?1[016789]|01[016789])[\s.-]{0,20}\d{3,4}[\s.-]{0,20}\d{4}(?!\d)")
-_DIGIT_TAIL = re.compile(r"(?:[^\w\[\]]{0,3}\d+)*")
-# 가린 번호 앞에 혼자 남은 '010....'. 되돌아가지 않는 반복(++)으로 이어진 구간을 한 번에 먹는다 (긴 입력에서 시간이 제곱으로 늘지 않게)
-_LONE_PREFIX = re.compile(r"(?:(?<!\d)(?:\+82|01[016789])[\s.-]{1,20})++(\[전화번호\])?")
 _ACCOUNT_DASHED = re.compile(r"(?<!\d)\d{2,6}(?:-\d{2,8}){1,3}(?!\d)")
 _ACCOUNT_PLAIN = re.compile(r"(?<!\d)\d{10,14}(?!\d)")
 _SNS_LABELED = re.compile(
@@ -145,29 +142,40 @@ def _ko_phone_sub(text: str) -> tuple[str, bool]:
     return _KO_NUM_RUN.sub(sub, text), hit
 
 
-def _mask_phones(text: str, pattern: re.Pattern) -> str:
-    """겹치는 후보까지 모두 찾아 겹친 구간을 합쳐 가린다. 앞의 '010' 이 뒤 번호를 반만 먹어 끝자리가 남지 않게.
-    겹쳐서 늘어난 구간은 뒤에 이어진 숫자 묶음까지, 넓은 간격 번호는 앞뒤 묶음까지 가린다
-    (일부만 먹으면 뒤의 계좌 규칙이 남은 숫자를 못 잡는다)."""
+def _account_spans(text: str) -> list[tuple[int, int]]:
+    """짧은 꼴의 번호를 가린 뒤 계좌 규칙이 차례로 가져갈 구간 (원문 위치). 가린 자리는 글자로 채워 길이를 그대로 둔다."""
+    rest = _PHONE.sub(lambda m: "x" * len(m[0]), text)
     spans: list[tuple[int, int]] = []
-    pos = 0
-    while m := pattern.search(text, pos):
-        spans.append(m.span())
-        pos = m.start() + 1
-    merged: list[list[int]] = []  # [시작, 끝, 첫 후보의 끝]
-    for start, end in spans:  # 시작 위치 순서
-        if merged and start < merged[-1][1]:
+    for pattern, repl in ((_ACCOUNT_DASHED, _account_sub), (_ACCOUNT_PLAIN, _account_sub), (_SPLIT_NUM, lambda m: _split_num_sub(m, []))):
+        found = [m.span() for m in pattern.finditer(rest) if repl(m) != m[0]]
+        for start, end in found:
+            rest = rest[:start] + "x" * (end - start) + rest[end:]
+        spans += found
+    return spans
+
+
+def _mask_phones(text: str) -> str:
+    """짧은·넓은 규칙의 후보를 같은 원문에서 겹치는 것까지 모두 찾고, 겹치거나 맞닿은 구간을 합쳐 한 번에 바꾼다
+    (차례로 바꾸거나 겹친 후보를 버리면 번호 끝자리가 남는다). 계좌 규칙이 가져갈 구간이 번호와 겹치면 함께 가린다
+    (번호만 먼저 바꾸면 계좌 규칙이 나머지 숫자를 못 알아본다). 그 밖으로는 넓히지 않는다 (뒤의 아이디·주소가 잘려 남는다)."""
+    spans: list[tuple[int, int]] = []
+    for pattern in (_PHONE, _PHONE_WIDE):
+        pos = 0
+        while m := pattern.search(text, pos):
+            spans.append(m.span())
+            pos = m.start() + 1
+    if not spans:
+        return text
+    accounts = _account_spans(text)
+    spans += [(a, b) for a, b in accounts if any(a < end and start < b for start, end in spans)]
+    merged: list[list[int]] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
             merged[-1][1] = max(merged[-1][1], end)
         else:
-            merged.append([start, end, end])
-    out, last, back = [], 0, text[::-1]
-    for start, end, first_end in merged:
-        if start < last:
-            continue
-        if end > first_end or pattern is _PHONE_WIDE:
-            end = _DIGIT_TAIL.match(text, end).end()
-        if pattern is _PHONE_WIDE:  # 뒤집은 글에서 같은 규칙으로 앞쪽 묶음을 찾는다
-            start = max(last, len(text) - _DIGIT_TAIL.match(back, len(text) - start).end())
+            merged.append([start, end])
+    out, last = [], 0
+    for start, end in merged:
         out += [text[last:start], PII_PLACEHOLDER["PHONE"]]
         last = end
     return "".join(out) + text[last:]
@@ -191,16 +199,10 @@ def mask_pii(text: str) -> tuple[str, list[str]]:
     apply("EMAIL", _EMAIL_OBF)  # test 골뱅이 naver 점 com
     apply("URL", _URL)
     apply("RRN", _RRN)
-    def phones(pattern: re.Pattern) -> None:
-        nonlocal s
-        new = _mask_phones(s, pattern)
-        if new != s:
-            if "PHONE" not in types:
-                types.append("PHONE")
-            s = new
-
-    phones(_PHONE)
-    phones(_PHONE_WIDE)
+    new = _mask_phones(s)
+    if new != s:
+        types.append("PHONE")
+        s = new
     s2, hit = _ko_phone_sub(s)
     if hit:
         s = s2
@@ -213,7 +215,6 @@ def mask_pii(text: str) -> tuple[str, list[str]]:
     for k in found:
         if k not in types:
             types.append(k)
-    s = _LONE_PREFIX.sub(lambda m: m[1] or m[0], s)
     apply("ADDRESS", _ADDRESS)
     for p in (_SNS_LABELED, _SNS_AT, _ID_LABEL, _HANDLE):
         apply("SNS", p)

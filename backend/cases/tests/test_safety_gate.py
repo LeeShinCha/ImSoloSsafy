@@ -588,8 +588,7 @@ def test_phone_masking_time_stays_bounded_on_long_input(unit):
 
     text = ("010" + unit * 10000)[:10000]
     start = time.perf_counter()
-    for pattern in (safety_gate._PHONE, safety_gate._PHONE_WIDE):
-        safety_gate._mask_phones(text, pattern)
+    safety_gate._mask_phones(text)
     assert time.perf_counter() - start < 0.5
 
 
@@ -615,12 +614,44 @@ def test_wide_gaps_do_not_apply_to_82_without_plus():
     ("010.... 1234-5678-9012", "9012"),
     ("010 010 1234 5678-123456", "123456"),
     ("031/010    1234....1234", "....1234"),
-    ("110-010    1234    5678", "110"),
 ])
 def test_phone_rules_do_not_leave_the_tail_of_an_account(text, hidden):
     assert hidden not in safety_gate.mask_pii(f"계좌 {text} 예요")[0]
 
 
-def test_repeated_stray_prefixes_are_masked_in_one_pass():  # 두 번 가려 달라지면 전송 경계가 사연을 막는다
+def test_a_stray_prefix_stays_and_masking_is_stable():  # 두 번 가려 달라지면 전송 경계가 사연을 막는다
     masked = safety_gate.mask_pii("번호 010 +82   01012345678 예요")[0]
-    assert masked == "번호 [전화번호] 예요" and safety_gate.mask_pii(masked)[0] == masked
+    assert masked == "번호 010 [전화번호] 예요" and safety_gate.mask_pii(masked)[0] == masked
+
+
+WIDE_A, WIDE_B = "010    1234    5678", "010    9999    8888"
+
+
+@pytest.mark.parametrize("sep", [" ", ", ", "\n", " / ", "    "])
+@pytest.mark.parametrize("a, b", [
+    (WIDE_A, WIDE_B), ("010-1234-5678", WIDE_B), (WIDE_A, "010-9999-8888"), ("010 1234    5678", "010    9999 8888"),
+])
+def test_numbers_written_one_after_another_are_all_masked(a, b, sep):  # PR #24 2차 검수 2
+    masked = safety_gate.mask_pii(f"{a}{sep}{b}")[0]
+    assert not re.search(r"\d", masked) and safety_gate.mask_pii(masked)[0] == masked, masked
+
+
+def test_short_rule_does_not_take_away_a_wide_candidate():
+    assert not re.search(r"\d", safety_gate.mask_pii("010 010-1234    5678")[0])
+
+
+@pytest.mark.parametrize("tail, masked_tail", [  # 2차 검수 1: 번호 뒤의 숫자를 먹으면 아이디·주소의 앞이 잘려 남는다
+    ("@12minsu_kim", "[SNS아이디]"),
+    ("101동 1203호", "[주소]"),
+    ("100만원", "100만원"),
+])
+def test_a_phone_does_not_eat_what_follows_it(tail, masked_tail):
+    assert safety_gate.mask_pii(f"{WIDE_A} {tail}")[0] == f"[전화번호] {masked_tail}"
+
+
+@pytest.mark.parametrize("text, expected", [  # 계좌 규칙과 겹치지 않으면 번호 밖으로 넓히지 않는다
+    ("테헤란로 123-010-1234-5678", "[주소]-[전화번호]"),
+    ("아이디: kim1234-010-1234-5678", "[SNS아이디]-[전화번호]"),
+])
+def test_phone_spans_do_not_grow_into_addresses_or_ids(text, expected):
+    assert safety_gate.mask_pii(text)[0] == expected

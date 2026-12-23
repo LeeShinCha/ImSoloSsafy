@@ -188,3 +188,18 @@ def test_unmasked_texts_stay_out_of_repr_and_serialization(user, fake):
             dump(res)
     fake.push(g.QUESTION, {"done": True})
     assert send_boundary.call_llm(g.QUESTION, case.id, gateway=fake).unmasked is None  # 판정·비교에만 단다
+
+
+@pytest.mark.parametrize("event, name", [  # PR #24 2차 검수 3: 합쳐 읽기로는 뒤의 웃음 문자까지 붙어 이름을 놓친다
+    ("남친 이름은 김ㅂ ㅏ ㄷ ㅏ ㅋㅋ 어제도 약속에 늦었어.", "김바다가"),
+    ("남친 이름은 김ㅈㅣㅎㅗㅏ야", "김지화가"),
+    ("남친은 김ㅂ/ㅏ~ㄷ...ㅏ야", "김바다가"),
+    ("ㅎㅜㅋㅋ 남친이 또 늦었어", "김바다가"),
+])
+def test_jamo_that_cannot_be_read_turns_the_exception_off(user, fake, event, name):
+    assert ask(user, fake, f"{name} 늦었나요?", event) == "[이름] 늦었나요?"
+
+
+@pytest.mark.parametrize("event", ["늦었어 ㅋㅋ", "ㅇㅋ 알겠대 ㅠㅠ", "ㅋㅋㅠㅠ 또 늦었어", "ㅎㅎ ㅜㅜ 늦었어", "하 ㅡㅡ 늦었어"])
+def test_emoticon_jamo_keeps_the_exception(event):
+    assert pseudonym.model_words([event]) is not None

@@ -12,7 +12,6 @@ import itertools
 import re
 import unicodedata
 
-from cases.safety_gate import _compose_jamo
 from cases.llm.gateway import LLMBlocked
 from cases.llm.given_names import GIVEN_NAMES
 from cases.llm.residual import _NAME, _NOT_NAME_END, _SURNAMES, COMMON_WORDS, _is_common, strings_of
@@ -103,12 +102,22 @@ def _is_common_dict(m: re.Match) -> bool:
 _ABBREVIATIONS = frozenset("sns dm pc ok tv pt mt ot cctv mbti ktx srt atm vip pdf app lol ott".split())
 _LATIN_WORD = re.compile(r"[A-Za-z]{2,}")
 _HANGUL_RUN = re.compile(r"[가-힣]+")
-_JAMO_GAP = re.compile(r"(?<=[ㄱ-ㅣ])[\s.,·_-]+(?=[ㄱ-ㅣ])")  # 'ㅂ ㅏ ㄷ ㅏ' 처럼 낱자 사이를 띄운 것
+# 낱자 뭉치: 낱자 사이에 글자·숫자가 아닌 문자가 몇 개든 끼어도 하나로 본다 ('ㅂ / ㅏ ~ ㄷ')
+_JAMO_RUN = re.compile(r"[ㄱ-ㆎ](?:[\W_]*[ㄱ-ㆎ])*")
+_JAMO = re.compile(r"[ㄱ-ㆎ]")
+_OTHER_JAMO = re.compile(r"[\u1100-\u11ff\ua960-\ua97f\ud7b0-\ud7ff\uffa0-\uffdc]")  # NFC 뒤에도 남은 조합용 자모, 반각 자모
+_CONSONANTS, _VOWELS = re.compile(r"[ㄱ-ㅎㅥ-ㆆ]+"), re.compile(r"[ㅏ-ㅣㆇ-ㆎ]+")
 
 
-def _readings(text: str) -> set[str]:
-    """글을 읽을 수 있는 꼴들: 그대로, 풀어 쓴 자모를 합친 것, 낱자 사이를 붙여 합친 것, 반각 자모를 푼 것. 'ㅋㅋ·ㅠㅠ' 는 그대로 남는다."""
-    return {text, _compose_jamo(text), _compose_jamo(_JAMO_GAP.sub("", text)), unicodedata.normalize("NFKC", text)}
+def _may_spell_in_jamo(text: str) -> bool:
+    """풀어 쓴 이름일 수 있는 낱자가 있나. 자음만('ㅋㅋ')·모음만('ㅠㅠ')·같은 낱자가 두 번 이상씩 이어진 것('ㅋㅋㅠㅠ')은 웃음·울음 표시로 본다."""
+    if _OTHER_JAMO.search(text):
+        return True
+    for run in _JAMO_RUN.findall(text):
+        letters = "".join(_JAMO.findall(run))
+        if not (_CONSONANTS.fullmatch(letters) or _VOWELS.fullmatch(letters) or all(len(list(same)) > 1 for _, same in itertools.groupby(letters))):
+            return True
+    return False
 
 
 def _may_hold_other_script_name(text: str) -> bool:
@@ -126,15 +135,14 @@ def model_words(user_texts: list[str]):
     starts: set[str] = set()  # 낱말 첫머리부터 한글이 아닌 글자를 건너뛰며 읽은 2자
     for text in user_texts:
         text = unicodedata.normalize("NFC", text)
-        if _may_hold_other_script_name(text):
+        if _may_hold_other_script_name(text) or _may_spell_in_jamo(text):
             return None
-        for reading in _readings(text):
-            runs = _HANGUL_RUN.findall(reading)
-            hangul, at = "".join(runs), 0
-            for run in runs:
-                starts.add(hangul[at : at + 2])
-                at += len(run)
-            joined.append(hangul)
+        runs = _HANGUL_RUN.findall(text)
+        hangul, at = "".join(runs), 0
+        for run in runs:
+            starts.add(hangul[at : at + 2])
+            at += len(run)
+        joined.append(hangul)
 
     def keep(m: re.Match) -> bool:
         word = m.group("word")

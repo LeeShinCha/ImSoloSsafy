@@ -24,6 +24,7 @@ import { Blind } from '../screens/friends/Blind';
 import { Chat } from '../screens/friends/Chat';
 import { FriendDetail } from '../screens/friends/FriendDetail';
 import { FriendHome, FriendIntroFeed } from '../screens/friends/FriendHome';
+import { FriendListingWrite } from '../screens/friends/FriendListingWrite';
 import { FriendProfileEdit } from '../screens/friends/FriendProfileEdit';
 import { GatheringCreate, GatheringDetail } from '../screens/friends/Gathering';
 import { IntroManage } from '../screens/friends/IntroManage';
@@ -38,6 +39,7 @@ const SCREENS = {
   FriendHome: ({ params }: { params: { introduce?: boolean; finder?: boolean } }) =>
     <FriendHome introduce={params.introduce} finder={params.finder} />,
   FriendProfileEdit: () => <FriendProfileEdit />,
+  FriendListingWrite: () => <FriendListingWrite />,
   FriendDetail: ({ params }: { params: any }) => <FriendDetail params={params} />,
   Chat: ({ params }: { params: any }) => <Chat params={params} />,
   IntroWrite: ({ params }: { params: any }) => <IntroWrite params={params} />,
@@ -68,7 +70,8 @@ const SCREENS = {
 
 const TITLES: Record<string, string> = {
   Blind: '5대5 블라인드',
-  FriendProfileEdit: '내 친구 프로필', FriendDetail: '친구 프로필', Chat: '대화', IntroWrite: '친구 소개 쓰기', IntroManage: '내 친구 소개',
+  FriendListingWrite: '글 작성', FriendProfileEdit: '내 친구 프로필', FriendDetail: '친구 프로필',
+  Chat: '대화', IntroWrite: '친구 소개 쓰기', IntroManage: '내 친구 소개',
   GatheringDetail: '지금 친구 구함', GatheringCreate: '모집 글 쓰기', PostDetail: '게시글', PostWrite: '글쓰기', MyBoard: '내 활동',
   CaseWrite: '사연 쓰기', CaseQuestions: '추가 질문', CaseSafety: '안전 안내', CaseResult: '분석 결과',
   CaseCoaching: '코칭', CaseInvite: '상대 초대', CaseJoin: '초대 코드 입력', CaseDualWrite: '내 입장 쓰기', CaseDualStatus: '둘이 쓰는 사연', CaseCompare: '비교 결과', CasePublish: '공개 신청', PublicDetail: '투표',

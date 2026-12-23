@@ -22,7 +22,7 @@ export function FriendDetail({ params }: { params: { userId: string } }) {
   return (
     <ScrollView contentContainerStyle={s.pad}>
       {d.title ? <Text style={s.h1}>{d.title}</Text> : null}
-      <FriendCardView c={d} />
+      <FriendCardView c={d} listing />
       {d.common_interests.length ? <Text style={s.sub}>공통 관심사: {d.common_interests.join(', ')}</Text> : null}
 
       {rel.is_friend ? (

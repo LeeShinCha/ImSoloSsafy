@@ -2821,6 +2821,17 @@
             ],
             "title": "Life Pattern"
           },
+          "listing_body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listing Body"
+          },
           "matching_choices": {
             "anyOf": [
               {
@@ -2973,6 +2984,17 @@
             ],
             "title": "Life Pattern"
           },
+          "listing_body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listing Body"
+          },
           "matching_choices": {
             "anyOf": [
               {
@@ -3052,6 +3074,78 @@
           "relation"
         ],
         "title": "FriendDetailOut",
+        "type": "object"
+      },
+      "FriendListingIn": {
+        "properties": {
+          "ack_reveal_notice": {
+            "default": false,
+            "title": "Ack Reveal Notice",
+            "type": "boolean"
+          },
+          "activities": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Activities",
+            "type": "array"
+          },
+          "area": {
+            "anyOf": [
+              {
+                "maxLength": 30,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Area"
+          },
+          "body": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "meet_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ONLINE",
+                  "OFFLINE",
+                  "BOTH"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meet Mode"
+          },
+          "time_slots": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Time Slots",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 70,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "body",
+          "activities"
+        ],
+        "title": "FriendListingIn",
         "type": "object"
       },
       "FriendMessageOut": {
@@ -4640,6 +4734,28 @@
               }
             ],
             "title": "Life Pattern"
+          },
+          "listing_body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listing Body"
+          },
+          "listing_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listing Title"
           },
           "meet_mode": {
             "anyOf": [
@@ -12371,6 +12487,43 @@
           }
         ],
         "summary": "Regenerate Alias",
+        "tags": [
+          "friends"
+        ]
+      }
+    },
+    "/api/v1/friends/me/listing": {
+      "put": {
+        "operationId": "friends_api_put_listing",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FriendListingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyFriendProfileOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "Put Listing",
         "tags": [
           "friends"
         ]

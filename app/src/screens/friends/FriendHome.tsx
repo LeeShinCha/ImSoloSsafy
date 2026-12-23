@@ -14,27 +14,31 @@ type Tab = 'search' | 'friends' | 'inbox' | 'gatherings' | 'intros';
 const TABS: [Tab, string][] = [
   ['search', '추천'], ['friends', '내 친구'], ['inbox', '받은 신청'], ['gatherings', '지금 친구 구함'], ['intros', '친구 소개'],
 ];
+const FINDER_TABS: [Tab, string][] = [['search', '글목록'], ['inbox', '받은 신청']];
 
-export function FriendCardView({ c, onPress }: { c: S['FriendCard']; onPress?: () => void }) {
+export function FriendCardView({ c, onPress, listing = false }: { c: S['FriendCard']; onPress?: () => void; listing?: boolean }) {
   return (
     <Card onPress={onPress} testID={`card-${c.user_id}`}>
-      <FriendCardContent c={c} />
+      <FriendCardContent c={c} listing={listing} />
     </Card>
   );
 }
 
-function FriendCardContent({ c }: { c: S['FriendCard'] }) {
+function FriendCardContent({ c, listing = false, showActivities = true }: {
+  c: S['FriendCard']; listing?: boolean; showActivities?: boolean;
+}) {
+  const body = listing ? c.listing_body ?? c.bio : c.bio;
   return (
     <>
       <Text style={s.h2}>{c.display_name}</Text>
       <Text style={s.sub}>
         {[c.campus && label(CAMPUSES, c.campus), c.area, c.meet_mode && label(MEET_MODES, c.meet_mode)].filter(Boolean).join(' · ')}
       </Text>
-      {c.bio ? <Text style={s.body}>{c.bio}</Text> : null}
+      {body ? <Text style={s.body}>{body}</Text> : null}
       {c.time_slots.length > 0 && <Text style={s.sub}>시간대: {c.time_slots.map(slot => label(TIME_SLOTS, slot)).join(' · ')}</Text>}
       {c.matching_choices != null && <Text style={s.sub}>겹치는 선택지 {c.matching_choices}개</Text>}
       <View style={s.wrap}>
-        {c.activities.map(a => <Chip key={a.code} label={a.label} />)}
+        {showActivities && c.activities.map(a => <Chip key={a.code} label={a.label} />)}
         {c.tags.map(t => <Chip key={t} label={`#${t}`} />)}
       </View>
       {c.reasons.length ? <Text style={s.sub}>추천 이유: {c.reasons.join(', ')}</Text> : null}
@@ -66,48 +70,56 @@ function SearchTab({ titleOnly }: { titleOnly: boolean }) {
   const [campuses, setCampuses] = useState<string[]>([]);
   const [mode, setMode] = useState<string | undefined>();
   const [sort, setSort] = useState<SearchSort>('recommended');
+  const [filtersOpen, setFiltersOpen] = useState(!titleOnly);
   const [sortOpen, setSortOpen] = useState(false);
   const query = useMemo(() => ({ activities, time_slots: slots, campuses, meet_mode: mode, sort }),
     [activities, slots, campuses, mode, sort]);
-  const hasFilters = activities.length > 0 || slots.length > 0 || campuses.length > 0 || !!mode;
+  const filterCount = activities.length + slots.length + campuses.length + Number(!!mode);
   const filters = (
     <>
       <Card>
-        <Text style={s.h2}>필터</Text>
-        <FilterGroup title="관심사">
-          {(acts.data ?? []).map(a => (
-            <Chip key={a.code} label={a.label} selected={activities.includes(a.code)}
-              onPress={() => setActivities(current => toggle(current, a.code))} />
-          ))}
-        </FilterGroup>
-        <FilterGroup title="시간대">
-          {TIME_SLOTS.map(([code, name]) => (
-            <Chip key={code} label={name} selected={slots.includes(code)}
-              onPress={() => setSlots(current => toggle(current, code))} />
-          ))}
-        </FilterGroup>
-        <FilterGroup title="지역 · 캠퍼스 기준">
-          {CAMPUSES.map(([code, name]) => (
-            <Chip key={code} label={name} selected={campuses.includes(code)}
-              onPress={() => setCampuses(current => toggle(current, code))} />
-          ))}
-        </FilterGroup>
-        <FilterGroup title="만남 방식">
-          {MEET_MODES.map(([code, name]) => (
-            <Chip key={code} label={name} selected={mode === code}
-              onPress={() => setMode(current => current === code ? undefined : code)} />
-          ))}
-        </FilterGroup>
-        {hasFilters && <Button title="필터 초기화" kind="ghost" onPress={() => {
-          setActivities([]);
-          setSlots([]);
-          setCampuses([]);
-          setMode(undefined);
-        }} />}
-        <ErrorText message={acts.error} />
+        <Pressable accessibilityRole="button" accessibilityLabel={filterCount ? `필터 ${filterCount}개 선택됨` : '필터'}
+          aria-expanded={filtersOpen} style={[s.row, finderStyles.filterToggle]}
+          onPress={() => setFiltersOpen(open => !open)}>
+          <Text style={s.h2}>필터{filterCount ? ` (${filterCount})` : ''}</Text>
+          <Text style={s.h2}>{filtersOpen ? '⌃' : '⌄'}</Text>
+        </Pressable>
+        {filtersOpen && <>
+          <FilterGroup title="관심사">
+            {(acts.data ?? []).map(a => (
+              <Chip key={a.code} label={a.label} selected={activities.includes(a.code)}
+                onPress={() => setActivities(current => toggle(current, a.code))} />
+            ))}
+          </FilterGroup>
+          <FilterGroup title="시간대">
+            {TIME_SLOTS.map(([code, name]) => (
+              <Chip key={code} label={name} selected={slots.includes(code)}
+                onPress={() => setSlots(current => toggle(current, code))} />
+            ))}
+          </FilterGroup>
+          <FilterGroup title="지역 · 캠퍼스 기준">
+            {CAMPUSES.map(([code, name]) => (
+              <Chip key={code} label={name} selected={campuses.includes(code)}
+                onPress={() => setCampuses(current => toggle(current, code))} />
+            ))}
+          </FilterGroup>
+          <FilterGroup title="만남 방식">
+            {MEET_MODES.map(([code, name]) => (
+              <Chip key={code} label={name} selected={mode === code}
+                onPress={() => setMode(current => current === code ? undefined : code)} />
+            ))}
+          </FilterGroup>
+          {filterCount > 0 && <Button title="필터 초기화" kind="ghost" onPress={() => {
+            setActivities([]);
+            setSlots([]);
+            setCampuses([]);
+            setMode(undefined);
+          }} />}
+          <ErrorText message={acts.error} />
+        </>}
       </Card>
       <View style={finderStyles.sort}>
-        <Pressable accessibilityRole="button" accessibilityState={{ expanded: sortOpen }} accessibilityLabel="정렬"
+        <Pressable accessibilityRole="button" aria-expanded={sortOpen} accessibilityLabel="정렬"
           style={finderStyles.sortOption} onPress={() => setSortOpen(open => !open)}>
           <Text style={s.label}>{label(SEARCH_SORTS, sort)} {sortOpen ? '⌃' : '⌄'}</Text>
         </Pressable>
@@ -175,15 +187,18 @@ function SearchResults({ query, filters, titleOnly }: { query: FriendQuery; filt
         const open = () => nav.push('FriendDetail', { userId: item.user_id });
         if (!titleOnly) return <FriendCardView c={item} onPress={open} />;
         const isOpen = expanded?.query === query && expanded.id === item.user_id;
+        const tags = item.activities.map(a => `#${a.label.replaceAll('·', ' ')}`).join('  ');
         return (
           <View style={s.card}>
-            <Pressable accessibilityRole="button" accessibilityState={{ expanded: isOpen }}
+            <Pressable accessibilityRole="button" aria-expanded={isOpen}
+              style={[s.row, finderStyles.listingHeading]}
               testID={`card-${item.user_id}`}
               onPress={() => setExpanded(isOpen ? null : { query, id: item.user_id })}>
-              <Text style={s.h2}>{item.title ?? '같이 활동할 친구를 찾아요'}</Text>
+              <Text style={[s.h2, finderStyles.listingTitle]}>{item.title ?? '같이 활동할 친구를 찾아요'}</Text>
+              {tags ? <Text style={[s.sub, finderStyles.listingTags]}>{tags}</Text> : null}
             </Pressable>
             {isOpen && <>
-              <FriendCardContent c={item} />
+              <FriendCardContent c={item} listing showActivities={false} />
               {!preview && <View style={s.row}><Button title="친구 프로필 보기" kind="ghost" onPress={open} /></View>}
             </>}
           </View>
@@ -278,7 +293,7 @@ function InboxTab() {
   );
 }
 
-function GatheringsTab({ titleOnly }: { titleOnly: boolean }) {
+function GatheringsTab() {
   const nav = useNav();
   const { data, error, loading } = useLoad(() => friendsApi.gatherings(), []);
   return (
@@ -296,12 +311,10 @@ function GatheringsTab({ titleOnly }: { titleOnly: boolean }) {
       renderItem={({ item: g }) => (
         <Card onPress={() => nav.push('GatheringDetail', { id: g.id })} testID={`gathering-${g.id}`}>
           <Text style={s.h2}>{g.title}</Text>
-          {!titleOnly && <>
-            <Text style={s.sub}>
-              {new Date(g.start_at).toLocaleString('ko-KR')} · {label(MEET_MODES, g.meet_mode)}{g.area ? ` · ${g.area}` : ''}
-            </Text>
-            <Text style={s.sub}>{g.confirmed_count}/{g.capacity}명 · {g.state === 'OPEN' ? '모집 중' : g.state === 'FULL' ? '마감' : g.state}</Text>
-          </>}
+          <Text style={s.sub}>
+            {new Date(g.start_at).toLocaleString('ko-KR')} · {label(MEET_MODES, g.meet_mode)}{g.area ? ` · ${g.area}` : ''}
+          </Text>
+          <Text style={s.sub}>{g.confirmed_count}/{g.capacity}명 · {g.state === 'OPEN' ? '모집 중' : g.state === 'FULL' ? '마감' : g.state}</Text>
         </Card>
       )}
       ListEmptyComponent={loading ? undefined : <Empty text="지금 모집 중인 글이 없어요" />}
@@ -374,8 +387,8 @@ export function FriendHome({ introduce = false, finder = false }: { introduce?: 
   const nav = useNav();
   const [tab, setTab] = useState<Tab>('search');
   if (introduce) return <FriendsTab introduce />;
-  const tabs = TABS.map(([key, name]) => (
-    <Chip key={key} label={finder && key === 'search' ? '친구 목록' : name} selected={tab === key}
+  const tabs = (finder ? FINDER_TABS : TABS).map(([key, name]) => (
+    <Chip key={key} label={name} selected={tab === key}
       onPress={() => setTab(key)} testID={`tab-${key}`} />
   ));
   return (
@@ -385,13 +398,16 @@ export function FriendHome({ introduce = false, finder = false }: { introduce?: 
         <Button title="내 프로필" kind="ghost" onPress={() => nav.push('FriendProfileEdit')} testID="open-profile" />
       </View>}
       {finder
-        ? <View style={[s.wrap, { padding: 16 }]}>{tabs}</View>
+        ? <View style={[s.row, finderStyles.header]}>
+          <View style={s.wrap}>{tabs}</View>
+          <Button title="글 작성" onPress={() => nav.push('FriendListingWrite')} testID="write-listing" />
+        </View>
         : <ScrollView horizontal contentContainerStyle={[s.row, { padding: 16 }]} style={{ flexGrow: 0 }}>{tabs}</ScrollView>}
       <View style={{ flex: 1 }}>
         {tab === 'search' && <SearchTab titleOnly={finder} />}
         {tab === 'friends' && <FriendsTab />}
         {tab === 'inbox' && <InboxTab />}
-        {tab === 'gatherings' && <GatheringsTab titleOnly={finder} />}
+        {tab === 'gatherings' && <GatheringsTab />}
         {tab === 'intros' && <FriendIntroFeed />}
       </View>
     </View>
@@ -399,6 +415,11 @@ export function FriendHome({ introduce = false, finder = false }: { introduce?: 
 }
 
 const finderStyles = StyleSheet.create({
+  header: { padding: 16, justifyContent: 'space-between', flexWrap: 'wrap' },
+  filterToggle: { justifyContent: 'space-between' },
   sort: { alignSelf: 'flex-end', alignItems: 'flex-end' },
   sortOption: { paddingHorizontal: 10, paddingVertical: 8 },
+  listingHeading: { justifyContent: 'space-between' },
+  listingTitle: { flex: 1 },
+  listingTags: { maxWidth: '45%', textAlign: 'right', color: '#6F6F6F' },
 });

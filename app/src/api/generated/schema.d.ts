@@ -1474,6 +1474,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/friends/me/listing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Listing */
+        put: operations["friends_api_put_listing"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/friends/me/participation": {
         parameters: {
             query?: never;
@@ -3821,6 +3838,8 @@ export interface components {
             group_size: string | null;
             /** Life Pattern */
             life_pattern: string | null;
+            /** Listing Body */
+            listing_body?: string | null;
             /** Matching Choices */
             matching_choices?: number | null;
             /** Meet Mode */
@@ -3854,6 +3873,8 @@ export interface components {
             group_size: string | null;
             /** Life Pattern */
             life_pattern: string | null;
+            /** Listing Body */
+            listing_body?: string | null;
             /** Matching Choices */
             matching_choices?: number | null;
             /** Meet Mode */
@@ -3869,6 +3890,29 @@ export interface components {
             title?: string | null;
             /** User Id */
             user_id: string;
+        };
+        /** FriendListingIn */
+        FriendListingIn: {
+            /**
+             * Ack Reveal Notice
+             * @default false
+             */
+            ack_reveal_notice: boolean;
+            /** Activities */
+            activities: string[];
+            /** Area */
+            area?: string | null;
+            /** Body */
+            body: string;
+            /** Meet Mode */
+            meet_mode?: ("ONLINE" | "OFFLINE" | "BOTH") | null;
+            /**
+             * Time Slots
+             * @default []
+             */
+            time_slots: string[];
+            /** Title */
+            title: string;
         };
         /** FriendMessageOut */
         FriendMessageOut: {
@@ -4444,6 +4488,10 @@ export interface components {
             is_open: boolean;
             /** Life Pattern */
             life_pattern: string | null;
+            /** Listing Body */
+            listing_body?: string | null;
+            /** Listing Title */
+            listing_title?: string | null;
             /** Meet Mode */
             meet_mode: string | null;
             /** Tag Ids */
@@ -8211,6 +8259,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AliasOut"];
+                };
+            };
+        };
+    };
+    friends_api_put_listing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FriendListingIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyFriendProfileOut"];
                 };
             };
         };

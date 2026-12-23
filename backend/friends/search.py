@@ -178,10 +178,12 @@ def cards(viewer_id, user_ids) -> list[dict]:
 def public_card(v: engine.FriendVector, me: engine.FriendVector | None, labels, tag_names) -> dict:
     p = v.extra["profile"]
     activity_names = [labels.get(code, code) for code in sorted(v.want_activities or v.activities)[:2]]
+    default_title = f"{'·'.join(activity_names)} 함께할 친구를 찾아요" if activity_names else "같이 활동할 친구를 찾아요"
     card = {
         "user_id": v.user_id,
         "display_name": p.display_name,  # 익명 이름. 실명은 /friends/{id}/contact 에서 조건부
-        "title": f"{'·'.join(activity_names)} 함께할 친구를 찾아요" if activity_names else "같이 활동할 친구를 찾아요",
+        "title": p.listing_title or default_title,
+        "listing_body": p.listing_body,
         "bio": p.bio,
         "activities": [{"code": c, "label": labels.get(c, c)} for c in sorted(v.activities)],
         "tags": [tag_names[t] for t in sorted(v.tags) if t in tag_names],

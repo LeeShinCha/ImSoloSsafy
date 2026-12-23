@@ -10,6 +10,7 @@ export const friendsApi = {
 
   me: () => call<S['MyFriendProfileOut']>('GET', '/friends/me'),
   saveMe: (body: S['MyProfileIn']) => call<S['MyFriendProfileOut']>('PUT', '/friends/me', body),
+  publishListing: (body: S['FriendListingIn']) => call<S['MyFriendProfileOut']>('PUT', '/friends/me/listing', body),
   rerollAlias: () => call<S['AliasOut']>('POST', '/friends/me/alias'),
   participate: (open: boolean, ack = false) =>
     call<S['MyFriendProfileOut']>('POST', '/friends/me/participation', { open, ack_reveal_notice: ack }),

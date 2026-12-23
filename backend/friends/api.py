@@ -36,6 +36,8 @@ class TagProposeIn(Schema):
 class MyFriendProfileOut(Schema):
     display_name: str
     bio: str | None
+    listing_title: str | None = None
+    listing_body: str | None = None
     activities: list[str]
     tag_ids: list[int]
     want_activities: list[str]
@@ -67,6 +69,16 @@ class MyProfileIn(Schema):
     contact_agree: bool = False
 
 
+class FriendListingIn(Schema):
+    title: str = Field(..., min_length=1, max_length=70)
+    body: str = Field(..., min_length=1, max_length=1000)
+    activities: list[str] = Field(..., min_length=1)
+    time_slots: list[str] = []
+    area: str | None = Field(None, max_length=30)
+    meet_mode: Literal["ONLINE", "OFFLINE", "BOTH"] | None = None
+    ack_reveal_notice: bool = False
+
+
 class AliasOut(Schema):
     display_name: str
 
@@ -87,6 +99,8 @@ def _my_profile(p: FriendProfile) -> dict:
     return {
         "display_name": p.display_name,
         "bio": p.bio,
+        "listing_title": p.listing_title,
+        "listing_body": p.listing_body,
         "activities": sorted(p.activities.values_list("activity_id", flat=True)),
         "tag_ids": sorted(p.tags.values_list("tag_id", flat=True)),
         "want_activities": p.want_activities,
@@ -134,6 +148,11 @@ def put_my_profile(request, body: MyProfileIn):
     return _my_profile(services.upsert_profile(request.auth.id, body.dict()))
 
 
+@router.put("/friends/me/listing", response=MyFriendProfileOut)
+def put_listing(request, body: FriendListingIn):
+    return _my_profile(services.publish_listing(request.auth.id, body.dict()))
+
+
 @router.post("/friends/me/alias", response=AliasOut)
 def regenerate_alias(request):
     return {"display_name": services.regenerate_alias(request.auth.id)}
@@ -166,6 +185,7 @@ class FriendCard(Schema):
     user_id: str
     display_name: str
     title: str | None = None
+    listing_body: str | None = None
     bio: str | None
     activities: list[CardActivity]
     tags: list[str]

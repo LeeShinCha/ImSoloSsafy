@@ -11,6 +11,8 @@ import { Button, Card, Chip, ErrorText, Field, s } from '../../community/ui/kit'
 import { PostImage } from '../../community/ui/PostImage';
 import { errMsg, useLoad } from '../../community/ui/useLoad';
 import { confirmPrecheck } from './precheck';
+import { StickerPicker } from './StickerPicker';
+import { readSticker, withSticker } from './stickers';
 
 type Mod = { moderation_id?: number | null; decision?: string; reason_codes?: string[] | null };
 
@@ -88,7 +90,9 @@ export function PostWrite({ params }: { params: { board?: string; edit?: S['Post
   const boards = useLoad(() => boardApi.boards(), []);
   const [board, setBoard] = useState(edit?.board ?? params.board ?? 'FREE');
   const [title, setTitle] = useState(edit?.title ?? '');
-  const [body, setBody] = useState(edit?.body ?? '');
+  const [draft, setDraft] = useState(() => readSticker(edit?.body ?? ''));
+  const body = withSticker(draft.text, draft.sticker);
+  const tooLong = [...body].length > 5000;
   const [options, setOptions] = useState<string[]>(['', '']);
   const [days, setDays] = useState(3);
   const [result, setResult] = useState<{ id: number; status: string; mod: Mod | null } | null>(null);
@@ -185,15 +189,17 @@ export function PostWrite({ params }: { params: { board?: string; edit?: S['Post
   };
 
   return (
-    <ScrollView contentContainerStyle={s.pad}>
+    <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
       {!edit && (
         <View style={s.wrap}>
           {(boards.data ?? []).map(b => <Chip key={b.code} label={b.name} selected={board === b.code} onPress={() => setBoard(b.code)} />)}
         </View>
       )}
       <Field label="제목" value={title} onChangeText={setTitle} maxLength={100} testID="title" />
-      <Field label="내용" value={body} onChangeText={setBody} maxLength={5000} multiline testID="body"
+      <Field label="내용" value={draft.text} onChangeText={text => setDraft({ ...draft, text })} maxLength={5000} multiline testID="body"
         hint="익명이지만 특정인을 알아볼 수 있는 내용·연락처·비방은 올릴 수 없어요" />
+      <StickerPicker selected={draft.sticker} onChange={sticker => setDraft({ ...draft, sticker })} disabled={busy} />
+      {tooLong ? <Text style={s.error}>멍냥콘을 포함해 5000자까지 쓸 수 있어요.</Text> : null}
       <View style={{ gap: 8 }} testID="image-box">
         <Text style={s.label}>대표 이미지 (선택, 1장)</Text>
         {picked ? (
@@ -227,13 +233,13 @@ export function PostWrite({ params }: { params: { board?: string; edit?: S['Post
         <Card testID="moderation-result">
           <Text style={s.body}>{moderationNotice(result.status, result.mod)}</Text>
           {result.status === 'PENDING' && result.mod?.decision === 'SUGGEST_EDIT' && (
-            <Button title="고쳐서 다시 올리기" onPress={retryEdit} testID="retry" />
+            <Button title="고쳐서 다시 올리기" onPress={retryEdit} disabled={tooLong || !body.trim()} testID="retry" />
           )}
           {result.status === 'BLOCKED' && result.mod?.moderation_id ? <AppealBox moderationId={result.mod.moderation_id} /> : null}
           {result.status === 'REVIEW' && <Button title="확인" kind="ghost" onPress={() => { Alert.alert('검토 후 알려 드릴게요'); nav.pop(); }} />}
         </Card>
       ) : imgResult ? null : (
-        <Button title={busy ? '올리는 중…' : edit ? '수정하기' : '올리기'} disabled={busy || !title.trim() || !body.trim()} testID="submit"
+        <Button title={busy ? '올리는 중…' : edit ? '수정하기' : '올리기'} disabled={busy || !title.trim() || !body.trim() || tooLong} testID="submit"
           onPress={() => { setBusy(true); submit().finally(() => setBusy(false)); }} />
       )}
       {imgResult ? (

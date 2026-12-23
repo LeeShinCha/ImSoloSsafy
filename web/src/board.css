@@ -178,6 +178,21 @@
 .comment-form label, .comment-form textarea { grid-column: 1 / -1; margin: 0; }
 .comment-form textarea { min-height: 76px; }
 .comment-form p { margin: 0; }
+.comment-sticker { display: block; width: 124px; max-width: 100%; border-radius: 16px; }
+.duel-talk p:has(.comment-sticker) { padding: 8px; }
+.duel-talk p span + .comment-sticker { margin-top: 6px; }
+.sticker-picker { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 0; min-width: 0; border: none; scroll-margin-block: 90px; }
+.sticker-picker [hidden] { display: none; }
+.sticker-picker button { min-height: 44px; padding: 6px 12px; background: var(--wash); gap: 6px; font-size: 15px; border-radius: 16px; }
+.sticker-picker img { border-radius: 10px; }
+#dailyStickers { flex-basis: 100%; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; padding: 6px; background: var(--wash); border-radius: 18px; }
+#dailyStickers:not([hidden]) { display: grid; }
+#dailyStickers button { min-width: 0; padding: 4px; }
+#dailyStickers img { width: 100%; max-width: 80px; aspect-ratio: 1; }
+.sticker-picker button:is(:hover, [aria-expanded="true"], [aria-pressed="true"]) { background: var(--petal); }
+@media (max-width: 620px) {
+  #dailyStickers { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 
 @media (max-width: 860px) {
   .board-home { grid-template-columns: minmax(0, 1fr); }

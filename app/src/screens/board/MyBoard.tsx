@@ -7,6 +7,7 @@ import { useNav } from '../../community/Stack';
 import { Button, Card, Empty, ErrorText, Loading, s, Tabs } from '../../community/ui/kit';
 import { act, useLoad } from '../../community/ui/useLoad';
 import { PostRow } from './BoardHome';
+import { BoardBody } from './StickerPicker';
 import { AppealBox, moderationNotice } from './PostWrite';
 
 type Tab = 'posts' | 'comments' | 'bookmarks' | 'mutes';
@@ -38,7 +39,7 @@ export function MyBoard() {
       ))}
       {tab === 'comments' && (comments.data ?? []).map(c => (
         <Card key={c.id} onPress={() => nav.push('PostDetail', { id: c.post_id })}>
-          <Text style={s.body}>{c.body}</Text>
+          <BoardBody body={c.body} />
           {c.status !== 'PUBLISHED' && <Text style={s.sub}>{moderationNotice(c.status, c.moderation)}</Text>}
           {c.status === 'BLOCKED' && c.moderation?.moderation_id ? <AppealBox moderationId={c.moderation.moderation_id} /> : null}
         </Card>

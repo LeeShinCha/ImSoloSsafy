@@ -1,6 +1,6 @@
 // 글 상세: 본문·투표·공감·스크랩·댓글(답글 1단계)·작성자 차단(mute)·신고
 import { useState } from 'react';
-import { Alert, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { boardApi } from '../../api/board';
 import type { S } from '../../api/http';
@@ -12,6 +12,8 @@ import { ago } from './BoardHome';
 import { PostImage } from '../../community/ui/PostImage';
 import { imageNotice, moderationNotice } from './PostWrite';
 import { confirmPrecheck } from './precheck';
+import { BoardBody, StickerPicker } from './StickerPicker';
+import { type Sticker, withSticker } from './stickers';
 
 import { Poll } from './Poll';
 
@@ -19,6 +21,9 @@ export function PostDetail({ params }: { params: { id: number } }) {
   const nav = useNav();
   const { data: p, setData, error, reload } = useLoad(() => boardApi.post(params.id), [params.id]);
   const [text, setText] = useState('');
+  const [sticker, setSticker] = useState<Sticker>();
+  const body = withSticker(text.trim(), sticker);
+  const tooLong = [...body].length > 1000;
   const [sending, setSending] = useState(false);
   const [replyTo, setReplyTo] = useState<S['CommentOut'] | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -43,11 +48,15 @@ export function PostDetail({ params }: { params: { id: number } }) {
         ]);
 
   const send = async () => {
-    if (!(await confirmPrecheck(text.trim()))) {
+    if (!(await confirmPrecheck(body))) {
       return;
     }
     await act(
-      () => boardApi.comment(p.id, text.trim(), replyTo?.id).then(() => { setText(''); setReplyTo(null); }).finally(reload),
+      () => boardApi.comment(p.id, body, replyTo?.id).then(() => {
+        setText('');
+        setSticker(undefined);
+        setReplyTo(null);
+      }).finally(reload),
       setErr,
     );
   };
@@ -63,7 +72,7 @@ export function PostDetail({ params }: { params: { id: number } }) {
         {p.is_mine && p.image && p.image.status !== 'PUBLISHED' ? (
           <Text style={s.sub}>{imageNotice(p.image.status, p.image_moderation)}</Text>
         ) : null}
-        <Text style={s.body}>{p.body}</Text>
+        <BoardBody body={p.body} />
         {p.moderation && p.status !== 'PUBLISHED' ? <Text style={s.sub}>{moderationNotice(p.status, p.moderation)}</Text> : null}
         {p.poll ? <Poll poll={p.poll} submit={async idx => setData({ ...p, poll: await boardApi.vote(p.id, idx) })} /> : null}
         <View style={s.row}>
@@ -102,24 +111,33 @@ export function PostDetail({ params }: { params: { id: number } }) {
                 <Text style={[s.sub, c.author_label === '작성자' && { color: color.primary, fontWeight: '700' }]}>
                   {c.author_label} · {ago(c.created_at)}{c.like_count ? ` · 공감 ${c.like_count}` : ''}
                 </Text>
-                <Text style={s.body}>{c.body}</Text>
+                <BoardBody body={c.body} />
               </Card>
             )}
           </View>
         ))}
       </ScrollView>
       {replyTo ? (
-        <View style={[s.row, { paddingHorizontal: 20 }]}>
+        <View style={[s.row, styles.inset]}>
           <Text style={[s.sub, { flex: 1 }]}>{replyTo.author_label}에게 답글</Text>
           <Button title="취소" kind="ghost" onPress={() => setReplyTo(null)} />
         </View>
       ) : null}
-      <View style={[s.row, { paddingVertical: 12, paddingHorizontal: 20 }]}>
-        <TextInput placeholderTextColor={color.sub} accessibilityLabel="댓글" style={[s.input, { flex: 1 }]} value={text} onChangeText={setText} maxLength={1000} placeholder="댓글을 남겨 보세요" testID="comment-input" />
-        <Button title="등록" disabled={sending || !text.trim()} testID="comment-send"
+      <View style={styles.inset}>
+        <StickerPicker selected={sticker} onChange={setSticker} disabled={sending} />
+        {tooLong ? <Text style={s.error}>멍냥콘을 포함해 1000자까지 쓸 수 있어요.</Text> : null}
+      </View>
+      <View style={[s.row, styles.inset, styles.composer]}>
+        <TextInput placeholderTextColor={color.sub} accessibilityLabel="댓글" style={[s.input, { flex: 1 }]} value={text} onChangeText={setText} editable={!sending} maxLength={1000} placeholder="댓글을 남겨 보세요" testID="comment-input" />
+        <Button title="등록" disabled={sending || !body || tooLong} testID="comment-send"
           onPress={() => { setSending(true); send().finally(() => setSending(false)); }} />
       </View>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  inset: { paddingHorizontal: 20 },
+  composer: { paddingVertical: 12 },
+});
 

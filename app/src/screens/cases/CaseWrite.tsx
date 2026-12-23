@@ -9,7 +9,7 @@ import { errMsg } from '../../community/ui/useLoad';
 import { CastExample, CastGuide, CastSection, checkCount, EXAMPLE } from './CaseCast';
 import { CasePlus } from './CasePlus';
 import { ConsentCard, isConsentError, useConsents, useNoticeCheck } from './Consent';
-import { confirmAlert } from './coupleShared';
+import { confirmAlert, useGen } from './coupleShared';
 import { Cast, EMPTY_FIELDS, park, parkedDraft } from './draft';
 import { useSwitches } from './dualShared';
 import { routeFor } from './labels';
@@ -35,27 +35,27 @@ export function CaseWrite() {
   const people = checkCount(headcount, plus.data?.plan);
   const [error, setError] = useState<string | null>(null);
   const { busy, run } = useLock();
+  const gen = useGen();
   const consents = useConsents();
   const st = consents.state('CASE_AI_PROCESSING');
   const { checked, toggle, clear, grant } = useNoticeCheck(st, consents.reload);
   const agreed = !!st?.agreed;
   const set = (k: 'title' | 'event') => (v: string) => setF(prev => ({ ...prev, [k]: v }));
   const ok = !!(f.title.trim() && f.event.trim() && st && (checked || agreed) && !busy && !(many && people.hint));
-  useEffect(() => () => park(null), []); // 넘긴 글은 화면이 바뀌는 순간에만 둔다
+  // 넘길 글은 플러스 화면을 보여 주는 동안에만 둔다. effect 에서 두므로, 이 화면이 닫힌 뒤에 온 응답(402)은 글을 다시 꺼내 두지 못한다.
+  useEffect(() => {
+    if (plusView) park({ f, cast, count: headcount });
+    return () => park(null);
+  }, [plusView, f, cast, headcount]);
 
-  const openPlus = (why: 'open' | 'expired') => {
-    park({ f, cast, count: headcount });
-    setPlusView(why);
-  };
   const closePlus = () => {
-    park(null);
     setPlusView(null);
     setReturned(true);
   };
   const pickMany = () => {
     if (plus.active) { setCast('MANY'); return; }
     plus.reload(); // 다른 기기에서 이미 시작했을 수 있다
-    openPlus('open');
+    setPlusView('open');
   };
   const fillExample = () => {
     const fill = () => {
@@ -71,8 +71,10 @@ export function CaseWrite() {
     if (!st || (!agreed && !checked)) {
       return;
     }
+    const n = gen.start();
     try {
       if (!agreed) await grant();
+      if (!gen.ok(n)) return; // 그사이 화면이 닫혔다: 로그아웃하고 다른 회원이 들어왔으면 이 글이 그 회원 이름으로 나간다
       const body: CaseInput = { title: f.title, event: f.event };
       if (mode === 'DUAL') body.mode = 'DUAL';
       if (many && people.n) body.headcount = people.n;
@@ -80,8 +82,9 @@ export function CaseWrite() {
         if (f[k].trim()) body[k] = f[k];
       });
       const c = await casesApi.create(body);
-      nav.replace(mode === 'DUAL' ? 'CaseInvite' : routeFor(c.status), { caseId: c.id });
+      if (gen.ok(n)) nav.replace(mode === 'DUAL' ? 'CaseInvite' : routeFor(c.status), { caseId: c.id });
     } catch (e) {
+      if (!gen.ok(n)) return;
       if (isConsentError(e)) {
         setError('AI 분석 동의를 확인해 주세요. 고지문이 바뀌었다면 다시 읽고 동의해야 해요.');
         clear();
@@ -89,7 +92,7 @@ export function CaseWrite() {
       } else if (isPlusRequired(e)) { // 그사이 이용이 끝났거나 취소했다: 글을 지키면서 플러스 화면으로
         await plus.reload();
         setError(null);
-        openPlus('expired');
+        setPlusView('expired');
       } else {
         setError(many ? plusMsg(e) : errMsg(e)); // CASE_LIMIT 은 '오늘은 사연을 2건까지…' 문구로 나온다
       }

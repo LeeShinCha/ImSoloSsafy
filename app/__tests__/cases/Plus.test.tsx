@@ -2,6 +2,7 @@
  * 플러스(세 사람 이상 사연): 스위치, 잠김 → 결제 → 이어 쓰기, 인원 입력, 402, 취소, 사람별 책임 비중
  * @format
  */
+import { StrictMode } from 'react';
 import { Alert, BackHandler, Platform, Text } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 
@@ -56,7 +57,7 @@ const CONSENT = { kind: 'CASE_AI_PROCESSING', current_version: 'v1', notice: NOT
 
 /** 서버 흉내: 결제하면 회원이 되고, 취소하면 풀리고, 회원이 아니면 3명 이상 사연을 402 로 거절한다. */
 function serve({ config = { dual_enabled: true, plus_enabled: true } as object, active = false } = {}) {
-  const sv = { active, method: 'CARD', failCheckout: 0, sent: [] as { key: string; body: any }[] };
+  const sv = { active, method: 'CARD', failCheckout: 0, hold: null as Promise<void> | null, sent: [] as { key: string; body: any }[] };
   const state = () => ({
     enabled: true, active: sv.active, plan: PLAN,
     membership: sv.active ? { approval_no: 'AP-1234', method: sv.method, price: 4900, paid_at: '2026-12-23T05:05:00Z', expires_at: '2027-01-22T05:05:00Z' } : null,
@@ -83,6 +84,7 @@ function serve({ config = { dual_enabled: true, plus_enabled: true } as object, 
     const text = req.method === 'GET' ? '' : await req.text();
     const body = text ? JSON.parse(text) : undefined;
     sv.sent.push({ key, body });
+    if (sv.hold && key === 'POST /cases') await sv.hold; // 늦게 오는 응답
     const [status, out] = answer(key, body);
     return new Response(JSON.stringify(out), { status, headers: { 'Content-Type': 'application/json' } });
   }) as jest.Mock;
@@ -93,6 +95,7 @@ beforeEach(async () => { await tokens.set({ access: 'dev', refresh: '' }); });
 
 const SCREENS = { CaseHome: () => <CaseHome />, CaseWrite: () => <CaseWrite />, CaseQuestions: () => <Text>GO</Text>, CaseInvite: () => <Text>INVITE</Text> };
 const open = (name: keyof typeof SCREENS) => render(<Stack initial={{ name }} screens={SCREENS} />);
+const closeAll = () => act(async () => { mounted.splice(0).forEach(t => t.unmount()); }); // 로그아웃 등으로 화면이 통째로 내려감
 
 /** 결제 버튼을 누르고(times 번) 승인 중 화면이 끝날 때까지 기다린다. */
 async function pay(tree: Tree, times = 1) {
@@ -202,7 +205,7 @@ describe('잠김에서 결제까지', () => {
     await press(tree, 'case-new');
     await change(tree, 'f-event', '내가 쓴 글');
     await press(tree, 'cast-many');
-    await act(async () => { mounted.splice(0).forEach(t => t.unmount()); }); // 로그아웃 등으로 화면이 통째로 내려감
+    await closeAll();
     expect(parkedDraft()).toBeNull();
   });
 
@@ -358,6 +361,56 @@ describe('셋 이상 쓰기', () => {
     await press(tree, 'case-submit');
     expect(sentTo(sv, 'POST /cases').pop()?.body).toEqual({ title: '제목', event: '내용', headcount: 3 });
     expect(texts(tree)).toContain('GO');
+  });
+
+  /** 사연 홈에서 들어와 셋 이상 사연을 보냈고 응답은 아직이다. late() 를 부르면 402 가 도착한다. */
+  async function sending() {
+    const sv = serve({ active: true });
+    const tree = await render(<StrictMode><Stack initial={{ name: 'CaseHome' }} screens={SCREENS} /></StrictMode>);
+    await press(tree, 'case-new');
+    await press(tree, 'cast-many');
+    await change(tree, 'f-title', '앞 사람 제목');
+    await change(tree, 'f-event', '앞 사람 글');
+    await change(tree, 'f-headcount', '3');
+    sv.active = false;
+    let answer = () => {};
+    sv.hold = new Promise<void>(done => { answer = done; });
+    await press(tree, 'case-submit');
+    expect(sentTo(sv, 'POST /cases')).toHaveLength(1);
+    const late = () => act(async () => { answer(); await new Promise<void>(done => { setTimeout(done, 20); }); });
+    return { sv, tree, late };
+  }
+
+  test.each(["위쪽 '뒤로'", '로그아웃'])('보내는 중에 화면을 닫으면(%s) 늦게 온 402 가 쓰던 글을 다시 내놓지 않는다', async how => {
+    const { sv, tree, late } = await sending();
+    const listed = sentTo(sv, 'GET /cases').length;
+    if (how === '로그아웃') await closeAll();
+    else {
+      await press(tree, 'nav-back');
+      expect(sentTo(sv, 'GET /cases').length).toBeGreaterThan(listed); // 나온 홈은 목록을 다시 읽는다
+    }
+    await late();
+    expect(parkedDraft()).toBeNull();
+    await closeAll();
+    // 같은 창에서 다른 회원이 들어왔다
+    const home = await open('CaseHome');
+    expect(texts(home)).toContain('새 사연 쓰기');
+    expect(has(home, 'draft-drop')).toBe(false);
+    await press(home, 'case-new');
+    expect([value(home, 'f-title'), value(home, 'f-event')]).toEqual(['', '']);
+    const write = await open('CaseWrite');
+    expect([value(write, 'f-title'), value(write, 'f-event')]).toEqual(['', '']);
+  });
+
+  test("보내는 동안 고친 글도 402 뒤에 위쪽 '뒤로' 로 나왔을 때 그대로 이어진다", async () => {
+    const { tree, late } = await sending();
+    await change(tree, 'f-event', '보내는 동안 고친 글');
+    await late();
+    expect(has(tree, 'plus-expired')).toBe(true);
+    await press(tree, 'nav-back');
+    expect(parkedDraft()).toBeNull();
+    await press(tree, 'case-new');
+    expect([value(tree, 'f-title'), value(tree, 'f-event')]).toEqual(['앞 사람 제목', '보내는 동안 고친 글']);
   });
 });
 

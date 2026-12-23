@@ -2,6 +2,7 @@
  * 동의·안전 지키기: 고지문이 바뀌거나 한 번 쓴 체크가 풀리는지, 안전 확인에 막히면 받아 둔 요약·코칭이 사라지는지
  * @format
  */
+import { StrictMode } from 'react';
 import { Text } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 
@@ -173,6 +174,73 @@ test('공개 신청: 요약을 만들 때 쓴 체크로, 철회한 뒤의 제출
   await press(tree, 'summary-submit');
   expect(count('POST /cases/consents')).toBe(1);
   expect(count('POST /public-cases/9/submit')).toBe(1);
+});
+
+// ---------------------------------------------------------------- 보내는 중에 화면을 닫음
+const failure = (status: number, code: string): Reply => [status, { code, message: 'x' }];
+describe.each([
+  { name: '사연 쓰기', el: <CaseWrite />, send: 'case-submit', api: 'POST /cases', saved: [201, { id: 5, status: 'RECEIVED' }] as Reply,
+    fill: async (tree: Tree) => { await change(tree, 'f-title', '제목'); await writeEvent(tree); },
+    errors: [failure(403, 'CONSENT_REQUIRED'), failure(402, 'PLUS_REQUIRED'), failure(500, 'INTERNAL')] },
+  { name: '둘이 쓰기', el: <CaseDualWrite params={{ caseId: 1 }} />, send: 'dw-submit', api: 'POST /cases/1/statement', saved: [200, {}] as Reply,
+    fill: writeEvent,
+    errors: [failure(403, 'CONSENT_REQUIRED'), failure(409, 'DUAL_ENDED'), failure(500, 'INTERNAL')] },
+])('보내는 중에 화면을 닫음: $name', ({ el, send, api, saved, fill, errors }) => {
+  const Home = () => {
+    const nav = Nav.useNav();
+    return <Text testID="home" onPress={() => nav.push('S')}>목록</Text>;
+  };
+  const Moved = () => <Text testID="moved">옮겨 감</Text>;
+  /** 목록에서 들어와 보내고, at 의 답을 기다리는 중이다. late(답) 을 부르면 그 답이 도착하고, 그 뒤에 나간 요청들을 준다. */
+  const sending = async (at: string, agreed: boolean) => {
+    let answer = (_: Reply) => {};
+    serve({
+      'GET /cases/consents': [200, [consent('CASE_AI_PROCESSING', 'v1', agreed)]],
+      'GET /cases/1/dual': [200, { state: 'CONFIRMED', me: { can_submit: true } }],
+      [at]: () => new Promise<Reply>(done => { answer = done; }),
+    });
+    const screens = { Home: () => <Home />, S: () => el, CaseQuestions: Moved, CaseDualStatus: Moved };
+    const tree = await render(<StrictMode><Nav.Stack initial={{ name: 'Home' }} screens={screens} /></StrictMode>);
+    await press(tree, 'home');
+    await fill(tree);
+    if (!agreed) await press(tree, 'consent-ai-check');
+    await press(tree, send);
+    expect(count(at)).toBe(1);
+    const late = async (reply: Reply) => {
+      const before = calls.length;
+      await act(async () => { answer(reply); await new Promise<void>(done => { setTimeout(done, 20); }); });
+      return calls.slice(before).map(c => c.key);
+    };
+    return { tree, late };
+  };
+
+  test('동의를 기록하는 사이 로그아웃하고 다른 회원이 들어오면, 쓴 글을 보내지 않는다', async () => {
+    const { late } = await sending('POST /cases/consents', false);
+    await act(async () => { mounted.splice(0).forEach(t => t.unmount()); });
+    await tokens.set({ access: 'other', refresh: '' });
+    expect(await late([200, consent('CASE_AI_PROCESSING', 'v1', true)])).not.toContain(api);
+    expect(count(api)).toBe(0);
+  });
+
+  test('성공 응답이 늦게 와도 지금 화면을 바꾸지 않는다. 닫지 않았으면 다음 화면으로 간다', async () => {
+    const left = await sending(api, true);
+    await press(left.tree, 'nav-back');
+    await left.late(saved);
+    expect([has(left.tree, 'home'), has(left.tree, 'moved')]).toEqual([true, false]);
+
+    const stayed = await sending(api, true);
+    await stayed.late(saved);
+    expect(has(stayed.tree, 'moved')).toBe(true);
+  });
+
+  test('오류 응답이 늦게 와도 새 요청을 보내지 않는다', async () => {
+    for (const error of errors) {
+      const { tree, late } = await sending(api, true);
+      await press(tree, 'nav-back');
+      expect(await late(error)).toEqual([]);
+      expect(has(tree, 'home')).toBe(true);
+    }
+  });
 });
 
 // ---------------------------------------------------------------- 안전 확인에 막힘

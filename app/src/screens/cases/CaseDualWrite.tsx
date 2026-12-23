@@ -7,6 +7,7 @@ import { Button, Card, ErrorText, Field, Loading, s } from '../../community/ui/k
 import { useLock } from '../../community/ui/useLock';
 import { getFeatureName } from './branding';
 import { ConsentCard, isConsentError, useConsents, useNoticeCheck } from './Consent';
+import { useGen } from './coupleShared';
 import { dualMsg, DualSteps, isDenied, isEnded, useDualStatus } from './dualShared';
 import { Lead, MoreFields, Note, p, Page } from './parts';
 
@@ -19,6 +20,7 @@ export function CaseDualWrite({ params }: { params: { caseId: number } }) {
   const [f, setF] = useState({ event: '', own_view: '', partner_view: '', background: '', question: '' });
   const [error, setError] = useState<string | null>(null);
   const { busy, run } = useLock();
+  const gen = useGen();
   const consents = useConsents();
   const st = consents.state('CASE_AI_PROCESSING');
   const { checked, toggle, clear, grant } = useNoticeCheck(st, consents.reload);
@@ -28,13 +30,16 @@ export function CaseDualWrite({ params }: { params: { caseId: number } }) {
 
   const submit = () => run(async () => {
     if (!st || (!agreed && !checked) || !canSubmit) return;
+    const n = gen.start();
     try {
       if (!agreed) await grant();
+      if (!gen.ok(n)) return; // 그사이 화면이 닫혔다: 로그아웃하고 다른 회원이 들어왔으면 이 글이 그 회원 이름으로 나간다
       const body: DualStatementInput = { event: f.event };
       (['own_view', 'partner_view', 'background', 'question'] as const).forEach(k => { if (f[k].trim()) body[k] = f[k]; });
       await dualApi.statement(caseId, body);
-      nav.replace('CaseDualStatus', { caseId });
+      if (gen.ok(n)) nav.replace('CaseDualStatus', { caseId });
     } catch (e) {
+      if (!gen.ok(n)) return;
       setError(dualMsg(e));
       // 동의가 없다는 403 은 접근 거부가 아니다: 쓴 글은 두고 고지문을 다시 받는다
       if (isConsentError(e)) { clear(); consents.reload(); }

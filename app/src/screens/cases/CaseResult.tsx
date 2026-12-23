@@ -97,6 +97,7 @@ function Share({ who, percent, tint, end }: { who: string; percent: number; tint
 }
 
 const SHARE_NOTE = '작성자의 진술을 전제로 한 참고 값이에요.';
+const LEGACY_SELF_NOTE = '나의 행동만 돌아보는 참고 값이에요';
 const SELF_NOTE = '책임 비중과 따로 계산한, 나의 행동만 돌아보는 참고 값이에요. 상대와 비교하지 않아요.';
 
 /** r1 결과: 책임 비율 문구와 '내 행동 돌아보기' (행동 근거를 점수 옆에 보여 준다). 개인 점수는 본인 결과에서만 온다.
@@ -183,7 +184,12 @@ export function ResultView({ r: res, onCoaching, onPublish, judgesAbove = false 
         </Note>
       ) : null}
       {scored && v && !legacy ? <ScoredR1 v={v} judgesAbove={judgesAbove} /> : null}
-      {scored && v && legacy ? (
+      {scored && v && legacy && judgesAbove && v.trash_a != null ? ( // 판정단은 개인 점수가 있을 때만 두 숫자를 보여 준다
+        <Card testID="score-guide">
+          <Text style={p.strong}>점수는 이렇게 읽어 주세요</Text>
+          <Text style={s.body}>{SELF_SCORE_TITLE} 점수는 {LEGACY_SELF_NOTE}.</Text>
+        </Card>
+      ) : scored && v && legacy ? (
         <View testID="responsibility" style={p.hero}>
           <Text style={r.label}>책임 비율</Text>
           <Bar a={v.responsibility_a!} label={`A ${v.responsibility_a}퍼센트, B ${v.responsibility_b}퍼센트`} />
@@ -192,7 +198,7 @@ export function ResultView({ r: res, onCoaching, onPublish, judgesAbove = false 
             <Text style={p.strong}>B(상대) {v.responsibility_b}%</Text>
           </View>
           {v.trash_a != null ? (
-            <Text style={s.body} testID="trash-a">내 지수: {v.trash_a}점 (나의 행동만 돌아보는 참고 값이에요)</Text>
+            <Text style={s.body} testID="trash-a">내 지수: {v.trash_a}점 ({LEGACY_SELF_NOTE})</Text>
           ) : null}
         </View>
       ) : null}

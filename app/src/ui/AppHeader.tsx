@@ -38,7 +38,7 @@ export function AppHeader() {
         accessibilityRole="button"
         accessibilityLabel="나는 쏠로싸피, 홈으로"
         onPress={() => nav.setTab('home')}
-        style={styles.button}
+        style={touch}
       >
         <Text style={styles.name}>나는 쏠로싸피</Text>
       </Pressable>
@@ -47,7 +47,7 @@ export function AppHeader() {
           accessibilityRole="button"
           accessibilityLabel={badge ? `알림, 안 읽은 알림 ${badgeLabel}` : '알림'}
           onPress={() => nav.push({ name: 'notifications' })}
-          style={styles.button}
+          style={touch}
         >
           <Text style={[styles.text, !!badge && styles.on]}>{badge ? `알림 ${badge}` : '알림'}</Text>
         </Pressable>
@@ -56,7 +56,7 @@ export function AppHeader() {
           accessibilityLabel="내 정보"
           accessibilityState={{ selected: tab === 'me' }}
           onPress={() => nav.setTab('me')}
-          style={styles.button}
+          style={touch}
         >
           <Text style={[styles.text, tab === 'me' && styles.on]}>내 정보</Text>
         </Pressable>
@@ -65,18 +65,20 @@ export function AppHeader() {
   );
 }
 
+const touch = ({ pressed }: { pressed: boolean }) => [styles.button, pressed && styles.pressed];
+
 const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     paddingHorizontal: 12,
-    borderBottomWidth: 1,
-    borderColor: color.line,
+    paddingVertical: 4,
     backgroundColor: color.card,
   },
   right: { flexDirection: 'row', gap: 4 },
   button: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 8 },
-  name: { fontSize: 15, fontWeight: '700', color: color.ink },
-  text: { fontSize: 14, color: color.sub },
-  on: { color: color.primary, fontWeight: '700' },
+  pressed: { borderRadius: 12, backgroundColor: color.chip },
+  name: { fontSize: 18, fontWeight: '800', letterSpacing: -0.7, color: color.ink },
+  text: { fontSize: 15, fontWeight: '600', color: color.sub },
+  on: { color: color.likeText, fontWeight: '800' },
 });

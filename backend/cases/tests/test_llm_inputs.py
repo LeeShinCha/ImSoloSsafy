@@ -258,3 +258,14 @@ def test_hada_stem_name_before_predicate_is_masked_but_verb_before_noun_kept():
     assert residual.mask_names("조정하는 늦었어요")[0] == "[이름] 늦었어요"
     for ok in ("조정하는 사람이 있었나요", "고려하는 일이 있었나요", "유지하는 건 힘들었다"):
         assert residual.mask_names(ok)[0] == ("[이름] 건 힘들었다" if ok.startswith("유지") else ok), ok
+
+
+def test_intake_keeps_the_first_items_when_the_model_lists_a_few_too_many():
+    """긴 사연에서 목록이 상한을 1~3개 넘겼다고 답 전체를 버리지 않는다 (세 번 겹치면 사연이 실패했다). 항목 하나하나의 규칙은 그대로다."""
+    ev = [{"what": f"일 {i}", "actor": "A"} for i in range(15)]
+    d = s.IntakeExtraction.model_validate({"events": ev, "a_view": "a", "b_view_reported": "b", "stated_facts": [f"사실 {i}" for i in range(14)],
+                                           "guesses": [f"짐작 {i}" for i in range(13)], "missing_topics": []})
+    assert [e.what for e in d.events] == [f"일 {i}" for i in range(12)]
+    assert d.stated_facts == [f"사실 {i}" for i in range(12)] and len(d.guesses) == 12
+    with pytest.raises(ValidationError):
+        s.IntakeExtraction.model_validate({"events": [{"what": "x", "actor": "C"}], "a_view": "a", "b_view_reported": "b", "stated_facts": [], "guesses": [], "missing_topics": []})

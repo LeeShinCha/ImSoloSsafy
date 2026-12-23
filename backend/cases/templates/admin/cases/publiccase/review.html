@@ -1,0 +1,30 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+<a href="{% url 'admin:index' %}">홈</a> &rsaquo; <a href="{% url 'admin:cases_publiccase_changelist' %}">공개 사연 검수</a> &rsaquo; #{{ item.pk }}
+</div>
+{% endblock %}
+{% block content %}
+<div class="module" id="case-review">
+<h2>상태: {{ status_label }}</h2>
+<p>신청 시각: {{ item.consented_at|default:"-" }}　요약 버전: {{ item.content_version }}</p>
+<p>자동 검증: {{ decision|default:"-" }}　사유: {{ reason_codes|join:", "|default:"-" }}{% if final_decision %}　검토 결과: {{ final_decision }}{% endif %}</p>
+<p style="font-size:16px;line-height:1.7;padding:14px;margin:12px 0;border:1px solid var(--hairline-color);border-radius:4px;white-space:pre-line">{{ item.summary }}</p>
+{% if can_review %}
+<p>승인 전에 확인하세요: 이름·학교·반·날짜·장소·연락처가 남아 있지 않은지, 누구인지 알아볼 만한 사건이 아닌지.</p>
+{% if blocked %}<p class="errornote">{{ blocked }}</p>{% endif %}
+<form method="post">{% csrf_token %}
+<input type="hidden" name="content_version" value="{{ item.content_version }}">
+<div class="submit-row">
+<button name="decision" value="APPROVE" class="button default" style="padding:10px 15px"{% if blocked %} disabled{% endif %}>승인하고 공개</button>
+<button name="decision" value="REJECT" class="button" style="padding:10px 15px"{% if blocked %} disabled{% endif %}>반려</button>
+</div>
+</form>
+{% endif %}
+</div>
+<script>
+// 화면을 떠날 때 요약을 지운다: 브라우저는 뒤로 가기 때 서버에 묻지 않고 떠날 때의 화면을 되살리기도 한다. 그사이 작성자가 공개 동의를 거뒀을 수 있다
+addEventListener("pagehide", () => document.getElementById("case-review")?.remove());
+addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
+</script>
+{% endblock %}

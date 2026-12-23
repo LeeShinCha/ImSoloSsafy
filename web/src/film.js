@@ -2,13 +2,13 @@
 import { themeArt } from './theme.js';
 
 const PATIENCE = 6000; // 이만큼 멈춰 있으면 기다리지 않고 다음 화면으로 넘어간다
-const FADE = 700; // flow.css의 .intro-film과 같은 값
+const FADE = 700; // start.css의 .intro-film과 같은 값
 
 export const filmHtml = () => `<div class="intro-film">
   <video src="assets/blossom-film.mp4" poster="${themeArt('film')}" playsinline preload="auto" aria-label="인트로 영상"></video>
   <div class="intro-film-tools">
     <button type="button" class="intro-sound">소리 끄기</button>
-    <button type="button" class="intro-film-skip">건너뛰기 <span aria-hidden="true">»</span></button>
+    <button type="button" class="intro-film-skip">건너뛰기</button>
   </div>
 </div>`;
 

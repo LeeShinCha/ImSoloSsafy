@@ -4,7 +4,7 @@
 // 기존 회원: 그날 처음 들어올 때 오늘의 밸런스 게임 3개를 고르면 바로 광장으로 간다.
 import { api, errorText, tokens } from './api.js';
 import { carryOver, claimedAnswers, dropGuest, guestStarted, resultUnseen } from './guest.js';
-import { guardHtml, talker, talkHtml } from './talk.js';
+import { talker, talkHtml } from './talk.js';
 import { loveResultCard, runLoveTest } from './tests.js';
 import { themeImage } from './theme.js';
 import { esc } from './ui.js';
@@ -56,21 +56,27 @@ const joining = {
 };
 export const stopJoining = () => joining.set(false);
 
-const PLACE = { SOLO: 'feed', COUPLE: 'camp', LATER: 'camp' };
+const PLACE = { SOLO: 'join', COUPLE: 'camp', LATER: 'camp' };
 const go = hash => {
   stopJoining();
   forgetJourney();
   location.hash = hash;
 };
 
-const TEST_LINE = ['먼저 연애 유형을 알아볼게요. 20문항이고, 더 마음이 가는 쪽을 고르면 돼요.', ['테스트하러 가기'], '유형 테스트'];
+const TEST_LINE = ['20문항으로 나의 연애 유형을 알아봐요. 더 마음이 가는 쪽을 골라 주세요.', ['테스트하러 가기'], '연애 유형 테스트'];
 
 /** 문지기가 서 있는 화면. 오른쪽 위 버튼(out)은 로그인 전에는 로그인, 뒤에는 로그아웃이다. */
 function openStage(app, out, onOut) {
-  app.innerHTML = `<section class="intro gate-stage" data-phase="dialogue" aria-label="문지기 안내">
-    <div class="intro-landscape" aria-hidden="true">${themeImage('interior', 'class="intro-exterior"')}</div>
-    <div class="intro-theme"><button type="button" id="stageOut">${out}</button></div>
-    ${guardHtml()}<div class="guard-near" aria-hidden="true">${themeImage('guard')}</div><div class="stage-note"></div><div class="stage-work" hidden></div>${talkHtml}</section>`;
+  app.innerHTML = `<section class="intro gate-stage" data-mode="talk" aria-label="문지기 안내">
+    <div class="journey-art" aria-hidden="true">
+      ${themeImage('interior', 'class="journey-palace"')}
+      ${themeImage('guard', 'class="journey-guide"')}
+      ${themeImage('guard-card', 'class="journey-guide journey-guide-return"')}
+    </div>
+    <div class="journey-side">
+      <div class="intro-theme"><button type="button" id="stageOut">${out}</button></div>
+      <div class="journey-content"><div class="stage-note"></div><div class="stage-work" hidden></div>${talkHtml}</div>
+    </div></section>`;
   const stage = app.querySelector('.gate-stage');
   const work = stage.querySelector('.stage-work');
   const note = stage.querySelector('.stage-note');
@@ -134,25 +140,6 @@ export async function guestPage(app) {
 export async function startPage(app, sub, onSignedOut) {
   const { stage, work, note, talk, alive, say, test, card } = openStage(app, '로그아웃', onSignedOut);
 
-  /** 문지기가 상반신이 크게 보이게 앞으로 걸어온다. 안내를 마칠 때까지 가운데에 서 있다. */
-  const approach = async () => {
-    stage.dataset.mode = 'near';
-    note.innerHTML = '';
-    talk.panel.hidden = true;
-    work.hidden = true;
-    const near = stage.querySelector('.guard-near');
-    const picture = near.querySelector('img');
-    await picture.decode().catch(() => {});
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches || !alive()) return;
-    const walk = near.animate([{ scale: 0.56, opacity: 0 }, { opacity: 1, offset: 0.16 }, { scale: 1, opacity: 1 }], { duration: 2100, easing: 'cubic-bezier(.3, .1, .4, 1)' });
-    const steps = picture.animate([{ translate: '-3px 7px' }, { translate: '0 14px' }, { translate: '3px 5px' }, { translate: '0 14px' }, { translate: '-3px 7px' }], {
-      duration: 700,
-      iterations: 3,
-      easing: 'ease-in-out',
-    });
-    await Promise.all([walk.finished, steps.finished]).catch(() => {});
-  };
-
   /** 가운데에 밸런스 게임 한 문항을 띄우고 고른 보기를 돌려준다. */
   const versus = (game, step) =>
     new Promise(done => {
@@ -175,9 +162,9 @@ export async function startPage(app, sub, onSignedOut) {
   /** 오늘의 밸런스 게임. 그날은 모두 같은 문항이고, 다 골라야 넘어간다. 새로 고치면 남은 것부터 묻는다. */
   const balance = async () => {
     const games = await api.get('/balance-games/today');
-    await approach();
     if (!alive()) return;
-    await say(`${joining.get() ? '유형 테스트를 마쳤네요!' : '오늘도 와 줘서 반가워요!'} 이쪽에서 오늘의 밸런스 게임에 참여해 보세요.`, ['참여하기'], '오늘의 밸런스 게임', 'near');
+    note.innerHTML = joining.get() ? '<small>테스트 완료</small>' : '';
+    await say('오늘의 질문에 답해 볼까요?', ['참여하기'], '오늘의 밸런스 게임', 'complete');
     for (const [i, game] of games.entries()) {
       if (game.answered_today) continue;
       const pick = await versus(game, `오늘의 밸런스 게임 ${i + 1} / ${games.length}`);
@@ -241,7 +228,7 @@ export async function startPage(app, sub, onSignedOut) {
     await api.post('/me/relationship', { status: picked });
     if (picked === 'COUPLE') await api.post('/me/matching/leave'); // 커플은 다른 사람의 연애 추천에도 나오지 않는다
     note.innerHTML = '';
-    if (sub === 'relation') {
+    if (sub === 'relation' || picked === 'SOLO') {
       go(PLACE[picked]);
       return;
     }

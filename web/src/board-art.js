@@ -1,4 +1,4 @@
-// 각 그림은 왼쪽 위부터 읽는 순서로 네 개의 보기로 구성된다.
+// 각 이미지의 네 보기를 왼쪽 위부터 읽는 순서로 연결한다.
 const sheets = [
   ['연락 잘 되는 연인', '약속 잘 지키는 연인', '매일 짧게 통화하기', '주말에 길게 통화하기'],
   ['같이 프로젝트 하기', '서로 다른 팀 응원하기', '한강에서 자전거 타기', '집에서 영화 보기'],
@@ -9,9 +9,9 @@ const sheets = [
   ['취미가 똑같은 연인', '새 취미를 알려 주는 연인', '같이 일출 보기', '같이 노을 보기'],
 ];
 const positions = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
-const artByLabel = new Map(sheets.flatMap((labels, sheet) => labels.map((label, quadrant) => [label, {
-  file: `board-balance-${sheet + 1}.webp`,
-  position: positions[quadrant],
-}])));
+const artByLabel = new Map(sheets.flatMap((labels, index) => {
+  const file = index === 0 ? 'board-balance-1-polished.webp' : `board-balance-${index + 1}.webp`;
+  return labels.map((label, quadrant) => [label, { file, position: positions[quadrant] }]);
+}));
 
 export const choiceArt = label => artByLabel.get(label);

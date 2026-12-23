@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, ScrollView, Text } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { coupleApi, CoupleLink } from '../../api/cases';
-import { Button, Card, Empty, ErrorText, Field, Loading, s } from '../../community/ui/kit';
+import { color, Field, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
 import { getFeatureName } from './branding';
 import { CoupleInvite } from './CoupleInvite';
@@ -13,10 +13,20 @@ import {
   confirmAlert, CoupleConsent, coupleMsg, END_MATCHING_NOTE, END_WARNING, isDisabled, isGone, isNoticeError, useCoupleNotice, useGen,
 } from './coupleShared';
 import { fmtTime } from './dualShared';
+import { BackBar, Button, Empty, ErrorText, feel, Foot, Lead, Loading, Note, p, Page, Pill, PressCard, spaceKey, TextLink } from './parts';
 
 const STATE_LABEL: Record<string, string> = { PENDING: '확인 대기 중', ACTIVE: '연결됨', DECLINED: '거절됨', ENDED: '끝난 연결' };
 const stateLabel = (l: CoupleLink) => STATE_LABEL[l.state] ?? l.state;
+const stateTone = (l: CoupleLink) => (l.state === 'ACTIVE' ? 'main' : l.state === 'PENDING' ? 'warn' : 'plain');
 const has = (l: CoupleLink, a: string) => l.allowed_actions.includes(a);
+
+function Tab({ label, selected, onPress, testID }: { label: string; selected: boolean; onPress: () => void; testID: string }) {
+  return (
+    <Pressable accessibilityRole="tab" aria-selected={selected} testID={testID} onPress={onPress} {...spaceKey(onPress)} style={feel([h.tab, selected && p.fillPrimary], selected ? 'fill' : 'bare')}>
+      <Text style={[h.tabText, selected && p.onPrimary]}>{label}</Text>
+    </Pressable>
+  );
+}
 
 /** 연결 상세: 상태·허용 동작(allowed_actions)에 따라 버튼이 정해진다. 상대는 "상대" 로만 부른다.
  *  canStart=false 면 서버가 확정·공유·답변을 받지 않으므로 보기·거두기·거절·끊기만 남긴다. */
@@ -99,16 +109,15 @@ function LinkView({ id, canStart, onBack, onGone, onDisabled }: { id: number; ca
 
   const live = link && (link.state === 'PENDING' || link.state === 'ACTIVE');
   return (
-    <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
-      <Text style={s.h1}>{getFeatureName()} · 연결</Text>
+    <Page head={<BackBar title={`${getFeatureName()} · 연결`} testID="couple-link-back" onBack={onBack} />}>
       {!link && !error ? <Loading /> : null}
-      <ErrorText message={error} />
+      <ErrorText message={error} onRetry={link ? undefined : load} />
       {link ? (
-        <Card testID="couple-link">
-          <Text style={s.h2} testID="couple-link-state">{stateLabel(link)}</Text>
-          <Text style={s.sub}>{link.my_role === 'A' ? '내가 초대했어요' : '내가 참여했어요'} · 상대의 이름이나 계정은 보이지 않아요</Text>
-          {link.state === 'PENDING' && link.expires_at ? <Text style={s.sub}>{fmtTime(link.expires_at)}까지 확인해야 해요</Text> : null}
-        </Card>
+        <Note testID="couple-link">
+          <Text style={p.strong} testID="couple-link-state">{stateLabel(link)}</Text>
+          <Text style={p.small}>{link.my_role === 'A' ? '내가 초대했어요' : '내가 참여했어요'} · 상대의 이름이나 계정은 보이지 않아요</Text>
+          {link.state === 'PENDING' && link.expires_at ? <Text style={p.small}>{fmtTime(link.expires_at)}까지 확인해야 해요</Text> : null}
+        </Note>
       ) : null}
 
       {link?.state === 'PENDING' && canStart && has(link, 'CONFIRM') ? (
@@ -124,30 +133,26 @@ function LinkView({ id, canStart, onBack, onGone, onDisabled }: { id: number; ca
       {link?.state === 'PENDING' && !(canStart && has(link, 'CONFIRM')) ? (
         <Text style={s.body} testID="couple-waiting">{canStart && link.my_role === 'B' ? '상대(A)가 확인 코드를 입력하면 연결돼요.' : '지금은 확정할 수 없어요.'}</Text>
       ) : null}
-      {link?.state === 'PENDING' && has(link, 'DECLINE') ? (
-        <Button title={link.my_role === 'B' ? '거절하기' : '취소하기'} kind="danger" testID="couple-decline" disabled={busy} onPress={askDecline} />
-      ) : null}
 
-      {link?.state === 'ACTIVE' && hidden ? (
-        <Button title="새로고침" kind="ghost" testID="couple-refresh" onPress={refreshTab} />
-      ) : null}
       {link?.state === 'ACTIVE' && !hidden ? (
         <>
-          <Card testID="couple-tabs">
-            <Button title="공유" kind={tab === 'shares' ? 'primary' : 'ghost'} testID="couple-tab-shares" onPress={() => setTab('shares')} />
-            <Button title="질문" kind={tab === 'questions' ? 'primary' : 'ghost'} testID="couple-tab-questions" onPress={() => setTab('questions')} />
-            <Button title="새로고침" kind="ghost" testID="couple-refresh" onPress={refreshTab} />
-          </Card>
-          {!canStart ? <Text style={s.sub} testID="couple-view-only">지금은 새로 공유하거나 답할 수 없어요. 공유한 항목을 거두거나 연결을 끊을 수는 있어요.</Text> : null}
+          <View accessibilityRole="tablist" testID="couple-tabs" style={h.tabs}>
+            <Tab label="공유" selected={tab === 'shares'} testID="couple-tab-shares" onPress={() => setTab('shares')} />
+            <Tab label="질문" selected={tab === 'questions'} testID="couple-tab-questions" onPress={() => setTab('questions')} />
+          </View>
+          {!canStart ? <Text style={p.small} testID="couple-view-only">지금은 새로 공유하거나 답할 수 없어요. 공유한 항목을 거두거나 연결을 끊을 수는 있어요.</Text> : null}
           {tab === 'shares'
             ? <CoupleShares key={`s${epoch}`} linkId={id} canAdd={canStart} onGone={onGone} />
             : <CoupleQuestions key={`q${epoch}`} linkId={id} canAnswer={canStart} onGone={onGone} />}
         </>
       ) : null}
       {link && !live ? <Text style={s.body} testID="couple-closed">이 연결은 끝났어요. 공유한 항목과 답변은 삭제됐어요.</Text> : null}
-      {link?.state === 'ACTIVE' && has(link, 'END') ? <Button title="연결 끊기" kind="danger" testID="couple-end" disabled={busy} onPress={askEnd} /> : null}
-      <Button title="목록으로" kind="ghost" testID="couple-link-back" onPress={onBack} />
-    </ScrollView>
+      <Foot danger={link?.state === 'PENDING' && has(link, 'DECLINE') ? (
+        <TextLink label={link.my_role === 'B' ? '거절하기' : '취소하기'} tone="danger" testID="couple-decline" disabled={busy} onPress={askDecline} />
+      ) : link?.state === 'ACTIVE' && has(link, 'END') ? <TextLink label="연결 끊기" tone="danger" testID="couple-end" disabled={busy} onPress={askEnd} /> : null}>
+        {link?.state === 'ACTIVE' ? <TextLink label="새로고침" testID="couple-refresh" onPress={refreshTab} /> : null}
+      </Foot>
+    </Page>
   );
 }
 
@@ -185,11 +190,9 @@ export function CoupleHome({ onClose, canStart }: { onClose: () => void; canStar
 
   if (disabled) {
     return (
-      <ScrollView contentContainerStyle={s.pad}>
-        <Text style={s.h1}>{name} · 커플 연결</Text>
-        <Text style={s.body} testID="couple-disabled">지금은 커플 연결을 쓸 수 없어요.</Text>
-        <Button title="돌아가기" kind="ghost" testID="couple-close" onPress={onClose} />
-      </ScrollView>
+      <Page head={<BackBar title={`${name} · 커플 연결`} testID="couple-close" onBack={onClose} />}>
+        <Empty title="지금은 커플 연결을 쓸 수 없어요." testID="couple-disabled" />
+      </Page>
     );
   }
   if (view.name === 'invite') return <CoupleInvite onBack={home} onChanged={reload} onDisabled={turnedOff} />;
@@ -198,24 +201,32 @@ export function CoupleHome({ onClose, canStart }: { onClose: () => void; canStar
 
   const liveLink = links?.some(l => l.state === 'PENDING' || l.state === 'ACTIVE') ?? false;
   return (
-    <ScrollView contentContainerStyle={s.pad}>
-      <Text style={s.h1}>{name} · 커플 연결</Text>
-      <Text style={s.sub}>두 사람이 연결되면 내가 고른 항목만 상대에게 보여 주고, 같은 질문에 각자 답할 수 있어요. 연결만으로는 아무것도 보이지 않아요.</Text>
-      {info ? <Text style={s.body} testID="couple-info">{info}</Text> : null}
+    <Page head={<BackBar title={`${name} · 커플 연결`} testID="couple-close" onBack={onClose} />}>
+      <Lead text="두 사람이 연결되면 내가 고른 항목만 상대에게 보여 주고, 같은 질문에 각자 답할 수 있어요. 연결만으로는 아무것도 보이지 않아요." />
+      {info ? <Note><Text style={s.body} testID="couple-info">{info}</Text></Note> : null}
       <ErrorText message={error} />
       {!links && !error ? <Loading /> : null}
-      {links && links.length === 0 ? <Empty text="아직 연결이 없어요." /> : null}
+      {links && links.length === 0 ? <Empty title="아직 연결이 없어요." /> : null}
       {links?.map(l => (
-        <Card key={l.id} testID={`couple-${l.id}`} onPress={() => setView({ name: 'link', id: l.id })}>
-          <Text style={s.h2}>{stateLabel(l)}</Text>
-          <Text style={s.sub}>{l.my_role === 'A' ? '내가 초대했어요' : '내가 참여했어요'} · 상대</Text>
-        </Card>
+        <PressCard key={l.id} testID={`couple-${l.id}`} onPress={() => setView({ name: 'link', id: l.id })}>
+          <Pill label={stateLabel(l)} tone={stateTone(l)} />
+          <Text style={p.small}>{l.my_role === 'A' ? '내가 초대했어요' : '내가 참여했어요'}</Text>
+        </PressCard>
       ))}
-      {!canStart ? <Text style={s.sub} testID="couple-manage-only">지금은 새로 연결할 수 없어요. 있는 연결을 확인하거나 끊을 수는 있어요.</Text> : null}
-      {canStart && !liveLink ? <Button title="상대 초대하기" testID="couple-invite" onPress={() => setView({ name: 'invite' })} /> : null}
-      {canStart && !liveLink ? <Button title="초대 코드 입력" kind="ghost" testID="couple-join" onPress={() => setView({ name: 'join' })} /> : null}
-      <Button title="새로고침" kind="ghost" testID="couple-reload" onPress={reload} />
-      <Button title="돌아가기" kind="ghost" testID="couple-close" onPress={onClose} />
-    </ScrollView>
+      {!canStart ? <Text style={p.small} testID="couple-manage-only">지금은 새로 연결할 수 없어요. 있는 연결을 확인하거나 끊을 수는 있어요.</Text> : null}
+      {canStart && !liveLink ? (
+        <View style={p.grid}>
+          <View style={p.half}><Button title="상대 초대하기" testID="couple-invite" onPress={() => setView({ name: 'invite' })} /></View>
+          <View style={p.half}><Button title="초대 코드 입력" kind="ghost" testID="couple-join" onPress={() => setView({ name: 'join' })} /></View>
+        </View>
+      ) : null}
+      <Foot><TextLink label="새로고침" testID="couple-reload" onPress={reload} /></Foot>
+    </Page>
   );
 }
+
+const h = StyleSheet.create({
+  tabs: { flexDirection: 'row', gap: 6, padding: 4, borderRadius: 12, backgroundColor: color.chip },
+  tab: { flex: 1, minWidth: 0, alignItems: 'center', paddingVertical: 11, borderRadius: 9 },
+  tabText: { fontSize: 15, fontWeight: '700', color: color.text, lineHeight: 22 },
+});

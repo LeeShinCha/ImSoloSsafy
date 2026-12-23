@@ -15,7 +15,7 @@ import { bar, esc, head } from './ui.js';
 const PLAYS = [blind, joseon, love, debate];
 const GENDER = { MALE: '남자', FEMALE: '여자' };
 const picture = (key, cls) => `<img class="${cls}" data-theme-art="${key}" src="${themeArt(key)}" alt="" loading="lazy">`;
-const link = (href, label) => `<a href="${href}">${esc(label)}</a>`;
+const link = (href, label) => [href, label]; // head()의 돌아갈 곳
 
 /** 테스트 카드. 광장과 전체 목록에서 함께 쓴다. */
 const TILES = [
@@ -105,7 +105,7 @@ function resultOf(concept, answers) {
 export function playPage(app, [id, conceptId, gender] = []) {
   const play = PLAYS.find(p => p.id === id);
   if (!play) {
-    app.innerHTML = `${head('Love tests', '다양한 테스트', link('#home', '광장'))}${lovetestShelf()}<h3 class="tests-more">나를 알아보는 테스트</h3>${testTiles()}`;
+    app.innerHTML = `${head('연애 테스트', link('#home', '광장'))}${lovetestShelf()}<h3 class="tests-more">나를 알아보는 테스트</h3>${testTiles()}`;
     fillShelf(app, 'play');
     return;
   }
@@ -133,8 +133,7 @@ const choiceCard = (href, art, title, sub, extra) =>
   `<a class="card play-choice" href="${href}">${picture(art, 'portrait role-emblem')}<div class="info"><strong>${esc(title)}</strong><small>${esc(sub)}</small>${extra}</div></a>`;
 
 function pickConcept(app, play) {
-  app.innerHTML = `${head('Love tests', play.title, link('#play', '다양한 테스트'))}
-    <p class="muted">해 보고 싶은 이야기를 골라 주세요.</p>
+  app.innerHTML = `${head(play.title, link('#play', '연애 테스트'))}
     <div class="grid play-choices">${play.concepts
       .map(c => {
         const path = `${play.id}/${c.id}`;
@@ -146,8 +145,8 @@ function pickConcept(app, play) {
 }
 
 function pickGender(app, play, concept) {
-  app.innerHTML = `${head('Love tests', concept.title, link(`#play/${play.id}`, play.title))}
-    <p class="muted">누구의 이야기로 시작할까요? 고른 쪽에 따라 상대와 이야기가 달라져요.</p>
+  app.innerHTML = `${head(concept.title, link(`#play/${play.id}`, play.title))}
+    <p class="muted">고른 쪽에 따라 상대와 이야기가 달라져요.</p>
     <div class="grid play-choices">${Object.entries(concept.stories)
       .map(([gender, story]) => {
         const path = `${play.id}/${concept.id}/${gender}`;
@@ -174,7 +173,7 @@ function run(app, play, concept, gender, path, pool) {
   const story = concept.stories?.[gender];
   let step = draft.step;
   let after = false; // 이야기에서 답을 고른 뒤 이어지는 장면을 보는 중
-  app.innerHTML = `<div class="narrow">${head('Love tests', concept.title, upLink(play, concept))}<div id="play"></div></div>`;
+  app.innerHTML = `<div class="narrow">${head(concept.title, upLink(play, concept))}<div id="play"></div></div>`;
   const root = app.querySelector('#play');
 
   const finish = () => {
@@ -260,8 +259,8 @@ const upHash = (play, concept) => `play/${play.id}${concept.stories ? `/${concep
 function showResult(app, play, concept, gender, path, questions, answers) {
   const r = resultOf(concept, answers);
   const story = concept.stories?.[gender];
-  app.innerHTML = `<div class="narrow">${head('Love tests', '테스트 결과', upLink(play, concept))}
-    <article class="box character-detail"><div class="eyebrow">${esc(play.title)} · ${esc(concept.title)}</div>${picture(story?.partner[1] ?? concept.art, 'role-emblem')}
+  app.innerHTML = `<div class="narrow">${head(concept.title, upLink(play, concept))}
+    <article class="box character-detail">${picture(story?.partner[1] ?? concept.art, 'role-emblem')}
       <div class="tags">${esc(r.tags)}</div><h2>${esc(r.name)}</h2><p>${esc(r.story)}</p>
       ${story ? `<h3>${esc(story.partner[0])} 님의 한마디</h3><p>${esc(concept.ending[r.type])}</p>` : ''}
       ${r.more.map(([title, text]) => `<h3>${esc(title)}</h3><p>${esc(text)}</p>`).join('')}</article>

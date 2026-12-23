@@ -41,7 +41,7 @@ from cases import consent_notice as cn
 from cases import safety_gate
 from cases.llm import _get_gateway, inputs, ledger, pseudonym, residual
 from cases.llm import gateway as g
-from cases.llm.prompts import SPECS, VERDICT_CONCISE_RETRY, name_note
+from cases.llm.prompts import SPECS, VERDICT_CONCISE_RETRY, group_note, name_note, spec_for
 
 log = logging.getLogger(__name__)
 
@@ -275,6 +275,10 @@ def call_llm(
     if solo_ver is not None and (is_dual or purpose == g.SAFETY_CHECK or solo_ver <= 0):
         raise g.LLMBlocked("EXTRA_INVALID")  # solo_ver 는 안전 검사가 아닌 SOLO 호출의 확인된 버전(> 0)만
     spec = SPECS[g.SAFETY_CHECK_DUAL if is_dual and purpose == g.SAFETY_CHECK else purpose]
+    # 3명 이상 사연(SOLO)이면 안전 검사를 뺀 목적에 안내를 덧붙인다 (prompts.group_note). 인원은 여기서 DB 를 읽는다
+    headcount = 2 if is_dual or purpose == g.SAFETY_CHECK else inputs.case_headcount(case_id)
+    base_system, note = spec.system, group_note(purpose, headcount)
+    spec = spec_for(spec, headcount)
     if step is not None and not _STEP.match(step):
         raise g.LLMBlocked("EXTRA_INVALID")
     if getattr(settings, "LLM_BACKEND", "fake") == "claude" and cn.is_draft() and not cn.draft_send_allowed():
@@ -295,7 +299,7 @@ def call_llm(
         payload, masked = sanitize_payload(raw)
         if masked:  # 접수 단계 마스킹을 빠져나온 것이 있었다는 신호. 유형만 남긴다
             log.warning("llm send boundary re-masked purpose=%s case=%s types=%s", purpose, case_id, ",".join(masked))
-        system = spec.system + VERDICT_CONCISE_RETRY if quota and quota.truncated else spec.system
+        system = base_system + note + VERDICT_CONCISE_RETRY if quota and quota.truncated else spec.system
         stored = inputs.name_sources(purpose, case_id, extra)  # 원문과, 가린 뒤에만 보이는 이름꼴을 찾을 가린 사본
         aliases = pseudonym.build([raw, payload], [*stored, *masked_copy(stored)])  # 시도마다 새로 (저장하지 않는다)
         wire = payload
@@ -313,7 +317,11 @@ def call_llm(
         if quota:  # 예약이 된 요청만 센다 (예약에서 막히면 모델을 부르지 않는다)
             quota.left -= 1
         try:
-            res = clean_output(gateway.run(purpose, case_id, system, wire, spec.schema, max_tokens), in_strings, aliases)
+            out = gateway.run(purpose, case_id, system, wire, spec.schema, max_tokens)
+            literal = None
+            if purpose in (g.VERDICT, g.COMPARE):  # 가리기 전 출력: 호출자가 인용·복사를 확인한다
+                literal = out.data.model_dump() if isinstance(out.data, BaseModel) else out.data
+            res = clean_output(out, in_strings, aliases)
         except g.LLMError as e:
             known = (e.input_tokens + e.output_tokens) > 0
             ledger.settle(case_id, purpose, e.model or getattr(settings, "LLM_MODEL", ""), spec.version, est,
@@ -338,6 +346,9 @@ def call_llm(
                 err.late_risks = list(getattr(res.data, "risks", None) or [])  # 종류만 (DUAL B 자해 알림용). 호출한 쪽이 조건을 다시 확인해서만 쓴다
             raise err
         res.masked = masked
+        if literal is not None:
+            tight, revealed = (aliases.tighten(literal), aliases.reveal(literal)) if aliases else (literal, literal)
+            res.unmasked = g.Unmasked(wire, literal, tight, revealed)
         if purpose in (g.PUBLIC_SUMMARY, g.COMPARE):  # 저장 전에 이름을 '아무개' 로 바꿀 호출자만 대응표를 받는다
             res.aliases = aliases
         if quota:

@@ -46,6 +46,7 @@ class ClaudeGateway:
         return {
             "model": settings.LLM_MODEL,
             "max_tokens": max_tokens,
+            "inference_geo": "us",  # 고지문의 '이전 국가: 미국' 대로 처리 지역을 미국에 고정한다 (4.6 이전 모델은 400, 토큰 단가 1.1배)
             "system": system,
             "messages": [{"role": "user", "content": g.build_user_message(user_payload)}],  # 마지막이 user: prefill 없음
             "output_config": {

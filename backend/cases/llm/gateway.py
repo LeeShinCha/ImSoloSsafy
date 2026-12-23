@@ -67,6 +67,22 @@ class LLMBlocked(LLMError):
     late_risks: list[str] | None = None
 
 
+class Unmasked:
+    """인용·복사 검증에만 쓰는 가리기 전 글. 메모리에만 있고 repr 은 내용을 내지 않으며 직렬화되지 않는다 (로그·예외·DB·응답에 넣지 않는다).
+    sent: 모델이 실제로 받은 payload(가명·'[이름]') · literal: 모델 출력 그대로 · tight: literal 의 가명 안 공백을 붙인 것 · revealed: 가명을 되돌린 것."""
+
+    __slots__ = ("literal", "revealed", "sent", "tight")
+
+    def __init__(self, sent: dict, literal: dict, tight: dict, revealed: dict):
+        self.sent, self.literal, self.tight, self.revealed = sent, literal, tight, revealed
+
+    def __repr__(self) -> str:
+        return "Unmasked()"
+
+    def __reduce__(self):
+        raise TypeError("Unmasked 는 직렬화하지 않는다")
+
+
 @dataclass
 class LLMResult:
     data: Any  # schema 가 pydantic 모델이면 그 인스턴스, dict 스키마면 dict
@@ -78,6 +94,7 @@ class LLMResult:
     output_masked: list[str] = field(default_factory=list)  # 출력에서 마스킹·삭제한 유형
     # 가명 대응표(pseudonym.Aliases). 공개 요약·비교에만 달고, 저장 전 '아무개' 치환에만 쓴다. 로그·저장·응답에 넣지 않는다
     aliases: Any = field(default=None, repr=False, compare=False)
+    unmasked: Unmasked | None = field(default=None, repr=False, compare=False)  # 판정·비교에만 단다
 
 
 class LLMGateway(Protocol):

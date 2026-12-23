@@ -7,9 +7,9 @@ import { $, busy, chips, chosen, esc, modal } from './ui.js';
 
 const lead = waiting =>
   waiting
-    ? `${LETTER}<div class="eyebrow">유형 테스트 20문항 완료</div><h1>결과를 확인하려면 가입해 주세요</h1>
+    ? `${LETTER}<h1>20문항을 다 풀었어요.<br>결과를 확인하려면 가입해 주세요</h1>
     <p>가입을 마치면 나의 연애 캐릭터와 사랑의 언어 결과를 바로 보여 드려요. 이미 회원이면 같은 이메일로 들어오면 돼요.</p>`
-    : '<div class="eyebrow">인연의 광장</div><h1>나는 쏠로싸피</h1>';
+    : '<h1>오늘은 누가<br>와 있을까요?</h1>';
 
 export async function loginPage(app, done, { waiting = false, onTest } = {}) {
   let demo = [];
@@ -115,13 +115,13 @@ async function demoCode(email) {
   return r.ok ? `체험 서버라 메일은 가지 않아요. 인증 코드는 ${(await r.json()).code}이에요.` : '';
 }
 
-// 봉인된 결과 편지. 봉투가 살짝 들썩이고 봉랍이 빛난다.
+// 봉인된 결과 편지. 화면이 열릴 때 봉투에서 종이가 한 번 올라온다.
 const LETTER = `<svg class="sealed-letter" viewBox="0 0 150 96" aria-hidden="true"><path class="letter-paper" d="M29 12h92v60H29z"/><path class="letter-lines" d="M42 26h66M42 36h50"/>
-  <rect class="letter-body" x="18" y="30" width="114" height="60" rx="6"/><path class="letter-fold" d="M20 34l55 34 55-34M20 88l40-31M130 88L90 57"/>
+  <rect class="letter-body" x="18" y="30" width="114" height="60" rx="9"/><path class="letter-fold" d="M20 34l55 34 55-34M20 88l40-31M130 88L90 57"/>
   <circle class="letter-seal" cx="75" cy="66" r="13"/><path class="letter-heart" d="M75 73c-10-7-7-13-3-13 2 0 3 2 3 3 0-1 1-3 3-3 4 0 7 6-3 13z"/></svg>`;
 
 const formHtml = `<form id="signupForm">
-  <p class="muted">SSAFY 교육생만 입장할 수 있어요.</p>
+  <p>SSAFY 교육생만 입장할 수 있어요.</p>
   <div data-step="1"><label>이메일<input name="email" type="email" required autocomplete="email"></label></div>
   <div data-step="2" hidden>
     <p>메일로 6자리 코드를 보냈어요. 5분 안에 입력해 주세요.</p><p class="muted" id="demoCode"></p>

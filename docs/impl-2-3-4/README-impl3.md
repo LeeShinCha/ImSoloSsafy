@@ -150,12 +150,15 @@ cd backend
 - AI 사용 기록(`llm_run`)과 토큰 사용량은 별도 DB 연결(`ledger`)로 바로 커밋한다. 처리기가 실패해도 기록이 남아 재시도 때 이중 과금을 막는다.
 - 로그·예외·DB에는 글 내용을 남기지 않는다(코드·토큰 수만).
 - 기본 백엔드는 가짜 응답(`LLM_BACKEND=fake`). 실제 API는 환경변수 `LLM_BACKEND=claude` + API 키(`ANTHROPIC_API_KEY` 또는 `ant auth login`). 키는 파일에 두지 않는다.
+- 처리 지역은 고지문의 '이전 국가: 미국' 대로 미국에 고정한다(`claude.py` 의 `inference_geo="us"`, 토큰 단가 1.1배). 4.6 이전 모델은 이 값을 받지 않아 400 이 난다.
+- AI 처리 고지는 `AI_NOTICE_VERSION = "v3-20261223"`(`consent_notice.py`). 보내는 항목을 바꾸면 고지문과 버전을 함께 고친다. 버전이 바뀌면 이미 동의한 사람도 다시 동의해야 AI 로 보낸다.
 - 거절(refusal) 시 다른 모델로 넘기는 기능은 기본 꺼짐(`LLM_REFUSAL_FALLBACK=0`).
 - 사연당 토큰 예산 12000(설계값)은 U7에서 실제 사용량을 재 본 뒤 조정 여부를 정한다.
 
 ### 이름 가림 (`cases/llm/pseudonym.py`, 2026-12-23)
 
-- 외부 AI 로 보내기 **직전에만** 흔한 이름(성 + 이름 사전 `given_names.py`)을 `〈렌〉` 꼴 가명으로 바꾸고, 답을 받자마자 되돌린다. 저장된 글과 `residual.py`·`sanitize_payload`·공개 요약 직접 수정·커플 답변의 검사는 그대로다. 호칭('OO씨')·'성+이름+사람 조사' 꼴은 지금처럼 그 전에 `[이름]` 이 된다.
+- 외부 AI 로 보내기 **직전에만** 흔한 이름(성 + 이름 사전 `given_names.py`)을 `〈렌〉` 꼴 가명으로 바꾸고, 답을 받자마자 되돌린다. 저장된 글과 공개 요약 직접 수정·커플 답변의 검사는 그대로다. 호칭('OO씨')·'성+이름+사람 조사' 꼴은 그 전에 `[이름]` 이 된다.
+- 평범한 말('반복되는', '어렵다는', '이해하는')이 `[이름]` 이 되지 않게, **글자 꼴만으로 이름일 수 없는 말**은 가리지 않는다(`residual._cannot_be_name` 과 낱말 목록). 누가 쓴 글인지, 어느 호출인지는 가리지 않고 같은 규칙이다. 이름일 수 있는 꼴('조율하는', '소라와는')은 넣지 않는다. 남는 한계는 DEFERRED #55.
 - 가명은 원래 이름과 길이가 같고 받침을 맞춘다. 대응표(`Aliases`)는 시도마다 새로 만들고 저장·로그·직렬화하지 않는다. 이름은 보낼 글과 저장된 원문(`inputs.name_sources`, 보낼 때처럼 가린 사본 포함)에서 찾아, 앞 단계가 되돌린 실명이 특이한 꼴로 다시 들어가도 가린다. DUAL 안전 검사는 그 참여자의 입력만 본다.
 - 보내는 글이 바뀐 호출에만 이름 표기 안내(`prompts.name_note`)를 붙인다. 복사 검사는 가명 글 기준(가명 중간에서 잘린 복사, 가명 안에 공백만 넣은 복사 포함)과 원문 기준을 모두 본다.
 - 공개 요약과 비교 결과는 **저장 전에** 이름을 `아무개` 로 바꾸고 다시 검사한다. 비교에서 서로 다른 이름이 둘 이상이거나 바꾼 이름과 `[이름]` 이 함께 있는 문장은 버린다.
@@ -165,7 +168,7 @@ cd backend
 ### 질문·분석·판정·코칭 (U5) 정해 둔 것
 
 - 흐름: 접수 → 추출 → 추가 질문(최대 7개, 사용자 건너뛰기 가능) → 4관점 분석(REALITY·MIND·RESPONSIBILITY·COACH) → 판정 → 코칭. job 하나는 AI를 최대 1번 부르고, 같은 작업은 `case_step_claim`으로 한 번만 실행한다(`run_gen` 세대).
-- 판정 근거: STATED 근거는 출처(`S:event` 등 진술 칸 또는 `T:<순번>` 답변)와 원문 그대로의 인용(`quote`)이 있어야 하고 서버가 원문에 있는지 확인한다. 하나라도 틀리면 1번 다시 묻고(판정 요청은 모두 합쳐 2번), 그래도 틀리면 판단 보류(DEFERRED).
+- 판정 근거: STATED 근거는 출처(`S:event` 등 진술 칸 또는 `T:<순번>` 답변)와 원문 그대로의 인용(`quote`)이 있어야 하고 서버가 원문에 있는지 확인한다. AI 는 이름이 `[이름]` 으로 가려진 글을 받으므로, 원문도 보낼 때와 같은 방식으로 가린 사본에서 찾는다. 하나라도 틀리면 1번 다시 묻고(판정 요청은 모두 합쳐 2번), 그래도 틀리면 판단 보류(DEFERRED).
 - 질문이 상한·건너뛰기로 끝났는데 필요한 정보가 남아 있으면 판단 보류.
 - 작성자 결과에는 상대방 개인 지수(`trash_b`)를 내보내지 않는다. 응답은 허용 목록 스키마로만.
 - 평가 영역 9개: 설계서에 이름이 없어 임시안(`RUBRIC_VERSION=r0-draft`). 확정 필요.
@@ -182,9 +185,16 @@ cd backend
 - 공개 사연 신고: common.reports 에 PUBLIC_CASE 등록 (CRITICAL 신고 = 철회로 임시 숨김).
 - U6 리뷰 반영: '확인됨' = input_ver>0 and safety_ver=input_ver (0=0 아님, 옛 사연은 0004 가 input_ver=1 로 올려 재검사 — 끝난 사연도 SAFETY 로 재검사, 읽기 API 가 job 을 넣는다).
   공개는 2단계: publish = 요약 초안(DRAFT) 미리보기, `POST /public-cases/{id}/submit {content_version}` 이 버전 일치 시에만 PENDING. 수정(PATCH)은 항상 DRAFT.
-  운영자 검수는 `expected_content_version` 필수 (불일치 409 CASE_REVIEW_STALE). 노출 조건은 `public._VISIBLE` 한 곳 (동의 철회는 읽을 때 걸러 내고 WITHDRAWN 으로 내림).
+  운영자 검수는 `expected_content_version` 필수 (불일치 409 CASE_REVIEW_STALE). 노출 조건은 `public._VISIBLE` 한 곳 (동의 철회는 읽을 때 걸러 내고 WITHDRAWN 으로 내림. 검수 대기도 같다).
+  운영자 목록·관리자 화면은 PENDING·PUBLISHED·REJECTED 이면서 신청 뒤 공개 동의가 이어진 글(`public.CONSENT_KEPT`)만 보여 준다. 본인이 쓴 글은 승인·반려 모두 409, 요약을 본 것과 처리한 것은 감사 기록에 남긴다.
   공개 AI 결과는 투표한 사람에게만, 한계 문구는 서버 고정. 투표 결과는 정수 비율만·5표 단위 스냅샷(마감되면 전체). 비식별 규칙(날짜·장소·반·캠퍼스): 모델 요약은 가리고 작성자 글은 422.
   U4 잔존 탐지의 NAME 은 전송을 막지 않고 [이름] 으로 가림(흔한 낱말 제외).
+
+### 공개 사연 검수 화면 (관리자 사이트, 2026-12-23)
+- 위치: 관리자 사이트 → 구현점 3 → Public cases (`cases/admin.py`). 처음 열면 검수 대기만 오래된 것부터 보인다. 목록에는 요약 글과 작성자가 없고, 상세에서 요약을 읽고 하나씩 승인하거나 반려한다.
+- 검수자 준비: ① 관리자 계정에 `cases.view_publiccase`·`cases.change_publiccase` 권한만 준다. ② 그 계정의 이메일을 역할이 MODERATOR 나 ADMIN 인 회원의 이메일과 같게 둔다(`public_case.reviewed_by` 는 회원이어야 한다). 맞는 회원이 없으면 버튼이 꺼진다.
+- 본인이 쓴 사연은 승인도 반려도 할 수 없다. 작성 중(DRAFT)이거나 거둔(WITHDRAWN) 글은 보이지 않는다.
+- 상세를 연 것과 승인·반려는 감사 로그에 남는다(`VIEW_`·`APPROVE_`·`REJECT_PUBLIC_CASE`). 실제로 누른 관리자는 감사 로그의 `actor_id` 로 확인한다.
 
 ### DUAL 공개 스위치 (`CASES_DUAL_ENABLED`)
 
@@ -217,6 +227,7 @@ cd backend
 
 ### 앱·동의 (U8) 정해 둔 것
 
+- 화면을 고치거나 새로 만들 때의 색·간격·글자·버튼·상태 규칙은 `DESIGN-impl3.md` 에 있다. 공용 부품은 `app/src/screens/cases/parts.tsx`.
 - 앱은 `impl-3/app` (impl-2-4/app 구조 복제). 합칠 때 `src/screens/cases/`, `src/api/cases.ts`, `src/ui/{poll,Disclaimer,...}` 와 errors 문구를 옮긴다. 체크리스트는 `impl-3/app/README.md`.
 - 동의: 서버가 고지문과 현재 버전(`cases/consent_notice.py`, 지금 `draft-1`)을 정하고, 현재 버전 동의가 있어야 접수·공개·AI 전송이 된다. 철회·재동의 이력을 남긴다.
 - 고지문이 `draft` 인 동안 실제 Claude API 전송은 막힌다(`NOTICE_NOT_FINAL`). 가상 데이터 내부 평가만 `LLM_ALLOW_DRAFT_NOTICE=1` 로 연다.
@@ -253,7 +264,7 @@ r1 과 같고 아래만 다르다.
 - VERDICT `max_tokens` 9000. 예약은 VERDICT 만 상한 전액 + 입력 추정(전역 `LLM_OUTPUT_ESTIMATE_RATIO` 0.5 는 그대로라 DUAL 예산은 같다).
 - 요청 상한: 판정 단계 한 번에 모델 요청 2번 (`send_boundary.RequestQuota`). 스키마 재시도·절단 재시도·근거 교정이 함께 쓴다. 절단 뒤 요청에는 "더 간결하게" 지시를 덧붙인다. 두 번째도 실패하면 `FAILED(VERDICT, LLM_BAD_OUTPUT)` 이고 점수·카드가 없다. 첫 요청을 재시도에 썼고 두 번째 응답이 교정 대상이면 교정 없이 보류. 타임아웃·한도 같은 일시 오류로 job 이 단계를 다시 돌리면(최대 3회 실행) 그 실행은 새로 2번까지 요청한다.
 - 평가 라벨 `SCORED_LOW_CONF` 는 r2 결과에 "A 40~60 인 점수"로 적용한다 (r1·옛 결과는 예전처럼 점수면 허용).
-- 사연 기본 예산은 100,000 이다 (사용자 결정 2026-12-22: 10만까지 허용. 판정 요청 2회 최악 시나리오 약 87,400 이 들어간다. 기존 DB 는 cases 0012 가 70000 일 때만 올린다). 코칭 여유분 예약은 넣지 않았다.
+- 사연 기본 예산은 200,000 이다 (사용자 결정 2026-12-23: 등장인물이 많은 긴 사연이 10만을 넘겼다. 3명 이상 판정의 출력 상한은 13,000. 기존 DB 는 cases 0012 가 70000 일 때, 0016 이 100000 일 때만 올린다). 코칭 여유분 예약은 넣지 않았다.
 
 ### '내 행동 돌아보기' 근거는 작성자 본인 것만 (2026-12-22 버그 수정)
 
@@ -273,3 +284,13 @@ r1 과 같고 아래만 다르다.
 - 없음: `SAFETY_REDIRECT`·안전 표시·불확실(안전 안내가 우선), `DEFERRED`, `r0-draft`, A 쪽 책임이 큰 경우. DUAL 비교·커플 공유 요약·공개/피드/투표·운영자 payload 에는 없다(DUAL 은 SOLO 결과 경로 자체가 404). `trash_b` 와 B 의 어떤 점수도 응답에 나가지 않는다.
 - 응답: `breakup_advice: {persona_code:"REALITY", display_name, message} | null`. 앱은 결과 화면에 "{이름}의 한마디" 카드로 보인다(고지 문구는 기존 결과 화면 것을 그대로 쓴다).
 - 테스트: `cases/tests/test_breakup_advice.py`(경계 69/70·89/90, A 쪽 높은 책임, DEFERRED·r0-draft·안전, 커플·DUAL·공개 부재, 프롬프트 금지 유지, U13 UPDATE 멱등), 앱 `__tests__/cases/Persona.test.tsx`.
+
+## 플러스: 3명 이상 사연 (2026-12-23)
+
+- 2명 이하는 지금과 똑같이 무료. 3~10명은 '시시비비 플러스'(월 4,900원, 30일) 회원만. **발표용 결제다. 실제 청구가 없고 카드번호·계좌·전화번호를 받지 않는다.**
+- 스위치 `CASES_PLUS_ENABLED`: **기본 꺼짐**(DUAL·커플과 다르다). 체험·발표 때만 `1` 로 켠다. 꺼져 있으면 3명 이상 접수·결제만 막고 상태 조회·결제 취소는 된다.
+- API: `GET /cases/config`(`plus_enabled`), `GET /cases/plus`, `POST /cases/plus/checkout`·`/cancel`, `POST /cases` 의 `headcount`(기본 2). 거절된 접수는 하루 한도를 쓰지 않는다. 3명 이상은 SOLO 만.
+- DB(U16, 마이그레이션 0015): `relation_case.headcount`, `case_verdict.responsibility_others`·`others`(A + B + others = 100), `case_plus_membership`. 제3자 몫이 있는 판정이 남아 있으면 0015 를 되돌릴 수 없다.
+- 모델 호출: 2명 사연의 프롬프트·스키마·버전은 그대로다. 3명 이상이면 전송 경계가 DB 의 인원 수를 읽어 안전 검사를 뺀 목적에 `prompts.group_note` 를 덧붙이고, 버전은 `v7-r3-g2`, 판정은 `VerdictGroupOut`(근거 상한 12, `others`)을 쓴다. 판정 기준 버전 `r2-g1`.
+- 계산(`verdict_rules.people_split`): A·B 의 단계 a, b 와 제3자 중 가장 높은 단계 t. t = 0 이면 두 사람 계산 그대로. 아니면 w = t(a = b = 0 이면 t+1), 제3자 합 = 100·w/(a+b+2+w) 를 10 단위로(중간이면 내림), 나머지를 A·B 가 (단계+1) 비율로 5 단위(중간이면 내림), 제3자 개인은 합을 단계에 비례해 1% 단위 최대 나머지(동률은 이름표 순).
+- 제3자 처리: 유효한 STATED 근거가 없는 기여는 0, 인원 밖·중복 이름표는 버린다. 제3자만 쓰는 틀린 인용은 빼고 번호를 다시 매긴다. `who`·`role` 의 낙인 표현·식별 정보는 고정 문구로 바꾼다. 공개 응답에는 제3자 몫의 합만 나간다.

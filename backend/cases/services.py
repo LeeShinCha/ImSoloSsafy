@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from django.db import connection, transaction
 
-from cases import consent_notice, jobq, safety_gate
+from cases import consent_notice, jobq, plus, safety_gate
 from cases.models import CaseStatement, RelationCase
 from cases.safety_info import BLOCK_CODES, DISCLAIMER, block_message, safety_payload
 from common.errors import ApiError, db_errors
@@ -64,7 +64,7 @@ def case_detail(c: RelationCase) -> dict:
             "safety": safety_payload(case_id=c.id), "disclaimer": DISCLAIMER,
         }
     if c.mode == "DUAL":  # 양측 진술 사연: 작성자 본인의 진술과 접수 상태만. 비교 진행·상대 정보는 /cases/{id}/dual 이 맡는다
-        return {**case_summary(c), "mode": c.mode, "relationship_period": c.relationship_note, "question_count": 0, "updated_at": c.updated_at,
+        return {**case_summary(c), "mode": c.mode, "headcount": c.headcount, "relationship_period": c.relationship_note, "question_count": 0, "updated_at": c.updated_at,
                 "statement": _statement_dict(c.id), "disclaimer": DISCLAIMER, "safety": None}
     from cases import pipeline
 
@@ -82,6 +82,7 @@ def case_detail(c: RelationCase) -> dict:
     d = case_summary(c)
     d.update(
         mode=c.mode,
+        headcount=c.headcount,
         relationship_period=c.relationship_note,
         question_count=c.question_count,
         updated_at=c.updated_at,
@@ -95,10 +96,15 @@ def case_detail(c: RelationCase) -> dict:
 
 
 def submit_case(user_id, data: dict) -> dict:
-    """사연 접수. data: title, event, own_view, partner_view, background, question, relationship_period."""
+    """사연 접수. data: title, event, own_view, partner_view, background, question, relationship_period, headcount(2~10, 3 이상은 플러스 회원)."""
     mode = data.get("mode", "SOLO")
     if mode not in ("SOLO", "DUAL"):
         raise ApiError("CASE_MODE_UNSUPPORTED", "지원하지 않는 사연 종류예요", status=422)
+    headcount = data.get("headcount", plus.FREE_PEOPLE)
+    if not plus.FREE_PEOPLE <= headcount <= plus.MAX_PEOPLE:
+        raise ApiError("VALIDATION_ERROR", "인원 수가 올바르지 않아요", status=422, field="headcount")
+    if mode == "DUAL" and headcount > plus.FREE_PEOPLE:
+        raise ApiError("VALIDATION_ERROR", "3명 이상 사연은 혼자 쓰기로만 접수할 수 있어요", status=422, field="headcount")
     if mode == "DUAL":
         from cases import dual
 
@@ -108,6 +114,8 @@ def submit_case(user_id, data: dict) -> dict:
 
     if not consent_notice.has_current_consent(user_id, "CASE_AI_PROCESSING"):  # DB 는 종류만 보므로 버전은 여기서
         raise ApiError("CONSENT_REQUIRED", "AI 분석 동의가 필요해요", status=403, kind="CASE_AI_PROCESSING")
+    if headcount > plus.FREE_PEOPLE:  # INSERT 전에 거절해 하루 접수 한도를 쓰지 않는다
+        plus.require_member(user_id)
 
     data = dict(data)
     data["title"] = (data.get("title") or "").strip()
@@ -131,9 +139,10 @@ def submit_case(user_id, data: dict) -> dict:
         case = RelationCase.objects.create(
             author_id=user_id,
             mode=mode,
+            headcount=headcount,
             title=m["title"],
             relationship_note=m["relationship_period"],
-            token_budget=_dual_budget() if mode == "DUAL" else _config_int("CASE_TOKEN_BUDGET", 100000),  # DUAL: 안전 검사 둘 + 비교(재시도 포함)를 한 예산에 (send_boundary.dual_token_budget)
+            token_budget=_dual_budget() if mode == "DUAL" else _config_int("CASE_TOKEN_BUDGET", 200000),  # DUAL: 안전 검사 둘 + 비교(재시도 포함)를 한 예산에 (send_boundary.dual_token_budget)
             input_ver=1,  # U6: 접수한 글 = 첫 입력. 모델 안전 검사(SAFETY)가 확인하기 전에는 다음 단계로 못 간다
         )
         CaseStatement.objects.create(case=case, side="A", **{k: m[k] for k in STATEMENT_LIMITS})
@@ -243,7 +252,8 @@ def withdraw_consent(user_id, kind: str) -> None:
     _check_kind(kind)
     with transaction.atomic(), connection.cursor() as cur:
         cur.execute("SELECT 1 FROM app_user WHERE id = %s FOR UPDATE", [str(user_id)])  # 공용 철회와 같은 순서: 계정 행 먼저
-        cur.execute("UPDATE consent SET withdrawn_at = now() WHERE user_id = %s AND kind = %s AND withdrawn_at IS NULL",
+        # now() 는 트랜잭션을 시작한 시각이다: 위 잠금을 기다리는 사이 낸 공개 신청보다 앞선 시각이 되지 않게 잠근 뒤의 시각을 쓴다
+        cur.execute("UPDATE consent SET withdrawn_at = clock_timestamp() WHERE user_id = %s AND kind = %s AND withdrawn_at IS NULL",
                     [str(user_id), kind])
         if kind == "CASE_AI_PROCESSING":  # 진행 중인 양측 진술 비교에서 빠진다 (철회자의 진술·산출물은 종료 트리거가 지운다)
             from cases import dual

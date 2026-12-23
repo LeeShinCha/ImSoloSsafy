@@ -19,6 +19,7 @@ export function PostDetail({ params }: { params: { id: number } }) {
   const nav = useNav();
   const { data: p, setData, error, reload } = useLoad(() => boardApi.post(params.id), [params.id]);
   const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
   const [replyTo, setReplyTo] = useState<S['CommentOut'] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   if (!p) {
@@ -45,7 +46,7 @@ export function PostDetail({ params }: { params: { id: number } }) {
     if (!(await confirmPrecheck(text.trim()))) {
       return;
     }
-    act(
+    await act(
       () => boardApi.comment(p.id, text.trim(), replyTo?.id).then(() => { setText(''); setReplyTo(null); }).finally(reload),
       setErr,
     );
@@ -54,9 +55,11 @@ export function PostDetail({ params }: { params: { id: number } }) {
   return (
     <View style={s.screen}>
       <ScrollView contentContainerStyle={s.pad}>
-        <Text style={s.sub}>{p.author_label} · {ago(p.created_at)}{p.edited ? ' · 수정됨' : ''} · 조회 {p.view_count}</Text>
-        <Text style={s.h1}>{p.title}</Text>
-        <PostImage image={p.image?.status === 'PUBLISHED' || p.is_mine ? p.image : null} testID="post-image" />
+        <View style={{ gap: 4 }}>
+          <Text style={s.h1}>{p.title}</Text>
+          <Text style={s.sub}>{p.author_label} · {ago(p.created_at)}{p.edited ? ' · 수정됨' : ''} · 조회 {p.view_count}</Text>
+        </View>
+        {p.image ? <PostImage image={p.image.status === 'PUBLISHED' || p.is_mine ? p.image : null} testID="post-image" /> : null}
         {p.is_mine && p.image && p.image.status !== 'PUBLISHED' ? (
           <Text style={s.sub}>{imageNotice(p.image.status, p.image_moderation)}</Text>
         ) : null}
@@ -77,13 +80,13 @@ export function PostDetail({ params }: { params: { id: number } }) {
           <View style={{ flex: 1 }} />
           {p.is_mine ? (
             <>
-              <Button title="수정" kind="ghost" onPress={() => nav.push('PostWrite', { edit: p })} />
-              <Button title="삭제" kind="ghost" onPress={() => act(() => boardApi.remove(p.id), setErr, nav.pop)} />
+              <Button title="수정" kind="quiet" onPress={() => nav.push('PostWrite', { edit: p })} />
+              <Button title="삭제" kind="quiet" onPress={() => act(() => boardApi.remove(p.id), setErr, nav.pop)} />
             </>
           ) : (
             <>
-              <Button title="신고" kind="ghost" onPress={() => askReport('POST', p.id, nav.pop)} />
-              <Button title="차단" kind="ghost" onPress={() => muteAuthor()} />
+              <Button title="신고" kind="quiet" onPress={() => askReport('POST', p.id, nav.pop)} />
+              <Button title="차단" kind="quiet" onPress={() => muteAuthor()} />
             </>
           )}
         </View>
@@ -96,7 +99,7 @@ export function PostDetail({ params }: { params: { id: number } }) {
               <Text style={s.sub}>삭제된 댓글이에요</Text>
             ) : (
               <Card onPress={() => commentMenu(c)}>
-                <Text style={[s.sub, c.author_label === '작성자' && { color: color.primary }]}>
+                <Text style={[s.sub, c.author_label === '작성자' && { color: color.primary, fontWeight: '700' }]}>
                   {c.author_label} · {ago(c.created_at)}{c.like_count ? ` · 공감 ${c.like_count}` : ''}
                 </Text>
                 <Text style={s.body}>{c.body}</Text>
@@ -106,14 +109,15 @@ export function PostDetail({ params }: { params: { id: number } }) {
         ))}
       </ScrollView>
       {replyTo ? (
-        <View style={[s.row, { paddingHorizontal: 12 }]}>
+        <View style={[s.row, { paddingHorizontal: 20 }]}>
           <Text style={[s.sub, { flex: 1 }]}>{replyTo.author_label}에게 답글</Text>
           <Button title="취소" kind="ghost" onPress={() => setReplyTo(null)} />
         </View>
       ) : null}
-      <View style={[s.row, { padding: 12 }]}>
-        <TextInput style={[s.input, { flex: 1 }]} value={text} onChangeText={setText} maxLength={1000} placeholder="댓글을 남겨 보세요" testID="comment-input" />
-        <Button title="등록" disabled={!text.trim()} onPress={send} testID="comment-send" />
+      <View style={[s.row, { paddingVertical: 12, paddingHorizontal: 20 }]}>
+        <TextInput placeholderTextColor={color.sub} accessibilityLabel="댓글" style={[s.input, { flex: 1 }]} value={text} onChangeText={setText} maxLength={1000} placeholder="댓글을 남겨 보세요" testID="comment-input" />
+        <Button title="등록" disabled={sending || !text.trim()} testID="comment-send"
+          onPress={() => { setSending(true); send().finally(() => setSending(false)); }} />
       </View>
     </View>
   );

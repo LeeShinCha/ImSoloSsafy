@@ -5,9 +5,10 @@ import { Alert, Text, View } from 'react-native';
 
 import { casesApi, coupleApi, CoupleNotice } from '../../api/cases';
 import { ApiError } from '../../api/client';
-import { Card, Chip, s } from '../../community/ui/kit';
+import { s } from '../../community/ui/kit';
 import { errMsg } from '../../community/ui/useLoad';
 import { rememberFeatureName } from './branding';
+import { Card, OptionRow, p } from './parts';
 
 /** 커플 화면 입구. 'open' = 서버 스위치가 켜짐(초대·참여 가능), 'manage' = 꺼졌지만 진행 중인 연결이 있음(확인·끊기만), null = 숨김(누락·꺼짐·오류·로딩 중).
  *  스위치를 꺼도 이미 연결된 사람이 연결을 볼 수도 끊을 수도 없게 되지 않게 한다 (서버는 꺼져 있어도 조회·거절·해제를 받는다). */
@@ -93,14 +94,14 @@ export function CoupleConsent({ notice, checked, onToggle }: { notice: CoupleNot
   const rest = Object.entries(n).filter(([k, v]) => k !== 'title' && k !== 'items' && typeof v === 'string') as [string, string][];
   return (
     <Card testID="couple-notice">
-      <Text style={s.h2}>{String(n.title ?? '')}</Text>
-      <Text style={s.sub} testID="couple-notice-version">고지문 버전 {notice.version}</Text>
-      <View style={{ gap: 4 }}>
+      <Text style={p.strong}>{String(n.title ?? '')}</Text>
+      <Text style={p.small} testID="couple-notice-version">고지문 버전 {notice.version}</Text>
+      <View style={p.gap6}>
         {typeof n.purpose === 'string' ? <Text style={s.body}>{n.purpose}</Text> : null}
         {Array.isArray(n.items) ? n.items.map((it, i) => <Text key={i} style={s.body} testID={`couple-notice-item-${i}`}>· {String(it)}</Text>) : null}
         {rest.filter(([k]) => k !== 'purpose').map(([k, v]) => <Text key={k} style={s.body}>{v}</Text>)}
       </View>
-      <Chip label={checked ? '동의했어요' : '위 내용을 읽었고 동의해요'} selected={checked} onPress={onToggle} testID="couple-consent-check" />
+      <OptionRow role="checkbox" label={checked ? '동의했어요' : '위 내용을 읽었고 동의해요'} selected={checked} onPress={onToggle} testID="couple-consent-check" />
     </Card>
   );
 }

@@ -7,11 +7,13 @@ import { Alert, ScrollView, Text, TextInput, View } from 'react-native';
 import { friendsApi } from '../../api/friends';
 import type { S } from '../../api/http';
 import { useNav } from '../../community/Stack';
-import { Button, Card, Chip, Empty, ErrorText, Loading, s } from '../../community/ui/kit';
+import { Button, Card, color, Empty, ErrorText, Loading, s, Tabs } from '../../community/ui/kit';
 import { act, useLoad } from '../../community/ui/useLoad';
+import { Fact } from './FriendHome';
 import { label, PURPOSES, RELATIONSHIPS } from './labels';
 
 type Tab = 'subject' | 'author';
+const TABS = [['subject', '나를 소개한 글'], ['author', '내가 쓴 글']] as const;
 type Rev = S['RevisionOut'];
 
 const STATUS: Record<string, string> = {
@@ -25,10 +27,10 @@ function RevisionView({ r }: { r: Rev }) {
   return (
     <View style={{ gap: 2 }}>
       {r.title ? <Text style={s.h2}>{r.title}</Text> : null}
-      <Text style={s.body}>성격: {r.personality}</Text>
-      {r.hobbies ? <Text style={s.body}>취미: {r.hobbies}</Text> : null}
-      <Text style={s.body}>추천 이유: {r.reason}</Text>
-      {r.good_match ? <Text style={s.body}>잘 맞을 사람: {r.good_match}</Text> : null}
+      <Text style={s.h2}>“{r.reason}”</Text>
+      <Fact name="성격" text={r.personality} />
+      {r.hobbies ? <Fact name="취미" text={r.hobbies} /> : null}
+      {r.good_match ? <Fact name="잘 맞을 사람" text={r.good_match} /> : null}
       {r.hashtags?.length ? <Text style={s.sub}>{r.hashtags.map(h => `#${h}`).join(' ')}</Text> : null}
     </View>
   );
@@ -62,7 +64,7 @@ function SubjectIntro({ i, onDone, setErr }: { i: S['IntroOut']; onDone: () => v
           <RevisionView r={pending} />
           {asking ? (
             <View style={{ gap: 8 }}>
-              <TextInput style={s.input} value={note} onChangeText={setNote} maxLength={200} multiline
+              <TextInput placeholderTextColor={color.sub} accessibilityLabel="고칠 점" style={s.input} value={note} onChangeText={setNote} maxLength={200} multiline
                 placeholder="어떻게 고쳐 주면 좋을지 적어 주세요 (작성자에게만 보여요)" testID={`note-${i.id}`} />
               <View style={s.row}>
                 <Button title="수정 요청 보내기" disabled={!note.trim()} onPress={() => decide('request-changes')}
@@ -122,11 +124,9 @@ export function IntroManage() {
   const reload = () => { list.reload(); conns.reload(); };
   const intros = list.data ?? [];
   return (
+    <View style={s.screen}>
+    <Tabs items={TABS} value={tab} onChange={setTab} />
     <ScrollView contentContainerStyle={s.pad}>
-      <View style={s.row}>
-        <Chip label="나를 소개한 글" selected={tab === 'subject'} onPress={() => setTab('subject')} testID="tab-subject" />
-        <Chip label="내가 쓴 글" selected={tab === 'author'} onPress={() => setTab('author')} testID="tab-author" />
-      </View>
       <ErrorText message={list.error ?? conns.error ?? err} />
       {(list.loading || conns.loading) && <Loading />}
       {tab === 'subject' && (conns.data ?? []).length > 0 && (
@@ -154,5 +154,6 @@ export function IntroManage() {
         <Empty text={tab === 'subject' ? '나를 소개한 글이 없어요' : '내가 쓴 소개가 없어요'} />
       )}
     </ScrollView>
+    </View>
   );
 }

@@ -2,9 +2,11 @@
 import { errorText } from './api.js';
 import { CHARACTERS, characterTags } from '../../app/src/content/characters.ts';
 import { art, artKey, charName, describeCharacter } from './avatars.js';
+import { icon } from './icons.js';
 
 export { art, artKey };
-export { loading } from './palace-loading.js';
+export { loading } from './loading.js';
+export { flower, icon } from './icons.js';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -12,8 +14,16 @@ export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 export const esc = v =>
   String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-export const head = (en, title, link = '', character) =>
-  `<div class="sectionhead"><div><div class="eyebrow">${esc(en)}</div><h2>${character ? characterName(character) : esc(title)}</h2></div>${link}</div>`;
+/** 화면 제목. back은 [주소, 돌아갈 곳 이름], side는 오른쪽에 놓을 링크. */
+export const head = (title, back = null, { side = '', character } = {}) =>
+  `<div class="sectionhead">${back ? `<a class="back-link" href="${back[0]}" aria-label="${esc(back[1])}" title="${esc(back[1])}">${icon('back')}</a>` : ''}<h1>${
+    character ? characterName(character) : esc(title)
+  }</h1>${side}</div>`;
+export const sideLink = (href, label, name) => `<a class="side-link" href="${href}">${name ? icon(name) : ''}${esc(label)}</a>`;
+
+/** 보여 줄 것이 없을 때. 다음에 할 일이 있으면 하나만 권한다. */
+export const empty = (title, text, action) =>
+  `<div class="empty"><h2>${esc(title)}</h2><p>${esc(text)}</p>${action ? `<a class="btn primary" href="${action[1]}">${esc(action[0])}</a>` : ''}</div>`;
 
 export const characterName = code => `<span data-character-name="${esc(code)}">${esc(charName(code))}</span>`;
 export const characterStory = (code, field) =>
@@ -33,9 +43,9 @@ export function characterCard(code, href = `#type/${code}`) {
   if (!c) {
     return '';
   }
-  return `<a class="card" href="${href}"><img class="portrait role-emblem" src="${art(code)}" alt=""><div class="info"><span class="tags">${esc(
+  return `<a class="card" href="${href}"><img class="portrait role-emblem" src="${art(code)}" alt=""><div class="info"><strong>${characterName(code)}</strong><span class="tags">${esc(
     characterTags(code),
-  )}</span><strong>${characterName(code)}</strong></div></a>`;
+  )}</span></div></a>`;
 }
 
 export function characterChip(code, link = true) {
@@ -150,7 +160,7 @@ export async function busy(button, action, errEl) {
 
 export function confirmBox(question, okLabel, onOk) {
   modal(
-    `<h2>확인해 주세요</h2><p>${esc(question)}</p><p class="error"></p><div class="flex"><button type="button" id="ok" class="primary">${esc(
+    `<h2>${esc(okLabel)}</h2><p>${esc(question)}</p><p class="error"></p><div class="flex"><button type="button" id="ok" class="primary">${esc(
       okLabel,
     )}</button><button type="button" id="cancel">취소</button></div>`,
   );
@@ -163,7 +173,7 @@ export function confirmBox(question, okLabel, onOk) {
 
 // 보안 설정(CSP)이 태그 안의 onclick을 막으므로, 다시 시도는 아래에서 한 번에 듣는다.
 export const failed = e =>
-  `<div class="box"><h2>불러오지 못했어요</h2><p>${esc(errorText(e))}</p><button type="button" data-reload>다시 시도</button></div>`;
+  `<div class="empty"><h2>불러오지 못했어요</h2><p>${esc(errorText(e))}</p><button type="button" data-reload>다시 시도</button></div>`;
 document.addEventListener('click', e => {
   if (e.target.closest?.('[data-reload]')) location.reload();
 });

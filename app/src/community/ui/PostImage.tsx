@@ -4,6 +4,7 @@ import { Image, ImageStyle, StyleProp } from 'react-native';
 
 import { API_ORIGIN } from '../../config';
 import { tokens } from '../../api/tokens';
+import { color } from './kit';
 
 export const DEFAULT_POST_IMAGE = require('../default-post.png');
 
@@ -18,7 +19,7 @@ export function PostImage({ image, style, testID }: { image: Img; style?: StyleP
     return () => { alive = false; };
   }, []);
   const ratio = image ? image.width / image.height : 16 / 9;
-  const base: ImageStyle = { width: '100%', aspectRatio: Math.min(Math.max(ratio, 0.75), 2), borderRadius: 12, backgroundColor: '#EEF1FB' };
+  const base: ImageStyle = { width: '100%', aspectRatio: Math.min(Math.max(ratio, 0.75), 2), borderRadius: 18, backgroundColor: color.wash };
   if (!image || failed || !auth) {
     return <Image source={DEFAULT_POST_IMAGE} style={[base, { aspectRatio: 16 / 9 }, style]} resizeMode="cover" testID={testID ? `${testID}-default` : undefined} accessibilityLabel="기본 이미지" />;
   }

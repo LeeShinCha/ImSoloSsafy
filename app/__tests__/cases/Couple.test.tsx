@@ -2,7 +2,7 @@
  * 커플 연결(시시비비) 화면 테스트
  * @format
  */
-import { Alert, AppState } from 'react-native';
+import { Alert, AppState, BackHandler, Platform } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 
 import { tokens } from '../../src/api/tokens';
@@ -102,8 +102,8 @@ test('진입: couple_enabled 가 false 이거나 없으면 버튼이 없고, tru
   serve(base());
   tree = await render(home());
   expect(has(tree, 'couple-entry')).toBe(true);
-  expect(tree.root.findByProps({ testID: 'couple-entry' }).findByType('Text' as any)).toBeTruthy();
-  expect(texts(tree)).toContain('이름바뀜 커플 연결');
+  const inEntry = tree.root.findByProps({ testID: 'couple-entry' }).findAll(n => (n.type as unknown) === 'Text').map(n => n.props.children);
+  expect(inEntry).toContain('이름바뀜 커플 연결');
 });
 
 test('진입: 스위치가 꺼져도 진행 중인 연결이 있으면 관리만 할 수 있다 (초대·참여 없음, 끊기 가능)', async () => {
@@ -197,6 +197,10 @@ test('초대: 고지문에 동의하기 전에는 코드를 만들 수 없고, �
   await press(tree, 'couple-invite-cancel');
   expect(sent(calls, 'DELETE /couples/invites/5')).toHaveLength(1);
   expect(has(tree, 'couple-invite-code')).toBe(false);
+  // 앞 코드를 만들 때 쓴 체크로 새 코드를 만들지 않는다
+  expect(isDisabled(tree, 'couple-invite-issue')).toBe(true);
+  await press(tree, 'couple-invite-issue');
+  expect(sent(calls, 'POST /couples/invites')).toHaveLength(1);
 });
 
 test('고지문 버전이 바뀌면(CONSENT_VERSION_INVALID) 고지문을 다시 받고 동의 체크를 푼다', async () => {
@@ -671,7 +675,7 @@ test('끝난 참여: B 가 종료된 참여를 사연 번호·상대 정보 없�
   expect(has(tree, 'participating-ended')).toBe(true);
   const t = texts(tree);
   expect(t).toContain('끝난 참여');
-  expect(t).toContain('2026-12-20 종료');
+  expect(t).toContain('2026년 12월 20일 종료');
   expect(t).not.toMatch(/사연 \d|case|작성자|상대의/);
   expect(has(tree, 'ended-rec-uuid-1')).toBe(true);
   await press(tree, 'ended-dismiss-rec-uuid-1');
@@ -690,4 +694,26 @@ test('AI 처리 고지: 운영자 전달과 종료 참여 기록 안내가 고�
   await press(tree, 'cm-notice-CASE_AI_PROCESSING');
   expect(tree.root.findByProps({ testID: 'notice-safety-alert-CASE_AI_PROCESSING' }).props.children).toContain('운영자');
   expect(tree.root.findByProps({ testID: 'notice-participation-CASE_AI_PROCESSING' }).props.children).toContain('30일');
+});
+
+test('커플 화면의 뒤로: 화면 위에 있고, 안드로이드 뒤로 버튼도 한 단계씩만 돌아간다', async () => {
+  serve(base({ 'GET /couples': [200, [link()]], 'GET /couples/7': [200, link()], 'GET /couples/7/shares': [200, []] }));
+  const os = jest.replaceProperty(Platform, 'OS', 'android' as any);
+  const handlers: (() => boolean | null | undefined)[] = [];
+  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_, fn) => {
+    handlers.push(fn as any);
+    return { remove: () => { handlers.splice(handlers.indexOf(fn as any), 1); } } as any;
+  });
+  const back = async () => { await act(async () => { handlers[handlers.length - 1](); }); await act(async () => {}); };
+  const tree = await render(home());
+  await press(tree, 'couple-entry');
+  await press(tree, 'couple-7');
+  expect(has(tree, 'couple-link-back')).toBe(true);
+  await back();
+  expect(has(tree, 'couple-link-back')).toBe(false);
+  expect(has(tree, 'couple-close')).toBe(true);
+  await back();
+  expect(has(tree, 'couple-close')).toBe(false);
+  expect(has(tree, 'couple-entry')).toBe(true);
+  os.restore();
 });

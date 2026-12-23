@@ -16,6 +16,7 @@ import {
   Group,
   Hint,
   LinkRow,
+  List,
   Loading,
   Screen,
   Title,
@@ -133,11 +134,13 @@ export function Me({ onSignedOut }: { onSignedOut: () => void }) {
         <Button label="매칭 참여하기" onPress={() => nav.push({ name: 'join' })} />
       )}
       <Hint>매칭: {status}</Hint>
-      <LinkRow label="프로필" value="사진 포함" onPress={() => nav.push({ name: 'profile' })} />
-      <LinkRow label="내 특성" onPress={() => nav.push({ name: 'traits' })} />
-      <LinkRow label="이상형" onPress={() => nav.push({ name: 'preferences' })} />
-      <LinkRow label="이상형 우선순위" onPress={() => nav.push({ name: 'priorities' })} />
-      <LinkRow label="양보할 수 없는 가치관" onPress={() => nav.push({ name: 'dealbreakers' })} />
+      <List>
+        <LinkRow label="프로필" value="사진 포함" onPress={() => nav.push({ name: 'profile' })} />
+        <LinkRow label="내 특성" onPress={() => nav.push({ name: 'traits' })} />
+        <LinkRow label="이상형" onPress={() => nav.push({ name: 'preferences' })} />
+        <LinkRow label="이상형 우선순위" onPress={() => nav.push({ name: 'priorities' })} />
+        <LinkRow label="양보할 수 없는 가치관" onPress={() => nav.push({ name: 'dealbreakers' })} />
+      </List>
       <Group label="동의 관리" hint="실수로 철회했으면 같은 자리의 ‘다시 동의하기’를 누르면 돼요.">
         {managed.map(kind => {
           const name = CONSENTS[kind] ?? kind;

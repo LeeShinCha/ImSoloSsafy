@@ -1,18 +1,15 @@
-// 문지기 대화창. 답을 고르면 다음으로 넘어간다. 첫 인트로는 한 글자씩, 가입 뒤 안내와 질문은 한 번에 나온다.
-import { themeImage } from './theme.js';
-
+// 문지기의 말. 답을 고르면 다음으로 넘어간다. 첫 인트로는 한 글자씩, 가입 뒤 안내와 질문은 한 번에 나온다.
 export const talkHtml = `<div class="intro-dialogue">
   <div class="intro-speaker-row">
     <span class="intro-speaker">문지기</span>
-    <span class="intro-step"></span>
-    <button type="button" class="intro-skip">대사 바로 보기 <span aria-hidden="true">»</span></button>
+    <button type="button" class="intro-skip">대사 바로 보기</button>
   </div>
+  <h1 class="intro-step"></h1>
   <p class="intro-line" aria-hidden="true"><span class="intro-line-space"></span><span class="intro-line-text"></span></p>
   <div class="intro-choices"><div class="intro-actions" hidden></div></div>
 </div>
 <div class="intro-status" role="status"></div>`;
 
-export const guardHtml = () => themeImage('guard', 'class="intro-guard"');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
 /** instant면 타자 효과 없이 대사와 선택지를 바로 보여 준다. */
@@ -38,13 +35,7 @@ export function talker(root, instant = false) {
         button.type = 'button';
         button.className = 'intro-choice';
         button.dataset.choice = index;
-        const name = document.createElement('span');
-        name.className = 'intro-option';
-        name.textContent = label;
-        const arrow = document.createElement('span');
-        arrow.setAttribute('aria-hidden', 'true');
-        arrow.textContent = '›';
-        button.append(name, arrow);
+        button.textContent = label;
         return button;
       }),
     );

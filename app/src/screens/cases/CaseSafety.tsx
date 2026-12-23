@@ -1,9 +1,27 @@
-import { ScrollView, Text } from 'react-native';
+import { useCallback, useEffect, useRef } from 'react';
+import { Text, View } from 'react-native';
 
-import { casesApi, Safety, UNCERTAIN_FALLBACK } from '../../api/cases';
-import { Button, Card, ErrorText, Loading, s } from '../../community/ui/kit';
+import { ApiError } from '../../api/client';
+import { casesApi, isSafetyBlock, Safety, UNCERTAIN_FALLBACK } from '../../api/cases';
+import { s } from '../../community/ui/kit';
 import { useLoad } from '../../community/ui/useLoad';
 import { useNav } from '../../community/Stack';
+import { Button, Card, ErrorText, Lead, Loading, p, Page } from './parts';
+
+/** 안전 때문에 막힌 오류면 안내 화면으로 보내고 true 를 준다 (부른 화면은 받아 둔 글을 비운다). 안전 전환은 CaseSafety,
+ *  확인을 못 마쳤거나 다시 확인하는 중이면 CaseQuestions 가 안내하고 기다린다. 이미 떠난 화면에 늦게 온 오류로는 옮기지 않는다. */
+export function useSafetyExit(caseId: number) {
+  const nav = useNav();
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  return useCallback((e: unknown) => {
+    if (!(e instanceof ApiError)) return false;
+    const locked = e.code === 'CASE_SAFETY_LOCKED';
+    if (!locked && e.code !== 'CASE_NOT_READY' && !isSafetyBlock(e.code)) return false;
+    if (alive.current) nav.replace(locked ? 'CaseSafety' : 'CaseQuestions', { caseId });
+    return true;
+  }, [nav, caseId]);
+}
 
 /** 안전 안내: 서버가 내려 준 문구와 연락처를 그대로 보여 준다. 사연 본문은 보여 주지 않는다. */
 export function SafetyView({ safety, title = '먼저 안전이 중요해요' }: { safety: Safety; title?: string }) {
@@ -12,15 +30,21 @@ export function SafetyView({ safety, title = '먼저 안전이 중요해요' }: 
   const guidance = note && safety.guidance.endsWith(note) ? safety.guidance.slice(0, -note.length).trim() : safety.guidance;
   return (
     <>
-      <Text style={s.h1}>{title}</Text>
+      <Lead title={title} />
       <Text style={s.body} testID="safety-guidance">{guidance}</Text>
-      {note ? <Text style={[s.body, { fontWeight: '700' }]} testID="safety-risk-note">{note}</Text> : null}
-      {safety.contacts.map((c, i) => (
-        <Card key={i} testID={`safety-contact-${i}`}>
-          <Text style={s.h2}>{c.name}</Text>
-          <Text style={s.body}>{c.contact}</Text>
-        </Card>
-      ))}
+      {note ? <Text style={p.strong} testID="safety-risk-note">{note}</Text> : null}
+      {safety.contacts.length > 0 ? (
+        <View style={p.grid}>
+          {safety.contacts.map((c, i) => (
+            <View key={i} style={p.wideHalf}>
+              <Card testID={`safety-contact-${i}`} style={[p.grow, p.gap4]}>
+                <Text style={p.tileTitle}>{c.name}</Text>
+                <Text selectable style={p.contact}>{c.contact}</Text>
+              </Card>
+            </View>
+          ))}
+        </View>
+      ) : null}
     </>
   );
 }
@@ -31,10 +55,10 @@ export function SafetyUncertainView({ message, safety, busy, error, onRetry }: {
 }) {
   return (
     <>
-      <Text style={s.h1}>안전 확인이 필요해요</Text>
+      <Lead title="안전 확인이 필요해요" />
       <Card testID="uncertain-message">
         <Text style={s.body}>{message || UNCERTAIN_FALLBACK}</Text>
-        <Text style={s.sub}>위험하다는 뜻은 아니에요. 준비가 되면 아래에서 다시 확인해 볼 수 있어요.</Text>
+        <Text style={p.small}>위험하다는 뜻은 아니에요. 준비가 되면 아래에서 다시 확인해 볼 수 있어요.</Text>
       </Card>
       {safety ? <SafetyView safety={safety} title="도움이 필요하다면" /> : null}
       <ErrorText message={error} />
@@ -45,14 +69,14 @@ export function SafetyUncertainView({ message, safety, busy, error, onRetry }: {
 
 export function CaseSafety({ params }: { params: { caseId: number; safety?: Safety } }) {
   const nav = useNav();
-  const { data, error, loading } = useLoad(async () => params.safety ?? (await casesApi.get(params.caseId)).safety ?? null, [params.caseId]);
+  const { data, error, loading, reload } = useLoad(async () => params.safety ?? (await casesApi.get(params.caseId)).safety ?? null, [params.caseId]);
   return (
-    <ScrollView contentContainerStyle={s.pad}>
+    <Page>
       {loading ? <Loading /> : null}
-      <ErrorText message={error} />
+      <ErrorText message={error} onRetry={reload} />
       {data ? <SafetyView safety={data} /> : null}
-      <Text style={s.sub}>이 사연은 AI 분석 없이 안내만 드려요.</Text>
+      <Text style={p.small}>이 사연은 AI 분석 없이 안내만 드려요.</Text>
       <Button title="목록으로" kind="ghost" testID="safety-home" onPress={() => nav.pop()} />
-    </ScrollView>
+    </Page>
   );
 }

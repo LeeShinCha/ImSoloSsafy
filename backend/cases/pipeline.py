@@ -65,10 +65,10 @@ from django.db import connection, transaction
 from cases import jobq, verdict_rules
 from cases.llm import gateway as g
 from cases.llm import inputs, ledger
-from cases.llm.prompts import PROMPT_VERSION
-from cases.llm.schemas import RUBRIC_VERSION
+from cases.llm.prompts import GROUP_PROMPT_VERSION, PROMPT_VERSION
+from cases.llm.schemas import GROUP_RUBRIC_VERSION, RUBRIC_VERSION
 from cases.llm.ledger import VERSION_CHANGED
-from cases.llm.send_boundary import RequestQuota, call_llm, can_send
+from cases.llm.send_boundary import RequestQuota, call_llm, can_send, masked_copy
 from cases.safety_info import BLOCK_CODES, CHECK_ERROR_CODE, UNCERTAIN_CODE, block_message, safety_payload
 from cases.state_machine import CaseStateMachine as SM
 from common.errors import ApiError, db_errors
@@ -115,10 +115,11 @@ def _j(v):
 
 
 def case_row(case_id: int) -> dict | None:
-    rows = _q("SELECT status, run_gen, question_end_reason, coaching_state, input_ver, safety_ver, question_end_detail FROM relation_case WHERE id = %s", [case_id])
+    rows = _q("SELECT status, run_gen, question_end_reason, coaching_state, input_ver, safety_ver, question_end_detail, headcount FROM relation_case WHERE id = %s",
+              [case_id])
     if not rows:
         return None
-    return dict(zip(("status", "run_gen", "end_reason", "coaching_state", "input_ver", "safety_ver", "end_detail"), rows[0]))
+    return dict(zip(("status", "run_gen", "end_reason", "coaching_state", "input_ver", "safety_ver", "end_detail", "headcount"), rows[0]))
 
 
 def safety_confirmed(case_id: int) -> bool:
@@ -531,7 +532,7 @@ def step_intake(case_id: int, payload: dict, token=None) -> None:
         return
     with db_errors():
         _q("INSERT INTO case_extraction (case_id, body, prompt_version) VALUES (%s, %s, %s)",
-           [case_id, json.dumps(body, ensure_ascii=False), PROMPT_VERSION])
+           [case_id, json.dumps(body, ensure_ascii=False), GROUP_PROMPT_VERSION if case_row(case_id)["headcount"] > 2 else PROMPT_VERSION])
     if body["missing_topics"] and max_questions() > 0:
         SM.transition(case_id, "QUESTIONING")
         enqueue_step(case_id, QUESTION, seq=1)
@@ -619,11 +620,12 @@ def _statement(case_id: int) -> dict:
 def _insert_verdict(case_id: int, row: dict) -> None:
     with db_errors():
         _q(
-            """INSERT INTO case_verdict (case_id, result, responsibility_a, responsibility_b, trash_a, trash_b, grounds, limits, areas, rubric_version, self_ground_idx)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            """INSERT INTO case_verdict (case_id, result, responsibility_a, responsibility_b, trash_a, trash_b, grounds, limits, areas, rubric_version, self_ground_idx,
+                                         responsibility_others, others)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             [case_id, row["result"], row["responsibility_a"], row["responsibility_b"], row["trash_a"], row["trash_b"],
              json.dumps(row["grounds"], ensure_ascii=False), row["limits"], json.dumps(row["areas"], ensure_ascii=False), row["rubric_version"],
-             json.dumps(row["self_ground_idx"])],
+             json.dumps(row["self_ground_idx"]), row.get("responsibility_others", 0), json.dumps(row.get("others", []), ensure_ascii=False)],
         )
     if row["result"] == "SCORED":
         SM.transition(case_id, "COMPLETED")
@@ -647,14 +649,17 @@ def step_verdict(case_id: int, payload: dict, token=None) -> None:
         if lock_current(case_id, VERDICT, payload, token):
             _insert_verdict(case_id, {
                 "result": "DEFERRED", "responsibility_a": None, "responsibility_b": None, "trash_a": None, "trash_b": None,
-                "grounds": [], "areas": [], "self_ground_idx": [], "rubric_version": RUBRIC_VERSION, "limits": verdict_rules.forced_deferral_limits(missing)})
+                "grounds": [], "areas": [], "self_ground_idx": [], "limits": verdict_rules.forced_deferral_limits(missing),
+                "rubric_version": GROUP_RUBRIC_VERSION if c["headcount"] > 2 else RUBRIC_VERSION})
         return
-    src = verdict_rules.sources(stmt, turns)
+    # 모델은 이름을 가린 글을 받고 그대로 인용하므로 ('[이름]'), 인용은 보낸 글과 같은 순서(가린 뒤 공백 정리)의 사본에서 찾는다
+    src = verdict_rules.sources(masked_copy(stmt), masked_copy(turns))
+    original = verdict_rules.sources(stmt, turns)  # 가리기 전 인용 확인용
     reasons: tuple[str, ...] = ()
     quota = RequestQuota()  # 이 단계의 모델 요청은 모두 합쳐 VERDICT_MAX_REQUESTS 번 (스키마·절단 재시도와 교정 호출이 함께 쓴다)
     while True:  # 두 번째는 교정 호출: 첫 응답이 SCORED 였는데 기준을 못 채운 경우만, 사유 코드만 더한다 (실패한 응답 원문은 보내지 않는다)
-        checked = verdict_rules.check(
-            call_llm(g.VERDICT, case_id, VERDICT, extra={"reasons": list(reasons)} if reasons else None, solo_ver=payload.get("_call_ver"), quota=quota).data, src)
+        res = call_llm(g.VERDICT, case_id, VERDICT, extra={"reasons": list(reasons)} if reasons else None, solo_ver=payload.get("_call_ver"), quota=quota)
+        checked = verdict_rules.check(verdict_rules.hide_third_party_names(res, verdict_rules.drop_unseen_quotes(res, original)), src, c["headcount"])
         if not checked.needs_retry or quota.left <= 0:  # 재시도에 요청을 다 썼으면 교정하지 않고 보류(점수 없음)로 저장한다
             break
         reasons = checked.reasons

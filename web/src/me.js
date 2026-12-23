@@ -18,7 +18,7 @@ import {
 } from '../../app/src/labels.ts';
 import { allPicks, allRows, excludedCount, ruleOf } from '../../app/src/idealRules.ts';
 import { journey } from './journey.js';
-import { busy, chips, chosen, confirmBox, esc, failed, head, loading, toast } from './ui.js';
+import { busy, chips, chosen, confirmBox, esc, failed, head, icon, loading, toast } from './ui.js';
 
 const MY_CONSENTS = MATCHING_CONSENTS; // 구현점 1에서 쓰는 선택 동의 (동의 관리에 늘 보인다)
 const withdrawnNow = new Set(); // 이 화면에서 방금 철회한 동의 → '다시 동의하기'
@@ -29,7 +29,9 @@ const REVIEW = {
 };
 const agreedSet = list => new Set(list.filter(c => c.agreed).map(c => c.kind));
 const agree = kind => api.post('/me/consents', { kind });
-const back = page => `<a href="#me">${page ?? '내 프로필'}</a>`;
+const back = () => ['#me', '내 프로필'];
+const menuRow = (href, label, note = '') => `<a href="${href}">${label}<small>${note}</small>${icon('next')}</a>`;
+const optional = request => request.catch(() => null); // 못 받아도 나머지 메뉴는 쓸 수 있다
 
 export async function mePage(app, onSignedOut) {
   app.innerHTML = loading();
@@ -37,20 +39,37 @@ export async function mePage(app, onSignedOut) {
   let sanctions;
   let settings;
   let couple;
+  let profile;
+  let photos;
   try {
-    [consents, sanctions, settings, couple] = await Promise.all([
+    [consents, sanctions, settings, couple, profile, photos] = await Promise.all([
       api.get('/me/consents'),
       api.get('/me/sanctions'),
       api.get('/me/match-settings'),
       journey().then(j => j.relation === 'COUPLE'),
+      optional(api.get('/me/profile')),
+      optional(api.get('/me/photos')),
     ]);
   } catch (e) {
     app.innerHTML = failed(e);
     return;
   }
   const status = settings.mode !== 'MATCHING' ? '참여 안 함' : settings.paused ? '쉬는 중' : '참여 중';
+  const face = photos?.find(p => p.is_primary) ?? photos?.[0];
   const agreedNow = new Set(consents.filter(c => c.agreed).map(c => c.kind));
-  app.innerHTML = `<div class="narrow">${head('My profile', '내 프로필')}
+  app.innerHTML = `<div class="narrow"><h1 class="sr-only">내 프로필</h1>
+    <div class="me-top"><a class="me-face" href="#me/profile" aria-label="프로필 사진 편집">${
+      face ? `<img src="${esc(face.thumb_url || face.url)}" alt="">` : icon('me')
+    }</a>
+      ${profile ? `<strong class="me-name">${esc(profile.name)}</strong><span class="muted">${esc(labelOf(CAMPUSES, profile.campus))} 캠퍼스</span>` : '<strong class="me-name">아직 프로필이 없어요</strong>'}
+      <p class="${!couple && status === '참여 중' ? 'me-on' : ''}">${couple ? '커플로 이용 중이라 연애 추천에는 나오지 않아요.' : `매칭: ${status}`}</p>
+      ${
+        couple
+          ? '<a class="btn" href="#feed/friends">친구 찾기</a>'
+          : settings.mode !== 'MATCHING'
+            ? '<a class="btn love" href="#join">매칭 준비 이어하기</a>'
+            : ''
+      }<a class="btn" href="#me/profile">매칭 프로필 편집</a></div>
     ${sanctions
       .filter(s => s.active)
       .map(
@@ -59,21 +78,11 @@ export async function mePage(app, onSignedOut) {
         }</small></div>`,
       )
       .join('')}
-    <div class="box flex"><div style="flex:1"><div class="eyebrow">Matching</div>${
-      couple ? '<h3>커플로 이용 중</h3><small>연애 추천에는 나오지 않아요.</small>' : `<h3>매칭: ${status}</h3>`
-    }</div>${
-      couple ? '<a class="btn" href="#feed/friends">친구 찾기</a>' : settings.mode !== 'MATCHING' ? '<a class="btn primary" href="#join">매칭 참여하기</a>' : ''
-    }</div>
-    <div class="box menu" role="navigation" aria-label="내 프로필 메뉴">
-      <a href="#me/profile">프로필<small>사진 포함</small>›</a>
-      <a href="#me/friends">친구 프로필<small></small>›</a>
-      <a href="#me/traits">내 특성<small></small>›</a>
-      ${couple ? '' : `<a href="#me/ideal">이상형<small></small>›</a>
-      <a href="#me/top5">이상형 우선순위<small></small>›</a>
-      <a href="#me/dealbreakers">양보할 수 없는 가치관<small></small>›</a>`}
-      <a href="#test">내 성향 테스트<small>유형 결과·가치관</small>›</a>
-      <a href="#start/relation">현재 상태 다시 고르기<small>솔로·커플·둘러보기</small>›</a>
-    </div>
+    <nav class="box menu" aria-label="내 프로필 메뉴">
+      ${menuRow('#me/profile', '매칭 프로필', '소개 · 취미 · 사진')}${menuRow('#me/friends', '친구 프로필')}${menuRow('#me/traits', '내 특성', '흡연 · 음주 등')}
+      ${couple ? '' : menuRow('#me/ideal', '이상형') + menuRow('#me/top5', '이상형 우선순위') + menuRow('#me/dealbreakers', '양보할 수 없는 가치관')}
+      ${menuRow('#test', '내 성향 테스트', '유형 결과·가치관')}${menuRow('#start/relation', '현재 상태 다시 고르기', '솔로·커플·둘러보기')}
+    </nav>
     <div class="box"><h3>동의 관리</h3><p><small>실수로 철회했으면 같은 자리의 ‘다시 동의하기’를 누르면 돼요.</small></p>${MY_CONSENTS.map(kind => {
       const name = esc(CONSENTS[kind] ?? kind);
       return agreedNow.has(kind)
@@ -82,7 +91,7 @@ export async function mePage(app, onSignedOut) {
             withdrawnNow.has(kind) ? '다시 동의하기' : '동의하기'
           }</button></div>`;
     }).join('')}</div>
-    <div class="flex"><button type="button" id="logout">로그아웃</button><button type="button" id="leave">탈퇴</button></div><p class="error"></p></div>`;
+    <div class="flex"><button type="button" id="logout">로그아웃</button><button type="button" id="leave" class="quiet">탈퇴</button></div><p class="error"></p></div>`;
   app.querySelectorAll('[data-withdraw]').forEach(btn => {
     const kind = btn.dataset.withdraw;
     btn.onclick = () =>
@@ -123,74 +132,7 @@ export async function mePage(app, onSignedOut) {
     });
 }
 
-const STEPS = {
-  ADULT: ['성인 확인', null, '연애 매칭은 연 나이 19세부터 참여할 수 있어요.'],
-  WANT_GENDERS: ['만나고 싶은 사람 정하기', '#me/ideal'],
-  PROFILE: ['프로필 만들기', '#me/profile'],
-  INTERESTS: ['취미 고르기', '#me/profile'],
-  SECOND_PHOTO: ['승인된 사진이 두 장 필요해요', '#me/profile'],
-  PRIMARY_PHOTO: ['사진 올리기', '#me/profile'],
-  PHOTO_REVIEW: ['사진 확인', null, '운영자가 사진을 확인하고 있어요. 승인되면 참여할 수 있어요.'],
-  LOVE_LANGUAGE: ['사랑의 언어 테스트', '#love-test/RECEIVE'],
-};
-const stepFor = code =>
-  code.startsWith('TRAIT_') ? ['흡연·음주 알려 주기', '#me/traits'] : STEPS[code] ?? [code, null, '이 항목이 더 필요해요.'];
-
-export async function joinPage(app) {
-  if ((await journey()).relation === 'COUPLE') {
-    app.innerHTML = `<div class="narrow">${head('Join', '매칭 참여', back())}<div class="box"><p>현재 상태가 커플이에요. 솔로나 둘러보기로 바꾸면 연애 추천에 참여할 수 있어요.</p><a class="btn primary" href="#start/relation">현재 상태 다시 고르기</a></div></div>`;
-    return;
-  }
-  app.innerHTML = loading();
-  let s;
-  try {
-    s = await api.get('/me/match-settings');
-  } catch (e) {
-    app.innerHTML = failed(e);
-    return;
-  }
-  const needsConsent = s.missing.includes('DATING_ADULT_CONSENT');
-  const steps = [...new Map(s.missing.filter(m => m !== 'DATING_ADULT_CONSENT').map(m => [stepFor(m)[0], stepFor(m)])).values()];
-  const ready = s.missing.length === 0;
-  app.innerHTML = `<div class="narrow">${head('Join', '매칭 참여', back())}
-    <p>참여하면 추천 카드에 실명, 나이, 사진과 공개한 프로필이 보여요. 언제든 끌 수 있어요.</p>
-    ${
-      needsConsent && !s.missing.includes('ADULT')
-        ? `<div class="box"><p>성인이며, 내 프로필을 다른 참여자에게 보여 주고 추천받는 데 동의해요.</p><button type="button" id="consent" class="primary">동의하고 계속</button><p class="error"></p></div>`
-        : ''
-    }
-    ${steps.length ? `<div class="box"><h3>남은 준비</h3><ul class="todo">${steps
-      .map(([label, href, wait]) => `<li>${href ? `<a href="${href}">${esc(label)}</a>` : `<strong>${esc(label)}</strong> <small>${esc(wait)}</small>`}</li>`)
-      .join('')}</ul></div>` : ''}
-    ${s.mode === 'MATCHING' ? '<div class="box"><h3>이미 매칭에 참여하고 있어요.</h3><a class="btn primary" href="#feed">추천 보러 가기</a></div>' : ''}
-    ${ready && s.mode !== 'MATCHING' ? '<h3>준비가 끝났어요.</h3>' : ''}
-    ${s.mode === 'MATCHING' ? '' : `<button type="button" id="start" class="primary" ${ready ? '' : 'disabled'}>참여 시작</button><p class="error"></p>`}</div>`;
-  const consent = app.querySelector('#consent');
-  if (consent) {
-    consent.onclick = () =>
-      busy(consent, async () => {
-        await agree('DATING_ADULT');
-        joinPage(app);
-      });
-  }
-  const start = app.querySelector('#start');
-  if (start) start.onclick = e =>
-    busy(e.currentTarget, async () => {
-      await api.put('/me/match-settings', {
-        mode: 'MATCHING',
-        paused: false,
-        want_genders: s.want_genders,
-        age_min: s.age_min,
-        age_max: s.age_max,
-        match_campuses: s.match_campuses,
-        exclude_same_class: s.exclude_same_class,
-      });
-      location.hash = 'feed';
-    });
-}
-
-async function photoSection(root) {
-  const box = root.querySelector('#photos');
+export async function photoSection(box) {
   const [photos, consents] = await Promise.all([api.get('/me/photos'), api.get('/me/consents')]);
   const agreed = agreedSet(consents).has('PHOTO_PROCESSING');
   box.innerHTML = `<h3>사진</h3><small>사진은 2~6장 등록해 주세요. 추천에는 대표 사진만, 매칭 후에는 승인된 사진 전체가 보여요. 사진 속 위치 정보는 자동으로 지워요. 사진은 고르는 즉시 저장돼요.</small>
@@ -203,10 +145,10 @@ async function photoSection(root) {
         }<button type="button" data-del="${p.id}">삭제</button></div></figcaption></figure>`,
       )
       .join('')}</div>${photos.length ? '' : '<p>아직 올린 사진이 없어요.</p>'}
-    ${agreed ? '<label class="btn" style="display:inline-block">사진 고르기<input type="file" id="file" accept="image/jpeg,image/png,image/webp" hidden></label>' : ''}
+    ${agreed ? '<label class="btn wide">사진 고르기<input type="file" id="file" accept="image/jpeg,image/png,image/webp" hidden></label>' : ''}
     <p class="error"></p>`;
   const err = box.querySelector('.error');
-  const again = () => photoSection(root);
+  const again = () => photoSection(box);
   const c = box.querySelector('#photoConsent');
   if (c) {
     c.onclick = () => busy(c, async () => (await agree('PHOTO_PROCESSING'), again()), err);
@@ -232,7 +174,7 @@ async function photoSection(root) {
         form.append('file', f, f.name);
         toast('올리는 중이에요…');
         await api.post('/me/photos', undefined, { form });
-        again();
+        await again();
       }, err);
   }
 }
@@ -259,7 +201,7 @@ export async function profilePage(app) {
   }
   const p = profile ?? {};
   const religionOk = agreedSet(consents).has('SENSITIVE_RELIGION');
-  app.innerHTML = `<div class="narrow">${head('My profile', '프로필', back())}
+  app.innerHTML = `<div class="narrow">${head('매칭 프로필 편집', back())}
     ${profile ? `<p>${esc(profile.name)} · ${esc(labelOf(CAMPUSES, profile.campus))}</p>` : ''}
     <section class="box" id="photos">${loading()}</section>
     <form class="box" id="profileForm">
@@ -285,9 +227,10 @@ export async function profilePage(app) {
       }
       <label class="check"><input type="checkbox" name="hide" ${p.hide_campus ? 'checked' : ''}>추천 카드에서 내 캠퍼스 숨기기</label>
       <small>이름과 나이는 카드에 보이고, 반과 이메일은 보이지 않아요.</small>
-      <p class="error"></p><button class="primary">저장</button></form></div>`;
-  photoSection(app).catch(e => {
-    app.querySelector('#photos').innerHTML = failed(e);
+      <div class="save-bar"><p class="error"></p><button class="primary wide">저장</button></div></form></div>`;
+  const photos = app.querySelector('#photos');
+  photoSection(photos).catch(e => {
+    photos.innerHTML = failed(e);
   });
   const rc = app.querySelector('#religionConsent');
   if (rc) {
@@ -330,7 +273,7 @@ export async function traitsPage(app) {
     return;
   }
   const agreed = agreedSet(consents);
-  app.innerHTML = `<div class="narrow">${head('My traits', '내 특성', back())}
+  app.innerHTML = `<div class="narrow">${head('내 특성', back())}
     <p class="muted">서로의 이상형에 맞는지 계산할 때 써요. 비워 둔 항목은 계산에서 빠져요.</p>
     <form id="traitsForm">${factors
       .map(
@@ -344,7 +287,7 @@ export async function traitsPage(app) {
             : chips(`t-${f.code}`, f.options.map(o => [o.code, o.label]), mine.traits[f.code] ? [mine.traits[f.code]] : [], true)
         }</section>`,
       )
-      .join('')}<p class="error"></p><button class="primary">저장</button></form></div>`;
+      .join('')}<div class="save-bar"><p class="error"></p><button class="primary wide">저장</button></div></form></div>`;
   app.querySelectorAll('[data-consent]').forEach(b => {
     b.onclick = () => busy(b, async () => (await agree(b.dataset.consent), traitsPage(app)));
   });
@@ -432,7 +375,7 @@ export async function idealPage(app, tab) {
   };
   const render = () => {
     const excluded = excludedCount(picks);
-    app.innerHTML = `<div class="narrow">${head('Ideal type', '이상형', back())}
+    app.innerHTML = `<div class="narrow">${head('이상형', back())}
       <div class="tabs" role="tablist">${[
         ['who', '만나고 싶은 사람'],
         ['traits', '원하는 특성'],
@@ -459,7 +402,7 @@ export async function idealPage(app, tab) {
               .join('')}`
       }
       ${excluded ? `<p class="muted">제외를 ${excluded}개 골랐어요. 많이 고르면 추천이 크게 줄어요.</p>` : ''}
-      <p class="error"></p><button type="button" id="save" class="primary">저장</button> <small>두 탭 모두 저장 버튼 하나로 함께 저장돼요.</small></div>`;
+      <div class="save-bar"><p class="error"></p><small>두 탭 모두 저장 버튼 하나로 함께 저장돼요.</small><button type="button" id="save" class="primary">저장</button></div></div>`;
     const readWho = () => {
       const box = app.querySelector('#who');
       if (!box) {
@@ -552,17 +495,17 @@ export async function top5Page(app) {
   }
   let order = priorityOrder(saved);
   const render = () => {
-    app.innerHTML = `<div class="narrow">${head('Priorities', '이상형 우선순위', back())}
+    app.innerHTML = `<div class="narrow">${head('이상형 우선순위', back())}
       <p>중요하게 보는 순서대로 놓아 주세요. 위에 있을수록 추천에 더 크게 반영돼요 (1위부터 2.0·1.75·1.5·1.25배).</p>
       <p class="muted">나만 볼 수 있어요. 바꾼 순서는 조금 뒤 추천에 반영돼요.</p>
-      ${order
+      <ol class="rank">${order
         .map((code, i) => {
           const [, label, hint] = PRIORITY_FACTORS.find(([c]) => c === code) ?? [code, code, ''];
-          return `<div class="box flex"><div style="flex:1"><h3>${i + 1}위 ${esc(label)}</h3><small>${esc(hint)}</small></div>${
-            i ? `<button type="button" data-up="${i}" aria-label="${esc(label)} 위로">▲ 위로</button>` : ''
-          }</div>`;
+          return `<li class="row"><b>${i + 1}위</b><span><strong>${esc(label)}</strong><small>${esc(hint)}</small></span>${
+            i ? `<button type="button" data-up="${i}" aria-label="${esc(label)} 위로" title="위로">${icon('up')}</button>` : ''
+          }</li>`;
         })
-        .join('')}
+        .join('')}</ol>
       <p class="error"></p><div class="flex"><button type="button" id="save" class="primary">이 순서로 저장</button>${
         saved.length ? '<button type="button" id="reset">순위 없애기</button>' : ''
       }</div></div>`;
@@ -613,19 +556,19 @@ export async function dealbreakersPage(app) {
   const max = mine.max_count ?? 5;
   const ids = new Set(mine.question_ids.filter(id => answered.has(id)));
   const render = () => {
-    app.innerHTML = `<div class="narrow">${head('Deal breakers', '양보할 수 없는 가치관', back())}
+    app.innerHTML = `<div class="narrow">${head('양보할 수 없는 가치관', back())}
       <p>여기서 고른 문항 중, 나와 다른 답을 가지고 있는 사람과는 서로 추천되지 않아요.</p>
       <p class="muted">내가 답한 문항만 ${max}개까지 고를 수 있어요. 고르지 않아도 되고, 다른 사람에게는 보이지 않아요.</p>${
-        list.length < questions.length ? `<p><a href="#values">아직 답하지 않은 가치관 ${questions.length - list.length}문항 답하기 ›</a></p>` : ''
+        list.length < questions.length ? `<p><a class="text-link" href="#values">아직 답하지 않은 가치관 ${questions.length - list.length}문항 답하기</a></p>` : ''
       }
       <div class="box">${list
               .map(
-                q => `<label class="check"><input type="checkbox" data-q="${q.id}" ${ids.has(q.id) ? 'checked' : ''}>${esc(q.body)} <small>(내 답: ${
+                q => `<label class="check"><input type="checkbox" data-q="${q.id}" ${ids.has(q.id) ? 'checked' : ''}><span>${esc(q.body)}<small>내 답: ${
                   answered.get(q.id) ? '괜찮다' : '안 괜찮다'
-                })</small></label>`,
+                }</small></span></label>`,
               )
               .join('')}</div>
-      <p class="error"></p><button type="button" id="save" class="primary" ${ids.size > max ? 'disabled' : ''}>저장 (${ids.size}/${max})</button></div>`;
+      <div class="save-bar"><p class="error"></p><button type="button" id="save" class="primary wide" ${ids.size > max ? 'disabled' : ''}>저장 (${ids.size}/${max})</button></div></div>`;
     app.querySelectorAll('[data-q]').forEach(c => {
       c.onchange = () => {
         const id = Number(c.dataset.q);

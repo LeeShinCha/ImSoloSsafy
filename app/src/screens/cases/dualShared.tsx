@@ -2,13 +2,13 @@
 // 노출 원칙: 상대 진술·인용·위험 유형·누가 멈췄는지·읽음·제출 재촉은 어떤 화면에도 넣지 않는다.
 // 코드·제목·사연 id 는 이동 params 와 로그에 넣지 않는다 (params 는 caseId 숫자 하나뿐). 저장소·캐시·로그에도 쓰지 않는다.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Share, Text } from 'react-native';
+import { AppState, Share, Text, View } from 'react-native';
 
-import { casesApi, dualApi, DualStatus } from '../../api/cases';
+import { casesApi, CasesConfig, dualApi, DualStatus } from '../../api/cases';
 import { ApiError } from '../../api/client';
-import { Button, Card, s } from '../../community/ui/kit';
 import { errMsg } from '../../community/ui/useLoad';
 import { rememberFeatureName } from './branding';
+import { Button, Card, CodeBox, p, Steps, TextLink } from './parts';
 
 /** 둘이 쓰는 화면에서만 다르게 보여 줄 문구 (나머지 DUAL·INVITE 코드는 src/api/errors.ts). */
 export const DUAL_MESSAGES: Record<string, string> = {
@@ -86,15 +86,18 @@ export function useGuardedLoad<T>(caseId: number, fetcher: (id: number) => Promi
   return { data, error, setError, loading, reload, clear, put };
 }
 
-/** 서버의 DUAL 공개 스위치. 한 번만 읽고, 꺼짐·오류·로딩 중에는 숨긴다 (기본 false). */
-export function useDualEnabled(): boolean {
-  const [on, setOn] = useState(false);
+/** 서버의 공개 스위치(둘이 쓰기·플러스). 한 번만 읽고, 꺼짐·오류·로딩 중에는 숨긴다 (기본 false).
+ *  꺼진 것과 아직 모르는 것을 가려야 하는 화면은 ready(읽었다)·failed(못 읽었다)를 보고 reload 로 다시 읽는다. */
+export function useSwitches(): { dual: boolean; plus: boolean; ready: boolean; failed: boolean; reload: () => void } {
+  const [cfg, setCfg] = useState<CasesConfig | null | undefined>(undefined); // undefined 는 읽는 중, null 은 못 읽음
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     let alive = true;
-    casesApi.config().then(c => { rememberFeatureName(c); if (alive) setOn(c?.dual_enabled === true); }).catch(() => { if (alive) setOn(false); });
+    casesApi.config().then(c => { rememberFeatureName(c); if (alive) setCfg(c ?? null); }).catch(() => { if (alive) setCfg(null); });
     return () => { alive = false; };
-  }, []);
-  return on;
+  }, [tries]);
+  const reload = () => { setCfg(undefined); setTries(n => n + 1); };
+  return { dual: cfg?.dual_enabled === true, plus: cfg?.plus_enabled === true, ready: !!cfg, failed: cfg === null, reload };
 }
 
 /** 상대나 안전 확인을 기다리는 상태 (사용자가 할 일이 없는 때). COMPARED·HELD·ENDED 는 끝난 상태라 읽지 않는다. */
@@ -108,29 +111,57 @@ export function fmtTime(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getMonth() + 1}월 ${d.getDate()}일 ${p(d.getHours())}:${p(d.getMinutes())}`;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getMonth() + 1}월 ${d.getDate()}일 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+const STEPS = ['초대', '연결 확인', '각자 쓰기', '비교'];
+const STEP_AT: Record<string, number> = { INVITE_NEEDED: 1, INVITED: 1, JOINED: 2, CONFIRMED: 3, CHECKING: 4, COMPARED: 4, HELD: 4 };
+/** 둘이 쓰기 진행 단계. 양쪽이 똑같이 보는 공통 상태(state)만으로 그린다. 끝난 비교에는 그리지 않는다. */
+export function DualSteps({ state }: { state?: string }) {
+  const current = STEP_AT[state ?? ''];
+  return current ? <Steps labels={STEPS} current={current} /> : null;
 }
 
 /** 참여자(B)가 초대한 사람(A)에게 알려 줄 연결 확인값. 이미 쓰는 채널로 직접 전하게 한다. */
 export function LinkCodeCard({ code, canRenew, busy, onRenew }: { code?: string | null; canRenew: boolean; busy: boolean; onRenew: () => void }) {
   return (
     <Card testID="link-card">
-      <Text style={s.h2}>연결 확인값</Text>
+      <Text style={p.strong}>연결 확인값</Text>
       {code ? (
         <>
-          <Text selectable style={[s.h1, { letterSpacing: 2 }]} testID="link-code">{code}</Text>
-          <Text style={s.sub}>이 값을 초대한 분께 이미 쓰는 채널(직접 만나서, 메신저 등)로 전해 주세요. 그분이 입력해야 연결이 확정돼요.</Text>
+          <CodeBox testID="link-code">{code}</CodeBox>
+          <Text style={p.small}>이 값을 초대한 분께 이미 쓰는 채널(직접 만나서, 메신저 등)로 전해 주세요. 그분이 입력해야 연결이 확정돼요.</Text>
         </>
       ) : (
-        <Text style={s.sub} testID="link-none">지금 쓸 수 있는 확인값이 없어요.</Text>
+        <Text style={p.small} testID="link-none">지금 쓸 수 있는 확인값이 없어요.</Text>
       )}
-      {canRenew ? <Button title="새 확인값 받기" kind="ghost" testID="link-renew" disabled={busy} onPress={onRenew} /> : null}
+      {canRenew ? <TextLink label="새 확인값 받기" testID="link-renew" disabled={busy} onPress={onRenew} /> : null}
     </Card>
   );
 }
 
-/** 초대 코드는 한 번만 보이므로 바로 옮겨 적거나 공유할 수 있게 한다. */
+/** 초대 코드는 한 번만 보이므로 바로 옮겨 적거나 공유할 수 있게 한다. 공유 창이 없는 브라우저에서는 복사하고, 어떻게 됐는지 글로 알린다. */
 export function ShareCodeButton({ code }: { code: string }) {
-  return <Button title="코드 복사·공유" kind="ghost" testID="invite-copy" onPress={() => { Share.share({ message: code }).catch(() => {}); }} />;
+  const [told, setTold] = useState<string | null>(null);
+  const copy = async () => {
+    const clip = (globalThis as { navigator?: { clipboard?: { writeText(text: string): Promise<void> } } }).navigator?.clipboard;
+    try {
+      if (!clip) throw new Error('no clipboard');
+      await clip.writeText(code);
+      setTold('코드를 복사했어요.');
+    } catch {
+      setTold('복사하지 못했어요. 위의 코드를 직접 옮겨 적어 주세요.');
+    }
+  };
+  const share = () => {
+    setTold(null);
+    Share.share({ message: code }).catch((e: unknown) => { if ((e as { name?: string } | null)?.name !== 'AbortError') copy(); }); // 공유 창을 그냥 닫은 것은 실패가 아니다
+  };
+  return (
+    <>
+      <Button title="코드 복사·공유" testID="invite-copy" onPress={share} />
+      <View accessibilityLiveRegion="polite">{told ? <Text style={[p.small, p.center]} testID="invite-copied">{told}</Text> : null}</View>
+    </>
+  );
 }

@@ -6,9 +6,10 @@ DB CHECK 와 맞춘 부분: topic 7종(case_turn), 위험 7종(case_safety_flag)
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
 TOPICS = (
     "PRIOR_AGREEMENT", "ACTUAL_BEHAVIOR", "REPETITION", "PARTNER_EXPLANATION",
@@ -35,14 +36,22 @@ class Event(BaseModel):
     when_hint: str | None = Field(default=None, max_length=60)
 
 
+INTAKE_LIST_MAX = 12
+
+
+def _first(limit: int):
+    """모델 API 는 목록 길이 상한을 강제하지 않는다. 긴 사연에서 13~15개를 냈다고 답 전체를 버리지 않고 앞의 것만 받는다 (원문은 뒤 단계에도 그대로 간다)."""
+    return BeforeValidator(lambda v: v[:limit] if isinstance(v, list) else v)
+
+
 class IntakeExtraction(BaseModel):
     """INTAKE_EXTRACT: 진술이 말하는 것의 구조화. case_extraction.body 에 저장."""
 
-    events: list[Event] = Field(max_length=12)
+    events: Annotated[list[Event], _first(INTAKE_LIST_MAX), Field(max_length=INTAKE_LIST_MAX)]
     a_view: str = Field(max_length=300)  # 글쓴이(A)의 입장
     b_view_reported: str = Field(max_length=300)  # A 가 전한 B 의 입장 (B 의 직접 진술이 아님)
-    stated_facts: list[Str300] = Field(max_length=12)  # 글쓴이가 직접 겪었다고 말한 사실
-    guesses: list[Str300] = Field(max_length=12)  # 추정·해석·짐작
+    stated_facts: Annotated[list[Str300], _first(INTAKE_LIST_MAX), Field(max_length=INTAKE_LIST_MAX)]  # 글쓴이가 직접 겪었다고 말한 사실
+    guesses: Annotated[list[Str300], _first(INTAKE_LIST_MAX), Field(max_length=INTAKE_LIST_MAX)]  # 추정·해석·짐작
     missing_topics: list[Topic] = Field(max_length=7)  # 필수 주제만 (판정 가능 여부·책임 방향을 바꿀 수 있는 것), 중요한 순. 보통 0~3개. 필드 이름은 호환 때문에 그대로
 
 
@@ -104,6 +113,7 @@ AreaCode = Literal[
     "COMMUNICATION", "EMOTIONAL_IMPACT", "ACCOUNTABILITY", "SAFETY_SIGNAL",
 ]
 RUBRIC_VERSION = "r2"  # VARCHAR(20). 새 판정·보류에 적는다. 이전 결과(r0-draft·r1)는 저장된 값 그대로 두고 다시 계산하지 않는다
+GROUP_RUBRIC_VERSION = "r2-g1"  # 3명 이상 사연 (제3자 몫 포함)
 BEHAVIOR_BASES = (0, 20, 40, 65, 90)  # 본인 행동 점수의 기본 단계
 BehaviorBase = Literal[0, 20, 40, 65, 90]
 
@@ -159,6 +169,52 @@ class VerdictOut(BaseModel):
         elif self.party_a is not None or self.party_b is not None:
             raise ValueError("deferred_has_parties")
         return self
+
+
+WHO_MAX, ROLE_MAX = 20, 100
+
+
+def _clip(limit: int):
+    """모델 API 는 글자 수 상한을 강제하지 않는다. 조금 넘겼다고 판정 전체를 실패시키지 않고 상한에서 자른다."""
+    return BeforeValidator(lambda v: v[: limit - 1] + "…" if isinstance(v, str) and len(v) > limit else v)
+
+
+LABEL_MAX = 10
+_LABEL = re.compile(r"[^A-Z가-힣]*([C-J])(?![A-Z0-9가-힣])")
+
+
+def _only_label(v):
+    """'C(B의 친구)'처럼 이름표에 관계를 붙여 오면 맨 앞 이름표만 남긴다. 그대로 두면 서버가 모르는 이름표로 보고 그 사람 몫을 빼거나 길이로 판정 전체를 실패시킨다."""
+    if not isinstance(v, str):
+        return v
+    m = _LABEL.match(v.upper())
+    return m[1] if m else v[:LABEL_MAX]
+
+
+class OtherAssessment(BaseModel):
+    """3명 이상 사연의 제3자 한 사람. 이름표·근거 번호는 서버(verdict_rules)가 걸러 낸다. 몫(%)은 서버가 계산한다."""
+
+    label: Annotated[str, BeforeValidator(_only_label), Field(max_length=LABEL_MAX)]  # C ~ J
+    who: Annotated[str, _clip(WHO_MAX), Field(max_length=WHO_MAX)]  # A·B 와의 관계 (예: 'B의 친구')
+    contribution: int = Field(ge=0, le=4)
+    contribution_ground_idx: list[int] = Field(default_factory=list, max_length=4)
+    role: Annotated[str, _clip(ROLE_MAX), Field(max_length=ROLE_MAX)]
+
+
+GROUP_GROUNDS_MAX = 12  # 제3자 근거 자리까지 (두 사람 사연은 8)
+
+
+class PartyGroupAssessment(PartyAssessment):
+    repetition_ground_idx: int | None = Field(default=None, ge=0, le=GROUP_GROUNDS_MAX - 1)
+
+
+class VerdictGroupOut(VerdictOut):
+    """VERDICT (3명 이상 사연 전용): VerdictOut + 제3자 평가. others 는 마지막 필드다 (A·B 를 먼저 정하게)."""
+
+    party_a: PartyGroupAssessment | None = None
+    party_b: PartyGroupAssessment | None = None
+    grounds: list[Ground] = Field(max_length=GROUP_GROUNDS_MAX)
+    others: list[OtherAssessment] = Field(default_factory=list, max_length=8)
 
 
 class CoachingItem(BaseModel):

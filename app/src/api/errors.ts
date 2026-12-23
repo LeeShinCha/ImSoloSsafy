@@ -140,6 +140,9 @@ export const ERROR_MESSAGES: Record<string, string> = {
   DUAL_ALREADY_SUBMITTED: '이미 제출했어요. 고치려면 비교를 끝내고 다시 시작해야 해요.',
   DUAL_NOT_ENDED: '비교가 끝난 뒤에 혼자 분석을 시작할 수 있어요.',
   RATE_LIMITED: '요청이 너무 많아요. 잠시 뒤에 다시 해 주세요.',
+  // 3명 이상 사연 (시시비비 플러스)
+  PLUS_REQUIRED: '셋 이상 나오는 사연은 시시비비 플러스에서 쓸 수 있어요.',
+  PLUS_DISABLED: '지금은 셋 이상 나오는 사연을 쓸 수 없어요.',
   // 커플 연결 — COUPLE_INVITE_INVALID 는 없음·만료·재사용·본인·차단·이미 연결 중을 구별하지 않는 한 가지 문구
   COUPLE_DISABLED: '지금은 커플 연결을 쓸 수 없어요.',
   COUPLE_INVITE_INVALID: '초대 코드를 확인해 주세요.',

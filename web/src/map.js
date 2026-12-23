@@ -1,25 +1,22 @@
-// 추천 맵: 추천 목록을 게임 지도처럼 보여 준다. 좋아하는 데이트마다 길이 나 있고, 고른 길에는 그 데이트를 좋아하는
-// 추천인들이 서 있다. 추천 순서가 앞일수록 나와 가까이 선다. 좋아하는 데이트가 여럿이면 여러 곳에서 만난다.
+// 추천 맵: 추천 목록을 동네 지도로 보여 준다. 좋아하는 데이트마다 장소가 있고, 장소에 들어가면 그 데이트를 좋아하는
+// 추천인들이 있다. 추천 순서가 앞일수록 나와 가까이 있다. 좋아하는 데이트가 여럿이면 여러 곳에서 만난다.
 // 목록 화면과 같은 API·같은 반응 처리(people.js)를 쓴다.
-import { themeImage } from './theme.js';
-import { artKey } from './avatars.js';
 import { api } from './api.js';
-import { characterName, esc, failed, loading } from './ui.js';
-import { reactTo, showPerson } from './people.js';
+import { art, empty, esc, failed, head, icon, loading, sideLink } from './ui.js';
+import { cover, reactTo, showPerson } from './people.js';
 import { DATE_STYLES, labelOf } from '../../app/src/labels.ts';
 
 const MAX_PAGES = 3; // 한 번에 최대 60명
 const small = matchMedia('(max-width: 650px)');
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
-// scene: 배경 그림과 어디를 크게 볼지. tint: 그 위에 얹는 빛
 const REGIONS = [
-  { styles: ['CAFE', 'STUDY'], name: '만남의 거리', icon: '☕', accent: '#d98a5b', scene: 'interior', focus: '30% 100%', zoom: 1.35, tint: '#ffb87040' },
-  { styles: ['WALK', 'SPORTS'], name: '호수 산책로', icon: '🌿', accent: '#4fa88f', scene: 'exterior', focus: '88% 100%', zoom: 1.5, tint: '#7fe0c030' },
-  { styles: ['MOVIE', 'SHOW'], name: '시계탑 극장가', icon: '🎬', accent: '#7d6bc4', scene: 'interior', focus: '100% 100%', zoom: 1.6, tint: '#3a2a8a5c' },
-  { styles: ['GAME', 'HOME'], name: '아늑한 놀이방', icon: '🎮', accent: '#c9679a', scene: 'interior', focus: '0% 100%', zoom: 1.6, tint: '#ff8fc02e' },
-  { styles: ['TRAVEL'], name: '여행 정류장', icon: '🧳', accent: '#4c8fc9', scene: 'exterior', focus: '10% 100%', zoom: 1.4, tint: '#8ecbff33' },
-  { styles: [], name: '안개 골목', icon: '☁', accent: '#8f88a3', scene: 'exterior', focus: '50% 40%', zoom: 1.9, tint: '#d9d3ea8c' },
+  { styles: ['CAFE', 'STUDY'], name: '만남의 거리', icon: 'cup' },
+  { styles: ['WALK', 'SPORTS'], name: '호수 산책로', icon: 'walk' },
+  { styles: ['MOVIE', 'SHOW'], name: '시계탑 극장가', icon: 'film' },
+  { styles: ['GAME', 'HOME'], name: '아늑한 놀이방', icon: 'sofa' },
+  { styles: ['TRAVEL'], name: '여행 정류장', icon: 'bag' },
+  { styles: [], name: '안개 골목', icon: 'quiet' },
 ];
 const FOG = REGIONS[REGIONS.length - 1];
 const tastes = r => (r === FOG ? '취향을 적지 않은 사람' : r.styles.map(s => labelOf(DATE_STYLES, s)).join(' · '));
@@ -29,44 +26,50 @@ const livesIn = (p, r) => {
 };
 const peopleIn = r => people.filter(p => livesIn(p, r));
 
-/** 표지판이 놓이는 곳 (가로 %, 세로 %). 길 끝도 같은 좌표를 쓴다. */
-const SIGNS = [[10, 51], [26, 42], [42, 37], [58, 37], [74, 42], [90, 51]];
+/** 장소가 놓이는 곳 (가로 %, 세로 %). 들어가면 지도도 이 자리를 크게 본다. */
+const SIGNS = [[17, 24], [15, 69], [46, 21], [81, 24], [85, 68], [57, 55]];
+const SIGNS_SMALL = [[27, 13], [26, 43], [74, 21], [74, 51], [27, 73], [75, 80]];
+const signs = () => (small.matches ? SIGNS_SMALL : SIGNS);
 /** 사람이 서는 자리 (가로 %, 아래에서 %, 크기). 앞자리일수록 나와 가깝다. */
-const SLOTS = [[35, 17, 1], [65, 17, 1], [19, 25, 0.88], [81, 25, 0.88], [42, 50, 0.7], [58, 50, 0.7], [27, 56, 0.62], [73, 56, 0.62]];
-const SLOTS_SMALL = [[22, 24, 1], [78, 24, 1], [29, 50, 0.86], [71, 50, 0.86]];
+const SLOTS = [[35, 15, 1], [65, 15, 1], [18, 24, 0.9], [82, 24, 0.9], [41, 56, 0.76], [59, 56, 0.76], [25, 60, 0.68], [75, 60, 0.68]];
+const SLOTS_SMALL = [[22, 20, 1], [78, 20, 1], [28, 59, 0.86], [72, 59, 0.86]];
 const slots = () => (small.matches ? SLOTS_SMALL : SLOTS);
 
 let people = [];
-let me = { character: undefined, styles: [] };
+let me = { face: undefined, styles: [] };
 let current = null; // 들어간 지역 (null = 갈림길)
 let page = 0;
 
-const face = p => themeImage(artKey(p.love_character ?? undefined), 'draggable="false"');
+const faceHtml = src => `<img src="${esc(src)}" alt="" draggable="false">`;
+const face = p => faceHtml(cover(p));
 
-function sceneHtml(r) {
-  return `<div class="map-scene" aria-hidden="true" style="--focus-at:${r?.focus ?? '50% 60%'};--zoom:${r?.zoom ?? 1};--tint:${r?.tint ?? 'transparent'}">${themeImage(r?.scene ?? 'exterior')}</div>`;
-}
+// 동네 지도 그림: 길, 물길, 공원, 벚나무
+const TREES = [[470, 96], [527, 138], [462, 196], [532, 236], [470, 420], [534, 462], [468, 520], [530, 566], [640, 366], [700, 262], [812, 176], [905, 96], [96, 420], [170, 366], [60, 520], [196, 560]];
+const ground = `<svg viewBox="0 0 1000 620" preserveAspectRatio="xMidYMid slice"><rect width="1000" height="620" fill="#eceff0"/>
+  <path fill="#d3eadb" d="M-20 340c130-50 270-10 280 100S130 640-20 640zM620-20h230c20 90-40 150-130 160S600 70 620-20zM880 470c70-30 140-10 140-10v180H820c-10-90 10-150 60-170z"/>
+  <path fill="none" stroke="#c9e0f1" stroke-width="58" d="M1040 60C880 110 850 230 720 290S540 440 590 660"/>
+  <g fill="#e0e4e6"><rect x="40" y="40" width="92" height="66" rx="10"/><rect x="40" y="126" width="92" height="80" rx="10"/><rect x="200" y="30" width="110" height="70" rx="10"/><rect x="330" y="30" width="104" height="96" rx="10"/><rect x="214" y="120" width="96" height="90" rx="10"/><rect x="330" y="146" width="104" height="76" rx="10"/>
+  <rect x="300" y="330" width="130" height="80" rx="10"/><rect x="300" y="430" width="60" height="120" rx="10"/><rect x="380" y="430" width="60" height="120" rx="10"/><rect x="650" y="430" width="96" height="70" rx="10"/><rect x="650" y="520" width="96" height="70" rx="10"/><rect x="830" y="230" width="120" height="96" rx="10"/><rect x="560" y="170" width="90" height="80" rx="10"/></g>
+  <g fill="none" stroke="#fff" stroke-linecap="round"><path stroke-width="26" d="M500 640V330c0-80-4-220 0-350M-20 262c190-20 380 10 520 62s360 70 540 40"/><path stroke-width="16" d="M160-20c10 130 40 190 110 300s30 250 20 360M780-20c-30 150 40 260 20 380s-20 200-20 280M500 130c110-30 190 10 290 0M290 420h210"/></g>
+  <g>${TREES.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${11 + (i % 3) * 3}" fill="${i % 2 ? '#ffc4d4' : '#ffd8e2'}"/>`).join('')}</g></svg>`;
+const sceneHtml = r => {
+  const [x, y] = r ? signs()[REGIONS.indexOf(r)] : [50, 50];
+  return `<div class="map-scene${r ? ' near' : ''}" style="--x:${x}%;--y:${y}%" aria-hidden="true">${ground}</div>`;
+};
 
-const playerHtml = () =>
-  `<div class="player" role="img" aria-label="나"><span class="npc-tag"><b>나</b></span><span class="npc-body">${themeImage(artKey(me.character), 'draggable="false"')}</span><span class="npc-shadow"></span></div>`;
+const playerHtml = () => `<div class="player" role="img" aria-label="나"><span class="npc-face">${faceHtml(me.face)}</span><b>나</b></div>`;
 
-/** 갈림길: 데이트 취향마다 길과 표지판. 표지판에는 가장 잘 맞는 세 사람의 얼굴이 보인다. */
+/** 지도 전체: 데이트 취향마다 장소가 있고, 가장 잘 맞는 세 사람의 얼굴이 보인다. */
 function hubHtml() {
-  const roads = SIGNS.map(([x, y], i) => {
-    const end = `${x * 10} ${(y + 6) * 5.6}`;
-    return `<path class="road" d="M500 540Q${500 + (x * 10 - 500) * 0.35} ${(y + 6) * 5.6 + 70} ${end}" style="--accent:${REGIONS[i].accent}"/>`;
-  }).join('');
-  const signs = REGIONS.map((r, i) => {
+  return `${sceneHtml(null)}${REGIONS.map((r, i) => {
     const here = peopleIn(r);
     const taste = r.styles.some(s => me.styles.includes(s));
-    return `<button type="button" class="map-sign" data-region="${i}" style="left:${SIGNS[i][0]}%;top:${SIGNS[i][1]}%;--accent:${r.accent}" ${here.length ? '' : 'disabled'}
-      aria-label="${esc(r.name)} (${esc(tastes(r))}) ${here.length}명${taste ? ', 나도 좋아하는 데이트' : ''}">${taste ? '<span class="map-mine">내 취향</span>' : ''}
-      <span class="map-sign-icon" aria-hidden="true">${r.icon}</span><b>${esc(r.name)}</b><small>${esc(tastes(r))}</small>
-      <span class="map-faces">${here.slice(0, 3).map(face).join('')}<em>${here.length ? `${here.length}명` : '비어 있어요'}</em></span></button>`;
-  }).join('');
-  return `${sceneHtml(null)}<svg class="map-roads" viewBox="0 0 1000 560" preserveAspectRatio="none" aria-hidden="true">${roads}</svg>
-    <div class="map-title"><h3>인연의 갈림길</h3><p>함께하고 싶은 데이트를 골라 주세요</p></div>
-    <div class="map-signs">${signs}</div>`;
+    const [x, y] = signs()[i];
+    return `<button type="button" class="map-sign${taste ? ' mine' : ''}" data-region="${i}" style="left:${x}%;top:${y}%" ${here.length ? '' : 'disabled'}
+      aria-label="${esc(r.name)} (${esc(tastes(r))}) ${here.length}명${taste ? ', 나도 좋아하는 데이트' : ''}">
+      <span class="map-faces">${here.slice(0, 3).map(face).join('')}${here.length > 3 ? `<em>+${here.length - 3}</em>` : ''}${here.length ? '' : icon(r.icon)}</span>
+      <b>${here.length ? icon(r.icon) : ''}${esc(r.name)}</b><small>${here.length ? esc(tastes(r)) : '비어 있어요'}</small></button>`;
+  }).join('')}`;
 }
 
 function regionHtml(r) {
@@ -81,43 +84,33 @@ function regionHtml(r) {
       return `<button type="button" class="npc" data-id="${esc(p.user_id)}" data-spot="${i}"
         style="left:${left}%;bottom:${bottom}%;--s:${size};z-index:${100 - i};--order:${i}"
         aria-label="${esc(p.name)}, 추천 ${rank}위${p.value_match_rate != null ? `, 가치관 일치율 ${p.value_match_rate}%` : ''}">
-        ${hello ? `<span class="npc-bubble">${esc(hello)}</span>` : ''}
-        <span class="npc-tag"><b>${esc(p.name)}</b>${p.value_match_rate != null ? `<small>${p.value_match_rate}%</small>` : ''}</span>
-        <span class="npc-body">${face(p)}${p.love_character ? `<em>${characterName(p.love_character)}</em>` : ''}</span>
-        <span class="npc-shadow"></span></button>`;
+        ${hello ? `<span class="npc-bubble">${esc(hello)}</span>` : ''}<span class="npc-face">${face(p)}</span>
+        <b>${esc(p.name)}</b>${p.value_match_rate != null ? `<small>${p.value_match_rate}%</small>` : ''}</button>`;
     })
     .join('');
-  return `${sceneHtml(r)}
-    <div class="map-title"><h3><span aria-hidden="true">${r.icon}</span> ${esc(r.name)}</h3><p>${esc(tastes(r))} · 가까이 있을수록 나와 잘 맞아요</p></div>
-    ${npcs || '<p class="map-empty">이 길에는 이제 아무도 없어요.</p>'}`;
+  return `${sceneHtml(r)}${npcs || '<p class="map-empty">여기에는 이제 아무도 없어요.</p>'}`;
 }
 
 function toolsHtml() {
-  const spots = slots().length;
-  const total = current ? peopleIn(current).length : 0;
-  const pages = Math.ceil(total / spots);
-  return `<div class="map-tools">${current ? '<button type="button" id="toHub">↩ 갈림길로</button>' : ''}
-    <a class="btn" href="#feed">☰ 목록으로 보기</a>${
-      pages > 1 ? `<button type="button" id="nextPeople" class="primary">다음 사람들 ${page + 1}/${pages} ›</button>` : ''
-    }</div>`;
+  const pages = Math.ceil(peopleIn(current).length / slots().length);
+  return `<div class="map-tools"><nav class="map-jump" aria-label="다른 장소로 바로 가기">${REGIONS.map((r, i) => {
+    const count = peopleIn(r).length;
+    return count ? `<button type="button" data-region="${i}" ${current === r ? 'aria-current="true"' : ''} aria-label="${esc(r.name)} ${count}명">${icon(r.icon)}${esc(r.name)} <small>${count}</small></button>` : '';
+  }).join('')}</nav>${pages > 1 ? `<button type="button" id="nextPeople" class="primary">다음 사람들 ${page + 1}/${pages}</button>` : ''}</div>`;
 }
 
-const jumpHtml = () =>
+const mapHead = () =>
   current
-    ? `<nav class="map-jump" aria-label="다른 길로 바로 가기">${REGIONS.map((r, i) => {
-        const count = peopleIn(r).length;
-        return `<button type="button" data-region="${i}" ${current === r ? 'aria-current="true"' : ''} ${count ? '' : 'disabled'}
-          style="--accent:${r.accent}" title="${esc(r.name)} ${count}명" aria-label="${esc(r.name)} ${count}명">${r.icon}</button>`;
-      }).join('')}</nav>`
-    : '';
+    ? `<div class="sectionhead"><button type="button" class="back-link" id="toHub" aria-label="맵으로" title="맵으로">${icon('back')}</button><h1>${esc(current.name)} <small>${esc(tastes(current))}</small></h1></div>`
+    : head('맵', ['#feed', '추천'], { side: sideLink('#feed', '목록으로 보기', 'list') });
 
 function draw(app, entering = false) {
-  app.innerHTML = `<div class="map-wrap"><div class="map-stage${entering ? ' enter' : ''}" style="--accent:${current?.accent ?? 'var(--focus)'}">
-      ${current ? regionHtml(current) : hubHtml()}${playerHtml()}${jumpHtml()}${toolsHtml()}</div>
+  app.innerHTML = `<div class="map-page">${mapHead()}<div class="map-stage${entering ? ' enter' : ''}">
+      ${current ? regionHtml(current) : hubHtml()}${playerHtml()}</div>${current ? toolsHtml() : ''}
     <p class="muted map-help">${
       current
-        ? '사람을 누르면 프로필을 보고 바로 관심을 보낼 수 있어요. 관심은 상대에게 알리지 않아요.'
-        : '좋아하는 데이트가 여러 개인 사람은 여러 길에서 만날 수 있어요.'
+        ? '가까이 있을수록 나와 잘 맞아요. 사람을 누르면 프로필을 보고 바로 관심을 보낼 수 있어요. 관심은 상대에게 알리지 않아요.'
+        : '좋아하는 데이트가 여러 개인 사람은 여러 곳에서 만날 수 있어요.'
     }</p></div>`;
   const map = app.querySelector('.map-stage');
   const player = map.querySelector('.player');
@@ -145,12 +138,12 @@ function draw(app, entering = false) {
     draw(app, true);
     app.querySelector(region ? '.npc' : '.map-sign:enabled')?.focus({ preventScroll: true });
   };
-  map.querySelectorAll('[data-region]').forEach(b => {
+  app.querySelectorAll('[data-region]').forEach(b => {
     b.onclick = () => go(REGIONS[Number(b.dataset.region)]);
   });
-  const hub = map.querySelector('#toHub');
+  const hub = app.querySelector('#toHub');
   if (hub) hub.onclick = () => go(null);
-  const next = map.querySelector('#nextPeople');
+  const next = app.querySelector('#nextPeople');
   if (next) {
     next.onclick = () => {
       page = (page + 1) % Math.ceil(peopleIn(current).length / slots().length);
@@ -187,10 +180,11 @@ let watching;
 export async function mapPage(app) {
   app.innerHTML = loading();
   try {
-    const [first, love, profile] = await Promise.all([
+    const [first, love, profile, photos] = await Promise.all([
       api.get('/recommendations'),
       api.get('/assessments/love-language/me').catch(() => []),
       api.get('/me/profile').catch(() => null),
+      api.get('/me/photos').catch(() => []),
     ]);
     let feed = first;
     people = [...feed.items];
@@ -198,13 +192,14 @@ export async function mapPage(app) {
       feed = await api.get(`/recommendations?cursor=${encodeURIComponent(feed.next_cursor)}`);
       people.push(...feed.items);
     }
-    me = { character: love.find(r => r.perspective === 'RECEIVE')?.character, styles: profile?.date_styles ?? [] };
+    const mine = photos.find(p => p.is_primary) ?? photos[0];
+    me = { face: mine?.thumb_url || mine?.url || art(love.find(r => r.perspective === 'RECEIVE')?.character), styles: profile?.date_styles ?? [] };
   } catch (e) {
     app.innerHTML = failed(e);
     return;
   }
   if (!people.length) {
-    app.innerHTML = `<div class="box"><h2>아직 지도가 비어 있어요</h2><p>추천이 생기면 이곳에 인연들이 나타나요.</p><a class="btn" href="#feed">추천 목록으로</a></div>`;
+    app.innerHTML = `${head('맵', ['#feed', '추천'])}${empty('아직 지도가 비어 있어요', '추천이 생기면 여기에 사람들이 나타나요.', ['추천 목록으로', '#feed'])}`;
     return;
   }
   current = null;

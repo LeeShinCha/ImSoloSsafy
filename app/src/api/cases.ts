@@ -35,10 +35,12 @@ export type CaseDetail = CaseSummary & {
   pii_masked?: string[] | null;
   failure?: Failure | null;
   safety_check?: SafetyCheck;
+  headcount?: number | null;
 };
+/** headcount: 사연에 나오는 사람 수(나와 연인 포함). 2명이면 보내지 않는다(서버 기본값 2). 3명부터는 플러스 회원만 쓸 수 있다. */
 export type CaseInput = {
   title: string; event: string; own_view?: string; partner_view?: string; background?: string;
-  question?: string; relationship_period?: string; mode?: CaseMode;
+  question?: string; relationship_period?: string; mode?: CaseMode; headcount?: number;
 };
 
 export type Turn = { seq: number; topic: string; question: string; answer: string | null; answer_unknown: boolean; answered: boolean };
@@ -48,9 +50,13 @@ export type Questions = {
 };
 
 export type Ground = { text: string; basis: 'STATED' | 'INFERRED' | string; ref?: string | null; quote?: string | null };
+/** 제3자 한 사람(또는 '친구들'처럼 묶어서만 나온 사람들)의 몫. 책임이 드러나지 않은 사람은 percent 0 으로 온다. */
+export type OtherShare = { label: string; who: string; role: string; percent: number };
+/** 세 사람 이상 사연은 responsibility_a + responsibility_b + responsibility_others = 100 이고, others 의 percent 를 더하면 responsibility_others 다. 두 사람 사연은 0 과 []. */
 export type Verdict = {
   result: 'SCORED' | 'DEFERRED' | string;
   responsibility_a: number | null; responsibility_b: number | null; trash_a: number | null;
+  responsibility_others?: number; others?: OtherShare[];
   self_ground_idx?: number[]; // 본인(A) 행동 점수의 바탕인 grounds 번호
   grounds: Ground[]; limits: string; areas: { area: string; assessable: boolean; ground_idx: number[] }[];
 };
@@ -84,6 +90,7 @@ export type VoteChoice = 'A_MORE' | 'B_MORE' | 'BOTH' | 'UNSURE';
 export type VoteResult = { visible: boolean; final: boolean; min_sample: number; options: { choice: string; percent: number }[] };
 export type AiResult = {
   result: string; responsibility_a: number | null; responsibility_b: number | null; limits: string; disclaimer: string; note: string;
+  responsibility_others?: number; // 공개 화면에는 합계만 온다 (사람별 목록은 공개하지 않는다)
 };
 export type PublicItem = {
   id: number; summary: string; published_at: string; vote_closes_at?: string | null; closed: boolean; is_mine: boolean; voted: boolean;
@@ -117,10 +124,13 @@ export const consentApi = {
 export const stateOf = (list: ConsentState[] | null | undefined, kind: ConsentKind) => list?.find(c => c.kind === kind) ?? null;
 export const isAgreed = (list: ConsentState[] | null | undefined, kind: ConsentKind) => !!stateOf(list, kind)?.agreed;
 
+/** 서버 스위치. 값이 없으면 꺼진 것으로 본다. plus_enabled: 세 사람 이상 사연(플러스). */
+export type CasesConfig = { dual_enabled: boolean; couple_enabled?: boolean; plus_enabled?: boolean; feature_name?: string };
+
 export const casesApi = {
   list: () => call<CaseSummary[]>('GET', '/cases'),
   /** 둘이 함께(DUAL) 기능 공개 여부. 꺼져 있거나 읽지 못하면 앱은 혼자/둘이 선택·초대 코드 입력을 숨긴다. */
-  config: () => call<{ dual_enabled: boolean; couple_enabled?: boolean; feature_name?: string }>('GET', '/cases/config'),
+  config: () => call<CasesConfig>('GET', '/cases/config'),
   /** 내가 참여자(B)인 둘이 사연: 제목·작성자 없이 id·시각·공통 상태만. */
   participating: () => call<{ case_id: number; created_at: string; state: DualState | string }[]>('GET', '/cases/participating'),
   /** 사연이 지워져 끝난 내 참여 기록(30일 뒤 사라짐): 불투명한 기록 id·시각만, 사연 번호·상대 정보 없음. */
@@ -140,6 +150,21 @@ export const casesApi = {
   result: (id: number) => call<CaseResult>('GET', `/cases/${id}/result`),
   coaching: (id: number) => call<Coaching>('GET', `/cases/${id}/coaching`),
   check: (planId: number, idx: number, done: boolean) => post<Plan>(`/coaching/${planId}/checks/${idx}`, { done }),
+};
+
+// ---------------------------------------------------------------- 플러스 (세 사람 이상 사연)
+export type PayMethod = 'CARD' | 'EASY' | 'PHONE';
+export type PlusPlan = { name: string; price: number; period_days: number; free_people: number; max_people: number };
+export type PlusMembership = { approval_no: string; method: PayMethod | string; price: number; paid_at: string; expires_at: string };
+export type PlusState = { enabled: boolean; active: boolean; plan: PlusPlan; membership: PlusMembership | null };
+
+/** 결제 정보는 수단 이름만 보낸다. 카드번호·전화번호는 화면에서 받지도, 보내지도 않는다. */
+export const plusApi = {
+  get: () => call<PlusState>('GET', '/cases/plus'),
+  /** 이미 이용 중이면 새로 결제하지 않고 지금 상태가 그대로 온다. */
+  checkout: (method: PayMethod) => post<PlusState>('/cases/plus/checkout', { method, agreed: true }),
+  /** 바로 해지된다. 이용 중이 아니어도 오류가 아니다. */
+  cancel: () => post<PlusState>('/cases/plus/cancel'),
 };
 
 // ---------------------------------------------------------------- 양측 진술 (DUAL)

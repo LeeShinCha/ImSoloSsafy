@@ -96,6 +96,7 @@ export function PostWrite({ params }: { params: { board?: string; edit?: S['Post
   const [dropImage, setDropImage] = useState(false);
   const [imgResult, setImgResult] = useState<{ id: number; status: string; mod: Mod | null } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false); // 글 확인이 몇 초 걸릴 수 있어 그동안 버튼에 알리고 두 번 올리지 않게 한다
   const allowPoll = !edit && boards.data?.find(b => b.code === board)?.allow_poll;
 
   const submit = async () => {
@@ -197,9 +198,9 @@ export function PostWrite({ params }: { params: { board?: string; edit?: S['Post
         <Text style={s.label}>대표 이미지 (선택, 1장)</Text>
         {picked ? (
           <Image source={{ uri: picked.uri }} style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 12 }} resizeMode="cover" />
-        ) : (
-          <PostImage image={dropImage ? null : edit?.image} />
-        )}
+        ) : edit?.image && !dropImage ? (
+          <PostImage image={edit.image} />
+        ) : null}
         <Text style={s.sub}>JPG·PNG·WEBP, 5MB까지. 얼굴·연락처·QR·대화 캡처가 보이는 이미지는 올릴 수 없어요. 위치정보는 지워서 저장해요.</Text>
         <View style={s.row}>
           <Button title={picked || edit?.image ? '이미지 바꾸기' : '이미지 고르기'} kind="ghost" onPress={choose} testID="pick-image" />
@@ -232,7 +233,8 @@ export function PostWrite({ params }: { params: { board?: string; edit?: S['Post
           {result.status === 'REVIEW' && <Button title="확인" kind="ghost" onPress={() => { Alert.alert('검토 후 알려 드릴게요'); nav.pop(); }} />}
         </Card>
       ) : imgResult ? null : (
-        <Button title={edit ? '수정하기' : '올리기'} disabled={!title.trim() || !body.trim()} onPress={submit} testID="submit" />
+        <Button title={busy ? '올리는 중…' : edit ? '수정하기' : '올리기'} disabled={busy || !title.trim() || !body.trim()} testID="submit"
+          onPress={() => { setBusy(true); submit().finally(() => setBusy(false)); }} />
       )}
       {imgResult ? (
         <Card testID="image-result">

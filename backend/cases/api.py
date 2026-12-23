@@ -6,12 +6,14 @@ import functools
 from datetime import datetime
 
 from django.core.serializers.json import DjangoJSONEncoder
+from django.db import transaction
 from django.http import HttpResponse, JsonResponse
 from ninja import Field, Router, Schema, Status
 
-from cases import couple_items, couples, dual, flow, public, services
+from cases import couple_items, couples, dual, flow, plus, public, services
 from cases.branding import SERVICE_NAME
 from common import reports
+from core.audit import audit
 from core.errors import ApiError as CoreApiError
 
 router = Router(tags=["cases"])
@@ -43,6 +45,7 @@ class CaseIn(Schema):
     question: str | None = Field(None, max_length=500)
     relationship_period: str | None = Field(None, max_length=100)
     mode: str = "SOLO"  # SOLO | DUAL(양측 진술: 초대·B 진술·A 확인은 /cases/{id}/invite·/statement·/dual). 그 밖의 값은 422
+    headcount: int = Field(plus.FREE_PEOPLE, ge=plus.FREE_PEOPLE, le=plus.MAX_PEOPLE)  # 사연에 나오는 사람 수(자신·연인 포함). 3 이상은 플러스 회원 · SOLO 만
 
 
 class SafetyOut(Schema):
@@ -79,6 +82,7 @@ class CaseOut(CaseSummaryOut):
     safety: SafetyOut | None = None
     pii_masked: list[str] | None = None  # 접수 응답에만
     failure: dict | None = None  # FAILED 일 때만: {"code", "step"} (기록이 없으면 None)
+    headcount: int | None = None  # 사연에 나오는 사람 수
 
 
 class CaseConsentIn(Schema):
@@ -99,11 +103,60 @@ class CaseConfigOut(Schema):
     dual_enabled: bool  # 둘이 함께(DUAL) 기능 공개 여부. 꺼져 있으면 앱은 혼자/둘이 선택·초대 코드 입력을 숨긴다
     couple_enabled: bool = False  # 커플 연결 기능 공개 여부 (CASES_COUPLE_ENABLED, 기본 켜짐). 앱은 누락을 false 로 본다 (구버전 서버)
     feature_name: str = SERVICE_NAME  # 비교·커플 기능의 서비스 이름 (branding.SERVICE_NAME). 앱은 누락을 '시시비비' 로 본다
+    plus_enabled: bool = False  # 3명 이상 사연(플러스) 공개 여부 (CASES_PLUS_ENABLED, 기본 꺼짐). 꺼져 있으면 앱은 인원 선택을 숨긴다
 
 
 @router.get("/cases/config", response=CaseConfigOut)
 def case_config(request):
-    return {"dual_enabled": dual.enabled(), "couple_enabled": couples.enabled(), "feature_name": SERVICE_NAME}
+    return {"dual_enabled": dual.enabled(), "couple_enabled": couples.enabled(), "feature_name": SERVICE_NAME, "plus_enabled": plus.enabled()}
+
+
+# ---------------------------------------------------------------- 플러스 회원권 (plus.py). 발표용 결제: 실제 청구도 결제 정보 입력도 없다
+class PlusPlanOut(Schema):
+    name: str
+    price: int
+    period_days: int
+    free_people: int
+    max_people: int
+
+
+class PlusMembershipOut(Schema):
+    approval_no: str
+    method: str
+    price: int
+    paid_at: datetime
+    expires_at: datetime
+
+
+class PlusOut(Schema):
+    enabled: bool
+    active: bool
+    plan: PlusPlanOut
+    membership: PlusMembershipOut | None = None
+
+
+class PlusCheckoutIn(Schema):
+    method: str = Field(..., max_length=10)  # CARD | EASY | PHONE (그 밖의 값은 422)
+    agreed: bool  # true 가 아니면 422
+
+
+@router.get("/cases/plus", response=PlusOut)
+def plus_status(request, response: HttpResponse):
+    _no_store(response)
+    return plus.status(request.auth.id)
+
+
+@router.post("/cases/plus/checkout", response={200: PlusOut, 201: PlusOut})
+def plus_checkout(request, response: HttpResponse, body: PlusCheckoutIn):
+    _no_store(response)
+    created, out = plus.checkout(request.auth.id, body.method, body.agreed)
+    return Status(201 if created else 200, out)
+
+
+@router.post("/cases/plus/cancel", response=PlusOut)
+def plus_cancel(request, response: HttpResponse):
+    _no_store(response)
+    return plus.cancel(request.auth.id)
 
 
 @router.get("/cases/consents", response=list[CaseConsentOut])
@@ -542,11 +595,20 @@ class AreaOut(Schema):
     ground_idx: list[int]
 
 
+class OtherShareOut(Schema):
+    label: str  # C ~ J
+    who: str  # 예: 'B의 친구'
+    role: str
+    percent: int
+
+
 class VerdictOut(Schema):
     result: str
     responsibility_a: int | None = None
     responsibility_b: int | None = None
     trash_a: int | None = None  # 본인(A)의 지수만. B 의 지수는 없다
+    responsibility_others: int = 0  # 제3자 몫의 합 (A + B + others = 100). 두 사람 사연은 0
+    others: list[OtherShareOut] = []  # 제3자별. 두 사람 사연은 빈 목록
     self_ground_idx: list[int] = []  # 본인(A) 행동 점수의 바탕인 grounds 번호. B 의 행동 근거 번호는 없다
     grounds: list[GroundOut]
     limits: str
@@ -711,6 +773,7 @@ class AiResultOut(Schema):
     result: str  # SCORED | DEFERRED
     responsibility_a: int | None = None
     responsibility_b: int | None = None
+    responsibility_others: int = 0  # 제3자 몫의 합. 사람별 목록은 공개하지 않는다
     limits: str
     disclaimer: str
     note: str
@@ -856,9 +919,15 @@ def report_public_case(request, pc_id: int, body: ReportBody):
 
 @router.get("/admin/public-cases", response=list[AdminPublicCaseOut])
 def admin_public_cases(request, status: str = "PENDING", before: int | None = None, limit: int = 30):
-    return public.admin_list(request.auth, status, before, limit)
+    items = public.admin_list(request.auth, status, before, limit)
+    for item in items:  # 관리자 화면처럼 요약을 본 것과 처리한 것을 모두 남긴다
+        audit(request.auth.id, "VIEW_PUBLIC_CASE", "public_case", item["id"])
+    return items
 
 
 @router.post("/admin/public-cases/{pc_id}/review", response=ReviewOut)
 def admin_review_public_case(request, pc_id: int, body: ReviewIn):
-    return public.review(request.auth, pc_id, body.decision, body.expected_content_version)
+    with transaction.atomic():
+        out = public.review(request.auth, pc_id, body.decision, body.expected_content_version)
+        audit(request.auth.id, f"{body.decision}_PUBLIC_CASE", "public_case", pc_id)
+    return out

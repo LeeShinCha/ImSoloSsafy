@@ -4,6 +4,7 @@
   (send_boundary: NOTICE_NOT_FINAL). 내부 평가에서 합성 데이터만 쓸 때에 한해 LLM_ALLOW_DRAFT_NOTICE=1 로 열 수 있다.
   2026-12-22 에 고지문을 확정해 두 버전 모두 "v1-20261222" 로 시작했다 (초안 문턱 자체는 그대로 남아 있다: 다음에 문구를 고칠 때 draft-N 으로 시작해도 된다).
   같은 날 검수 반영으로 AI 처리 고지(CASE_AI_PROCESSING)만 "v2-20261222" 로 올렸다: 자해 위험 신호의 운영자 전달, 참여자(B)의 종료 참여 기록 30일, 안전 분류 점수 최대 7년 보관을 더했다. 공개 고지는 문구가 그대로라 v1 이고, 커플 고지는 연애 추천 참여가 꺼진다는 안내를 더해 v2 다.
+  2026-12-23 AI 처리 고지만 "v3-20261223" 으로 올렸다: 실제로 보내는데 빠졌던 만난 기간과, 앞 단계에서 AI 가 만든 질문·정리·분석 결과를 보내는 항목에 더했다.
 - 서비스 계층(접수·공개 신청·제출·LLM 전송 경계)은 '현재 버전의 살아 있는 동의'를 요구한다.
   DB 트리거(relation_case·public_case)와 공개 노출 조건(_VISIBLE)은 종류(kind)만 본다 (sql/ 은 이 모듈이 건드리지 않는다).
   그래서 고지문 버전을 올려도 이미 공개된 사연이 한꺼번에 내려가지는 않고, 새 접수·새 분석·새 공개 신청에서만 재동의를 요구한다.
@@ -22,7 +23,7 @@ from cases.branding import SERVICE_NAME
 KINDS = ("CASE_AI_PROCESSING", "CASE_PUBLIC")
 
 NOTICE_VERSION = "v1-20261222"
-AI_NOTICE_VERSION = "v2-20261222"
+AI_NOTICE_VERSION = "v3-20261223"
 CURRENT_VERSION = {"CASE_AI_PROCESSING": AI_NOTICE_VERSION, "CASE_PUBLIC": NOTICE_VERSION}
 
 NOTICE = {
@@ -31,8 +32,10 @@ NOTICE = {
         "purpose": "쓰신 사연을 AI로 분석해 질문·4관점 의견·책임 비율·코칭을 만들어 드리기 위해서예요.",
         "items": [
             "사연 본문과 제목",
+            "만난 기간",
             "내 생각·상대 입장·배경·알고 싶은 것",
             "추가 질문에 대한 답",
+            "앞 단계에서 AI가 만든 질문·정리·분석 결과(다음 단계에 다시 보내요)",
             f"'{SERVICE_NAME}'(둘이 함께 쓰기)에서는 내가 쓴 진술도 같은 방식으로 AI 분석에 쓰여요. 비교 단계에서는 두 사람의 진술이 함께 쓰여요",
         ],
         "masking": "이름·연락처 같은 개인정보는 서버가 먼저 가려서 보내지만, 완벽하지 않을 수 있어요.",

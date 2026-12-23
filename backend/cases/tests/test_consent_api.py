@@ -26,8 +26,9 @@ def test_state_and_grant_idempotent(plain, api):
     txt = str(n["notice"])
     assert "Anthropic, PBC" in txt and "국외 이전" in txt and "이전 국가: 미국" in txt and "HTTPS" in txt
     assert "<확정 필요>" not in txt and "30일" in txt and "2년" in txt and "학습에 쓰지 않" in txt  # 확정된 사실만
-    assert n["current_version"] == consent_notice.current_version("CASE_AI_PROCESSING") == "v2-20261222" and not consent_notice.is_draft()
+    assert n["current_version"] == consent_notice.current_version("CASE_AI_PROCESSING") == "v3-20261223" and not consent_notice.is_draft()
     nt = n["notice"]
+    assert "만난 기간" in nt["items"] and any("앞 단계에서 AI가 만든" in x for x in nt["items"])  # 실제로 보내는 것
     assert "운영자" in nt["safety_alert"] and "번호와 위험 종류만" in nt["safety_alert"] and "내용은 전달하지 않" in nt["safety_alert"]
     assert "30일" in nt["participation_record"] and "내용 없이" in nt["participation_record"]
     assert "7년" in nt["retention"] and "2년" in nt["retention"]
@@ -125,15 +126,22 @@ def test_public_needs_current_version(make_user, api, fg):  # noqa: F811
     assert r.status_code == 403 and r.json()["code"] == "CONSENT_REQUIRED" and r.json()["kind"] == "CASE_PUBLIC"
 
 
-def test_llm_boundary_requires_current_version(plain, api, settings):
+@pytest.mark.parametrize("old", ["old-0", "v2-20261222"])  # v2: 만난 기간·AI 결과 안내가 없던 고지
+def test_llm_boundary_requires_current_version(plain, api, settings, old):
+    from cases.llm import gateway as g
     from cases.llm import send_boundary
+    from cases.llm.fake import FakeGateway
 
     settings.JOBS_EAGER = "off"
     api(plain).post("/cases/consents", {"kind": "CASE_AI_PROCESSING", "version": V})
     cid = api(plain).post("/cases", SAFE).json()["id"]
     assert send_boundary.can_send(cid)
-    q("UPDATE consent SET version='old-0' WHERE user_id=%s", [plain.id])
+    q("UPDATE consent SET version=%s WHERE user_id=%s", [old, plain.id])
     assert not send_boundary.can_send(cid)
+    fake = FakeGateway()
+    with pytest.raises(g.LLMBlocked) as ei:
+        send_boundary.call_llm(g.INTAKE_EXTRACT, cid, gateway=fake)
+    assert ei.value.code == "CONSENT_REQUIRED" and not fake.calls
 
 
 def test_real_backend_blocked_while_notice_is_draft(plain, api, settings, monkeypatch):
@@ -184,7 +192,7 @@ def test_final_notice_has_no_placeholders_and_real_backend_not_blocked_by_notice
     """확정된 고지문(v1-20261222): 자리표시자가 없고 초안 차단(NOTICE_NOT_FINAL)이 걸리지 않는다."""
     import re
 
-    assert consent_notice.current_version("CASE_PUBLIC") == "v1-20261222" and consent_notice.current_version("CASE_AI_PROCESSING") == "v2-20261222"
+    assert consent_notice.current_version("CASE_PUBLIC") == "v1-20261222" and consent_notice.current_version("CASE_AI_PROCESSING") == "v3-20261223"
     for k in consent_notice.KINDS:
         assert not consent_notice.is_draft(k)
         assert re.match(r"^[A-Za-z0-9._-]{1,20}$", consent_notice.current_version(k))

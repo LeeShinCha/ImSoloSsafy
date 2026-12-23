@@ -115,3 +115,23 @@ test('r0-draft(또는 버전 없음) 결과는 예전 표시를 그대로 쓴다
     expect(t).not.toContain('책임 비중이');
   }
 });
+
+test('예전 기준 결과: 위의 판정단이 이미 보여 준 숫자는 되풀이하지 않고, 점수의 뜻은 남긴다', async () => {
+  const old = { rubric_version: 'r0-draft', responsibility_a: 45, responsibility_b: 55, trash_a: 34 };
+  const web = await render(<ResultView r={result(old)} judgesAbove />);
+  expect(has(web, 'responsibility')).toBe(false);
+  expect(has(web, 'trash-a')).toBe(false);
+  expect(texts(web)).not.toMatch(/45%|55%|34점/);
+  expect(texts(web)).toContain('나의 행동만 돌아보는 참고 값');
+
+  // 앱처럼 위에 판정단이 없으면 모두 보인다
+  const app = await render(<ResultView r={result(old)} />);
+  expect(has(app, 'score-guide')).toBe(false);
+  for (const shown of ['A(나) 45%', 'B(상대) 55%', '내 지수: 34점', '나의 행동만 돌아보는 참고 값']) expect(texts(app)).toContain(shown);
+
+  // 개인 점수가 없으면 판정단도 숫자를 보여 주지 않으므로 여기서 비율을 보여 준다
+  const none = await render(<ResultView r={result({ ...old, trash_a: null })} judgesAbove />);
+  expect(has(none, 'responsibility')).toBe(true);
+  expect(has(none, 'score-guide')).toBe(false);
+  for (const shown of ['A(나) 45%', 'B(상대) 55%']) expect(texts(none)).toContain(shown);
+});

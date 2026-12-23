@@ -1,15 +1,15 @@
 import { useState } from 'react';
-import { ScrollView, Text } from 'react-native';
+import { Text, View } from 'react-native';
 
-import { dualApi, consentApi, DualStatementInput, LIMITS } from '../../api/cases';
+import { dualApi, DualStatementInput, LIMITS } from '../../api/cases';
 import { useNav } from '../../community/Stack';
-import { Button, Card, ErrorText, Field, Loading, s } from '../../community/ui/kit';
+import { Field, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
 import { getFeatureName } from './branding';
-import { ConsentCard, useConsents } from './Consent';
-import { dualMsg, isDenied, isEnded, useDualStatus } from './dualShared';
-
-const count = (v: string, max: number) => `${v.length}/${max}자`;
+import { ConsentCard, isConsentError, useConsents, useNoticeCheck } from './Consent';
+import { useGen } from './coupleShared';
+import { dualMsg, DualSteps, isDenied, isEnded, useDualStatus } from './dualShared';
+import { Button, Card, ErrorText, Lead, Loading, MoreFields, Note, p, Page } from './parts';
 
 /** 참여한 사람(B)이 자기 입장만 쓰는 화면. 상대가 쓴 내용은 어디에도 보이지 않는다. */
 export function CaseDualWrite({ params }: { params: { caseId: number } }) {
@@ -18,65 +18,69 @@ export function CaseDualWrite({ params }: { params: { caseId: number } }) {
   const caseId = params.caseId;
   const st0 = useDualStatus(caseId);
   const [f, setF] = useState({ event: '', own_view: '', partner_view: '', background: '', question: '' });
-  const [agree, setAgree] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { busy, run } = useLock();
+  const gen = useGen();
   const consents = useConsents();
   const st = consents.state('CASE_AI_PROCESSING');
+  const { checked, toggle, clear, grant } = useNoticeCheck(st, consents.reload);
   const agreed = !!st?.agreed;
-  const set = (k: keyof typeof f) => (v: string) => setF(p => ({ ...p, [k]: v }));
   const canSubmit = st0.data?.me.can_submit ?? false;
-  const ok = !!(f.event.trim() && st && (agree || agreed) && canSubmit && !busy);
+  const ok = !!(f.event.trim() && st && (checked || agreed) && canSubmit && !busy);
 
   const submit = () => run(async () => {
-    if (!st || (!agreed && !agree) || !canSubmit) return;
+    if (!st || (!agreed && !checked) || !canSubmit) return;
+    const n = gen.start();
     try {
-      if (!agreed) await consentApi.grant('CASE_AI_PROCESSING', st.current_version);
+      if (!agreed) await grant();
+      if (!gen.ok(n)) return; // 그사이 화면이 닫혔다: 로그아웃하고 다른 회원이 들어왔으면 이 글이 그 회원 이름으로 나간다
       const body: DualStatementInput = { event: f.event };
       (['own_view', 'partner_view', 'background', 'question'] as const).forEach(k => { if (f[k].trim()) body[k] = f[k]; });
       await dualApi.statement(caseId, body);
-      nav.replace('CaseDualStatus', { caseId });
+      if (gen.ok(n)) nav.replace('CaseDualStatus', { caseId });
     } catch (e) {
+      if (!gen.ok(n)) return;
       setError(dualMsg(e));
-      if (isEnded(e) || isDenied(e)) { setF({ event: '', own_view: '', partner_view: '', background: '', question: '' }); st0.reload(); }
-      else if (consents) consents.reload();
+      // 동의가 없다는 403 은 접근 거부가 아니다: 쓴 글은 두고 고지문을 다시 받는다
+      if (isConsentError(e)) { clear(); consents.reload(); }
+      else if (isEnded(e) || isDenied(e)) { setF({ event: '', own_view: '', partner_view: '', background: '', question: '' }); st0.reload(); }
+      else consents.reload();
     }
   });
-  const withdraw = async () => { if (await consents.withdraw('CASE_AI_PROCESSING')) setAgree(false); };
+  const withdraw = async () => { if (await consents.withdraw('CASE_AI_PROCESSING')) clear(); };
+
+  const missing = !canSubmit ? null : !f.event.trim() ? '무슨 일이 있었는지 적어 주세요.' : st && !checked && !agreed ? 'AI 처리 동의가 필요해요.' : null;
 
   return (
-    <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
-      <Text style={s.h1}>{name} · 내 입장 쓰기</Text>
+    <Page>
+      <DualSteps state={st0.data?.state} />
+      <Lead name={name} title="내 입장만 편하게 적어 주세요" text="내가 쓴 글은 상대에게 그대로 보이지 않아요." />
       {st0.loading && !st0.data ? <Loading /> : null}
-      <ErrorText message={st0.error} />
+      <ErrorText message={st0.error} onRetry={st0.data ? undefined : st0.reload} />
       {st0.data && !canSubmit ? (
         <Card testID="dw-blocked">
           <Text style={s.body}>{st0.data.state === 'ENDED' ? (st0.data.message ?? '비교할 수 없어요') : '지금은 쓸 수 없어요. 진행 상황을 확인해 주세요.'}</Text>
           <Button title="진행 상황 보기" kind="ghost" testID="dw-status" onPress={() => nav.replace('CaseDualStatus', { caseId })} />
         </Card>
       ) : null}
-      <Card testID="dw-notice">
-        <Text style={s.h2}>보내기 전에 읽어 주세요</Text>
+      <Note testID="dw-notice">
+        <Text style={p.strong}>보내기 전에 읽어 주세요</Text>
         <Text style={s.body}>
           내가 쓴 내용은 이름·연락처 등을 가린 뒤 AI 분석(외부 AI 서비스)으로 보내져요. 상대에게는 내 글이 그대로 보이지 않고, 두 분의 글을 나란히 비교한 결과만 같이 볼 수 있어요.
         </Text>
         <Text style={s.body}>
           이미 외부 AI 서비스로 나간 요청은 동의를 철회하거나 비교를 끝내도 되돌릴 수 없어요. 비교를 끝내면 이 사연에서 내 진술은 남지 않아요.
         </Text>
-      </Card>
-      <Field label="무슨 일이 있었나요" value={f.event} onChangeText={set('event')} multiline maxLength={LIMITS.event} testID="f-event"
-        accessibilityLabel="내 입장" hint={count(f.event, LIMITS.event)} />
-      <Field label="내 생각 (선택)" value={f.own_view} onChangeText={set('own_view')} multiline maxLength={LIMITS.own_view} testID="f-own"
-        accessibilityLabel="내 생각" hint={count(f.own_view, LIMITS.own_view)} />
-      <Field label="상대 입장 (선택, 아는 만큼만)" value={f.partner_view} onChangeText={set('partner_view')} multiline maxLength={LIMITS.partner_view}
-        testID="f-partner" accessibilityLabel="상대 입장" hint={count(f.partner_view, LIMITS.partner_view)} />
-      <Field label="배경 (선택)" value={f.background} onChangeText={set('background')} multiline maxLength={LIMITS.background} testID="f-bg"
-        accessibilityLabel="배경" hint={count(f.background, LIMITS.background)} />
-      <Field label="알고 싶은 것 (선택)" value={f.question} onChangeText={set('question')} multiline maxLength={LIMITS.question} testID="f-q"
-        accessibilityLabel="알고 싶은 것" hint={count(f.question, LIMITS.question)} />
-      {st ? <ConsentCard st={st} checked={agree} onToggle={() => setAgree(v => !v)} onWithdraw={withdraw} testPrefix="consent-ai" /> : null}
-      <ErrorText message={error ?? consents.error} />
-      <Button title={busy ? '보내는 중…' : '제출하기'} disabled={!ok} testID="dw-submit" onPress={submit} />
-    </ScrollView>
+      </Note>
+      <Field label="무슨 일이 있었나요" value={f.event} onChangeText={v => setF(prev => ({ ...prev, event: v }))} multiline maxLength={LIMITS.event} testID="f-event"
+        accessibilityLabel="내 입장" hint={`${f.event.length}/${LIMITS.event}자`} placeholder="언제, 누가, 무엇을 했는지 순서대로 적어 주세요" style={[s.input, s.multi, p.tall]} />
+      <MoreFields values={f} onChange={(k, v) => setF(prev => ({ ...prev, [k]: v }))} />
+      {st ? <ConsentCard st={st} checked={checked} onToggle={toggle} onWithdraw={withdraw} testPrefix="consent-ai" /> : null}
+      <View style={p.gap10}>
+        <ErrorText message={error ?? consents.error} />
+        {missing ? <Text style={[p.small, p.center]} testID="submit-hint">{missing}</Text> : null}
+        <Button title={busy ? '보내는 중…' : '제출하기'} disabled={!ok} testID="dw-submit" onPress={submit} />
+      </View>
+    </Page>
   );
 }

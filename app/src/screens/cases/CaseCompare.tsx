@@ -1,18 +1,22 @@
-import { Text } from 'react-native';
-import { ScrollView } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { COMPARE_DISCLAIMER, dualApi } from '../../api/cases';
 import { useNav } from '../../community/Stack';
-import { Button, Card, ErrorText, Loading, s } from '../../community/ui/kit';
+import { s } from '../../community/ui/kit';
 import { getFeatureName } from './branding';
 import { SafetyView } from './CaseSafety';
-import { useGuardedLoad } from './dualShared';
+import { DualSteps, useGuardedLoad } from './dualShared';
+import { Card, Dotted, ErrorText, Foot, Lead, Loading, Mark, Note, p, Page, Pill, TextLink } from './parts';
 
-function List({ id, title, items }: { id: string; title: string; items: string[] }) {
+function List({ id, mark, title, items }: { id: string; mark: string; title: string; items: string[] }) {
   return (
     <Card testID={`cmp-${id}`}>
-      <Text style={s.h2}>{title}</Text>
-      {items.length === 0 ? <Text style={s.sub}>해당하는 내용이 없어요.</Text> : items.map((t, i) => <Text key={i} style={s.body} testID={`cmp-${id}-${i}`}>• {t}</Text>)}
+      <View style={s.row}>
+        <Mark text={mark} />
+        <Text style={[p.strong, p.fill]}>{title}</Text>
+        <View><Pill label={`${items.length}개`} /></View>
+      </View>
+      {items.length === 0 ? <Text style={p.small}>해당하는 내용이 없어요.</Text> : items.map((t, i) => <Dotted key={i} testID={`cmp-${id}-${i}`}>{t}</Dotted>)}
     </Card>
   );
 }
@@ -25,32 +29,37 @@ export function CaseCompare({ params }: { params: { caseId: number } }) {
     d => !['COMPARED', 'HELD', 'ENDED'].includes(d.state));
   const cmp = data?.state === 'COMPARED' ? data.comparison : null;
   return (
-    <ScrollView contentContainerStyle={s.pad}>
-      <Text style={s.h1}>{name} · 비교 결과</Text>
+    <Page>
+      <DualSteps state={data?.state} />
+      <Lead name={name} title={!data || cmp ? '두 사람의 기억을 나란히 놓았어요' : undefined} />
       {loading && !data ? <Loading /> : null}
-      <ErrorText message={error} />
+      <ErrorText message={error} onRetry={data ? undefined : reload} />
       {cmp ? (
         <>
-          <List id="agree" title="서로 같게 기억해요" items={cmp.agree} />
-          <List id="differ" title="서로 다르게 기억해요" items={cmp.differ} />
-          <List id="unknown" title="확인할 수 없어요" items={cmp.unknown} />
-          <Text style={s.sub} testID="cmp-limits">{cmp.limits}</Text>
-          <Text style={s.sub}>{COMPARE_DISCLAIMER}</Text>
+          <List id="agree" mark="=" title="서로 같게 기억해요" items={cmp.agree} />
+          <List id="differ" mark="≠" title="서로 다르게 기억해요" items={cmp.differ} />
+          <List id="unknown" mark="?" title="확인할 수 없어요" items={cmp.unknown} />
+          <Note>
+            <Text style={p.small} testID="cmp-limits">{cmp.limits}</Text>
+            <Text style={p.small}>{COMPARE_DISCLAIMER}</Text>
+          </Note>
         </>
       ) : null}
-      {data?.state === 'HELD' ? <Card testID="cmp-held"><Text style={s.body}>{data.message ?? '이번에는 비교 결과를 드릴 수 없어요.'}</Text></Card> : null}
+      {data?.state === 'HELD' ? <Note testID="cmp-held"><Text style={p.strong}>{data.message ?? '이번에는 비교 결과를 드릴 수 없어요.'}</Text></Note> : null}
       {data?.state === 'ENDED' ? (
-        <Card testID="cmp-ended">
-          <Text style={s.h2}>{data.message ?? '비교할 수 없어요'}</Text>
+        <Note testID="cmp-ended">
+          <Text style={p.strong}>{data.message ?? '비교할 수 없어요'}</Text>
           {data.notice ? <Text style={s.body}>{data.notice}</Text> : null}
-        </Card>
+        </Note>
       ) : null}
       {data && !['COMPARED', 'HELD', 'ENDED'].includes(data.state) ? (
-        <Text style={s.body} testID="cmp-wait">아직 비교 중이에요. 잠시 뒤에 다시 확인해 주세요.</Text>
+        <Note><Text style={[p.strong, p.center]} testID="cmp-wait">아직 비교 중이에요. 잠시 뒤에 다시 확인해 주세요.</Text></Note>
       ) : null}
       {data?.safety ? <SafetyView safety={data.safety} title="도움이 필요하다면" /> : null}
-      <Button title="새로고침" kind="ghost" testID="cmp-reload" disabled={loading} onPress={reload} />
-      <Button title="진행 상황으로" kind="ghost" testID="cmp-back" onPress={() => nav.pop()} />
-    </ScrollView>
+      <Foot>
+        {data ? <TextLink label="새로고침" testID="cmp-reload" disabled={loading} onPress={reload} /> : null}
+        <TextLink label="진행 상황으로" tone="plain" testID="cmp-back" onPress={() => nav.pop()} />
+      </Foot>
+    </Page>
   );
 }

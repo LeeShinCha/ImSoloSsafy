@@ -4,12 +4,13 @@ import { ScrollView, Text, View } from 'react-native';
 
 import { boardApi } from '../../api/board';
 import { useNav } from '../../community/Stack';
-import { Button, Card, Chip, Empty, ErrorText, Loading, s } from '../../community/ui/kit';
+import { Button, Card, Empty, ErrorText, Loading, s, Tabs } from '../../community/ui/kit';
 import { act, useLoad } from '../../community/ui/useLoad';
 import { PostRow } from './BoardHome';
 import { AppealBox, moderationNotice } from './PostWrite';
 
 type Tab = 'posts' | 'comments' | 'bookmarks' | 'mutes';
+const TABS: [Tab, string][] = [['posts', '내 글'], ['comments', '내 댓글'], ['bookmarks', '스크랩'], ['mutes', '차단 관리']];
 
 export function MyBoard() {
   const nav = useNav();
@@ -22,12 +23,9 @@ export function MyBoard() {
   const cur = { posts, comments, bookmarks: marks, mutes }[tab];
 
   return (
+    <View style={s.screen}>
+    <Tabs items={TABS} value={tab} onChange={setTab} prefix="my" />
     <ScrollView contentContainerStyle={s.pad}>
-      <View style={s.wrap}>
-        {([['posts', '내 글'], ['comments', '내 댓글'], ['bookmarks', '스크랩'], ['mutes', '차단 관리']] as [Tab, string][]).map(([k, l]) => (
-          <Chip key={k} label={l} selected={tab === k} onPress={() => setTab(k)} />
-        ))}
-      </View>
       <ErrorText message={cur.error ?? err} />
       {cur.loading && <Loading />}
 
@@ -56,5 +54,6 @@ export function MyBoard() {
       )}
       {!cur.loading && tab !== 'mutes' && !(cur.data as unknown[] | null)?.length && <Empty text="아직 없어요" />}
     </ScrollView>
+    </View>
   );
 }

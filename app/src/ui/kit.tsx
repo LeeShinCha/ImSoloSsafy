@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { Children, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -12,6 +12,9 @@ import {
 } from 'react-native';
 
 import { color } from './theme';
+
+/** 목록 줄 끝의 꺾쇠. 글꼴에 없는 기호 대신 선 두 개로 그린다. */
+export const Go = () => <View aria-hidden style={styles.go} />;
 
 /** 제목 줄 + 스크롤 본문 + 아래 고정 버튼. */
 export function Screen({
@@ -78,6 +81,7 @@ export function Button({
         grow && styles.flex,
         tone === 'primary' && styles.buttonPrimary,
         tone === 'like' && styles.buttonLike,
+        tone === 'danger' && styles.buttonDanger,
         (disabled || pressed) && styles.dim,
       ]}
     >
@@ -130,10 +134,13 @@ export function Chip({
   selected,
   onPress,
   role = 'checkbox',
+  big = false,
 }: {
   label: string;
   selected: boolean;
   onPress: () => void;
+  /** 한 화면에 질문 하나일 때 쓰는 큰 보기 */
+  big?: boolean;
   role?: 'checkbox' | 'radio';
 }) {
   return (
@@ -142,9 +149,9 @@ export function Chip({
       accessibilityLabel={label}
       accessibilityState={{ checked: selected }}
       onPress={onPress}
-      style={[styles.chip, selected && styles.chipOn]}
+      style={[styles.chip, big && styles.chipBig, selected && styles.chipOn]}
     >
-      <Text style={[styles.chipText, selected && styles.chipTextOn]}>{label}</Text>
+      <Text style={[styles.chipText, big && styles.chipTextBig, selected && styles.chipTextOn]}>{label}</Text>
     </Pressable>
   );
 }
@@ -253,6 +260,12 @@ export const Card = ({ children }: { children: ReactNode }) => <View style={styl
 export const Row = ({ children, wrap = false }: { children: ReactNode; wrap?: boolean }) => (
   <View style={[styles.row, wrap && styles.wrap]}>{children}</View>
 );
+/** 짧은 칸 여러 개를 한 줄에 같은 너비로. */
+export const Halves = ({ children }: { children: ReactNode }) => (
+  <View style={styles.row}>
+    {Children.map(children, child => <View style={styles.half}>{child}</View>)}
+  </View>
+);
 export const Title = ({ children }: { children: ReactNode }) => <Text style={styles.title}>{children}</Text>;
 export const Body = ({ children }: { children: ReactNode }) => <Text style={styles.text}>{children}</Text>;
 export const Hint = ({ children }: { children: ReactNode }) => <Text style={styles.hint}>{children}</Text>;
@@ -265,7 +278,10 @@ export function ErrorText({ children }: { children: ReactNode }) {
   ) : null;
 }
 
-/** 목록·메뉴 한 줄. */
+/** 목록 줄들을 띄우지 않고 붙여 놓는다. */
+export const List = ({ children }: { children: ReactNode }) => <View>{children}</View>;
+
+/** 목록·메뉴 한 줄. List 안에 넣는다. */
 export function LinkRow({ label, value, onPress }: { label: string; value?: string; onPress: () => void }) {
   return (
     <Pressable
@@ -275,7 +291,8 @@ export function LinkRow({ label, value, onPress }: { label: string; value?: stri
       style={styles.link}
     >
       <Text style={styles.linkText}>{label}</Text>
-      <Text style={styles.linkValue}>{value ?? ''} ›</Text>
+      {value && <Text style={styles.linkValue}>{value}</Text>}
+      <Go />
     </Pressable>
   );
 }
@@ -321,89 +338,90 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   header: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20 },
   back: { width: 44, height: 44, marginLeft: -14, alignItems: 'center', justifyContent: 'center' },
-  backText: { fontSize: 32, lineHeight: 36, color: color.ink },
-  headerText: { fontSize: 20, fontWeight: '700', color: color.ink },
-  body: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 32, gap: 16 },
+  backText: { fontSize: 34, lineHeight: 38, color: color.ink },
+  headerText: { flex: 1, fontSize: 24, lineHeight: 32, fontWeight: '800', letterSpacing: -0.8, color: color.ink },
+  body: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 40, gap: 16 },
   footer: { paddingHorizontal: 20, paddingVertical: 12, gap: 8, borderTopWidth: 1, borderColor: color.line },
   button: {
-    minHeight: 48,
-    borderRadius: 12,
+    minHeight: 54,
+    borderRadius: 14,
     paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: color.line,
-    backgroundColor: color.card,
+    backgroundColor: color.chip,
   },
-  buttonPrimary: { backgroundColor: color.primary, borderColor: color.primary },
-  buttonLike: { backgroundColor: color.like, borderColor: color.like },
-  dim: { opacity: 0.5 },
-  buttonText: { fontSize: 16, fontWeight: '600', color: color.ink },
+  buttonPrimary: { backgroundColor: color.primary },
+  buttonLike: { backgroundColor: color.like },
+  buttonDanger: { minHeight: 48, backgroundColor: 'transparent' },
+  dim: { opacity: 0.45 },
+  buttonText: { fontSize: 17, fontWeight: '700', letterSpacing: -0.3, color: color.ink },
   onFilled: { color: '#FFFFFF' },
-  dangerText: { color: color.danger },
+  dangerText: { fontSize: 15, fontWeight: '500', letterSpacing: 0, color: color.danger },
   chip: {
-    minHeight: 40,
+    minHeight: 44,
     justifyContent: 'center',
-    paddingHorizontal: 14,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: color.line,
-    backgroundColor: color.card,
+    paddingHorizontal: 15,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderColor: color.chip,
+    backgroundColor: color.chip,
   },
-  chipOn: { borderColor: color.primary, backgroundColor: color.primarySoft },
+  chipBig: { minHeight: 76, paddingVertical: 16, paddingHorizontal: 20, borderRadius: 22 },
+  chipTextBig: { fontSize: 18, lineHeight: 26, fontWeight: '600' },
+  chipOn: { borderColor: color.like, backgroundColor: color.likeSoft },
   chipText: { fontSize: 15, color: color.ink },
-  chipTextOn: { color: color.primary, fontWeight: '700' },
+  chipTextOn: { color: color.likeText, fontWeight: '700' },
   check: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
   box: {
     width: 24,
     height: 24,
-    borderRadius: 6,
-    borderWidth: 1.5,
+    borderRadius: 7,
+    borderWidth: 2,
     borderColor: color.sub,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  boxOn: { backgroundColor: color.primary, borderColor: color.primary },
+  boxOn: { backgroundColor: color.like, borderColor: color.like },
   boxMark: { color: '#FFFFFF', fontWeight: '700' },
   checkText: { flex: 1, fontSize: 15, lineHeight: 22, color: color.ink },
-  field: { gap: 8 },
+  field: { gap: 8, minWidth: 0 },
+  half: { flex: 1, minWidth: 0 },
   label: { fontSize: 15, fontWeight: '600', color: color.ink },
   input: {
-    minHeight: 48,
-    borderWidth: 1,
-    borderColor: color.line,
+    minHeight: 52,
     borderRadius: 12,
-    paddingHorizontal: 14,
-    fontSize: 16,
+    minWidth: 0,
+    paddingHorizontal: 16,
+    fontSize: 17,
     color: color.ink,
-    backgroundColor: color.card,
+    backgroundColor: color.wash,
   },
   inputTall: { minHeight: 110, paddingVertical: 12, textAlignVertical: 'top' },
-  card: { backgroundColor: color.card, borderRadius: 16, padding: 16, gap: 10 },
+  // 묶음은 상자를 그리지 않고 위쪽 줄과 여백으로 나눈다
+  card: { borderTopWidth: 1, borderColor: color.line, paddingTop: 18, paddingBottom: 6, gap: 10 },
   row: { flexDirection: 'row', gap: 8 },
   wrap: { flexWrap: 'wrap' },
-  title: { fontSize: 18, lineHeight: 26, fontWeight: '700', color: color.ink },
+  title: { fontSize: 19, lineHeight: 27, fontWeight: '800', letterSpacing: -0.5, color: color.ink },
   text: { fontSize: 16, lineHeight: 24, color: color.ink },
   hint: { fontSize: 14, lineHeight: 20, color: color.sub },
   error: { fontSize: 15, lineHeight: 22, color: color.danger },
   link: {
-    minHeight: 52,
+    minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: 12,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    backgroundColor: color.card,
+    borderBottomWidth: 1,
+    borderColor: color.line,
   },
-  linkText: { flexShrink: 1, fontSize: 16, color: color.ink },
+  linkText: { flex: 1, fontSize: 17, fontWeight: '600', color: color.ink },
   linkValue: { fontSize: 15, color: color.sub },
+  go: { width: 9, height: 9, marginRight: 4, borderTopWidth: 2, borderRightWidth: 2, borderColor: color.mute, transform: [{ rotate: '45deg' }] },
   barRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   barLabel: { width: 92, fontSize: 14, color: color.ink },
   barStrong: { fontWeight: '700' },
-  track: { flex: 1, height: 10, borderRadius: 5, backgroundColor: color.primarySoft, overflow: 'hidden' },
-  fill: { height: 10, borderRadius: 5, backgroundColor: '#8FB2E6' },
-  fillStrong: { backgroundColor: color.primary },
+  track: { flex: 1, height: 10, borderRadius: 5, backgroundColor: color.chip, overflow: 'hidden' },
+  fill: { height: 10, borderRadius: 5, backgroundColor: color.mute },
+  fillStrong: { backgroundColor: color.like },
   barValue: { width: 52, textAlign: 'right', fontSize: 14, color: color.ink },
   center: { flex: 1, minHeight: 200, alignItems: 'center', justifyContent: 'center', gap: 16 },
 });

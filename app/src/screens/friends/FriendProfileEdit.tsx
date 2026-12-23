@@ -1,10 +1,10 @@
 // 내 친구 프로필: 표시 이름은 서버가 만든 익명 이름 (다시 뽑기만 가능)
 import { useEffect, useState } from 'react';
-import { Alert, ScrollView, Switch, Text, View } from 'react-native';
+import { Alert, ScrollView, Text, View } from 'react-native';
 
 import { friendsApi } from '../../api/friends';
 import type { S } from '../../api/http';
-import { Button, Chip, ErrorText, Field, Loading, s } from '../../community/ui/kit';
+import { Button, Chip, ErrorText, Field, Loading, s, Toggle } from '../../community/ui/kit';
 import { act, useLoad } from '../../community/ui/useLoad';
 import { GROUP_SIZES, LIFE, MEET_MODES, TIME_SLOTS, toggle } from './labels';
 
@@ -66,7 +66,7 @@ export function FriendProfileEdit() {
       </View>
       <View style={[s.row, { justifyContent: 'space-between' }]}>
         <Text style={s.h2}>친구 찾기 참여</Text>
-        <Switch value={form.is_open} onValueChange={setOpen} testID="open-switch" />
+        <Toggle label="친구 찾기 참여" value={form.is_open} onChange={setOpen} testID="open-switch" />
       </View>
 
       <Field label="한 줄 소개" value={form.bio ?? ''} maxLength={200} onChangeText={bio => set({ bio })} />
@@ -116,11 +116,11 @@ export function FriendProfileEdit() {
           <Text style={s.h2}>우리 반 숨기기</Text>
           <Text style={s.sub}>우리 반에게 나를 보이지 않고, 나에게도 우리 반을 추천하지 않아요</Text>
         </View>
-        <Switch value={form.hide_from_class} onValueChange={v => set({ hide_from_class: v })} />
+        <Toggle label="우리 반 숨기기" value={form.hide_from_class} onChange={v => set({ hide_from_class: v })} />
       </View>
       <View style={[s.row, { justifyContent: 'space-between' }]}>
         <Text style={s.h2}>캠퍼스 숨기기</Text>
-        <Switch value={form.hide_campus} onValueChange={v => set({ hide_campus: v })} />
+        <Toggle label="캠퍼스 숨기기" value={form.hide_campus} onChange={v => set({ hide_campus: v })} />
       </View>
 
       <Field label="친구에게만 보이는 연락 수단 (선택)" placeholder="예: 카톡 아이디" value={form.contact_note ?? ''}
@@ -129,7 +129,7 @@ export function FriendProfileEdit() {
       {form.contact_note && !form.contact_agreed_at ? (
         <View style={[s.row, { justifyContent: 'space-between' }]}>
           <Text style={[s.sub, { flex: 1 }]}>친구에게 연락 수단을 보여 주는 데 동의해요</Text>
-          <Switch value={agree} onValueChange={setAgree} />
+          <Toggle label="친구에게 연락 수단을 보여 주는 데 동의" value={agree} onChange={setAgree} />
         </View>
       ) : null}
 

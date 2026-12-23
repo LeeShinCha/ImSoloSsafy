@@ -738,6 +738,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cases/plus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Plus Status */
+        get: operations["cases_api_plus_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/plus/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Plus Cancel */
+        post: operations["cases_api_plus_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/plus/checkout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Plus Checkout */
+        post: operations["cases_api_plus_checkout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cases/{case_id}": {
         parameters: {
             query?: never;
@@ -2925,6 +2976,11 @@ export interface components {
             responsibility_a?: number | null;
             /** Responsibility B */
             responsibility_b?: number | null;
+            /**
+             * Responsibility Others
+             * @default 0
+             */
+            responsibility_others: number;
             /** Result */
             result: string;
         };
@@ -3144,6 +3200,11 @@ export interface components {
              * @default 시시비비
              */
             feature_name: string;
+            /**
+             * Plus Enabled
+             * @default false
+             */
+            plus_enabled: boolean;
         };
         /** CaseConsentIn */
         CaseConsentIn: {
@@ -3176,6 +3237,11 @@ export interface components {
             /** Event */
             event: string;
             /**
+             * Headcount
+             * @default 2
+             */
+            headcount: number;
+            /**
              * Mode
              * @default SOLO
              */
@@ -3204,6 +3270,8 @@ export interface components {
             failure?: {
                 [key: string]: unknown;
             } | null;
+            /** Headcount */
+            headcount?: number | null;
             /** Id */
             id: number;
             /** Mode */
@@ -4675,6 +4743,17 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** OtherShareOut */
+        OtherShareOut: {
+            /** Label */
+            label: string;
+            /** Percent */
+            percent: number;
+            /** Role */
+            role: string;
+            /** Who */
+            who: string;
+        };
         /** OtpIn */
         OtpIn: {
             /** Email */
@@ -4865,6 +4944,54 @@ export interface components {
             status: string;
             /** Steps */
             steps: components["schemas"]["StepOut"][];
+        };
+        /** PlusCheckoutIn */
+        PlusCheckoutIn: {
+            /** Agreed */
+            agreed: boolean;
+            /** Method */
+            method: string;
+        };
+        /** PlusMembershipOut */
+        PlusMembershipOut: {
+            /** Approval No */
+            approval_no: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Method */
+            method: string;
+            /**
+             * Paid At
+             * Format: date-time
+             */
+            paid_at: string;
+            /** Price */
+            price: number;
+        };
+        /** PlusOut */
+        PlusOut: {
+            /** Active */
+            active: boolean;
+            /** Enabled */
+            enabled: boolean;
+            membership?: components["schemas"]["PlusMembershipOut"] | null;
+            plan: components["schemas"]["PlusPlanOut"];
+        };
+        /** PlusPlanOut */
+        PlusPlanOut: {
+            /** Free People */
+            free_people: number;
+            /** Max People */
+            max_people: number;
+            /** Name */
+            name: string;
+            /** Period Days */
+            period_days: number;
+            /** Price */
+            price: number;
         };
         /** PointOut */
         PointOut: {
@@ -5790,10 +5917,20 @@ export interface components {
             grounds: components["schemas"]["GroundOut"][];
             /** Limits */
             limits: string;
+            /**
+             * Others
+             * @default []
+             */
+            others: components["schemas"]["OtherShareOut"][];
             /** Responsibility A */
             responsibility_a?: number | null;
             /** Responsibility B */
             responsibility_b?: number | null;
+            /**
+             * Responsibility Others
+             * @default 0
+             */
+            responsibility_others: number;
             /** Result */
             result: string;
             /** Rubric Version */
@@ -7133,6 +7270,79 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    cases_api_plus_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlusOut"];
+                };
+            };
+        };
+    };
+    cases_api_plus_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlusOut"];
+                };
+            };
+        };
+    };
+    cases_api_plus_checkout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlusCheckoutIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlusOut"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlusOut"];
+                };
             };
         };
     };

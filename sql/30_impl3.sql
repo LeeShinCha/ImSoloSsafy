@@ -18,7 +18,7 @@
 -- ========== 설정 기본값 ==========
 INSERT INTO service_config (key, value) VALUES
   ('CASE_DAILY_LIMIT',   '2'),       -- 하루 사연 접수 수 (Asia/Seoul 날짜 기준)
-  ('CASE_TOKEN_BUDGET',  '100000'),   -- 사연당 토큰 예산 (relation_case.token_budget 기본값은 서비스가 이 값으로 채운다)
+  ('CASE_TOKEN_BUDGET',  '200000'),   -- 사연당 토큰 예산 (relation_case.token_budget 기본값은 서비스가 이 값으로 채운다)
   ('CASE_MAX_QUESTIONS', '7'),       -- 추가 질문 상한 (DB CHECK 는 7 고정, 설정은 더 낮출 때만)
   ('CASE_VOTE_DAYS',     '7')        -- 공개 후 투표 기간 (vote_closes_at 을 비워 두고 공개하면 이 값으로 채운다)
 ON CONFLICT (key) DO NOTHING;
@@ -1404,6 +1404,7 @@ END $$;
 
 -- 사용자 결정 2026-12-22 (#12): 사연당 토큰 예산 기본값 12000 → 70000. 기존 DB 는 옛 기본값 그대로일 때만 올린다 (운영자가 바꾼 값은 두고, 여러 번 실행해도 같다)
 -- 같은 날 다시 70000 → 100000 (r2): 시드는 100000, 이미 70000 인 DB 는 cases 0012 가 올린다. 아래 줄은 0011 을 적용한 DB 와 같도록 그대로 둔다
+-- 2026-12-23 다시 100000 → 200000: 시드는 200000, 이미 100000 인 DB 는 cases 0016 이 올린다
 UPDATE service_config SET value = '70000' WHERE key = 'CASE_TOKEN_BUDGET' AND value #>> '{}' = '12000';
 
 -- 사용자 결정 2026-12-22 (#59·#63): 양측 진술(DUAL)에서 B 의 위험이 자해(SELF_HARM)면 A 와 같이 운영자 알림 job 을 등록한다.
@@ -1571,3 +1572,73 @@ UPDATE coaching_template t SET
   reviewed_at = CASE WHEN t.status = 'DRAFT' AND t.steps = '[]' THEN now() ELSE t.reviewed_at END,
   status      = CASE WHEN t.status = 'DRAFT' AND t.steps = '[]' THEN 'APPROVED' ELSE t.status END
 FROM v WHERE v.behavior = t.behavior;
+
+-- ========== U16 추가 (3명 이상 사연: 인원 수 · 제3자 몫 · 발표용 플러스 회원권) ==========
+-- 이 구역은 마이그레이션 0015 가 따로 적용한다 (0014 는 U15 표식부터 이 표식 앞까지만 읽는다). 맨 끝에 둔다.
+--  * relation_case.headcount: 사연에 나오는 사람 수(글쓴이·상대 포함). 2명 이하는 2. 3명 이상은 혼자 쓰기(SOLO)만.
+--  * case_verdict.responsibility_others: 제3자 몫의 합. A + B + others = 100. others: 제3자별 [{label, who, role, percent}]. DEFERRED 는 0·[].
+--  * case_plus_membership: 발표용 회원권. 실제 결제사 연동이 없으며(provider 는 DEMO 만) 카드번호·계좌·전화번호 같은 결제 정보 칸을 두지 않는다.
+ALTER TABLE relation_case
+  ADD COLUMN headcount SMALLINT NOT NULL DEFAULT 2 CHECK (headcount BETWEEN 2 AND 10),
+  ADD CONSTRAINT relation_case_dual_headcount_check CHECK (mode <> 'DUAL' OR headcount = 2);
+
+ALTER TABLE case_verdict
+  ADD COLUMN responsibility_others SMALLINT NOT NULL DEFAULT 0,
+  ADD COLUMN others JSONB NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(others) = 'array');
+
+ALTER TABLE case_verdict
+  DROP CONSTRAINT case_verdict_check,
+  ADD CONSTRAINT case_verdict_check CHECK (
+    (result = 'SCORED'
+       AND responsibility_a BETWEEN 0 AND 100 AND responsibility_b BETWEEN 0 AND 100 AND responsibility_others BETWEEN 0 AND 100
+       AND responsibility_a + responsibility_b + responsibility_others = 100
+       AND trash_a BETWEEN 0 AND 100 AND trash_b BETWEEN 0 AND 100)
+    OR (result = 'DEFERRED'
+       AND responsibility_a IS NULL AND responsibility_b IS NULL AND trash_a IS NULL AND trash_b IS NULL
+       AND responsibility_others = 0 AND others = '[]')
+  );
+
+CREATE OR REPLACE FUNCTION case_verdict_guard() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+DECLARE c relation_case;
+BEGIN
+  c := case_row_lock(NEW.case_id);
+  IF c.status = 'SAFETY_REDIRECT' THEN
+    RAISE EXCEPTION 'CASE_SAFETY_LOCKED' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.limits IS NULL OR btrim(NEW.limits) = '' THEN
+    RAISE EXCEPTION 'CASE_VERDICT_INVALID' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.result = 'SCORED' THEN
+    IF NEW.responsibility_a IS NULL OR NEW.responsibility_b IS NULL OR NEW.trash_a IS NULL OR NEW.trash_b IS NULL
+       OR NEW.responsibility_a + NEW.responsibility_b + NEW.responsibility_others <> 100
+       OR NEW.responsibility_a NOT BETWEEN 0 AND 100 OR NEW.responsibility_b NOT BETWEEN 0 AND 100
+       OR NEW.responsibility_others NOT BETWEEN 0 AND 100
+       OR NEW.trash_a NOT BETWEEN 0 AND 100 OR NEW.trash_b NOT BETWEEN 0 AND 100 THEN
+      RAISE EXCEPTION 'CASE_VERDICT_INVALID' USING ERRCODE = 'check_violation';
+    END IF;
+  ELSIF NEW.result = 'DEFERRED' THEN
+    IF NEW.responsibility_a IS NOT NULL OR NEW.responsibility_b IS NOT NULL OR NEW.trash_a IS NOT NULL OR NEW.trash_b IS NOT NULL
+       OR NEW.responsibility_others <> 0 OR NEW.others <> '[]' THEN
+      RAISE EXCEPTION 'CASE_VERDICT_INVALID' USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE TABLE case_plus_membership (
+  id          BIGSERIAL    PRIMARY KEY,
+  user_id     UUID         NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  status      VARCHAR(10)  NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','CANCELED','EXPIRED')),
+  method      VARCHAR(5)   NOT NULL CHECK (method IN ('CARD','EASY','PHONE')),
+  price       INT          NOT NULL CHECK (price >= 0),
+  provider    VARCHAR(10)  NOT NULL DEFAULT 'DEMO' CHECK (provider = 'DEMO'),
+  approval_no VARCHAR(20)  NOT NULL UNIQUE,
+  paid_at     TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  expires_at  TIMESTAMPTZ  NOT NULL,
+  canceled_at TIMESTAMPTZ,
+  CHECK (expires_at > paid_at),
+  CHECK ((status = 'CANCELED') = (canceled_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX case_plus_membership_active_uidx ON case_plus_membership (user_id) WHERE status = 'ACTIVE';
+CREATE INDEX case_plus_membership_user_idx ON case_plus_membership (user_id, id);

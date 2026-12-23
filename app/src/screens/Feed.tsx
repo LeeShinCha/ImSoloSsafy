@@ -1,12 +1,14 @@
 import { useState } from 'react';
+import { StyleSheet, Text } from 'react-native';
 
 import { api, ApiError, unwrap, type Schemas } from '../api/client';
 import { DISCLAIMER } from '../content/loveTypes';
 import { useNav, type Route } from '../nav';
 import { useAction, useLoad } from '../ui/hooks';
-import { Body, Button, Card, ErrorText, Hint, LinkRow, Loading, Row, Screen, Title } from '../ui/kit';
+import { Body, Button, Card, ErrorText, Hint, LinkRow, List, Loading, Row, Screen, Title } from '../ui/kit';
 import { Person } from '../ui/Person';
 import { ReportBlock } from '../ui/ReportBlock';
+import { color } from '../ui/theme';
 
 type Feed = Schemas['FeedOut'];
 const fetchFeed = (cursor?: string) =>
@@ -73,18 +75,17 @@ export function FeedScreen() {
     );
   }
   const card = data.items[0];
-  // 오늘의 질문·밸런스 게임은 추천 탭 맨 위에 둔다 (2026-12-21, 테스트 탭에서 옮김)
+  // 오늘의 질문·밸런스 게임은 추천 탭에 둔다 (2026-12-21, 테스트 탭에서 옮김). 사람이 먼저 보이도록 카드 아래에 놓는다
   const extras = (
-    <>
+    <List>
       <LinkRow label="오늘의 질문" onPress={() => nav.push({ name: 'daily' })} />
       <LinkRow label="밸런스 게임" onPress={() => nav.push({ name: 'balance' })} />
-    </>
+    </List>
   );
   if (!card) {
     const empty = EMPTY[data.empty_reason ?? 'ALL_SEEN'] ?? EMPTY.ALL_SEEN;
     return (
       <Screen title="추천">
-        {extras}
         <Card>
           <Title>{empty.title}</Title>
           <Body>{empty.text}</Body>
@@ -94,6 +95,7 @@ export function FeedScreen() {
             <Button label="새로고침" tone="plain" onPress={reload} />
           )}
         </Card>
+        {extras}
       </Screen>
     );
   }
@@ -148,20 +150,24 @@ export function FeedScreen() {
         </>
       }
     >
-      {extras}
       <Person key={card.user_id} person={card} />
       {(card.reasons.length > 0 || card.value_match_rate != null) && (
         <Card>
           <Title>이런 점이 잘 맞아요</Title>
           {card.reasons.map(r => (
-            <Body key={r}>{r}</Body>
+            <Text key={r} style={styles.fit}>{r}</Text>
           ))}
-          {card.value_match_rate != null && <Body>가치관 일치율 {card.value_match_rate}%</Body>}
+          {card.value_match_rate != null && <Text style={styles.fit}>가치관 일치율 {card.value_match_rate}%</Text>}
           <Hint>{DISCLAIMER}</Hint>
         </Card>
       )}
+      {extras}
       <Hint>관심은 상대에게 알리지 않아요. 서로 관심을 보내면 매칭돼요. 넘긴 사람은 다시 나오지 않아요.</Hint>
       <ReportBlock key={`r-${card.user_id}`} userId={card.user_id} onBlocked={() => action.run(advance)} />
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  fit: { fontSize: 16, lineHeight: 24, fontWeight: '600', color: color.leaf },
+});

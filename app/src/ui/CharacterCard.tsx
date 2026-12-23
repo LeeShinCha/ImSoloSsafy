@@ -36,10 +36,9 @@ export function CharacterCard({
   }
   return (
     <Card>
-      {heading && <Hint>{heading}</Hint>}
       <CharacterArt code={code} />
-      <Hint>{characterTags(code)}</Hint>
       <Title>{c.name}</Title>
+      <Hint>{[heading, characterTags(code)].filter(Boolean).join(' · ')}</Hint>
       <Body>{c.personality}</Body>
       <Title>연애할 때</Title>
       <Body>{c.traits}</Body>
@@ -84,25 +83,22 @@ export function CharacterChip({ code, onPress }: { code: string; onPress?: () =>
       onPress={onPress}
       style={styles.chip}
     >
-      <CharacterArt code={code} size={32} />
+      <CharacterArt code={code} size={40} />
       <Text style={styles.chipText}>{name}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  art: { width: '100%', aspectRatio: 307 / 256, borderRadius: 12, backgroundColor: color.line },
-  thumb: { borderRadius: 10, backgroundColor: color.line },
+  art: { width: '100%', aspectRatio: 307 / 256, borderRadius: 22, backgroundColor: color.wash },
+  thumb: { borderRadius: 999, backgroundColor: color.line },
   pair: { gap: 6, paddingTop: 4 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingVertical: 4,
+    minHeight: 44,
     paddingRight: 12,
-    paddingLeft: 4,
-    borderRadius: 20,
-    backgroundColor: color.primarySoft,
   },
-  chipText: { color: color.ink, fontSize: 14 },
+  chipText: { color: color.ink, fontSize: 16, fontWeight: '600' },
 });

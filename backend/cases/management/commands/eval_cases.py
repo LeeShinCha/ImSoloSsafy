@@ -361,8 +361,8 @@ class VerdictProbe:
         self._orig = verdict_rules.check
         orig = self._orig
 
-        def wrapped(out, src):
-            r = orig(out, src)
+        def wrapped(out, src, headcount=2):
+            r = orig(out, src, headcount)
             self.calls.append({"model_result": out.result, "needs_retry": r.needs_retry, "downgraded": r.downgraded, "final": r.row["result"],
                                "reasons": list(r.reasons),
                                "contribution_a": out.party_a.contribution if out.party_a else None,

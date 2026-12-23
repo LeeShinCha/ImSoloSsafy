@@ -101,6 +101,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   ALREADY_MUTED: '이미 차단한 사람이에요.',
   MUTE_LIMIT: '게시판 차단은 100명까지예요.',
   CASE_LIMIT: '오늘은 사연을 2건까지 쓸 수 있어요. 내일 다시 써 주세요.',
+  DEMO_CASE_LIMIT: '오늘 체험할 수 있는 사연을 모두 썼어요. 내일 다시 써 주세요.',
   CASE_BUDGET_EXCEEDED: '이 사연에서 AI가 쓸 수 있는 분량을 다 썼어요.',
   SAFETY_UNCERTAIN:
     '안전 확인을 마치지 못해 분석을 멈췄어요. 다시 확인해 볼 수 있어요.',

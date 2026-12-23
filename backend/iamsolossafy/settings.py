@@ -238,3 +238,5 @@ LLM_REFUSAL_FALLBACK = env.str("LLM_REFUSAL_FALLBACK", default="0") == "1"
 LLM_OUTPUT_ESTIMATE_RATIO = env.float("LLM_OUTPUT_ESTIMATE_RATIO", default=0.5)
 LLM_LEDGER_ALIAS = env.str("LLM_LEDGER_ALIAS", default="ledger")
 LLM_LEDGER_LOCK_TIMEOUT_MS = env.int("LLM_LEDGER_LOCK_TIMEOUT_MS", default=3000)
+# 인터넷에 올린 체험판만 쓴다 (scripts/demo_hosting.py). 사연 하나가 실제 AI를 부를 수 있는 횟수. 0이면 제한이 없다
+DEMO_CASE_CALLS = env.int("DEMO_CASE_CALLS", default=0)

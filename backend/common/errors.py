@@ -53,6 +53,7 @@ DB_ERROR_STATUS: dict[str, int] = {
     "CASE_QUESTION_LIMIT": 409,
     "CASE_VERDICT_INVALID": 422,
     "CASE_LIMIT": 429,
+    "DEMO_CASE_LIMIT": 429,  # 인터넷에 올린 체험판에만 있다 (scripts/demo_hosting.py)
     "CASE_BUDGET_EXCEEDED": 429,
     "CASE_IMMUTABLE_FIELD": 409,
     "CASE_QUESTION_PENDING": 409,

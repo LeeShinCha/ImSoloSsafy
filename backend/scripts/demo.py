@@ -263,13 +263,14 @@ SAMPLE_CASES: list[dict[str, Any]] = [
 
 
 def add_sample_cases() -> None:
-    """AI 사연 분석의 예시 결과. 체험에서는 외부 AI를 부르지 않아서, 화면을 볼 수 있게 써 둔 결과를 넣는다."""
+    """AI 사연 분석의 예시 결과. 사연을 쓰지 않아도 화면을 볼 수 있게 써 둔 결과를 넣는다 (AI를 부르지 않는다)."""
     import json
 
     from django.db import connection, transaction
 
     limits = "글쓴이의 이야기만 듣고 정리한 참고 의견이에요. 법적 판단이 아니에요."
     with transaction.atomic(), connection.cursor() as cur:
+        cur.execute("SET LOCAL demo.live = 'off'")  # 올린 체험판의 하루 한도에 세지 않는다 (demo_hosting.limit_cases)
         users = [user.id for user in members()[:2]]
         # 이미 AI 사연을 써 본 회원(사연·동의·접수 기록)과 이용이 막힌 회원은 건너뛴다.
         # DB가 접수를 막으면 체험이 켜지지 않는다.
@@ -493,6 +494,10 @@ def main() -> None:
             [(user.id,) for user in members()],
         )
     add_community()
+    if HOSTED:
+        from scripts.demo_hosting import cases_per_day, limit_cases
+
+        limit_cases(cases_per_day() if os.environ["LLM_BACKEND"] == "claude" else None)
     add_sample_cases()
     MatchingService.recompute_all()
     from django.contrib.staticfiles.handlers import StaticFilesHandler

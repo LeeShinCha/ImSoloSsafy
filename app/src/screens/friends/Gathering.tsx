@@ -8,6 +8,7 @@ import { useNav } from '../../community/Stack';
 import { askReport } from '../../community/ui/report';
 import { Button, Card, Chip, ErrorText, Field, Loading, s } from '../../community/ui/kit';
 import { act, useLoad } from '../../community/ui/useLoad';
+import { whenText } from './FriendHome';
 import { label, MEET_MODES } from './labels';
 
 const APP_STATUS: Record<string, string> = { PENDING: '확인 대기', CONFIRMED: '확정', DECLINED: '거절됨', WITHDRAWN: '취소함' };
@@ -24,7 +25,7 @@ export function GatheringDetail({ params }: { params: { id: number } }) {
     <ScrollView contentContainerStyle={s.pad}>
       <Text style={s.h1}>{g.title}</Text>
       <Text style={s.sub}>
-        {new Date(g.start_at).toLocaleString('ko-KR')} · {label(MEET_MODES, g.meet_mode)}{g.area ? ` · ${g.area}` : ''} · {g.confirmed_count}/{g.capacity}명
+        {whenText(g.start_at)} · {label(MEET_MODES, g.meet_mode)}{g.area ? ` · ${g.area}` : ''} · {g.confirmed_count}/{g.capacity}명
       </Text>
       {g.description ? <Text style={s.body}>{g.description}</Text> : null}
       {g.conditions ? <Text style={s.sub}>조건: {g.conditions}</Text> : null}
@@ -65,7 +66,7 @@ export function GatheringDetail({ params }: { params: { id: number } }) {
         <Text style={s.sub}>모집이 끝났어요</Text>
       )}
       <ErrorText message={err} />
-      {!g.is_host && <Button title="신고" kind="ghost" onPress={() => askReport('GATHERING', g.id)} />}
+      {!g.is_host && <Button title="신고" kind="quiet" onPress={() => askReport('GATHERING', g.id)} />}
     </ScrollView>
   );
 }

@@ -23,7 +23,7 @@ export function FriendDetail({ params }: { params: { userId: string } }) {
     <ScrollView contentContainerStyle={s.pad}>
       {d.title ? <Text style={s.h1}>{d.title}</Text> : null}
       <FriendCardView c={d} listing />
-      {d.common_interests.length ? <Text style={s.sub}>공통 관심사: {d.common_interests.join(', ')}</Text> : null}
+      {d.common_interests.length ? <Text style={s.body}>둘 다 좋아해요: {d.common_interests.join(', ')}</Text> : null}
 
       {rel.is_friend ? (
         <>
@@ -41,14 +41,14 @@ export function FriendDetail({ params }: { params: { userId: string } }) {
             {d.activities.map(a => <Chip key={a.code} label={a.label} selected={activity === a.code} onPress={() => setActivity(a.code)} />)}
           </View>
           <Field label="한마디 (선택)" value={message} onChangeText={setMessage} maxLength={100} />
-          <Button title="친구 신청" disabled={!activity} testID="send-request"
+          <Button title="친구 신청" kind="love" disabled={!activity} testID="send-request"
             onPress={() => act(() => friendsApi.request(d.user_id, activity!, message || undefined), setErr, reload)} />
         </View>
       )}
       <ErrorText message={err} />
       <View style={[s.row, { justifyContent: 'flex-end' }]}>
-        <Button title="신고" kind="ghost" onPress={() => askReport('FRIEND_PROFILE', d.user_id)} />
-        <Button title="차단" kind="ghost"
+        <Button title="신고" kind="quiet" onPress={() => askReport('FRIEND_PROFILE', d.user_id)} />
+        <Button title="차단" kind="quiet"
           onPress={() => Alert.alert('차단할까요?', '서로 추천·채팅·소개에서 보이지 않고, 친구 관계도 끝나요.', [
             { text: '취소', style: 'cancel' },
             { text: '차단', style: 'destructive', onPress: () => act(() => safetyApi.block(d.user_id), setErr, nav.pop) },

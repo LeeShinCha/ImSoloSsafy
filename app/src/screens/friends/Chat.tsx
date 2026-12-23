@@ -72,24 +72,24 @@ export function Chat({ params }: { params: { userId: string; name: string } }) {
         renderItem={({ item: m }) => (
           <Pressable onLongPress={m.mine ? undefined : () => askReport('FRIEND_CHAT', m.id)}
             style={{ alignSelf: m.mine ? 'flex-end' : 'flex-start', maxWidth: '80%' }}>
-            <Text style={[s.body, { padding: 10, borderRadius: 12, backgroundColor: m.mine ? color.primary : color.chip, color: m.mine ? '#fff' : color.text }]}>
+            <Text style={[s.body, { paddingVertical: 10, paddingHorizontal: 15, borderRadius: 20, [m.mine ? 'borderBottomRightRadius' : 'borderBottomLeftRadius']: 5, backgroundColor: m.mine ? color.petal : color.chip, color: color.text }]}>
               {m.body}
             </Text>
           </Pressable>
         )}
       />
-      <View style={[s.row, { padding: 12 }]}>
-        <TextInput style={[s.input, { flex: 1 }]} value={text} onChangeText={setText} maxLength={500} placeholder="메시지" testID="chat-input" />
+      <View style={[s.row, { paddingVertical: 12, paddingHorizontal: 20 }]}>
+        <TextInput placeholderTextColor={color.sub} accessibilityLabel="메시지" style={[s.input, { flex: 1 }]} value={text} onChangeText={setText} maxLength={500} placeholder="메시지" testID="chat-input" />
         <Button title="보내기" disabled={!text.trim()} onPress={send} testID="chat-send" />
       </View>
-      <View style={[s.row, { justifyContent: 'flex-end', paddingHorizontal: 12, paddingBottom: 8 }]}>
+      <View style={[s.row, { justifyContent: 'flex-end', paddingHorizontal: 20, paddingBottom: 8 }]}>
         <Text style={[s.sub, { flex: 1 }]}>메시지를 길게 누르면 신고할 수 있어요</Text>
-        <Button title="친구 끊기" kind="ghost"
+        <Button title="친구 끊기" kind="quiet"
           onPress={() => Alert.alert('친구를 끊을까요?', '대화 내용은 더 이상 볼 수 없어요.', [
             { text: '취소', style: 'cancel' },
             { text: '끊기', style: 'destructive', onPress: () => act(() => friendsApi.unfriend(userId), setErr, nav.pop) },
           ])} />
-        <Button title="차단" kind="ghost" onPress={() => act(() => safetyApi.block(userId), setErr, nav.pop)} />
+        <Button title="차단" kind="quiet" onPress={() => act(() => safetyApi.block(userId), setErr, nav.pop)} />
       </View>
     </View>
   );

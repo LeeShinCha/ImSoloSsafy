@@ -2864,6 +2864,17 @@
             "title": "Time Slots",
             "type": "array"
           },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
           "user_id": {
             "title": "User Id",
             "type": "string"
@@ -3007,6 +3018,17 @@
             },
             "title": "Time Slots",
             "type": "array"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
           },
           "user_id": {
             "title": "User Id",

@@ -35,8 +35,9 @@ friendsApi.demoFriends = () => demoSamples('/demo/finder-samples');
 
 const SECTIONS = {
   friends: entry => (
-    <DocumentScroll.Provider value={entry === 'finder'}>
-      <FriendsSection entry={entry} onExit={entry ? () => { location.hash = 'ssagaeting'; } : undefined} />
+    <DocumentScroll.Provider value={['finder', 'profile'].includes(entry)}>
+      <FriendsSection entry={entry}
+        onExit={entry ? () => { location.hash = entry === 'profile' ? 'me' : 'ssagaeting'; } : undefined} />
     </DocumentScroll.Provider>
   ),
   cases: () => <CasesSection />,

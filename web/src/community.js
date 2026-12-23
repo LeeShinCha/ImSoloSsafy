@@ -14,7 +14,7 @@ export const leaveCommunity = async () => {
 };
 
 export async function showCommunity(app, html, name, entry) {
-  const pageScroll = name === 'friends' && entry === 'finder' ? ' community-panel--page-scroll' : '';
+  const pageScroll = name === 'friends' && ['finder', 'profile'].includes(entry) ? ' community-panel--page-scroll' : '';
   app.innerHTML = `${html}<div class="community-panel${pageScroll}">${loading()}</div>`;
   const panel = app.querySelector('.community-panel');
   try {

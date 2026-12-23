@@ -66,6 +66,7 @@ export async function mePage(app, onSignedOut) {
     }</div>
     <div class="box menu" role="navigation" aria-label="내 프로필 메뉴">
       <a href="#me/profile">프로필<small>사진 포함</small>›</a>
+      <a href="#me/friends">친구 프로필<small></small>›</a>
       <a href="#me/traits">내 특성<small></small>›</a>
       ${couple ? '' : `<a href="#me/ideal">이상형<small></small>›</a>
       <a href="#me/top5">이상형 우선순위<small></small>›</a>

@@ -3831,6 +3831,8 @@ export interface components {
             tags: string[];
             /** Time Slots */
             time_slots: string[];
+            /** Title */
+            title?: string | null;
             /** User Id */
             user_id: string;
         };
@@ -3863,6 +3865,8 @@ export interface components {
             tags: string[];
             /** Time Slots */
             time_slots: string[];
+            /** Title */
+            title?: string | null;
             /** User Id */
             user_id: string;
         };

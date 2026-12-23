@@ -139,6 +139,7 @@ const ROUTES = {
     if (couple && ['ideal', 'top5', 'dealbreakers'].includes(sub)) return location.replace('#me'); // 커플은 이상형을 적지 않는다
     return ({
       profile: () => profilePage(app),
+      friends: () => showCommunity(app, head('', '친구 프로필', '<a href="#me">마이페이지로</a>'), 'friends', 'profile'),
       traits: () => traitsPage(app),
       ideal: () => idealPage(app),
       top5: () => top5Page(app),

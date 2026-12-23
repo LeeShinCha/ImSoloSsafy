@@ -165,6 +165,7 @@ class CardActivity(Schema):
 class FriendCard(Schema):
     user_id: str
     display_name: str
+    title: str | None = None
     bio: str | None
     activities: list[CardActivity]
     tags: list[str]

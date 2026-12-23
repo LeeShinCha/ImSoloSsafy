@@ -74,8 +74,8 @@ const TITLES: Record<string, string> = {
   CaseCoaching: '코칭', CaseInvite: '상대 초대', CaseJoin: '초대 코드 입력', CaseDualWrite: '내 입장 쓰기', CaseDualStatus: '둘이 쓰는 사연', CaseCompare: '비교 결과', CasePublish: '공개 신청', PublicDetail: '투표',
 };
 
-export function FriendsSection({ entry, onExit }: { entry?: 'intro' | 'blind' | 'finder'; onExit?: () => void } = {}) {
-  const entries = { intro: 'FriendIntroFeed', blind: 'Blind', finder: 'FriendHome' };
+export function FriendsSection({ entry, onExit }: { entry?: 'intro' | 'blind' | 'finder' | 'profile'; onExit?: () => void } = {}) {
+  const entries = { intro: 'FriendIntroFeed', blind: 'Blind', finder: 'FriendHome', profile: 'FriendProfileEdit' };
   const initial = { name: entry ? entries[entry] : 'FriendHome', params: { finder: entry === 'finder' } };
   return <Stack key="friends" initial={initial} screens={SCREENS} titles={TITLES} onExit={onExit} />;
 }

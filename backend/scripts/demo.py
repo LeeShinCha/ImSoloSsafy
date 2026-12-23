@@ -136,6 +136,15 @@ def add_dummy_members() -> None:
         seed(load_people())
 
 
+def add_community() -> None:
+    """친구·모집 글·게시글 예시. 가상 회원이 탈퇴해 모자라면 건너뛰어서, 체험이 다시 켜지게 한다."""
+    from scripts.demo_community import seed_community
+
+    users = members()
+    if len(users) >= 20:
+        seed_community(users)
+
+
 def finish_recommendations() -> None:
     """기다리는 추천을 바로 계산한다. 운영은 cron이 5분마다 하지만 체험에는 cron이 없다."""
     from django.db import transaction
@@ -248,10 +257,10 @@ def add_sample_cases() -> None:
 
     limits = "글쓴이의 이야기만 듣고 정리한 참고 의견이에요. 법적 판단이 아니에요."
     with transaction.atomic(), connection.cursor() as cur:
-        cur.execute("SELECT 1 FROM relation_case LIMIT 1")
-        if cur.fetchone():
-            return
         users = [user.id for user in members()[:2]]
+        cur.execute("SELECT DISTINCT author_id FROM relation_case WHERE author_id = ANY(%s)", [users])
+        written = {row[0] for row in cur.fetchall()}
+        users = [uid for uid in users if uid not in written]
         for uid in users:  # 접수에는 AI 처리 동의가 있어야 한다. 넣고 나면 지워서 체험에서 직접 동의해 볼 수 있게 한다
             cur.execute("INSERT INTO consent (user_id, kind, version) VALUES (%s, %s, 'sample')", [uid, AI_CONSENT])
         for uid in users:
@@ -291,7 +300,9 @@ def add_sample_cases() -> None:
                     [cid],
                 )
         cur.execute("DELETE FROM consent WHERE kind = %s AND version = 'sample'", [AI_CONSENT])
-        cur.execute("DELETE FROM case_daily_count")  # 예시가 하루 접수 한도를 쓰지 않게
+        cur.execute(
+            "DELETE FROM case_daily_count WHERE user_id = ANY(%s)", [users]
+        )  # 예시가 하루 접수 한도를 쓰지 않게
 
 
 # R-02: 체험 화면(앱·웹)은 이 서버에서 온 스크립트만 실행한다. 글을 화면에 넣다가 XSS가 생겨도
@@ -458,10 +469,7 @@ def main() -> None:
             "INSERT INTO relationship_choice VALUES (%s, 'SOLO') ON CONFLICT DO NOTHING",
             [(user.id,) for user in members()],
         )
-    from scripts.demo_community import seed_community
-
-    if not HOSTED or len(members()) >= 20:  # 올려 둔 체험판에서 누가 가상 회원을 탈퇴시켜도 다시 켜지게 한다
-        seed_community(members())
+    add_community()
     add_sample_cases()
     MatchingService.recompute_all()
     from django.contrib.staticfiles.handlers import StaticFilesHandler

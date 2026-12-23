@@ -10,8 +10,14 @@ from accounts.models import AppUser
 from friends.models import FriendIntro, FriendPair, Gathering
 from matching.models import MatchCandidate, RecomputeRequest
 from matching.services import MatchingService
-from scripts.demo import add_dummy_members, demo_app, finish_recommendations, members
-from scripts.demo_community import seed_community
+from scripts.demo import (
+    add_community,
+    add_dummy_members,
+    add_sample_cases,
+    demo_app,
+    finish_recommendations,
+    members,
+)
 from scripts.demo_friends import GATHERINGS, intro_examples
 from tests_support.factories import make_member
 
@@ -38,12 +44,20 @@ def test_twenty_dummy_members_are_enough_for_the_friend_demo(
     monkeypatch.setitem(connection.settings_dict, "NAME", "solossafy_demo")
     add_dummy_members()
 
-    for _ in range(2):  # 다시 켜도 늘지 않는다
-        seed_community(members())
-        friends = {u for pair in FriendPair.objects.values_list("user_a_id", "user_b_id") for u in pair}
-        assert {user.id for user in members()[:10]} <= friends  # 로그인 버튼의 회원은 모두 친구가 있다
-        assert FriendIntro.objects.count() == len(list(intro_examples()))
-        assert Gathering.objects.filter(status="OPEN").count() == len(GATHERINGS)
+    def pairs() -> set[tuple[Any, Any]]:
+        return set(FriendPair.objects.values_list("user_a_id", "user_b_id"))
+
+    add_community()
+    first = pairs()
+    assert {user.id for user in members()[:10]} <= {u for pair in first for u in pair}  # 로그인 버튼의 회원 모두
+
+    add_community()  # 다시 켜도 늘거나 바뀌지 않는다
+    assert pairs() == first
+    assert FriendIntro.objects.count() == len(list(intro_examples()))
+    assert Gathering.objects.filter(status="OPEN").count() == len(GATHERINGS)
+
+    AppUser.objects.filter(id__in=[user.id for user in members()[-3:]]).delete()
+    add_community()  # 가상 회원이 탈퇴해 17명만 남아도 멈추지 않는다
 
 
 def test_new_member_gets_recommendations_on_open() -> None:
@@ -91,3 +105,29 @@ def test_request_survives_a_failed_recompute(monkeypatch: pytest.MonkeyPatch) ->
 
     finish_recommendations()  # 다음에 열면 다시 계산한다
     assert not RecomputeRequest.objects.exists()
+
+
+def test_first_dummy_members_get_sample_cases_in_an_old_demo_db(settings: Any, tmp_path: Path) -> None:
+    settings.PHOTO_BUCKET, settings.PHOTO_LOCAL_DIR = "", str(tmp_path)
+
+    def cases() -> dict[Any, int]:
+        with connection.cursor() as cur:
+            cur.execute("SELECT author_id, count(*) FROM relation_case GROUP BY author_id")
+            return dict(cur.fetchall())
+
+    old = [make_member(), make_member()]
+    for i, user in enumerate(old):
+        AppUser.objects.filter(id=user.id).update(email=f"fakeabc123-{i}@fake.example")
+    add_sample_cases()
+    with connection.cursor() as cur:  # 예전 회원이 오늘 직접 접수한 횟수
+        cur.execute("INSERT INTO case_daily_count (user_id, day, n) VALUES (%s, current_date, 1)", [old[0].id])
+    before = cases()
+    assert set(before) == {user.id for user in old}
+
+    add_dummy_members()
+    for _ in range(2):  # 다시 켜도 늘지 않는다
+        add_sample_cases()
+        assert cases() == {**before, **{user.id: 2 for user in members()[:2]}}
+    with connection.cursor() as cur:
+        cur.execute("SELECT user_id FROM case_daily_count")
+        assert cur.fetchall() == [(old[0].id,)]

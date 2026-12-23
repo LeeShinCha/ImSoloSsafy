@@ -4,7 +4,7 @@ dockerfilePath = "Dockerfile"
 watchPatterns = ["/backend/**"]
 
 [deploy]
-preDeployCommand = ["python manage.py migrate --noinput"]
+preDeployCommand = ["sh", "-c", "python manage.py migrate --noinput && python manage.py createcachetable"]
 healthcheckPath = "/api/v1/health"
 healthcheckTimeout = 60
 restartPolicyType = "ON_FAILURE"

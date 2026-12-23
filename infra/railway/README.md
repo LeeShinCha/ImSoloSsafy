@@ -27,6 +27,11 @@ cron 서비스는 작업을 큐에 넣고 바로 끝난다. 실제 처리는 wor
 | DJANGO_CSRF_TRUSTED_ORIGINS | https://<도메인> (Admin 로그인용) |
 | SERVICE_END_AT | 수료일 (예: 2027-06-30T00:00:00+09:00) |
 | ADMIN_URL_PATH | 추측하기 어려운 경로 (끝에 /) |
+| JWT_SIGNING_KEY | DJANGO_SECRET_KEY와 **다른** 값 (같으면 서버가 켜지지 않음) |
+| CACHE_URL | dbcache://django_cache (요청 제한·친구 이름 다시 뽑기 횟수를 프로세스끼리 같이 셈. web 배포 전 createcachetable) |
+| RATELIMIT_PROXY_HOPS | 1 (Railway 프록시 뒤라 X-Forwarded-For 마지막 값을 접속 IP로) |
+| SECURE_HSTS_SECONDS | 처음 86400(1일), 문제 없으면 31536000(1년)으로 |
+| ADMIN_REQUIRE_2FA | true |
 
 백업 서비스 변수는 `infra/backup/README.md` 참고.
 

@@ -121,9 +121,9 @@ class AssessmentService:
 
     @staticmethod
     def answer_daily(user_id: UUID, question_id: int, choice: int) -> Question:
-        """오늘(Asia/Seoul) 문항에만, 한 번만 답할 수 있다 (2026-12-21: 답을 바꿀 수 없음)."""
-        question = selectors.daily_question()
-        if question is None or question.id != question_id:
+        """오늘(Asia/Seoul) 문항에만, 문항마다 한 번만 답할 수 있다 (2026-12-21: 답을 바꿀 수 없음)."""
+        question = next((q for q in selectors.daily_questions() if q.id == question_id), None)
+        if question is None:
             raise NotFound("QUESTION_NOT_FOUND", "오늘의 질문이 아닙니다")
         if ChoiceAnswer.objects.filter(user_id=user_id, question_id=question.id).exists():
             raise ApiError("ALREADY_ANSWERED", "오늘의 질문에는 이미 답했어요", status=409)

@@ -17,6 +17,7 @@ import {
   priorityOrder,
 } from '../../app/src/labels.ts';
 import { allPicks, allRows, excludedCount, ruleOf } from '../../app/src/idealRules.ts';
+import { journey } from './journey.js';
 import { busy, chips, chosen, confirmBox, esc, failed, head, loading, toast } from './ui.js';
 
 const MY_CONSENTS = MATCHING_CONSENTS; // 구현점 1에서 쓰는 선택 동의 (동의 관리에 늘 보인다)
@@ -35,11 +36,13 @@ export async function mePage(app, onSignedOut) {
   let consents;
   let sanctions;
   let settings;
+  let couple;
   try {
-    [consents, sanctions, settings] = await Promise.all([
+    [consents, sanctions, settings, couple] = await Promise.all([
       api.get('/me/consents'),
       api.get('/me/sanctions'),
       api.get('/me/match-settings'),
+      journey().then(j => j.relation === 'COUPLE'),
     ]);
   } catch (e) {
     app.innerHTML = failed(e);
@@ -56,15 +59,19 @@ export async function mePage(app, onSignedOut) {
         }</small></div>`,
       )
       .join('')}
-    <div class="box flex"><div style="flex:1"><div class="eyebrow">Matching</div><h3>매칭: ${status}</h3></div>${
-      settings.mode !== 'MATCHING' ? '<a class="btn primary" href="#join">매칭 참여하기</a>' : ''
+    <div class="box flex"><div style="flex:1"><div class="eyebrow">Matching</div>${
+      couple ? '<h3>커플로 이용 중</h3><small>연애 추천에는 나오지 않아요.</small>' : `<h3>매칭: ${status}</h3>`
+    }</div>${
+      couple ? '<a class="btn" href="#feed/friends">친구 찾기</a>' : settings.mode !== 'MATCHING' ? '<a class="btn primary" href="#join">매칭 참여하기</a>' : ''
     }</div>
     <div class="box menu" role="navigation" aria-label="내 프로필 메뉴">
       <a href="#me/profile">프로필<small>사진 포함</small>›</a>
       <a href="#me/traits">내 특성<small></small>›</a>
-      <a href="#me/ideal">이상형<small></small>›</a>
+      ${couple ? '' : `<a href="#me/ideal">이상형<small></small>›</a>
       <a href="#me/top5">이상형 우선순위<small></small>›</a>
-      <a href="#me/dealbreakers">양보할 수 없는 가치관<small></small>›</a>
+      <a href="#me/dealbreakers">양보할 수 없는 가치관<small></small>›</a>`}
+      <a href="#test">내 성향 테스트<small>유형 결과·가치관</small>›</a>
+      <a href="#start/relation">현재 상태 다시 고르기<small>솔로·커플·둘러보기</small>›</a>
     </div>
     <div class="box"><h3>동의 관리</h3><p><small>실수로 철회했으면 같은 자리의 ‘다시 동의하기’를 누르면 돼요.</small></p>${MY_CONSENTS.map(kind => {
       const name = esc(CONSENTS[kind] ?? kind);
@@ -129,6 +136,10 @@ const stepFor = code =>
   code.startsWith('TRAIT_') ? ['흡연·음주 알려 주기', '#me/traits'] : STEPS[code] ?? [code, null, '이 항목이 더 필요해요.'];
 
 export async function joinPage(app) {
+  if ((await journey()).relation === 'COUPLE') {
+    app.innerHTML = `<div class="narrow">${head('Join', '매칭 참여', back())}<div class="box"><p>현재 상태가 커플이에요. 솔로나 둘러보기로 바꾸면 연애 추천에 참여할 수 있어요.</p><a class="btn primary" href="#start/relation">현재 상태 다시 고르기</a></div></div>`;
+    return;
+  }
   app.innerHTML = loading();
   let s;
   try {
@@ -593,23 +604,26 @@ export async function dealbreakersPage(app) {
   }
   const answered = new Map(answers.answers.map(a => [a.question_id, a.is_ok]));
   const list = questions.filter(q => answered.has(q.id));
+  if (!list.length) {
+    toast('가치관 테스트를 먼저 해 주세요.');
+    location.replace('#values'); // 답한 문항 중에서 고르므로 테스트부터 한다
+    return;
+  }
   const max = mine.max_count ?? 5;
   const ids = new Set(mine.question_ids.filter(id => answered.has(id)));
   const render = () => {
     app.innerHTML = `<div class="narrow">${head('Deal breakers', '양보할 수 없는 가치관', back())}
       <p>여기서 고른 문항 중, 나와 다른 답을 가지고 있는 사람과는 서로 추천되지 않아요.</p>
-      <p class="muted">내가 답한 문항만 ${max}개까지 고를 수 있어요. 다른 사람에게는 보이지 않아요.</p>
-      ${
-        list.length
-          ? `<div class="box">${list
+      <p class="muted">내가 답한 문항만 ${max}개까지 고를 수 있어요. 고르지 않아도 되고, 다른 사람에게는 보이지 않아요.</p>${
+        list.length < questions.length ? `<p><a href="#values">아직 답하지 않은 가치관 ${questions.length - list.length}문항 답하기 ›</a></p>` : ''
+      }
+      <div class="box">${list
               .map(
                 q => `<label class="check"><input type="checkbox" data-q="${q.id}" ${ids.has(q.id) ? 'checked' : ''}>${esc(q.body)} <small>(내 답: ${
                   answered.get(q.id) ? '괜찮다' : '안 괜찮다'
                 })</small></label>`,
               )
-              .join('')}</div>`
-          : '<div class="box"><p>먼저 가치관 테스트에 답해 주세요.</p><a class="btn primary" href="#values">가치관 테스트</a></div>'
-      }
+              .join('')}</div>
       <p class="error"></p><button type="button" id="save" class="primary" ${ids.size > max ? 'disabled' : ''}>저장 (${ids.size}/${max})</button></div>`;
     app.querySelectorAll('[data-q]').forEach(c => {
       c.onchange = () => {

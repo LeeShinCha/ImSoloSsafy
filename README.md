@@ -93,6 +93,17 @@ node build.mjs    # dist/ 를 만든다. 체험 서버가 /web/ 에서 보여 �
 ```
 
 웹은 `app/src`의 문구(`labels.ts`), 캐릭터 자료, 오류 문구, 이상형 규칙(`idealRules.ts`), 처리방침을 그대로 가져다 씁니다. 앱과 웹의 글이 어긋나지 않습니다.
+웹 디자인은 **벚꽃 궁궐** 하나입니다. 처음 들어오면 이렇게 안내합니다. 자세한 흐름은 `web/README.md`에 있습니다.
+
+| 누가 | 순서 |
+|---|---|
+| 처음 가입하는 사람 | 인트로 → 연애 유형 테스트 20문항(로그인 전, 답은 브라우저 탭에만) → 이메일 인증 코드로 가입 → 테스트 결과 → 문지기 안내 → 오늘의 밸런스 게임 3개 → 솔로·커플·둘러보기(`/me/relationship`) → `가치관 테스트 하러가기` 또는 `일단 둘러보기` → 추천(솔로)·연애숙려캠프(커플·둘러보기) |
+| 기존 회원 | 그날 처음 들어올 때 오늘의 밸런스 게임 3개 → 광장 |
+
+- **오늘의 밸런스 게임**은 10문항을 섞어 하루 3개씩 냅니다. 그날은 모두 같은 문항이고, 다 골라야 넘어갑니다. 광장에는 따로 두지 않습니다.
+- **가치관 테스트**(20문항)는 광장 첫 장면의 `가치관 테스트 하러가기` 버튼으로 합니다. 추천 점수에서 가장 큰 항목(40)입니다.
+- **양보할 수 없는 가치관**(최대 5개)은 내 프로필에서 고릅니다. 가치관 테스트를 안 했으면 테스트 화면으로 보냅니다.
+- 연애숙려캠프·친구 찾기·익명게시판은 구현점 2·3·4의 앱 화면을 고치지 않고 그대로 띄웁니다. AI 사연 결과에만 판정단 말풍선을 얹습니다.
 앱 화면을 바꾸면 `app/demo/README.md`, 웹을 바꾸면 `web/README.md`대로 다시 묶어야 체험 화면에도 나옵니다.
 
 ---
@@ -142,7 +153,16 @@ node build.mjs    # dist/ 를 만든다. 체험 서버가 /web/ 에서 보여 �
 - **제재**: 범위(전체·연애·친구·사연·게시판) × 종류(경고·제한·정지·영구). 운영자 단계별 제재가 있고, 당사자에게 알린 뒤 이의 제기(`POST /appeals`, 게시판 검증 이의는 `POST /board/appeals`)를 받습니다.
 - **관리자**: 역할 USER·MODERATOR·ADMIN, 2단계 인증. 신원·사연 원문을 볼 때는 목적을 적어야 하고 감사 로그에 남습니다.
 
-### 2.5 탈퇴와 서비스 종료
+### 2.5 보안 점검 (R-02)
+
+체크리스트와 근거 테스트: [`docs/security/R-02-checklist.md`](docs/security/R-02-checklist.md).
+- 로그인 없이 열리는 API는 7개뿐이고, 나머지 153개는 모두 401인지 테스트가 경로마다 직접 불러 확인합니다.
+- 전체 요청 제한(`core/ratelimit.py`): 1분에 인증 20(IP별) · 쓰기 120 · 읽기 600(토큰별). 넘으면 429 `RATE_LIMITED`.
+- API 응답은 `Cache-Control: no-store`, `nosniff`·`X-Frame-Options: DENY`·`Referrer-Policy`, 운영은 HSTS. 체험 화면은 CSP를 보냅니다.
+- 운영에서는 JWT 서명 키가 Django 비밀 키와 같거나 없으면 서버가 켜지지 않습니다.
+- CI `security` 작업: 비밀값 유출 검사(`backend/scripts/check_secrets.sh`), pip-audit, npm audit.
+
+### 2.6 탈퇴와 서비스 종료
 
 - **탈퇴** = 바로 물리 삭제(CASCADE). 신고는 원문을 비우고 사유 코드만 남깁니다. 사진 파일은 커밋 뒤 지웁니다. 재가입 제한용 이메일 해시만 남깁니다.
 - 개인정보가 든 모델은 모두 `backend/iamsolossafy/pii.py`에 등록하고, 탈퇴 테스트가 "그 사람 행이 0개"인지 확인합니다.
@@ -454,7 +474,7 @@ Start-Demo.cmd        PostgreSQL을 직접 설치한 경우의 체험
 
 ## 10. API 목록
 
-모두 `/api/v1`, Bearer JWT. 전체 스키마는 `docs/openapi.json`(엔드포인트 160개).
+모두 `/api/v1`, Bearer JWT. 전체 스키마는 `docs/openapi.json`(엔드포인트 192개).
 
 | 모듈 | 경로 |
 |---|---|
@@ -514,6 +534,7 @@ API 키는 저장소에 올리지 않습니다. `backend/.env`(git 제외) 또�
 |---|---|
 | `APP_ENV`, `DJANGO_DEBUG`, `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` | 기본 Django 설정 |
 | `DATABASE_URL` | PostgreSQL 16 |
+| `CACHE_URL`, `RATELIMIT_PROXY_HOPS`, `RATELIMIT_*_PER_MIN`, `SECURE_HSTS_SECONDS`, `SECURE_SSL_REDIRECT` | 보안: 요청 제한 저장소(운영 `dbcache://django_cache`), 프록시 단계, 1분 한도, HSTS, HTTPS 이동 |
 | `JWT_SIGNING_KEY`, `OTP_PEPPER` | 토큰 서명, OTP 해시 |
 | `SERVICE_END_AT` | 수료일(종료 단계 기준) |
 | `EMAIL_BACKEND` | OTP 메일 발송 |
@@ -590,6 +611,7 @@ Windows에서는 Git Bash나 WSL에서 `make`를 씁니다. 앱 테스트는 `cd
 | `docs/design/v3/diagrams/` | ERD·시퀀스·유스케이스·상태 다이어그램 |
 | `docs/design/sql/` | 마이그레이션 비교 기준 schema·seed·smoke |
 | `docs/policies/privacy-policy.md` | 개인정보 처리방침 초안 |
+| `docs/security/R-02-checklist.md` | 보안 점검 체크리스트와 근거 |
 | `docs/scoring.md` | 구현점 1 추천 점수 |
 | `docs/error-codes.md` | 오류 코드 |
 | `docs/adr/` | 013 DB 외래키, 014 모듈 이벤트, 015 구현 기본값 |
@@ -616,6 +638,9 @@ Windows에서는 Git Bash나 WSL에서 `make`를 씁니다. 앱 테스트는 `cd
 | 12-21 | 1 | 이상형 우선순위 4개, 사랑의 언어는 점수에만. 오늘의 질문·밸런스 게임 같은 답 보너스(화면 표시 없음), 오늘의 질문 한 번만 | Q22 |
 | 12-21 | 1 | SNS 공개 범위 중복 선택, 동의 관리에서 다시 동의 | Q23 |
 | 12-21 | 공통 | 개인정보 처리방침 초안 작성, 가입 화면에서 볼 수 있게 함 | Q24 |
+| 12-22 | 1 | 웹 개편(벚꽃 궁궐), 유형 테스트 20문항, 오늘의 밸런스 게임 하루 3개, 가치관 테스트는 광장에서, 커플을 고르면 연애 추천 제외 | Q25 |
+| 12-23 | 1 | 처음 들어온 사람의 순서 변경: 유형 테스트 20문항 → 가입(결과 확인) → 밸런스 게임. 사랑의 언어 문항 조회만 로그인 없이 | Q27 |
+| 12-23 | 1 | 웹에 연애테스트 6종(첫인상·집사·연애 의존도·결혼·재혼황후·사내연애) 추가. 테스트마다 그림체와 진행 방식이 다르고 결과는 서버에 저장하지 않음. 궁궐 로딩 화면, 화면 전환 모션, 맨 처음 인트로 영상 | Q28 |
 
 설계 문서(기능명세서 F3-04 "자체 LLM", F4-04 "분류 모델", F4-01 "이미지 P2")는 아직 12-11 결정을 반영하지 않았습니다. 담당 팀원이 고칠 부분입니다.
 
@@ -646,6 +671,7 @@ Windows에서는 Git Bash나 WSL에서 `make`를 씁니다. 앱 테스트는 `cd
 - 구현점 2·3·4 폴더는 아직 ruff·mypy 규칙에서 빠져 있습니다.
 - `claude/project-thread-ent838` 브랜치에 main에 안 들어간 커밋 1개(Google Play 릴리스 서명 설정)가 있습니다.
 - 익명 이름 다시 뽑기 하루 5회 제한은 프로세스 메모리 캐시로 셉니다. 서버를 여러 개 띄우면 공유 캐시가 필요합니다(구현점 2).
+- 보안 체크리스트(`docs/security/R-02-checklist.md`) 10장의 남은 항목: Railway 보안 변수, 배포 후 헤더·HTTPS·429 확인, 구현점 2·3·4 담당자 확인.
 
 ---
 

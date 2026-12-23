@@ -28,7 +28,7 @@ from psycopg import sql
 BACKEND = Path(__file__).resolve().parents[1]
 WEB = BACKEND.parent / "app" / "demo" / "dist"
 SITE = BACKEND.parent / "web" / "dist"  # 구현점 1 웹 화면 (/web/)
-ASSET_NAME = re.compile(r"[A-Za-z0-9_-]+\.(?:png|jpe?g|webp|gif)")
+ASSET_NAME = re.compile(r"[A-Za-z0-9_-]+\.(?:png|jpe?g|webp|gif|js|mp4)")
 PHOTOS = BACKEND / ".photos" / "demo"
 DEMO_DB = "solossafy_demo"
 LOCAL = {"localhost", "127.0.0.1", "::1"}
@@ -39,6 +39,21 @@ GIVEN = {
     "MALE": ["도윤", "서준", "하준", "시우", "지호", "준서", "건우", "우진", "현우", "선우", "연우", "민재"],
     "FEMALE": ["서연", "하은", "지우", "수아", "지아", "채원", "다은", "예린", "소율", "유나", "가은", "나윤"],
 }
+# 추천 맵의 길마다 사람이 서 있도록 좋아하는 데이트를 섞는다. 한 명은 적지 않은 사람(안개 골목)
+DATES = [
+    ["CAFE", "WALK"],
+    ["MOVIE", "SHOW"],
+    ["GAME", "HOME"],
+    ["TRAVEL", "WALK"],
+    ["STUDY", "CAFE"],
+    ["SPORTS", "TRAVEL"],
+    ["CAFE", "MOVIE", "WALK"],
+    ["HOME", "CAFE"],
+    ["SHOW", "WALK", "CAFE"],
+    [],
+    ["GAME", "CAFE", "MOVIE"],
+]
+TAGS = [["다정함", "산책러"], ["영화광"], ["집순이", "보드게임"], ["여행계획"], ["스터디메이트"]]
 BIOS = ["주말에는 카페에서 책을 읽어요.", "산책하면서 이야기하는 걸 좋아해요.", "맛집 지도를 만들고 있어요."]
 COLORS = ["#7aa6d8", "#d89a7a", "#8fbf8a", "#b494ac", "#d8c27a", "#7abfb8"]
 Start = Callable[..., Any]
@@ -72,7 +87,7 @@ def prepare_env(reset: bool) -> None:
         DJANGO_DEBUG="true",
         DJANGO_ALLOWED_HOSTS="127.0.0.1,localhost",
         ALLOW_FAKE_USERS="1",
-        EMAIL_BACKEND="django.core.mail.backends.dummy.EmailBackend",
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",  # 메일은 나가지 않고 이 프로그램 안에만 남는다
         PUSH_BACKEND="console",
         PHOTO_BUCKET="",
         R2_BUCKET="",
@@ -87,7 +102,7 @@ def members() -> list[Any]:
     return list(users.order_by("identity_id"))
 
 
-def portrait(color: str) -> bytes:
+def portrait(color: str, number: int = 1) -> bytes:
     """사람 모양만 있는 그림 (실제 사진을 쓰지 않는다)."""
     from PIL import Image, ImageDraw
 
@@ -95,6 +110,7 @@ def portrait(color: str) -> bytes:
     draw = ImageDraw.Draw(image)
     draw.ellipse((270, 180, 530, 440), fill="white")
     draw.ellipse((150, 500, 650, 1000), fill="white")
+    draw.text((400, 40), str(number), fill="white", font_size=110, anchor="ma")
     out = io.BytesIO()
     image.save(out, "PNG")
     return out.getvalue()
@@ -151,6 +167,129 @@ def add_demo_photos() -> None:
         )
 
 
+def add_tastes() -> None:
+    """좋아하는 데이트·해시태그·MBTI·키를 채운다. 예전에 만든 체험 DB도 켤 때 한 번 채워진다."""
+    from profiles.models import Profile
+
+    ids = [user.id for user in members()]
+    if Profile.objects.filter(user_id__in=ids).exclude(date_styles=[]).exists():
+        return
+    for i, user_id in enumerate(ids):
+        Profile.objects.filter(user_id=user_id).update(
+            date_styles=DATES[i % len(DATES)],
+            hashtags=TAGS[i % len(TAGS)],
+            mbti=("ENFP", "ISTJ", None, "INFJ")[i % 4],
+            height_cm=(172, None, 165, 180)[i % 4],
+        )
+
+
+AI_CONSENT = "CASE_AI_PROCESSING"
+SAMPLE_CASES: list[dict[str, Any]] = [
+    {
+        "title": "연락 없이 이틀 잠수했어요",
+        "event": "금요일에 만나기로 했는데 당일에 연락 없이 안 나갔어요. 그리고 이틀 동안 답장을 안 했어요. "
+        "이번이 세 번째예요.",
+        "own_view": "피곤해서 그냥 쉬고 싶었어요. 왜 이렇게까지 화를 내는지 모르겠어요.",
+        "partner_view": "두 시간을 기다렸다고 했어요.",
+        "score": (86, 14, 82, 10),
+        "grounds": [
+            ("약속 당일에 알리지 않고 나가지 않았어요.", "S:event", "당일에 연락 없이 안 나갔어요"),
+            ("같은 일이 반복됐어요.", "S:event", "이번이 세 번째예요"),
+        ],
+        "bodies": {
+            "REALITY": ("쉬고 싶었다면 쉬겠다고 말하면 됐어요",
+                        ["약속 당일에 알리지 않고 나가지 않았어요", "이틀 동안 이유를 알려 주지 않았어요"],
+                        "피곤한 건 잘못이 아니에요. 알리지 않은 게 잘못이에요. 그 부분만 먼저 사과하세요."),
+            "MIND": ("상대는 화보다 불안이 먼저였을 거예요",
+                     ["기다리는 두 시간 동안 걱정했을 수 있어요", "답이 없으면 스스로 이유를 지어내게 돼요"],
+                     "‘기다리게 해서 미안해, 걱정했지’처럼 상대의 이틀을 먼저 알아주세요."),
+            "RESPONSIBILITY": ("알릴 기회가 세 번 있었어요",
+                               ["약속 전에도, 이틀 동안에도 알릴 수 있었어요", "세 번째라 우연으로 보기 어려워요"],
+                               "각 시점에 무엇을 했어야 했는지 적어 보고, 다음 약속부터 그대로 하세요."),
+            "COACH": ("몰라서 못 하는 게 아니라 불편해서 피하는 습관이에요",
+                      ["불편한 말을 미루면 일이 커질 때까지 숨게 돼요", "세 번 반복됐으니 의지보다 규칙이 필요해요"],
+                      "못 가게 되면 10분 안에 한 줄 보내기를 규칙으로 정하세요."),
+        },
+    },
+    {
+        "title": "서운한 말을 돌려 말했어요",
+        "event": "기념일 이야기를 상대가 먼저 꺼내지 않아서 하루 종일 말을 짧게 했어요. 저녁에야 서운했다고 말했어요.",
+        "own_view": "먼저 알아주길 바랐어요.",
+        "partner_view": "바빠서 날짜를 헷갈렸다고 했어요.",
+        "score": (45, 55, 34, 38),
+        "grounds": [("서운함을 바로 말하지 않았어요.", "S:event", "하루 종일 말을 짧게 했어요")],
+        "bodies": {
+            "REALITY": ("둘 다 한마디면 끝날 일이었어요",
+                        ["기념일을 잊은 건 상대의 몫이에요", "하루 종일 눈치를 보게 한 건 내 몫이에요"],
+                        "다음엔 서운하면 그날 점심 전에 말하기로 해 보세요."),
+            "MIND": ("알아주길 바란 마음은 자연스러워요",
+                     ["기념일이 중요했다는 걸 상대는 몰랐을 수 있어요", "말이 짧아지면 상대는 이유를 짐작해야 해요"],
+                     "‘나한테는 이 날이 중요했어’라고 이유까지 함께 말해 보세요."),
+            "RESPONSIBILITY": ("시작은 상대, 길어진 건 나예요",
+                               ["날짜를 잊은 일이 먼저 있었어요", "말하지 않은 시간이 다툼을 키웠어요"],
+                               "기념일은 같이 보는 달력에 적어 두면 서로 잊지 않아요."),
+            "COACH": ("말하기 전에 티부터 내는 습관이 보여요",
+                      ["서운함을 태도로 먼저 보였어요"],
+                      "서운한 일이 생기면 한 시간 안에 한 문장으로 말하는 연습을 해 보세요."),
+        },
+    },
+]  # fmt: skip
+
+
+def add_sample_cases() -> None:
+    """AI 사연 분석의 예시 결과. 체험에서는 외부 AI를 부르지 않아서, 화면을 볼 수 있게 써 둔 결과를 넣는다."""
+    import json
+
+    from django.db import connection, transaction
+
+    limits = "글쓴이의 이야기만 듣고 정리한 참고 의견이에요. 법적 판단이 아니에요."
+    with transaction.atomic(), connection.cursor() as cur:
+        cur.execute("SELECT 1 FROM relation_case LIMIT 1")
+        if cur.fetchone():
+            return
+        users = [user.id for user in members()[:2]]
+        for uid in users:  # 접수에는 AI 처리 동의가 있어야 한다. 넣고 나면 지워서 체험에서 직접 동의해 볼 수 있게 한다
+            cur.execute("INSERT INTO consent (user_id, kind, version) VALUES (%s, %s, 'sample')", [uid, AI_CONSENT])
+        for uid in users:
+            for sample in SAMPLE_CASES:
+                cur.execute(
+                    "INSERT INTO relation_case (author_id, title, input_ver) VALUES (%s, %s, 1) RETURNING id",
+                    [uid, sample["title"]],
+                )
+                cid = cur.fetchone()[0]
+                cur.execute(
+                    "INSERT INTO case_statement (case_id, side, event, own_view, partner_view) "
+                    "VALUES (%s, 'A', %s, %s, %s)",
+                    [cid, sample["event"], sample["own_view"], sample["partner_view"]],
+                )
+                for status in ("READY", "ANALYZING"):
+                    cur.execute("UPDATE relation_case SET status = %s, safety_ver = 1 WHERE id = %s", [status, cid])
+                for code, (headline, claims, advice) in sample["bodies"].items():
+                    body = {
+                        "headline": headline,
+                        "points": [{"claim": c, "basis": "INFERRED" if n else "STATED"} for n, c in enumerate(claims)],
+                        "advice": advice,
+                        "limits": limits,
+                    }
+                    cur.execute(
+                        "INSERT INTO case_analysis (case_id, persona_code, body) VALUES (%s, %s, %s)",
+                        [cid, code, json.dumps(body, ensure_ascii=False)],
+                    )
+                grounds = [{"text": t, "basis": "STATED", "ref": r, "quote": q} for t, r, q in sample["grounds"]]
+                cur.execute(
+                    "INSERT INTO case_verdict (case_id, result, responsibility_a, responsibility_b, trash_a, trash_b, "
+                    "grounds, limits, areas, rubric_version) "
+                    "VALUES (%s, 'SCORED', %s, %s, %s, %s, %s, %s, '[]', 'sample')",
+                    [cid, *sample["score"], json.dumps(grounds, ensure_ascii=False), limits],
+                )
+                cur.execute(
+                    "UPDATE relation_case SET status = 'COMPLETED', coaching_state = 'NONE_APPROVED' WHERE id = %s",
+                    [cid],
+                )
+        cur.execute("DELETE FROM consent WHERE kind = %s AND version = 'sample'", [AI_CONSENT])
+        cur.execute("DELETE FROM case_daily_count")  # 예시가 하루 접수 한도를 쓰지 않게
+
+
 def pair_up(a: Any, b: Any) -> None:
     """두 체험 회원이 서로의 추천 맨 앞에 나오게 취향을 맞춘다 (매칭까지 바로 보여 주려고)."""
     from assessments.constants import LOVE_AXES
@@ -170,6 +309,20 @@ def pair_up(a: Any, b: Any) -> None:
     IdealPreference.objects.filter(user_id__in=[a.id, b.id]).delete()  # 원하는 특성은 직접 골라 보게 비워 둔다
 
 
+# R-02: 체험 화면(앱·웹)은 이 서버에서 온 스크립트만 실행한다. 글을 화면에 넣다가 XSS가 생겨도
+# 다른 곳의 스크립트를 불러오거나 토큰을 바깥으로 보내지 못하게 한다 (connect-src 'self').
+CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+    "connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+)
+SECURITY_HEADERS = [
+    ("Content-Security-Policy", CSP),
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "DENY"),
+    ("Referrer-Policy", "same-origin"),
+]
+
+
 def demo_app(django_app: Start, port: int) -> Start:
     """체험 화면과 가상 회원 로그인만 여기서 처리하고 나머지는 Django로 보낸다."""
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
@@ -181,7 +334,8 @@ def demo_app(django_app: Start, port: int) -> Start:
         from accounts.tokens import issue_pair
 
         def send(status: str, kind: str, body: bytes) -> list[bytes]:
-            start(status, [("Content-Type", kind), ("Content-Length", str(len(body))), ("Cache-Control", "no-store")])
+            headers = [("Content-Type", kind), ("Content-Length", str(len(body))), ("Cache-Control", "no-store")]
+            start(status, headers + SECURITY_HEADERS)
             return [body]
 
         path, method = env["PATH_INFO"], env["REQUEST_METHOD"]
@@ -205,7 +359,12 @@ def demo_app(django_app: Start, port: int) -> Start:
             asset = root / "assets" / name
             if not ASSET_NAME.fullmatch(name) or not asset.is_file():
                 return send("404 Not Found", "text/plain", b"")
-            kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            # Windows 설정에 따라 .js 종류를 잘못 알려 줄 수 있어 직접 정한다 (틀리면 브라우저가 실행하지 않는다)
+            kind = (
+                "text/javascript"
+                if name.endswith(".js")
+                else mimetypes.guess_type(name)[0] or "application/octet-stream"
+            )
             return send("200 OK", kind, asset.read_bytes())
         if not path.startswith("/demo/"):
             return django_app(env, start)  # type: ignore[no-any-return]
@@ -217,6 +376,16 @@ def demo_app(django_app: Start, port: int) -> Start:
                     {"who": i, "label": f"{u.identity.real_name} ({genders[u.gender]})"} for i, u in enumerate(viewers)
                 ]
                 return send("200 OK", "application/json", json.dumps(names).encode())
+            if path == "/demo/code" and method == "POST":  # 메일 대신 방금 만든 인증 코드를 알려 준다
+                from django.core import mail
+
+                size = min(int(env.get("CONTENT_LENGTH") or 0), 1000)
+                to = str(json.loads(env["wsgi.input"].read(size) or b"{}").get("email", "")).strip().lower()
+                sent = [m for m in getattr(mail, "outbox", []) if [t.lower() for t in m.to] == [to]]
+                found = re.search(r"\b\d{6}\b", sent[-1].body) if sent else None
+                if not found:
+                    return send("404 Not Found", "text/plain", b"")
+                return send("200 OK", "application/json", json.dumps({"code": found[0]}).encode())
             who = parse_qs(env.get("QUERY_STRING", "")).get("who", ["0"])[0]
             if path == "/demo/session" and method == "POST" and who in {str(i) for i in range(len(viewers))}:
                 pair = issue_pair(viewers[int(who)])
@@ -231,6 +400,15 @@ def demo_app(django_app: Start, port: int) -> Start:
 
 class Server(ThreadingMixIn, WSGIServer):
     daemon_threads = True
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        from django.db import connections
+
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            connections.close_all()
+
     allow_reuse_address = False  # Windows에서 같은 포트로 두 번 뜨지 않게 한다
 
 
@@ -272,7 +450,7 @@ def main() -> None:
         seed()
     else:
         add_demo_photos()
-    from django.db import connection
+    from django.db import connection, connections
 
     with connection.cursor() as cur:
         cur.executemany(
@@ -282,9 +460,12 @@ def main() -> None:
     from scripts.demo_community import seed_community
 
     seed_community(members())
+    add_tastes()
+    add_sample_cases()
     MatchingService.recompute_all()
     from django.contrib.staticfiles.handlers import StaticFilesHandler
 
+    connections.close_all()
     server.set_app(demo_app(StaticFilesHandler(get_wsgi_application()), args.port))
     worker = subprocess.Popen([sys.executable, "manage.py", "run_worker"])
     address = f"http://127.0.0.1:{args.port}/"
@@ -304,7 +485,7 @@ def main() -> None:
     print(f"준비 끝! 웹 화면: {site}", flush=True)
     print(f"앱 화면(휴대폰 모양): {address}\n끝내려면 이 창을 닫거나 Ctrl+C를 누르세요.", flush=True)
     if not args.no_browser:
-        webbrowser.open(address)
+        webbrowser.open(site if (SITE / "index.html").is_file() else address)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -110,6 +110,10 @@ class ChoiceQuestionOut(Schema):
     )
 
 
+class TodaysBalanceOut(ChoiceQuestionOut):
+    answered_today: bool
+
+
 class DailyQuestionOut(ChoiceQuestionOut):
     publish_date: str
     participants_today: int | None = Field(description="오늘 참여 인원. 10명 미만이면 null")
@@ -153,7 +157,8 @@ def _question(q: Question, *, with_options: bool = True) -> dict[str, object]:
     }
 
 
-@router.get("/assessments/love-language/questions", response=list[QuestionOut], summary="사랑의 언어 문항")
+# 가입하기 전에 20문답을 먼저 푼다(Q27). 문항만 공개하고, 답을 내거나 결과를 보려면 로그인해야 한다.
+@router.get("/assessments/love-language/questions", response=list[QuestionOut], auth=None, summary="사랑의 언어 문항")
 def love_questions(request: HttpRequest) -> list[dict[str, object]]:
     return [_question(q) for q in selectors.love_language_questions()]
 
@@ -234,12 +239,9 @@ def _choices(user_id: UUID, questions: list[Question]) -> list[dict[str, object]
     ]
 
 
-def _daily(user_id: UUID, q: Question) -> dict[str, object]:
-    return {
-        **_choices(user_id, [q])[0],
-        "publish_date": timezone.localdate().isoformat(),
-        "participants_today": participants_today("DAILY"),
-    }
+def _dailies(user_id: UUID, questions: list[Question]) -> list[dict[str, object]]:
+    today, participants = timezone.localdate().isoformat(), participants_today("DAILY")
+    return [{**q, "publish_date": today, "participants_today": participants} for q in _choices(user_id, questions)]
 
 
 @router.get("/daily-question", response={200: DailyQuestionOut, 404: ErrorOut}, summary="오늘의 질문 (Asia/Seoul 기준)")
@@ -247,22 +249,42 @@ def get_daily(request: HttpRequest) -> dict[str, object]:
     q = selectors.daily_question()
     if q is None:
         raise NotFound("QUESTION_NOT_FOUND", "오늘의 질문이 아직 없습니다")
-    return _daily(request.auth.id, q)  # type: ignore[attr-defined]
+    return _dailies(request.auth.id, [q])[0]  # type: ignore[attr-defined]
+
+
+@router.get(
+    "/daily-questions",
+    response=list[DailyQuestionOut],
+    summary="오늘의 질문 3개 (Asia/Seoul 기준, 그날은 모두 같은 문항). 답은 /daily-question/answer",
+)
+def get_dailies(request: HttpRequest) -> list[dict[str, object]]:
+    return _dailies(request.auth.id, selectors.daily_questions())  # type: ignore[attr-defined]
 
 
 @router.post(
     "/daily-question/answer",
     response={200: DailyQuestionOut, 404: ErrorOut, 409: ErrorOut, 422: ErrorOut},
-    summary="오늘의 질문 답하기 (한 번만, 이미 답했으면 409 ALREADY_ANSWERED)",
+    summary="오늘의 질문 답하기 (문항마다 한 번만, 이미 답했으면 409 ALREADY_ANSWERED)",
 )
 def answer_daily(request: HttpRequest, data: ChoiceIn) -> dict[str, object]:
     user_id = request.auth.id  # type: ignore[attr-defined]
-    return _daily(user_id, AssessmentService.answer_daily(user_id, data.question_id, data.choice))
+    return _dailies(user_id, [AssessmentService.answer_daily(user_id, data.question_id, data.choice)])[0]
 
 
 @router.get("/balance-games", response=list[ChoiceQuestionOut], summary="밸런스 게임")
 def balance_games(request: HttpRequest) -> list[dict[str, object]]:
     return _choices(request.auth.id, selectors.balance_questions())  # type: ignore[attr-defined]
+
+
+@router.get(
+    "/balance-games/today",
+    response=list[TodaysBalanceOut],
+    summary="오늘의 밸런스 게임 3개 (Asia/Seoul 기준, 그날은 모두 같은 문항). 답은 /balance-games/answer",
+)
+def todays_balance(request: HttpRequest) -> list[dict[str, object]]:
+    user_id = request.auth.id  # type: ignore[attr-defined]
+    left = selectors.balance_left(user_id)
+    return [{**q, "answered_today": q["id"] not in left} for q in _choices(user_id, selectors.todays_balance())]
 
 
 @router.post(

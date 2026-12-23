@@ -110,9 +110,11 @@ if (-not (Test-Path (Join-Path $Data 'PG_VERSION'))) {
 if ($LASTEXITCODE -ne 0) {
     # 출력을 파이프로 받으면 안 된다: 뒤에 남는 DB 프로세스가 파이프를 계속 쥐고 있어 여기서 영원히 멈춘다.
     # pg_ctl 프로세스 하나만 기다린다 (DB는 뒤에서 계속 돈다).
-    $log = Join-Path $Work 'postgres.log'
+    # 로그는 켤 때마다 새 파일로 쓴다: 지난 실행이 붙잡고 있는 파일 때문에 못 켜지는 일을 막는다.
+    $log = Join-Path $Work "postgres-$(Get-Date -Format 'yyyyMMdd-HHmmss').log"
     $pgArgs = "start -D `"$Data`" -w -t 60 -l `"$log`" -o `"-p $Port -h 127.0.0.1`""
-    $proc = Start-Process -FilePath $PgCtl -ArgumentList $pgArgs -NoNewWindow -PassThru
+    # 이 창과 따로 띄운다: 창을 바로 닫아도 DB가 강제로 끊기지 않고 다음 실행이 이어서 쓴다.
+    $proc = Start-Process -FilePath $PgCtl -ArgumentList $pgArgs -WindowStyle Hidden -PassThru
     $null = $proc.Handle  # PowerShell 5.1에서 종료 코드를 읽으려면 먼저 핸들을 잡아 둬야 한다
     $proc.WaitForExit()
     if ($proc.ExitCode -ne 0) { throw "체험 DB를 켜지 못했어요. $log 를 확인해 주세요." }

@@ -1,0 +1,74 @@
+// 앱 화면이 쓰는 'react-native' 대신 쓴다. react-native-web에 없는 두 가지만 채운다.
+//  - Alert: react-native-web에서는 아무 일도 하지 않아서 웹의 창으로 띄운다.
+//  - Image: 게시글 사진은 로그인 토큰을 함께 보내야 열린다.
+import { createElement, useEffect, useState } from 'react';
+import { Image as WebImage } from 'react-native-web';
+
+export * from 'react-native-web';
+
+export const BackHandler = { addEventListener: () => ({ remove() {} }) }; // 휴대폰 뒤로 버튼은 웹에 없다
+
+export const Alert = {
+  alert(title, message, buttons) {
+    const box = document.createElement('dialog');
+    box.className = 'community-alert';
+    const heading = document.createElement('h2');
+    heading.textContent = title;
+    box.append(heading);
+    if (message) {
+      const text = document.createElement('p');
+      text.textContent = message;
+      box.append(text);
+    }
+    const list = buttons?.length ? buttons : [{ text: '확인' }];
+    let picked = list.find(b => b.style === 'cancel');
+    const row = document.createElement('div');
+    row.className = list.length > 2 ? 'stack' : 'flex';
+    for (const b of list) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = b.text;
+      if (b.style !== 'cancel') button.className = 'primary';
+      button.onclick = () => {
+        picked = b;
+        box.close();
+      };
+      row.append(button);
+    }
+    box.append(row);
+    box.onclose = () => {
+      box.remove();
+      picked?.onPress?.();
+    };
+    document.body.append(box);
+    box.showModal();
+  },
+};
+
+// 묶은 그림의 주소는 이 파일이 있는 assets/ 를 기준으로 한 './이름'이다
+const place = source => (typeof source === 'string' && source.startsWith('./') ? new URL(source, import.meta.url).href : source);
+
+export function Image({ source: given, onError, ...props }) {
+  const source = place(given);
+  const auth = source?.headers?.Authorization;
+  const [url, setUrl] = useState(null);
+  useEffect(() => {
+    if (!auth) return undefined;
+    let made;
+    let alive = true;
+    fetch(source.uri, { headers: { Authorization: auth } })
+      .then(r => (r.ok ? r.blob() : Promise.reject(new Error('image'))))
+      .then(blob => {
+        made = URL.createObjectURL(blob);
+        if (alive) setUrl(made);
+      })
+      .catch(() => alive && onError?.());
+    return () => {
+      alive = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+    // onError는 그릴 때마다 새로 만들어지므로 주소와 토큰이 바뀔 때만 다시 받는다
+  }, [source?.uri, auth]);
+  if (auth) return url ? createElement(WebImage, { ...props, source: { uri: url }, onError }) : null;
+  return createElement(WebImage, { ...props, source, onError });
+}

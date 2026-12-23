@@ -1,0 +1,13 @@
+/* 연애테스트 여섯 가지의 화면. 저마다 그림체와 진행이 달라 함께 쓰는 모양은 없고, 스타일은 각 폴더에 있다. */
+@import './shows/first-impression/first-impression.css';
+@import './shows/cat-butler/style.css';
+@import './shows/relationship-balance/style.css';
+@import './shows/marriage/marriage.css';
+@import './shows/empress/empress.css';
+@import './shows/office-romance/style.css';
+
+/* 화면 낭독기에게만 들리는 글 */
+.lt-show .sr-only { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* 화면 폭을 다 쓰는 테스트가 Windows의 세로 스크롤 막대 폭만큼 옆으로 밀리지 않게 */
+body:has(.lt-show) { overflow-x: clip; }

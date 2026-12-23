@@ -110,8 +110,9 @@ class SentLikeOut(Schema):
 
 
 @router.get("/recommendations", response={200: FeedOut, 422: ErrorOut}, summary="추천 목록 (점수순, 20명씩)")
-def recommendations(request: HttpRequest, cursor: str | None = None) -> dict[str, object]:
-    page = selectors.RecommendationSelector.feed(request.auth.id, cursor)  # type: ignore[attr-defined]
+def recommendations(request: HttpRequest, cursor: str | None = None, peek: bool = False) -> dict[str, object]:
+    """peek=true: 새 추천이 있는지만 볼 때. 보여 준 기록을 남기지 않아 순위가 바뀌지 않는다."""
+    page = selectors.RecommendationSelector.feed(request.auth.id, cursor, peek)  # type: ignore[attr-defined]
     return {"items": page.items, "next_cursor": page.next_cursor, "empty_reason": page.empty_reason}
 
 
@@ -170,7 +171,9 @@ def share_contact(request: HttpRequest, match_id: int, data: ContactIn) -> dict[
     return selectors.match_detail(match_id, request.auth.id)  # type: ignore[attr-defined]
 
 
-@router.delete("/matches/{match_id}/contact", response={204: None}, summary="연락 수단 공유 취소")
+@router.delete(
+    "/matches/{match_id}/contact", response={204: None, 404: ErrorOut}, summary="연락 수단 공유 취소 (당사자만)"
+)
 def unshare_contact(request: HttpRequest, match_id: int) -> tuple[int, None]:
     MatchService.unshare_contact(match_id, request.auth.id)  # type: ignore[attr-defined]
     return 204, None

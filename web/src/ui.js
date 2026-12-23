@@ -1,6 +1,10 @@
 // 화면 조각과 작은 도구. 모든 사용자 입력·서버 글자는 esc()를 거쳐 넣는다.
 import { errorText } from './api.js';
-import { CHARACTER_ART, CHARACTERS, characterTags } from '../../app/src/content/characters.ts';
+import { CHARACTERS, characterTags } from '../../app/src/content/characters.ts';
+import { art, artKey, charName, describeCharacter } from './avatars.js';
+
+export { art, artKey };
+export { loading } from './palace-loading.js';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -8,20 +12,30 @@ export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 export const esc = v =>
   String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-export const head = (en, title, link = '') =>
-  `<div class="sectionhead"><div><div class="eyebrow">${esc(en)}</div><h2>${esc(title)}</h2></div>${link}</div>`;
+export const head = (en, title, link = '', character) =>
+  `<div class="sectionhead"><div><div class="eyebrow">${esc(en)}</div><h2>${character ? characterName(character) : esc(title)}</h2></div>${link}</div>`;
 
-export const art = code => CHARACTER_ART[code] ?? '';
-export const charName = code => CHARACTERS[code]?.name ?? '';
+export const characterName = code => `<span data-character-name="${esc(code)}">${esc(charName(code))}</span>`;
+export const characterStory = (code, field) =>
+  `<span data-character-story="${esc(code)}" data-story-field="${field}">${esc(describeCharacter(code)[field])}</span>`;
+
+document.addEventListener('themechange', () => {
+  for (const name of document.querySelectorAll('[data-character-name]')) {
+    name.textContent = charName(name.dataset.characterName);
+  }
+  for (const story of document.querySelectorAll('[data-character-story]')) {
+    story.textContent = describeCharacter(story.dataset.characterStory)[story.dataset.storyField];
+  }
+});
 
 export function characterCard(code, href = `#type/${code}`) {
   const c = CHARACTERS[code];
   if (!c) {
     return '';
   }
-  return `<a class="card" href="${href}"><img class="portrait" src="${art(code)}" alt=""><div class="info"><span class="tags">${esc(
+  return `<a class="card" href="${href}"><img class="portrait role-emblem" src="${art(code)}" alt=""><div class="info"><span class="tags">${esc(
     characterTags(code),
-  )}</span><strong>${esc(c.name)}</strong></div></a>`;
+  )}</span><strong>${characterName(code)}</strong></div></a>`;
 }
 
 export function characterChip(code, link = true) {
@@ -29,9 +43,18 @@ export function characterChip(code, link = true) {
   if (!c) {
     return '';
   }
-  const inner = `<img src="${art(code)}" alt="">${esc(c.name)}`;
+  const inner = `<img class="role-emblem" src="${art(code)}" alt="">${characterName(code)}`;
   return link ? `<a class="chip-char" href="#type/${code}">${inner}</a>` : `<span class="chip-char">${inner}</span>`;
 }
+
+/** 유형 상세의 어울리는 유형: 그림을 크게 보여 주고 이름을 아래에 적는다. */
+export const characterPairs = (title, codes) =>
+  `<section class="pair"><h3>${title}</h3><div class="pair-grid">${codes
+    .filter(code => CHARACTERS[code])
+    .map(
+      code => `<a class="pair-card" href="#type/${code}"><img src="${art(code)}" alt=""><strong>${characterName(code)}</strong><small>${esc(characterTags(code))}</small></a>`,
+    )
+    .join('')}</div></section>`;
 
 export const bar = (label, percent, strong = false) =>
   `<div class="bar${strong ? ' strong' : ''}"><span>${esc(label)}</span><div class="track"><div class="fill" style="width:${Math.max(
@@ -138,11 +161,15 @@ export function confirmBox(question, okLabel, onOk) {
   });
 }
 
-export const loading = () => '<div class="box muted">불러오는 중이에요…</div>';
+// 보안 설정(CSP)이 태그 안의 onclick을 막으므로, 다시 시도는 아래에서 한 번에 듣는다.
 export const failed = e =>
-  `<div class="box"><h2>불러오지 못했어요</h2><p>${esc(errorText(e))}</p><button type="button" onclick="location.reload()">다시 시도</button></div>`;
+  `<div class="box"><h2>불러오지 못했어요</h2><p>${esc(errorText(e))}</p><button type="button" data-reload>다시 시도</button></div>`;
+document.addEventListener('click', e => {
+  if (e.target.closest?.('[data-reload]')) location.reload();
+});
 
 export const dateOf = iso => {
   const d = new Date(iso);
   return `${d.getMonth() + 1}월 ${d.getDate()}일`;
 };
+

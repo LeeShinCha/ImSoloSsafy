@@ -7809,6 +7809,65 @@
         "title": "TagProposeIn",
         "type": "object"
       },
+      "TodaysBalanceOut": {
+        "properties": {
+          "answered_today": {
+            "title": "Answered Today",
+            "type": "boolean"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "choice_counts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "보기별 사람 수. 내가 답하기 전이거나 답한 사람이 적으면 null",
+            "title": "Choice Counts"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "my_choice": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "My Choice"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/OptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "body",
+          "options",
+          "my_choice",
+          "choice_counts",
+          "answered_today"
+        ],
+        "title": "TodaysBalanceOut",
+        "type": "object"
+      },
       "TokenOut": {
         "properties": {
           "access": {
@@ -8819,11 +8878,6 @@
             "description": "OK"
           }
         },
-        "security": [
-          {
-            "UserAuth": []
-          }
-        ],
         "summary": "사랑의 언어 문항",
         "tags": [
           "assessments"
@@ -9200,6 +9254,37 @@
           }
         ],
         "summary": "밸런스 게임 답하기 (다시 고르면 바뀜)",
+        "tags": [
+          "assessments"
+        ]
+      }
+    },
+    "/api/v1/balance-games/today": {
+      "get": {
+        "operationId": "assessments_api_todays_balance",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TodaysBalanceOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "오늘의 밸런스 게임 3개 (Asia/Seoul 기준, 그날은 모두 같은 문항). 답은 /balance-games/answer",
         "tags": [
           "assessments"
         ]
@@ -11760,7 +11845,38 @@
             "UserAuth": []
           }
         ],
-        "summary": "오늘의 질문 답하기 (한 번만, 이미 답했으면 409 ALREADY_ANSWERED)",
+        "summary": "오늘의 질문 답하기 (문항마다 한 번만, 이미 답했으면 409 ALREADY_ANSWERED)",
+        "tags": [
+          "assessments"
+        ]
+      }
+    },
+    "/api/v1/daily-questions": {
+      "get": {
+        "operationId": "assessments_api_get_dailies",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DailyQuestionOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "오늘의 질문 3개 (Asia/Seoul 기준, 그날은 모두 같은 문항). 답은 /daily-question/answer",
         "tags": [
           "assessments"
         ]
@@ -13471,6 +13587,16 @@
         "responses": {
           "204": {
             "description": "No Content"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
           }
         },
         "security": [
@@ -13478,7 +13604,7 @@
             "UserAuth": []
           }
         ],
-        "summary": "연락 수단 공유 취소",
+        "summary": "연락 수단 공유 취소 (당사자만)",
         "tags": [
           "matching"
         ]
@@ -16037,6 +16163,7 @@
     },
     "/api/v1/recommendations": {
       "get": {
+        "description": "peek=true: 새 추천이 있는지만 볼 때. 보여 준 기록을 남기지 않아 순위가 바뀌지 않는다.",
         "operationId": "matching_api_recommendations",
         "parameters": [
           {
@@ -16053,6 +16180,16 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "peek",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Peek",
+              "type": "boolean"
             }
           }
         ],

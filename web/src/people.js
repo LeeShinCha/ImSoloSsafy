@@ -1,9 +1,10 @@
 // 추천(관심 보내기·넘기기), 매칭 목록·상세(연락 수단·연결 해제·궁합), 보낸 관심, 신고·차단
 import { api, ApiError } from './api.js';
-import { CHARACTERS, characterTags } from '../../app/src/content/characters.ts';
+import { characterTags } from '../../app/src/content/characters.ts';
 import { DISCLAIMER, LOVE_TYPES } from '../../app/src/content/loveTypes.ts';
 import { CAMPUSES, DATE_STYLES, labelOf, RELIGIONS, REPORT_REASONS } from '../../app/src/labels.ts';
-import { art, busy, characterChip, chips, chosen, closeModal, confirmBox, dateOf, esc, failed, head, loading, modal, toast } from './ui.js';
+import { badge, showMatched, takeNew } from './news.js';
+import { art, artKey, busy, characterChip, characterName, chips, chosen, closeModal, confirmBox, dateOf, esc, failed, head, loading, modal, toast } from './ui.js';
 
 const EMPTY = {
   NOT_JOINED: ['매칭에 참여해 보세요', '준비할 것을 하나씩 알려 드릴게요.', ['참여 준비하기', '#join']],
@@ -18,22 +19,21 @@ const EMPTY = {
   ALL_SEEN: ['오늘 추천을 모두 봤어요', '새로운 사람이 참여하면 여기에 보여 드릴게요.'],
 };
 
-const cover = p => p.photos?.[0]?.url ?? (p.love_character ? art(p.love_character) : '');
-const place = p => [p.campus && `${labelOf(CAMPUSES, p.campus)} 캠퍼스`, p.age && `${p.age}세`].filter(Boolean).join(' · ');
+const cover = p => p.photos?.[0]?.url ?? art(p.love_character ?? undefined);
 
-/** 추천 카드와 매칭 상세가 함께 쓰는 사람 정보 (본인이 공개한 것만 서버가 보낸다). */
+const place = p => [p.campus && `${labelOf(CAMPUSES, p.campus)} 캠퍼스`, `${p.age}세`].filter(Boolean).join(' · ');
+
+/** 추천 카드와 매칭 상세가 함께 쓰는 사람 정보 (본인이 공개한 것만 서버가 보낸다, F1-02). */
 export function personHtml(p) {
-  const love = LOVE_TYPES[p.love_language_type ?? ''];
   const facts = [
     ...p.traits.map(t => `${t.label} ${t.value}`),
     p.mbti,
     p.height_cm && `${p.height_cm}cm`,
     p.religion && `종교 ${labelOf(RELIGIONS, p.religion)}`,
   ].filter(Boolean);
-  return `${p.photos.length ? p.photos.map((ph, i) => `<img class="profile-art" src="${esc(ph.url)}" alt="${esc(p.name)} 사진 ${i + 1}">`).join('') : ''}
-    <h2>${esc(p.name)}, ${esc(p.age)}</h2>${p.campus ? `<small>${esc(labelOf(CAMPUSES, p.campus))} 캠퍼스</small>` : ''}
+  return `${p.photos.length ? `<div class="photo-row">${p.photos.map((ph, i) => `<img class="profile-art" src="${esc(ph.url)}" alt="${esc(p.name)} 사진 ${i + 1}">`).join('')}</div>` : ''}
+    <h2>${esc(p.name)}</h2><small>${esc(place(p))}</small>
     ${p.bio ? `<p class="written">${esc(p.bio)}</p>` : ''}${facts.length ? `<p>${esc(facts.join(' · '))}</p>` : ''}
-    ${love ? `<p>사랑의 언어: ${esc(love.label)}</p>` : ''}
     ${p.love_character ? `<p>${characterChip(p.love_character)} <small>${esc(characterTags(p.love_character))}</small></p>` : ''}
     ${p.interests.length ? `<p>취미: ${esc(p.interests.join(', '))}</p>` : ''}
     ${p.date_styles.length ? `<p>좋아하는 데이트: ${esc(p.date_styles.map(s => labelOf(DATE_STYLES, s)).join(', '))}</p>` : ''}
@@ -69,6 +69,58 @@ export function reportBlock(userId, onBlocked) {
   return { open, block };
 }
 
+/** 관심 보내기·넘기기 (추천 목록과 추천 맵이 같이 쓴다). 서로 관심이면 매칭 창을 띄운다. */
+export async function reactTo(p, kind) {
+  try {
+    const r = await api.post('/reactions', { target_id: p.user_id, kind });
+    if (r.matched && r.match_id != null) {
+      showMatched(p.name, r.match_id);
+    } else if (kind === 'LIKE') {
+      toast('관심을 보냈어요. 상대에게는 알리지 않아요.');
+    }
+  } catch (e) {
+    if (!(e instanceof ApiError && ['ALREADY_REACTED', 'USER_NOT_FOUND'].includes(e.code))) {
+      throw e;
+    }
+  }
+}
+
+/** 추천인 자세히 보기. act(kind)를 주면 창 안에서 바로 관심·넘기기 (추천 맵). onGone: 반응·차단 뒤 화면에서 치우기 */
+export function showPerson(p, onGone, act = null, likeLabel = '관심 보내기') {
+  const rb = reportBlock(p.user_id, () => {
+    closeModal();
+    onGone();
+  });
+  modal(`${personHtml(p)}${p.value_match_rate != null ? `<p>가치관 일치율 ${p.value_match_rate}%</p>` : ''}
+    ${act ? `<div class="flex"><button type="button" id="pass">넘기기</button><button type="button" id="like" class="like primary">♡ ${likeLabel}</button></div><p class="error"></p>` : ''}
+    <p class="muted">${esc(DISCLAIMER)}</p><hr><div class="flex"><button type="button" id="rep">신고</button><button type="button" id="blk">차단</button></div>`);
+  document.querySelector('#rep').onclick = rb.open;
+  document.querySelector('#blk').onclick = rb.block;
+  if (act) {
+    for (const [id, kind] of [['#pass', 'PASS'], ['#like', 'LIKE']]) {
+      const btn = document.querySelector(id);
+      btn.onclick = () =>
+        busy(btn, async () => {
+          if (kind === 'PASS') closeModal();
+          await act(kind);
+          if (kind === 'LIKE' && document.querySelector('#later') == null) closeModal();
+          onGone();
+        });
+    }
+  }
+}
+
+/** 연애 추천과 친구 찾기(구현점 2, 친구 소개도 그 안에 있다). 커플은 친구 찾기만 쓴다. */
+export const feedTabs = (sub, couple) => {
+  if (couple) return head('Friends', '친구 찾기');
+  const tabs = [['', '나에게 잘 맞는 추천인'], ['friends', '친구 찾기']];
+  return `${head('Ideal match', '추천', '<a class="btn primary" href="#feed/map">🗺 맵에서 보기</a>')}
+  <nav class="sub-tabs" aria-label="추천 종류">${tabs
+    .map(([k, l]) => `<a href="#feed${k ? `/${k}` : ''}"${k === (sub ?? '') ? ' aria-current="page"' : ''}>${l}</a>`)
+    .join('')}</nav>`;
+};
+
+/** 추천 탭: 테스트 결과로 찾은 추천인 */
 export async function feedPage(app) {
   app.innerHTML = loading();
   let feed;
@@ -79,20 +131,21 @@ export async function feedPage(app) {
     return;
   }
   const cards = [...feed.items];
+  const fresh = takeNew('feed', cards.map(p => p.user_id));
   let cursor = feed.next_cursor;
   const empty = () => {
     const [title, text, action] = EMPTY[feed.empty_reason ?? 'ALL_SEEN'] ?? EMPTY.ALL_SEEN;
     return `<div class="box"><h2>${esc(title)}</h2><p>${esc(text)}</p>${action ? `<a class="btn primary" href="${action[1]}">${esc(action[0])}</a>` : ''}</div>`;
   };
-  const card = p => `<article class="card person-card" data-id="${esc(p.user_id)}"><img class="portrait" src="${esc(cover(p))}" alt="">
-      <div class="info"><small>${esc(place(p))}</small><strong>${esc(p.name)}</strong>
-        ${p.love_character ? `<small>${esc(CHARACTERS[p.love_character]?.name ?? '')} · ${esc(characterTags(p.love_character))}</small>` : ''}
+  const card = p => `<article class="card person-card" data-id="${esc(p.user_id)}">${fresh.has(p.user_id) ? badge : ''}<img class="portrait${p.photos?.length ? '' : ' role-emblem'}" src="${esc(cover(p))}" alt="">
+      <div class="info"><strong>${esc(p.name)}</strong><small>${esc(place(p))}</small>${p.bio ? `<p class="card-bio">${esc(p.bio)}</p>` : ''}
+        ${p.love_character ? `<small>${characterName(p.love_character)} · ${esc(characterTags(p.love_character))}</small>` : ''}
         ${p.value_match_rate != null ? `<p>가치관 일치율 ${p.value_match_rate}%</p>` : ''}
         ${p.reasons.map(r => `<p><small>${esc(r)}</small></p>`).join('')}</div>
       <div class="actions"><button type="button" data-act="more">자세히</button><button type="button" data-act="PASS">넘기기</button>
         <button type="button" data-act="LIKE" class="like">♡ 관심 보내기</button></div></article>`;
   const render = () => {
-    app.innerHTML = `${head('Ideal match', '추천')}
+    app.innerHTML = `${feedTabs()}
       <p class="muted">관심은 상대에게 알리지 않아요. 서로 관심을 보내면 매칭되고, 매칭 목록에서 상대 프로필을 볼 수 있어요. 넘긴 사람은 다시 나오지 않아요.</p>
       ${cards.length ? `<div class="grid">${cards.map(card).join('')}</div>` : empty()}
       ${cursor ? '<div class="flex" style="margin-top:18px"><button type="button" id="more">더 보기</button></div>' : ''}
@@ -103,36 +156,9 @@ export async function feedPage(app) {
         cards.splice(cards.indexOf(p), 1);
         render();
       };
-      el.querySelector('[data-act=more]').onclick = () => {
-        const rb = reportBlock(p.user_id, () => {
-          closeModal();
-          remove();
-        });
-        modal(`${personHtml(p)}${p.value_match_rate != null ? `<p>가치관 일치율 ${p.value_match_rate}%</p>` : ''}
-          <p class="muted">${esc(DISCLAIMER)}</p><hr><div class="flex"><button type="button" id="rep">신고</button><button type="button" id="blk">차단</button></div>`);
-        document.querySelector('#rep').onclick = rb.open;
-        document.querySelector('#blk').onclick = rb.block;
-      };
+      el.querySelector('[data-act=more]').onclick = () => showPerson(p, remove);
       el.querySelectorAll('[data-act=PASS],[data-act=LIKE]').forEach(btn => {
-        btn.onclick = () =>
-          busy(btn, async () => {
-            try {
-              const r = await api.post('/reactions', { target_id: p.user_id, kind: btn.dataset.act });
-              if (r.matched && r.match_id != null) {
-                modal(`<div class="eyebrow">✧ Matched</div><h2>${esc(p.name)}님과 매칭됐어요!</h2>
-                  <p>서로 관심을 보냈어요. 매칭 목록에서 상대 프로필을 보고, 원하면 연락 수단을 공유할 수 있어요.</p>
-                  <div class="flex"><a class="btn primary" href="#match/${r.match_id}">프로필 보러 가기</a><button type="button" id="later">나중에</button></div>`);
-                document.querySelector('#later').onclick = closeModal;
-              } else if (btn.dataset.act === 'LIKE') {
-                toast('관심을 보냈어요. 상대에게는 알리지 않아요.');
-              }
-            } catch (e) {
-              if (!(e instanceof ApiError && ['ALREADY_REACTED', 'USER_NOT_FOUND'].includes(e.code))) {
-                throw e;
-              }
-            }
-            remove();
-          }, el.querySelector('.error') ?? undefined);
+        btn.onclick = () => busy(btn, async () => (await reactTo(p, btn.dataset.act), remove()), el.querySelector('.error') ?? undefined);
       });
     });
     const more = app.querySelector('#more');
@@ -141,6 +167,7 @@ export async function feedPage(app) {
         busy(more, async () => {
           const next = await api.get(`/recommendations?cursor=${encodeURIComponent(cursor)}`);
           cards.push(...next.items);
+          takeNew('feed', next.items.map(p => p.user_id)).forEach(id => fresh.add(id));
           cursor = next.next_cursor;
           render();
         });
@@ -158,15 +185,16 @@ export async function matchesPage(app) {
     app.innerHTML = failed(e);
     return;
   }
+  const fresh = takeNew('matches', matches.map(m => m.match_id));
   app.innerHTML = `${head('Matches', '매칭', '<a href="#sent">내가 보낸 관심</a>')}
     ${
       matches.length
         ? `<p class="muted">이름을 누르면 상대 프로필과 연락 수단을 볼 수 있어요.</p><div class="grid">${matches
             .map(
-              m => `<a class="card" href="#match/${m.match_id}">${
-                m.partner.love_character ? `<img class="portrait" src="${art(m.partner.love_character)}" alt="">` : ''
+              m => `<a class="card" href="#match/${m.match_id}">${fresh.has(String(m.match_id)) ? badge : ''}${
+                m.partner.love_character ? `<img class="portrait role-emblem" src="${art(m.partner.love_character)}" alt="">` : ''
               }<div class="info"><small>${dateOf(m.created_at)} 매칭</small><strong>${esc(m.partner.name)}</strong>${
-                m.partner.love_character ? `<small>${esc(CHARACTERS[m.partner.love_character]?.name ?? '')}</small>` : ''
+                m.partner.love_character ? `<small>${characterName(m.partner.love_character)}</small>` : ''
               }</div></a>`,
             )
             .join('')}</div>`
@@ -185,19 +213,20 @@ export async function sentPage(app) {
   }
   const render = () => {
     app.innerHTML = `<div class="narrow">${head('Hearts', '내가 보낸 관심', '<a href="#matches">매칭</a>')}
-      <p class="muted">매칭되기 전까지 거둘 수 있어요. 상대에게 알리지 않아요.</p><p class="error"></p>
+      <p class="muted">매칭되기 전까지 거둘 수 있어요. 거둬도 상대에게 알리지 않아요.</p><p class="error"></p>
       ${sent.length ? '' : '<div class="box">보낸 관심이 없어요.</div>'}
       ${sent
         .map(
-          l => `<div class="box flex"><div style="flex:1"><h3>${esc(l.name)}</h3><small>${dateOf(l.created_at)}에 보냄</small></div>
-            <button type="button" data-id="${esc(l.user_id)}">관심 거두기</button></div>`,
+          (l, i) => `<div class="box flex"><div style="flex:1"><h3>${esc(l.name)}</h3><small>${dateOf(l.created_at)}에 보냄</small></div>
+            <button type="button" data-i="${i}">관심 거두기</button></div>`,
         )
         .join('')}</div>`;
-    app.querySelectorAll('[data-id]').forEach(btn => {
+    app.querySelectorAll('[data-i]').forEach(btn => {
       btn.onclick = () =>
         busy(btn, async () => {
-          await api.del(`/reactions/${encodeURIComponent(btn.dataset.id)}`);
-          sent = sent.filter(l => l.user_id !== btn.dataset.id);
+          const item = sent[Number(btn.dataset.i)];
+          await api.del(`/reactions/${encodeURIComponent(item.user_id)}`);
+          sent = sent.filter(l => l !== item);
           render();
         }, app.querySelector('.error'));
     });

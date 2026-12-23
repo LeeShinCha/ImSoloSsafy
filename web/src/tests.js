@@ -1,9 +1,12 @@
+import { quizDraft } from './drafts.js';
+import { GUEST_DRAFT, holdGuest } from './guest.js';
+import { questionMotion } from './motion.js';
 // 이상형 찾기(테스트 모음), 사랑의 언어 테스트·결과, 가치관 테스트·통계, 연애 사용설명서
 import { api } from './api.js';
 import { CHARACTERS, characterTags, withIeyo } from '../../app/src/content/characters.ts';
 import { DISCLAIMER, LOVE_TYPES } from '../../app/src/content/loveTypes.ts';
 import { GENDERS, VALUE_CATEGORY_FALLBACK } from '../../app/src/labels.ts';
-import { art, bar, busy, characterChip, esc, failed, head, loading } from './ui.js';
+import { art, artKey, bar, busy, characterPairs, characterName, characterStory, esc, failed, head, loading } from './ui.js';
 
 const typeLabel = t => LOVE_TYPES[t]?.label ?? t;
 
@@ -26,17 +29,15 @@ export async function testHubPage(app) {
   const give = love.find(r => r.perspective === 'GIVE');
   const answered = values.answers.length;
   const c = receive?.character && CHARACTERS[receive.character];
-  app.innerHTML = `${head('Love language', '내 성향과 이상형')}
+  app.innerHTML = `${head('Love language', '내 성향 테스트', '<a href="#me">내 프로필</a>')}
     <div class="two">
       <section class="box">${
         receive
-          ? `${c ? `<img class="thumb" src="${art(receive.character)}" alt=""><h2>${esc(c.name)}</h2><p>${esc(characterTags(receive.character))} · ${esc(
-              c.personality,
-            )}</p>` : ''}
+          ? `${c ? `<img class="thumb role-emblem" src="${art(receive.character)}" alt=""><h2>${characterName(receive.character)}</h2><p>${esc(characterTags(receive.character))} · ${characterStory(receive.character, 'personality')}</p>` : ''}
              <p>나는 ${esc(receive.primary_types.map(typeLabel).join(', '))} 유형이에요.</p>
              <div class="flex"><a class="btn primary" href="#love-result">결과 보기</a><a class="btn" href="#love-test/RECEIVE">다시 하기</a>
              <a class="btn" href="#love-test/GIVE">${give ? '표현하는 방식 다시 하기' : '표현하는 방식도 알아보기'}</a></div>`
-          : `<h2>내 사랑의 언어는?</h2><p>10가지 연애 상황에서 더 마음이 가는 쪽을 골라 주세요. 매칭에 참여하려면 꼭 필요해요.</p>
+          : `<h2>내 사랑의 언어는?</h2><p>20가지 연애 상황에서 더 마음이 가는 쪽을 골라 주세요. 매칭에 참여하려면 꼭 필요해요.</p>
              <a class="btn primary" href="#love-test/RECEIVE">테스트 시작</a>`
       }${stats.active_now?.LOVE_LANGUAGE != null ? `<p><small>지금 ${stats.active_now.LOVE_LANGUAGE}명이 하고 있어요</small></p>` : ''}</section>
       <section class="box"><h2>가치관</h2><p>괜찮은지 아닌지만 골라요. 내 답은 다른 사람에게 보이지 않고, 일치율 계산에만 써요.</p>
@@ -49,61 +50,98 @@ export async function testHubPage(app) {
     ${stats.participants_total != null ? `<p class="muted">지금까지 ${stats.participants_total}명이 참여했어요.</p>` : ''}`;
 }
 
-export async function loveTestPage(app, perspective = 'RECEIVE') {
-  app.innerHTML = loading();
-  let questions;
-  try {
-    questions = await api.get('/assessments/love-language/questions');
-  } catch (e) {
-    app.innerHTML = failed(e);
-    return;
-  }
-  const answers = {};
-  let step = 0;
+/** 유형 테스트. 첫 문항에서 뒤로 가면 onExit, 다 풀면 onDone. guest는 로그인 전이라 답을 내지 않고 이 탭에 둔다. */
+export async function runLoveTest(root, perspective, { onDone, onExit, guest = false }) {
+  const draft = quizDraft(guest ? GUEST_DRAFT : 'love.'+perspective, await api.get('/assessments/love-language/questions', { auth: !guest }));
+  const { questions, answers } = draft;
+  let step = draft.step;
   const render = () => {
+    draft.save(step);
     const q = questions[step];
     if (!q) {
-      app.innerHTML = `<div class="narrow box">문항을 준비하고 있어요.</div>`;
+      root.innerHTML = '<div class="box">문항을 준비하고 있어요.</div>';
       return;
     }
     const last = step === questions.length - 1;
-    app.innerHTML = `<div class="narrow">${head('Love language test', perspective === 'GIVE' ? '표현하는 방식' : '받고 싶은 방식')}
-      <div class="box question"><small>질문 ${step + 1} / ${questions.length}</small><progress value="${step + 1}" max="${questions.length}"></progress>
+    root.innerHTML = `<div class="box question ${questionMotion(root, step)}"><small>${perspective === 'GIVE' ? '표현하는 방식' : '유형 테스트'} ${step + 1} / ${questions.length}</small>
+        <progress value="${step + 1}" max="${questions.length}"></progress>
         <h2>${perspective === 'GIVE' ? '어떻게 마음을 표현할까요?' : esc(q.body)}</h2>
         <div class="answer-list">${q.options
           .map(o => `<button type="button" data-choice="${o.index}" aria-pressed="${answers[q.id] === o.index}">${esc(o.label)}</button>`)
           .join('')}</div><p class="error"></p></div>
-      <div class="flex">${step ? '<button type="button" id="prev">이전 문항</button>' : ''}<button type="button" id="next" class="primary" ${
+      <div class="flex test-nav"><button type="button" id="prev">뒤로가기</button><button type="button" id="next" class="primary" ${
         answers[q.id] === undefined ? 'disabled' : ''
-      }>${last ? '결과 보기' : '다음'}</button></div></div>`;
-    app.querySelectorAll('[data-choice]').forEach(b => {
+      }>${last ? '완료' : '다음'}</button></div>`;
+    root.querySelectorAll('[data-choice]').forEach(b => {
       b.onclick = () => {
         answers[q.id] = Number(b.dataset.choice);
-        if (!last) {
-          step += 1;
-        }
+        if (!last) step += 1;
         render();
       };
     });
-    const prev = app.querySelector('#prev');
-    if (prev) {
-      prev.onclick = () => {
-        step -= 1;
+    root.querySelector('#prev').onclick = () => {
+      if (step === 0) {
+        onExit();
+        return;
+      }
+      step -= 1;
+      render();
+    };
+    root.querySelector('#next').onclick = e => {
+      if (!last) {
+        step += 1;
         render();
-      };
-    }
-    app.querySelector('#next').onclick = e =>
-      last
-        ? busy(e.currentTarget, async () => {
-            await api.post('/assessments/love-language', {
-              perspective,
-              answers: questions.map(x => ({ question_id: x.id, choice: answers[x.id] })),
-            });
-            location.hash = 'love-result';
-          })
-        : ((step += 1), render());
+        return;
+      }
+      if (guest) {
+        holdGuest(questions.map(x => x.id), answers);
+        onDone();
+        return;
+      }
+      busy(e.currentTarget, async () => {
+        await api.post('/assessments/love-language', {
+          perspective,
+          answers: questions.map(x => ({ question_id: x.id, choice: answers[x.id] })),
+        });
+        draft.clear();
+        onDone();
+      }, root.querySelector('.error'));
+    };
   };
   render();
+}
+
+export async function loveTestPage(app, perspective = 'RECEIVE') {
+  app.innerHTML = `<div class="narrow">${head('Love language test', perspective === 'GIVE' ? '표현하는 방식' : '받고 싶은 방식')}<div id="test">${loading()}</div></div>`;
+  await runLoveTest(app.querySelector('#test'), perspective, {
+    onDone: () => {
+      location.hash = 'love-result';
+    },
+    onExit: () => {
+      location.hash = 'test';
+    },
+  });
+}
+
+/** 가입한 뒤 처음 보여 주는 결과. 비교와 자세한 설명은 #love-result에 있다. */
+export function loveResultCard(main, next) {
+  const c = main.character && CHARACTERS[main.character];
+  const types = main.primary_types.map(t => LOVE_TYPES[t]).filter(Boolean);
+  return `<article class="box character-detail first-result"><div class="eyebrow">20문답 결과</div>
+    ${
+      c
+        ? `<img class="role-emblem" src="${art(main.character)}" alt=""><div class="tags">${esc(characterTags(main.character))}</div>
+      <h2 tabindex="-1">${characterName(main.character)}</h2><p>${characterStory(main.character, 'personality')}</p><h3>연애할 때</h3><p>${characterStory(main.character, 'traits')}</p>`
+        : `<h2 tabindex="-1">${esc(types.map(t => t.label).join(', '))} 유형</h2>`
+    }
+    <h3>받고 싶은 사랑의 언어</h3>${types.map(t => `<p><strong>${esc(t.label)}</strong> · ${esc(t.summary)}</p>`).join('')}
+    ${Object.entries(main.ratios)
+      .map(([axis, ratio]) => [axis.toUpperCase(), ratio])
+      .sort((a, b) => b[1] - a[1])
+      .map(([t, ratio]) => bar(typeLabel(t), ratio, main.primary_types.includes(t)))
+      .join('')}
+    <p class="muted">다른 사람들과의 비교까지 담은 자세한 결과는 내 프로필의 내 성향 테스트에서 언제든 볼 수 있어요.</p>
+    <button type="button" class="primary" id="resultNext">${esc(next)}</button></article>`;
 }
 
 export async function loveResultPage(app) {
@@ -122,8 +160,6 @@ export async function loveResultPage(app) {
     return;
   }
   const c = main.character && CHARACTERS[main.character];
-  const pair = (title, codes, why) =>
-    `<section class="pair"><h3>${title}</h3>${codes.map(x => characterChip(x)).join('')}<p>${esc(why)}</p></section>`;
   const scores = r =>
     `<section class="box"><h3>${r.perspective === 'RECEIVE' ? '받고 싶은 방식' : '표현하는 방식'}</h3>${Object.entries(r.ratios)
       .map(([axis, ratio]) => [axis.toUpperCase(), ratio])
@@ -133,12 +169,12 @@ export async function loveResultPage(app) {
   const mine = LOVE_TYPES[main.primary_types[0]];
   const everyone = stats.love_language?.ALL;
   const genders = stats.my_type_genders;
-  app.innerHTML = `<div class="narrow">${head('Love language', '테스트 결과', '<a href="#test">이상형 찾기</a>')}
+  app.innerHTML = `<div class="narrow">${head('Love language', '테스트 결과', '<a href="#test">내 성향 테스트</a>')}
     ${
       c
-        ? `<article class="box character-detail"><div class="eyebrow">나의 연애 캐릭터</div><img src="${art(main.character)}" alt="${esc(c.name)}">
-        <div class="tags">${esc(characterTags(main.character))}</div><h2>${esc(c.name)}</h2><p>${esc(c.personality)}</p>
-        <h3>연애할 때</h3><p>${esc(c.traits)}</p>${pair('잘 맞는 캐릭터', c.good, c.goodReason)}${pair('맞춰 가면 좋은 캐릭터', c.adjust, c.adjustReason)}
+        ? `<article class="box character-detail"><div class="eyebrow">나의 연애 캐릭터</div><img class="role-emblem" src="${art(main.character)}" alt="">
+        <div class="tags">${esc(characterTags(main.character))}</div><h2>${characterName(main.character)}</h2><p>${characterStory(main.character, 'personality')}</p>
+        <h3>연애할 때</h3><p>${characterStory(main.character, 'traits')}</p><div class="pair-row">${characterPairs('잘 맞는 캐릭터', c.good)}${characterPairs('맞춰 가면 좋은 캐릭터', c.adjust)}</div>
         ${stats.same_character_ratio != null ? `<small>나와 같은 캐릭터 조합(남·여 합산)은 ${stats.same_character_ratio}%예요.</small>` : ''}</article>`
         : ''
     }
@@ -201,7 +237,7 @@ export async function valuesPage(app) {
     ]
       .map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${answers[q.id] === v}">${l}</button>`)
       .join('')}</div></div>`;
-  app.innerHTML = `<div class="narrow">${head('Values', '가치관 테스트', '<a href="#test">이상형 찾기</a>')}
+  app.innerHTML = `<div class="narrow">${head('Values', '가치관 테스트', '<a href="#test">내 성향 테스트</a>')}
     <p class="muted">괜찮은지 아닌지만 골라요. 중간에 저장하고 나중에 이어서 할 수 있어요. 내 답은 다른 사람에게 보이지 않아요.</p>
     ${[...groups].map(([cat, qs]) => `<section class="box"><h3>${esc(cat)}</h3>${qs.map(row).join('')}</section>`).join('')}
     <div class="box"><p id="count"></p><button type="button" id="save" class="primary">저장</button><p class="error"></p><p id="result"></p></div></div>`;
@@ -239,7 +275,7 @@ export async function valueStatsPage(app) {
     return;
   }
   const byId = Object.fromEntries(stats.map(s => [s.question_id, s]));
-  app.innerHTML = `<div class="narrow">${head('Values', '다른 사람들의 답', '<a href="#test">이상형 찾기</a>')}
+  app.innerHTML = `<div class="narrow">${head('Values', '다른 사람들의 답', '<a href="#test">내 성향 테스트</a>')}
     <p class="muted">‘괜찮다’를 고른 비율이에요. 답한 사람이 적은 문항은 숨겨요. 1시간마다 새로 세요.</p>
     <div class="box">${questions
       .map(q => {
@@ -260,7 +296,7 @@ export async function manualPage(app) {
     app.innerHTML = failed(e);
     return;
   }
-  app.innerHTML = `<div class="narrow">${head('My manual', '나의 연애 사용설명서', '<a href="#test">이상형 찾기</a>')}${
+  app.innerHTML = `<div class="narrow">${head('My manual', '나의 연애 사용설명서', '<a href="#test">내 성향 테스트</a>')}${
     manual.sections.length
       ? manual.sections.map(s => `<section class="box"><h3>${esc(s.title)}</h3><p class="written">${esc(s.body)}</p></section>`).join('')
       : `<div class="box"><p>사랑의 언어와 가치관 테스트를 마치면 사용설명서가 만들어져요.</p><a class="btn primary" href="#test">테스트하러 가기</a></div>`

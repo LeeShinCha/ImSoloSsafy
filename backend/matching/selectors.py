@@ -62,7 +62,7 @@ def partner_ids(user_id: UUID) -> set[UUID]:
 
 class RecommendationSelector:
     @staticmethod
-    def feed(viewer_id: UUID, cursor: str | None = None) -> Page:
+    def feed(viewer_id: UUID, cursor: str | None = None, peek: bool = False) -> Page:
         """점수 높은 순, 20명씩. 지금 보이는 사람만, 이미 반응했거나 매치된 사람은 빼고.
 
         어제까지 여러 날 보여 준 사람은 하루에 5%씩(최대 30%) 순위 점수를 낮춘다. 오늘 본 것은 내일부터 반영하므로
@@ -100,7 +100,8 @@ class RecommendationSelector:
             for cid, _, vmr, reasons, _ in rows
             if cid in people
         ]
-        record_exposure(viewer_id, ids)
+        if not peek:
+            record_exposure(viewer_id, ids)
         last = rows[-1]
         return Page(items, _encode(last[4], last[0]) if has_more else None)
 

@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 from django.db import IntegrityError, transaction
+from django.test import Client
 from django.utils import timezone
 
 from assessments import selectors
@@ -204,6 +205,19 @@ def test_question_api_shows_code_version_category() -> None:
     assert love[0]["code"] == "TL00" and love[0]["category"] is None
 
 
+def test_guest_reads_love_questions_only() -> None:
+    """가입 전에 20문답을 먼저 풀지만(Q27) 제출과 결과는 로그인해야 한다."""
+    qs, _ = make_questions(love=2, values=2)
+    guest = Client()
+    base = "/api/v1/assessments/love-language"
+    questions = guest.get(f"{base}/questions")
+    assert questions.status_code == 200 and [q["id"] for q in questions.json()] == [q.id for q in qs]
+    body = {"perspective": "RECEIVE", "answers": [{"question_id": q.id, "choice": 0} for q in qs]}
+    assert guest.post(base, body, content_type="application/json").status_code == 401
+    assert guest.get(f"{base}/me").status_code == 401
+    assert guest.get("/api/v1/assessments/values/questions").status_code == 401
+
+
 def test_one_active_version_per_code() -> None:
     _, vq = make_questions(values=1)
     with pytest.raises(IntegrityError), transaction.atomic():
@@ -363,6 +377,45 @@ def test_undated_daily_questions_rotate_and_scheduled_wins() -> None:
     assert {q.id for q in picked[:2] if q} == {q.id for q in pool} and picked[2] == picked[0]
     scheduled = _daily(day, "예약")
     assert selectors.daily_question(day) == scheduled
+
+
+def test_three_daily_questions_each_answered_once() -> None:
+    """Q26: 하루 3개, 예약 문항이 맨 앞. 문항마다 한 번만 답하고, 이어지는 날에는 겹치지 않는다."""
+    make_questions()
+    Question.objects.filter(kind="DAILY").update(is_active=False)
+    for i in range(9):
+        _choice_question("DAILY", f"T{i}")
+    days = [selectors.daily_questions(date(2026, 12, 1) + timedelta(days=i)) for i in range(3)]
+    assert len({q.id for d in days for q in d}) == 9
+    scheduled = _daily(timezone.localdate(), "예약")
+    c = client_for(make_member(love=False))
+    qs = c.get("/api/v1/daily-questions").json()
+    assert len(qs) == 3 and qs[0]["id"] == scheduled.id == c.get("/api/v1/daily-question").json()["id"]
+    url, body = "/api/v1/daily-question/answer", {"question_id": qs[2]["id"], "choice": 1}
+    assert c.post(url, body, content_type="application/json").json()["my_choice"] == 1
+    assert c.post(url, body, content_type="application/json").json()["code"] == "ALREADY_ANSWERED"
+    assert [q["my_choice"] for q in c.get("/api/v1/daily-questions").json()] == [None, None, 1]
+
+
+def test_three_balance_games_a_day_same_for_everyone() -> None:
+    """Q25: 하루 3개, 그날은 모두 같은 문항. 다른 날 다시 나오면 새로 고른다."""
+    Question.objects.filter(kind="BALANCE").update(is_active=False)  # 기본 문항은 빼고 센다
+    for i in range(10):
+        _choice_question("BALANCE", f"TB{i:02d}")
+    me, other = client_for(make_member(love=False)), client_for(make_member(love=False))
+    url = "/api/v1/balance-games"
+    games = me.get(f"{url}/today").json()
+    assert len(games) == 3 and [g["id"] for g in games] == [g["id"] for g in other.get(f"{url}/today").json()]
+    body = {"question_id": games[0]["id"], "choice": 0}
+    assert me.post(f"{url}/answer", body, content_type="application/json").status_code == 200
+    assert [g["answered_today"] for g in me.get(f"{url}/today").json()] == [True, False, False]
+    assert not any(g["answered_today"] for g in other.get(f"{url}/today").json())
+    ChoiceAnswer.objects.update(answered_at=timezone.now() - timedelta(days=1))
+    assert not any(g["answered_today"] for g in me.get(f"{url}/today").json())
+    picks = [[q.id for q in selectors.todays_balance(date(2026, 12, 1) + timedelta(days=i))] for i in range(4)]
+    assert all(len(set(p)) == 3 for p in picks) and len({q for p in picks for q in p}) == 10
+    Question.objects.filter(kind="BALANCE").update(is_active=False)
+    assert me.get(f"{url}/today").json() == []
 
 
 def test_balance_result_hidden_until_answered_and_enough_people() -> None:

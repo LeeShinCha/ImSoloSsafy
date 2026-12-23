@@ -44,6 +44,7 @@ let onAuthLost = () => {};
 export const setOnAuthLost = fn => {
   onAuthLost = fn;
 };
+export const authLost = () => onAuthLost();
 
 let refreshing = null;
 function refresh() {

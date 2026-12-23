@@ -283,7 +283,8 @@ def call_llm(
         raise g.LLMBlocked("EXTRA_INVALID")
     if getattr(settings, "LLM_BACKEND", "fake") == "claude" and cn.is_draft() and not cn.draft_send_allowed():
         raise g.LLMBlocked("NOTICE_NOT_FINAL")  # 고지문이 확정되기 전에는 실제 외부 AI 로 보내지 않는다
-    gateway = gateway or _get_gateway()
+    if gateway is None:
+        gateway = _get_gateway("fake") if ledger.demo_fake_only(case_id) else _get_gateway()
     max_tokens = max_tokens or spec.max_tokens
     attempts = 1 + max(0, int(getattr(settings, "LLM_SCHEMA_RETRIES", 2)))
     if purpose != g.VERDICT:

@@ -201,6 +201,8 @@ def test_ai_is_haiku_only_when_key_is_set(
         "LLM_REFUSAL_FALLBACK": "1",
         "ANTHROPIC_BASE_URL": "https://other.example",
         "ANTHROPIC_LOG": "debug",
+        "LOG_LEVEL": "DEBUG",
+        "DEMO_CASE_CALLS": "0",
         "OPENAI_API_KEY": "real",
         "MODERATION_AI": "openai",
     }
@@ -208,7 +210,8 @@ def test_ai_is_haiku_only_when_key_is_set(
         monkeypatch.setenv(name, value)
     env = {**os.environ, **hosted_env()}  # demo.prepare_env가 이렇게 덮는다
     assert (env["LLM_BACKEND"], env["ANTHROPIC_API_KEY"]) == (backend, key.strip())
-    assert (env["MODERATION_AI"], env["OPENAI_API_KEY"]) == ("local", "")
+    assert (env["MODERATION_AI"], env["OPENAI_API_KEY"], env["LOG_LEVEL"]) == ("local", "", "INFO")
+    assert (int(env["DEMO_CASE_CALLS"]) > 0) == (backend == "claude")
     if backend == "claude":
         assert (env["LLM_MODEL"], env["LLM_REFUSAL_FALLBACK"]) == ("claude-haiku-5-5", "0")
         assert (env["ANTHROPIC_BASE_URL"], env["ANTHROPIC_LOG"]) == ("https://api.anthropic.com", "")

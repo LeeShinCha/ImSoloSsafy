@@ -24,6 +24,7 @@ KEYS = ("DJANGO_SECRET_KEY", "JWT_SIGNING_KEY", "OTP_PEPPER")
 AI_KEY = "ANTHROPIC_API_KEY"
 AI_MODEL = "claude-haiku-5-5"  # 비용 때문에 실제 호출은 Haiku만 쓴다
 CASES_PER_DAY = 50  # 사연 1건에 약 $0.01
+CALLS_PER_CASE = 60  # 질문 7번까지 모두 답해도 25번쯤이다. 다시 시도를 거듭해도 여기서 멈춘다
 
 COOKIE = "__Host-demo"  # __Host-: HTTPS에서만, 이 주소에서만 만들 수 있는 쿠키
 COOKIE_SECONDS = 7 * 24 * 3600
@@ -46,6 +47,7 @@ button {{ margin-top: 12px; border: 0; background: #a8324f; color: #fff; font-we
 </style></head><body><main><form method="post" action="/unlock">
 <h1>나는 쏠로싸피 체험판</h1>
 <p>체험용이에요. 실제 이름·사진·연락처는 넣지 마세요.</p>
+<p>체험 회원은 여러 명이 함께 써요. 쓴 글과 사연을 다른 체험자도 볼 수 있어요.</p>
 <p>사연을 쓰면 글이 외부 AI(Anthropic)로 전송돼요.</p>
 <label for="password">접속 비밀번호</label>
 <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
@@ -96,13 +98,14 @@ def ai_env() -> dict[str, str]:
     """사연 분석 AI. 키가 있으면 실제 Claude Haiku, 없으면 가짜 응답이다. 키 값은 어디에도 찍지 않는다."""
     key = os.environ.get(AI_KEY, "").strip()
     if not key:
-        return {"LLM_BACKEND": "fake", AI_KEY: ""}
+        return {"LLM_BACKEND": "fake", AI_KEY: "", "DEMO_CASE_CALLS": "0"}
     return {
         "LLM_BACKEND": "claude",
         AI_KEY: key,
         # 다른 환경 변수로 모델·보내는 곳이 바뀌거나 사연이 로그에 남지 않게 여기서 정한다
         "LLM_MODEL": AI_MODEL,
         "LLM_REFUSAL_FALLBACK": "0",
+        "DEMO_CASE_CALLS": str(CALLS_PER_CASE),
         "ANTHROPIC_BASE_URL": "https://api.anthropic.com",
         "ANTHROPIC_CUSTOM_HEADERS": "",
         "ANTHROPIC_LOG": "",
@@ -117,11 +120,13 @@ def cases_per_day() -> int:
 
 
 def limit_cases(limit: int | None) -> None:
-    """체험판 전체에서 하루(한국 날짜)에 받을 사연 수를 체험 DB에 건다. None이면 푼다.
+    """체험판 전체에서 하루(한국 날짜)에 받을 사연 수를 체험 DB에 건다. None이면 푼다(가짜 AI).
 
     한 사람당 하루 2건은 이미 있지만, 새로 가입하면 다시 쓸 수 있어서 전체 비용은 막지 못한다.
     같은 행을 고치므로 동시에 접수해도 차례로 세고, 접수가 실패하면 센 것도 되돌아간다.
     회원과 이어지지 않은 표라서 사연을 지우거나 탈퇴해도 줄지 않는다. 운영 DB에는 만들지 않는다.
+    여기서 받은 사연만 demo_paid_case에 적고 실제 AI로 보낸다 (cases/llm/ledger.py). 키를 넣기 전에 쓴 사연과
+    예시 사연(demo.sample)은 적지 않으므로 계속 가짜 응답이다.
     """
     from django.db import connection, transaction
 
@@ -131,15 +136,20 @@ def limit_cases(limit: int | None) -> None:
             return
         cur.execute("CREATE TABLE IF NOT EXISTS demo_case_count (day DATE PRIMARY KEY, n INT NOT NULL)")
         cur.execute(
+            "CREATE TABLE IF NOT EXISTS demo_paid_case (case_id BIGINT PRIMARY KEY, calls INT NOT NULL DEFAULT 0)"
+        )
+        cur.execute(
             f"""
             CREATE OR REPLACE FUNCTION demo_case_limit() RETURNS trigger LANGUAGE plpgsql AS $$
             DECLARE total INT;
             BEGIN
+              IF current_setting('demo.sample', true) = 'on' THEN RETURN NEW; END IF;
               INSERT INTO demo_case_count VALUES ((now() AT TIME ZONE 'Asia/Seoul')::DATE, 1)
               ON CONFLICT (day) DO UPDATE SET n = demo_case_count.n + 1 RETURNING n INTO total;
               IF total > {int(limit)} THEN
                 RAISE EXCEPTION 'DEMO_CASE_LIMIT' USING ERRCODE = 'check_violation';
               END IF;
+              INSERT INTO demo_paid_case (case_id) VALUES (NEW.id);
               RETURN NEW;
             END $$
             """
@@ -169,6 +179,7 @@ def hosted_env() -> dict[str, str]:
         "PHOTO_LOCAL_DIR": str(volume / "photos"),
         "MEDIA_ROOT": str(volume / "media"),
         "JOBS_EAGER": "off",
+        "LOG_LEVEL": "INFO",  # DEBUG면 SDK가 보내는 글까지 로그에 남긴다
         "MODERATION_AI": "local",
         "OPENAI_API_KEY": "",
         **ai_env(),

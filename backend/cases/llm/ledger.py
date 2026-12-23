@@ -57,6 +57,26 @@ VERSION_CHANGED = "INPUT_VERSION_CHANGED"  # SOLO 전송 직전 입력 버전·�
 DUAL_ATTEMPT_CAP = 10  # 양측 진술(DUAL) 사연 하나의 모델 호출 시도 상한 (참여자별 안전 검사 2 + 재확인 2 + 비교 1 + 스키마·일시 오류 재시도 5). 예산(token_budget)과 함께 막는다
 
 
+# 인터넷에 올린 체험판 (settings.DEMO_CASE_CALLS > 0). demo_paid_case 는 실제 AI 접수 한도 안에서 받은 사연과 그 사연의 호출 횟수다.
+# 접수 때 체험 DB 의 트리거가 행을 만든다 (scripts/demo_hosting.limit_cases). 운영에는 표도 설정도 없다.
+def demo_fake_only(case_id: int) -> bool:
+    """실제 AI 로 보내지 않을 사연인가: 키를 넣기 전에 쓴 사연과 예시 사연. 체험판이 아니면 늘 False."""
+    if not settings.DEMO_CASE_CALLS:
+        return False
+    with _Txn() as cur:
+        cur.execute("SELECT 1 FROM demo_paid_case WHERE case_id = %s", [case_id])
+        return cur.fetchone() is None
+
+
+def _demo_calls_left(cur, case_id: int) -> bool:
+    """호출을 한 번 센다. 안전 검사처럼 토큰 예산에 안 들어가는 호출도, 다시 시도(run_gen)로 새로 시작한 호출도 이어서 센다."""
+    if not settings.DEMO_CASE_CALLS:
+        return True
+    cur.execute("UPDATE demo_paid_case SET calls = calls + 1 WHERE case_id = %s RETURNING calls", [case_id])
+    row = cur.fetchone()
+    return row is None or row[0] <= settings.DEMO_CASE_CALLS  # 행이 없으면 가짜 응답만 쓰는 사연이다
+
+
 def _dual_cv() -> str:
     return cn.current_version("CASE_AI_PROCESSING")
 
@@ -106,6 +126,8 @@ def reserve(case_id: int, estimate: int, dual_ver: int | None = None, compare: b
             blocked = "CONTENT_NOT_FOUND"
         else:
             blocked = classify(cur)  # 2) 잠금 뒤 별도 문장으로 지금 상태를 다시 읽는다
+            if blocked is None and not _demo_calls_left(cur, case_id):
+                blocked = "BUDGET"
             if blocked is None:  # 3) 예약: 종료·버전 조건을 UPDATE 의 WHERE 에도 직접 둔다
                 cur.execute(
                     """UPDATE relation_case SET tokens_used = tokens_used + %s,

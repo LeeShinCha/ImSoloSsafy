@@ -10,10 +10,10 @@ from cases.llm.gateway import LLMGateway
 _fake_singleton = None
 
 
-def _get_gateway() -> LLMGateway:
+def _get_gateway(backend: str | None = None) -> LLMGateway:
     """settings.LLM_BACKEND: 'fake'(기본) | 'claude'. fake 는 프로세스 안에서 하나를 공유한다(테스트가 같은 인스턴스를 잡도록)."""
     global _fake_singleton
-    backend = getattr(settings, "LLM_BACKEND", "fake")
+    backend = backend or getattr(settings, "LLM_BACKEND", "fake")
     if backend == "claude":
         from cases.llm.claude import ClaudeGateway
 

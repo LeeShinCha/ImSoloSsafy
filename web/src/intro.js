@@ -1,5 +1,5 @@
-// 첫 화면: 성문 앞에서 문지기와 두 가지를 이야기하고, 문이 열리면 문지기를 따라 안으로 들어간다.
-import { clipImage, prepareClip } from './guide-clip.js';
+// 첫 화면: 인트로 영상을 먼저 틀고, 문지기와 두 가지를 이야기한 뒤 20문항으로 넘어간다.
+import { filmHtml, filmWanted, playFilm } from './film.js';
 import { guardHtml, talker, talkHtml } from './talk.js';
 import { themeImage } from './theme.js';
 
@@ -28,26 +28,20 @@ export function playIntro() {
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const dialog = document.createElement('dialog');
   dialog.className = 'intro';
-  dialog.dataset.phase = 'dialogue';
+  dialog.tabIndex = -1;
+  const film = filmWanted();
+  dialog.dataset.phase = film ? 'film' : 'dialogue';
   dialog.setAttribute('aria-labelledby', 'introTitle');
   dialog.innerHTML = `<div class="intro-landscape" aria-hidden="true">
       ${themeImage('exterior', 'class="intro-exterior" fetchpriority="high"')}
-      ${themeImage('interior', 'class="intro-interior"')}
-      <div class="intro-gate">
-        <div class="intro-gate-leaf intro-gate-left">${themeImage('gate', 'draggable="false"')}</div>
-        <div class="intro-gate-leaf intro-gate-right">${themeImage('gate', 'draggable="false"')}</div>
-      </div>
-      <div class="intro-walk">${themeImage('walk', 'draggable="false"')}</div>
     </div>
     <div class="intro-heading"><span class="intro-crest" aria-hidden="true">◇</span><h1 id="introTitle">나는 쏠로싸피</h1></div>
-    ${guardHtml()}${talkHtml}
-    <button type="button" class="intro-clip-skip" hidden>바로 입장하기 <span aria-hidden="true">»</span></button>`;
+    ${guardHtml()}${talkHtml}${film ? filmHtml() : ''}`;
   document.body.append(dialog);
-  if (!motion.matches) prepareClip();
   const talk = talker(dialog);
   const answers = [];
-  const clipSkip = dialog.querySelector('.intro-clip-skip');
-  let clipTimer;
+  let skipFilm;
+  let leaving;
 
   const finish = () => {
     try {
@@ -74,47 +68,20 @@ export function playIntro() {
       return;
     }
     talk.panel.inert = true;
-    dialog.dataset.phase = 'opening'; // 영상을 여는 동안에는 답을 되돌리지 않는다
-    const clip = await clipImage();
-    if (!dialog.open) return;
-    if (clip) {
-      follow(clip);
-      return;
-    }
-    dialog.dataset.phase = 'walking';
-    talk.status.textContent = '문지기와 함께 문 앞으로 가는 중';
+    dialog.dataset.phase = 'arriving'; // 화면이 밝아지며 20문항으로 이어진다
+    leaving = setTimeout(finish, 650);
   };
 
-  // 문지기 뒤를 따라 문을 지나 궁궐로 들어간다. 언제든 바로 입장할 수 있다.
-  const follow = ({ img, length }) => {
-    dialog.querySelector('.intro-landscape').append(img);
-    dialog.dataset.phase = 'following';
-    talk.status.textContent = '문지기를 따라 궁궐로 들어가는 중';
-    clipSkip.hidden = false;
-    clipSkip.focus({ preventScroll: true });
-    clipTimer = setTimeout(enter, length - 550);
-  };
-  const enter = () => {
-    clearTimeout(clipTimer);
-    if (dialog.dataset.phase !== 'following') return;
-    dialog.dataset.phase = 'arriving';
-    clipSkip.hidden = true;
-    clipTimer = setTimeout(finish, 700); // 화면이 밝아지며 닫힌다
-  };
-  clipSkip.onclick = enter;
-
-  dialog.addEventListener('animationend', event => {
-    if (event.animationName === 'guide-walk') {
-      dialog.dataset.phase = 'entering';
-      talk.status.textContent = '문 안으로 들어가는 중';
-    } else if (event.animationName === 'castle-exit') {
-      finish();
-    }
+  // 영상이 나오는 동안 Esc는 건너뛰기다
+  dialog.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || dialog.dataset.phase !== 'film') return;
+    event.preventDefault();
+    skipFilm();
   });
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
-    if (dialog.dataset.phase === 'following') {
-      enter();
+    if (dialog.dataset.phase === 'film') {
+      skipFilm();
     } else if (dialog.dataset.phase === 'dialogue' && answers.length) {
       answers.pop();
       next();
@@ -124,9 +91,9 @@ export function playIntro() {
     'close',
     () => {
       talk.stop();
-      clearTimeout(clipTimer);
-      const clip = dialog.querySelector('.intro-clip');
-      if (clip) URL.revokeObjectURL(clip.src);
+      clearTimeout(leaving);
+      dialog.dataset.phase = 'closed';
+      skipFilm?.(); // 영상이 남아 있으면 소리까지 멈춘다
       dialog.remove();
       window.scrollTo(0, 0);
       const next = '.gate-stage .intro-actions:not([hidden]) button, .gate-stage .stage-work button, #signupForm [name=email]';
@@ -135,5 +102,14 @@ export function playIntro() {
     { once: true },
   );
   dialog.showModal();
-  next(440);
+  if (!film) {
+    next(440);
+    return;
+  }
+  dialog.focus({ preventScroll: true }); // 버튼에 테두리가 켜진 채로 영상이 시작되지 않게
+  skipFilm = playFilm(dialog, () => {
+    if (dialog.dataset.phase !== 'film') return;
+    dialog.dataset.phase = 'dialogue';
+    next(440);
+  });
 }

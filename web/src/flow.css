@@ -1,87 +1,56 @@
 /* 구현점 2·3·4 화면의 강조색(상대 쪽 책임 막대, 추정 표시). 기본 색과 뚜렷이 다르게 둔다 */
 :root { --warn: #b8691c; }
-/* 문 앞까지 문지기를 따라가 안으로 들어가는 장면, 가입 뒤 처음 안내, 캠프·게시판·소개 */
+/* 인트로 영상, 가입 뒤 처음 안내, 캠프·게시판·소개 */
 .intro-dialogue[hidden], .intro-skip[hidden], .intro-actions[hidden], .stage-work[hidden] { display: none; }
 .intro-actions[data-count="1"] { grid-template-columns: 1fr; }
 .intro-actions[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
-/* 뒷모습은 허리와 엉덩이 사이에서 자르고 화면 아래에 붙인다. 작아져도 잘린 선이 화면 끝에 머문다. */
-.intro-walk {
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  height: min(62dvh, 595px);
-  aspect-ratio: 324 / 340;
-  overflow: hidden;
-  opacity: 0;
-  transform: translateX(-50%);
-  transform-origin: 50% 100%;
-}
-.intro-landscape .intro-walk img { height: auto; object-fit: initial; }
-.intro[data-phase="walking"], .intro[data-phase="entering"] { pointer-events: none; }
-.intro[data-phase="walking"] .intro-gate { animation: gate-arrive .5s ease both; }
-.intro[data-phase="walking"] .intro-exterior { animation: gate-approach .5s ease-in both; }
-.intro[data-phase="walking"] .intro-walk { animation: guide-walk 1.4s .2s cubic-bezier(.3, .1, .4, 1) both; }
-.intro[data-phase="walking"] .intro-walk img { animation: guide-step .5s ease-in-out infinite; }
-.intro[data-phase="walking"] :is(.intro-theme, .intro-heading, .intro-guard, .intro-dialogue) {
-  animation: castle-controls .35s ease both;
-}
-.intro[data-phase="entering"] { animation: castle-exit 2s ease both; }
-.intro[data-phase="entering"] :is(.intro-theme, .intro-heading, .intro-guard, .intro-dialogue) { visibility: hidden; }
-.intro[data-phase="entering"] .intro-exterior { opacity: 0; animation: none; }
-.intro[data-phase="entering"] .intro-interior { opacity: 1; animation: hall-enter 2s ease-in-out both; }
-.intro[data-phase="entering"] .intro-gate { opacity: 1; animation: none; }
-.intro[data-phase="entering"] .intro-gate-leaf { animation: castle-door-open 1s cubic-bezier(.5, .08, .3, 1) both; }
-.intro[data-phase="entering"] .intro-walk { opacity: 1; animation: guide-enter 2s ease-in-out both; }
-.intro[data-phase="entering"] .intro-walk img { animation: guide-step .5s .6s ease-in-out 3; }
-@keyframes gate-arrive { from { opacity: 0; transform: scale(.72); } to { opacity: 1; transform: none; } }
-@keyframes gate-approach { to { transform: scale(2.1); opacity: 0; } }
-@keyframes guide-walk {
-  from { opacity: 0; transform: translate(-50%, 24%) scale(1.32); }
-  18% { opacity: 1; }
-  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
-}
-@keyframes guide-step { 0%, 100% { translate: -3px 7px; } 50% { translate: 3px 1px; } 25%, 75% { translate: 0 10px; } }
-@keyframes guide-enter {
-  from, 28% { opacity: 1; transform: translateX(-50%) scale(1); }
-  82% { opacity: 1; }
-  to { opacity: 0; transform: translateX(-50%) scale(.58); }
-}
-@keyframes hall-enter { from, 28% { transform: scale(1); } to { transform: scale(1.22); } }
-@keyframes castle-door-open { from { transform: rotateY(0); } to { transform: rotateY(var(--door-angle)); } }
-
-@keyframes castle-exit { from, 84% { opacity: 1; } to { opacity: 0; } }
-
-/* 문지기를 따라 들어가는 영상: 허리 아래는 보이지 않게 화면 맨 아래에 붙인다 */
-.intro[data-phase="opening"] { pointer-events: none; }
-.intro-landscape .intro-clip {
-  inset: auto 0 0;
-  height: min(100%, 160vw);
-  object-position: 50% 100%;
-  animation: clip-in .6s ease both;
-}
-.intro:is([data-phase="following"], [data-phase="arriving"]) .intro-landscape { background: linear-gradient(#35110d, #7c2b20 60%); }
-.intro:is([data-phase="following"], [data-phase="arriving"])::before { opacity: 0; transition: opacity .5s; }
-.intro:is([data-phase="following"], [data-phase="arriving"]) .intro-exterior { animation: gate-approach .6s ease-in both; }
-.intro:is([data-phase="following"], [data-phase="arriving"]) :is(.intro-theme, .intro-heading, .intro-guard, .intro-dialogue) {
-  animation: castle-controls .35s ease both;
-}
-.intro[data-phase="arriving"] { animation: clip-out .65s ease both; }
-.intro .intro-clip-skip {
+/* 맨 처음 인트로 영상(film.js). 화면을 꽉 채우고, 끝나면 옅어지며 문지기가 나온다. */
+dialog.intro:focus { outline: none; }
+.intro[data-phase="film"] :is(.intro-heading, .intro-guard, .intro-dialogue) { visibility: hidden; animation: none; }
+.intro[data-phase="film"] .intro-exterior { animation: none; }
+.intro-film {
   position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  grid-template: 100% / 100%;
+  align-items: center;
+  overflow: hidden;
+  background: #4a0f14;
+  transition: opacity .7s ease;
+}
+.intro-film.leaving { opacity: 0; pointer-events: none; }
+.intro-film > :is(video, canvas) { grid-area: 1 / 1; display: block; width: 100%; height: 100%; object-fit: cover; }
+.intro-film > canvas { display: none; }
+.intro-film-tools {
+  position: absolute;
   right: max(16px, env(safe-area-inset-right));
   bottom: calc(18px + env(safe-area-inset-bottom));
+  display: flex;
+  gap: 8px;
+}
+.intro .intro-film-tools button {
   padding: 8px 16px;
   border: 1px solid #ffe7c98c;
   background: #1a1018a6;
   color: #fff4df;
   font-size: 14px;
 }
-.intro .intro-clip-skip:hover { background: #3a1b22d9; }
-@media (max-aspect-ratio: 5/8) {
-  .intro-landscape .intro-clip { -webkit-mask-image: linear-gradient(transparent, #000 22%); mask-image: linear-gradient(transparent, #000 22%); }
+.intro .intro-film-tools button:hover { background: #3a1b22d9; }
+/* 세로 화면: 로고가 잘리지 않게 가운데를 4:3으로 보여 주고, 위아래는 같은 장면의 색으로 채운다 */
+@media (max-aspect-ratio: 1/1) {
+  .intro-film > canvas { display: block; filter: blur(28px); transform: scale(1.2); }
+  .intro-film > video {
+    height: auto;
+    aspect-ratio: 4 / 3;
+    -webkit-mask-image: linear-gradient(transparent, #000 9%, #000 91%, transparent);
+    mask-image: linear-gradient(transparent, #000 9%, #000 91%, transparent);
+  }
 }
-@keyframes clip-in { from { opacity: 0; transform: scale(1.06); } to { opacity: 1; transform: none; } }
+
+/* 두 번째 질문에 답하면 화면이 밝아지며 20문항으로 넘어간다 */
+.intro[data-phase="arriving"] { pointer-events: none; animation: clip-out .65s ease both; }
 @keyframes clip-out { from { opacity: 1; filter: none; } to { opacity: 0; filter: brightness(1.7); } }
 
 /* 처음 안내: 메뉴를 가리고 화면 전체를 쓴다 */
@@ -193,7 +162,6 @@ body:has(.gate-stage) { overflow: hidden; }
 @media (max-width: 650px) {
   .intro-actions[data-count="3"] { grid-template-columns: 1fr; }
   .gate-stage .intro-guard { bottom: 210px; }
-  .intro-walk { height: 47dvh; }
   .guard-near { height: 66dvh; }
   .versus-choices { gap: 7px; }
 }

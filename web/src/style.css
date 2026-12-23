@@ -209,7 +209,7 @@ footer a:hover { text-decoration: underline; }
 dialog[open] { animation: panel-appear .22s ease-out both; }
 @keyframes panel-appear { from { opacity: .65; translate: 0 6px; } to { opacity: 1; translate: 0 0; } }
 
-/* 성문 앞에서 대화하고, 외관에서 홀 안으로 이동한다. */
+/* 성문 앞에서 문지기와 이야기한다. */
 body:has(.intro[open]) { overflow: hidden; }
 dialog.intro {
   position: fixed;
@@ -242,31 +242,6 @@ dialog.intro {
   object-position: center 49%;
 }
 .intro-exterior { transform-origin: 50% 55%; animation: castle-drift 16s ease-out both; }
-.intro-interior { opacity: 0; }
-.intro-gate {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  perspective: 1050px;
-}
-.intro-gate-leaf {
-  position: absolute;
-  inset-block: 0;
-  width: 50%;
-  overflow: hidden;
-  backface-visibility: hidden;
-  background: #743b30;
-}
-.intro-gate-left { left: 0; transform-origin: left center; --door-angle: 89deg; }
-.intro-gate-right { right: 0; transform-origin: right center; --door-angle: -89deg; }
-.intro-landscape .intro-gate-leaf img { width: 200%; max-width: none; object-position: center; }
-.intro-landscape .intro-gate-right img { left: -100%; }
-.intro-gate-leaf::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  box-shadow: inset 0 0 55px #05031042;
-}
 .intro::before {
   content: "";
   position: fixed;
@@ -395,7 +370,6 @@ dialog.intro {
 }
 @keyframes castle-drift { to { transform: scale(1.065); } }
 @keyframes dialogue-reveal { from { opacity: 0; translate: 0 12px; } to { opacity: 1; translate: 0 0; } }
-@keyframes castle-controls { to { opacity: 0; translate: 0 14px; } }
 
 @media (max-width: 900px) {
   header nav { justify-content: center; padding-bottom: 5px; }
@@ -549,7 +523,7 @@ input, select, textarea { background: var(--paper); }
 }
 
 
-dialog.intro { --entrance-duration: 3.2s; background: var(--desktop); color: var(--ink); }
+dialog.intro { background: var(--desktop); color: var(--ink); }
 .intro::backdrop { background: var(--desktop); }
 .intro::before { background: var(--intro-tint); }
 .intro-theme { position: absolute; top: 17px; right: clamp(12px, 3vw, 34px); z-index: 4; }

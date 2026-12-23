@@ -28,7 +28,7 @@ from psycopg import sql
 BACKEND = Path(__file__).resolve().parents[1]
 WEB = BACKEND.parent / "app" / "demo" / "dist"
 SITE = BACKEND.parent / "web" / "dist"  # 구현점 1 웹 화면 (/web/)
-ASSET_NAME = re.compile(r"[A-Za-z0-9_-]+\.(?:png|jpe?g|webp|gif|js)")
+ASSET_NAME = re.compile(r"[A-Za-z0-9_-]+\.(?:png|jpe?g|webp|gif|js|mp4)")
 PHOTOS = BACKEND / ".photos" / "demo"
 DEMO_DB = "solossafy_demo"
 LOCAL = {"localhost", "127.0.0.1", "::1"}

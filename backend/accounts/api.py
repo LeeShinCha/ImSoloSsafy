@@ -5,7 +5,16 @@ from django.http import HttpRequest
 from ninja import Router, Schema, Status
 from pydantic import Field
 
-from accounts.services import AuthService, ConsentService, SignupInput
+from accounts.services import (
+    AuthService,
+    BasicInfo,
+    ConsentService,
+    ProfileOptions,
+    SignupInput,
+    basic_info,
+    profile_options,
+    update_basics,
+)
 from accounts.tokens import TokenPair
 
 router = Router(tags=["auth"])
@@ -28,15 +37,23 @@ class MessageOut(Schema):
     message: str
 
 
-class SignupIn(Schema):
-    """처음 가입할 때 본인이 입력 (C-01). 명단 대조·진위 확인은 하지 않는다. 반은 화면에 보이지 않는다."""
+class ProfileOptionsOut(Schema):
+    generations: list[int]
+    min_birth_year: int
+    max_birth_year: int
+    classes: dict[str, int]
 
+
+class BasicInfoIn(Schema):
     real_name: str = Field(min_length=1, max_length=50)
     campus: Literal["SEOUL", "DAEJEON", "GUMI", "GWANGJU", "BUSAN"]
     class_group: str = Field(min_length=1, max_length=20)
     generation: int = Field(ge=1, le=99)
-    gender: Literal["MALE", "FEMALE"]
     birth_year: int
+
+
+class SignupIn(BasicInfoIn):
+    gender: Literal["MALE", "FEMALE"]
     terms_agreed: bool
     privacy_agreed: bool
     community_policy_agreed: bool
@@ -61,6 +78,22 @@ class RefreshIn(Schema):
 
 def _tokens(pair: TokenPair, is_new_user: bool = False) -> dict[str, object]:
     return {"access": pair.access, "refresh": pair.refresh, "expires_in": pair.expires_in, "is_new_user": is_new_user}
+
+
+@router.get("/auth/profile-options", response=ProfileOptionsOut, auth=None, summary="프로필 입력 범위")
+def get_options(request: HttpRequest) -> ProfileOptions:
+    return profile_options()
+
+
+@router.get("/me/basics", response=BasicInfoIn, summary="본인의 가입 기본 정보")
+def get_basics(request: HttpRequest) -> BasicInfo:
+    return basic_info(request.auth)  # type: ignore[attr-defined]
+
+
+@router.put("/me/basics", response={204: None, 422: ErrorOut}, summary="본인의 가입 기본 정보 수정")
+def put_basics(request: HttpRequest, data: BasicInfoIn) -> Status[None]:
+    update_basics(request.auth.id, BasicInfo(**data.dict()))  # type: ignore[attr-defined]
+    return Status(204, None)
 
 
 @router.post("/auth/otp", response={202: MessageOut, 422: ErrorOut}, auth=None, summary="인증 코드 메일 요청")

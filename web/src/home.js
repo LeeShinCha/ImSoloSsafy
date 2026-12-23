@@ -39,8 +39,8 @@ export async function homePage(app) {
       <div class="hero-copy">
         <p class="welcome-location">성의 중앙 홀</p>
         <h1>인연의 광장에 <span>오신 걸 환영합니다</span></h1>
-        <p>연애 유형을 찾고 새로운 인연을 만나 보세요.</p>
-        <div class="welcome-links"><a class="btn primary" href="${couple ? '#feed/friends' : '#feed/map'}">${couple ? '친구 찾기' : '추천 맵 입장'} <span aria-hidden="true">↗</span></a><a class="btn" href="#values">가치관 테스트 하러가기</a>${
+        <p>오늘의 인연을 만나 보세요.</p>
+        <div class="welcome-links"><a class="btn primary" href="${couple ? '#friends' : '#feed/map'}">${couple ? '친구 찾기' : '추천 맵'} <span aria-hidden="true">↗</span></a><a class="btn" href="#values">가치관 테스트</a>${
           receive?.character
             ? `<a class="btn" href="#love-result">나의 캐릭터 · ${characterName(receive.character)}</a>`
             : '<a class="btn" href="#love-test/RECEIVE">내 성향 테스트</a>'
@@ -48,13 +48,13 @@ export async function homePage(app) {
       </div>
     </section>
     ${slide('오늘의 질문', 'exterior', '', '하루 세 가지', '오늘의 질문은 <span>무엇일까요?</span>', '질문마다 한 번씩 답할 수 있어요.', questions)}
-    ${slide('연애숙려캠프', 'gate', 'guard', '세상에 나쁜 인간은 없다', '연애숙려캠프', '사연을 적으면 AI 판정단이 살펴보고, 공개된 사연에는 투표할 수 있어요.', `<div class="welcome-links">${go('#camp', '캠프 입장', true)}</div>`)}
+    ${slide('연애숙려캠프', 'gate', 'guard', '세상에 나쁜 인간은 없다', '연애숙려캠프', 'AI 사연 분석과 공개 투표', `<div class="welcome-links">${go('#camp', '캠프 입장', true)}</div>`)}
     ${
       couple
-        ? slide('친구 추천', 'exterior', 'guide-feed', '새로운 친구', '나와 잘 맞는 <span>친구를 만나 보세요</span>', '관심사가 비슷한 친구를 찾고, 친구 소개도 볼 수 있어요.', `<div class="welcome-links">${go('#feed/friends', '친구 추천 보기', true)}</div>`)
-        : slide('추천과 친구 추천', 'exterior', 'guide-feed', '오늘의 인연', '나와 잘 맞는 <span>사람을 만나 보세요</span>', '연애 추천과 친구 추천을 한곳에서 볼 수 있어요.', `<div class="welcome-links">${go('#feed', '추천 보기', true)}${go('#feed/friends', '친구 추천 보기')}</div>`)
+        ? slide('친구 추천', 'exterior', 'guide-feed', '새로운 친구', '나와 잘 맞는 <span>친구를 만나 보세요</span>', '관심사가 통하는 친구 찾기', `<div class="welcome-links">${go('#friends', '싸개팅', true)}</div>`)
+        : slide('추천과 친구 추천', 'exterior', 'guide-feed', '오늘의 인연', '나와 잘 맞는 <span>사람을 만나 보세요</span>', '맞춤 추천부터 친구 소개까지', `<div class="welcome-links">${go('#feed', '매칭', true)}${go('#friends', '싸개팅')}</div>`)
     }
-    ${slide('익명게시판', 'interior', 'guide-me', '익명으로 나누는 이야기', '익명게시판', '자유, 연애, 고민상담, 밸런스게임 게시판에서 편하게 이야기해요.', `<div class="welcome-links">${go('#board', '게시판 가기', true)}</div>`)}
+    ${slide('익명게시판', 'interior', 'guide-me', '익명으로 나누는 이야기', '익명게시판', '자유 · 연애 · 고민 상담 · 밸런스 게임', `<div class="welcome-links">${go('#board', '게시판 가기', true)}</div>`)}
       </div>
       ${themeAmbient()}
       <div class="slide-controls"><button type="button" data-move="-1" aria-label="이전 슬라이드">‹</button><div class="slide-dots"></div><button type="button" data-move="1" aria-label="다음 슬라이드">›</button><button type="button" class="slide-pause" aria-label="자동 넘김 멈추기">❚❚</button></div>
@@ -212,7 +212,7 @@ export async function dailyPage(app, number) {
     const box = boxes[i];
     box.innerHTML = `<small>${esc(q.publish_date)} · 질문 ${i + 1} / ${questions.length}</small><h2>${esc(q.body)}</h2>${optionButtons(q, q.my_choice != null)}<p class="muted">${
       q.my_choice == null
-        ? '한 번만 답할 수 있어요. 답은 다른 사람에게 보이지 않아요.'
+        ? '한 번만 답할 수 있어요. 답은 비공개예요.'
         : q.choice_counts
           ? '다른 사람들의 선택이에요.'
           : '참여한 사람이 10명이 넘으면 비율이 보여요.'
@@ -229,7 +229,7 @@ export async function dailyPage(app, number) {
   if (Number(number) > 1) boxes[Number(number) - 1]?.scrollIntoView({ block: 'center' });
 }
 
-/** 오늘의 밸런스 게임 3개. 처음 들어올 때 고른 답과 모두의 선택을 보고, 다시 고를 수 있다. */
+/** 오늘의 밸런스 게임 3개. 나와 다른 사람의 선택을 보고, 다시 고를 수 있다. */
 export async function balancePage(app) {
   let games;
   try {
@@ -240,7 +240,7 @@ export async function balancePage(app) {
   }
   const render = () => {
     app.innerHTML = `<div class="narrow">${head('Balance game', '오늘의 밸런스 게임', '<a href="#play">다양한 테스트</a>')}
-      <p class="muted">오늘 처음 들어올 때 고른 답이에요. 마음이 바뀌면 다시 골라도 돼요.</p>${
+      <p class="muted">오늘의 세 문항은 다시 고를 수 있어요.</p>${
         games.length
           ? games
               .map((g, i) => `<div class="box question" data-game="${i}"><small>${i + 1} / ${games.length}</small><h2>${esc(g.body)}</h2>${optionButtons(g)}<p class="error"></p></div>`)

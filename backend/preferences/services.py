@@ -146,7 +146,7 @@ def _request_recompute(user_id: UUID) -> None:
 class MatchSettingsService:
     @staticmethod
     def missing(user_id: UUID, want_genders: list[str]) -> list[str]:
-        """매칭 참여에 아직 필요한 것. 비어 있으면 참여할 수 있다 (DB dating_eligible과 같은 조건)."""
+        """매칭 참여에 아직 필요한 것. 추천 기본 조건 외에 가입 이후 작성하는 특성과 가치관을 확인한다."""
         out = []
         birth_year = accounts.birth_years([user_id]).get(user_id)
         if birth_year is None or not is_adult(birth_year):
@@ -156,6 +156,10 @@ class MatchSettingsService:
         if not want_genders:
             out.append("WANT_GENDERS")
         out += profiles.missing_for_matching(user_id)
+        if not (profiles.my_traits(user_id).keys() - {"SMOKING", "DRINKING"}):
+            out.append("TRAIT_EXTRA")
+        if not assessments.has_all_value_answers(user_id):
+            out.append("VALUES")
         if assessments.love_result(user_id) is None:
             out.append("LOVE_LANGUAGE")
         return out

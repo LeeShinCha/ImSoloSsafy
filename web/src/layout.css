@@ -9,7 +9,7 @@
     linear-gradient(0deg, #282226b3, transparent 55%);
 }
 body { background: var(--canvas); }
-/* 상단 메뉴: 왼쪽부터 서비스, 오른쪽 끝에 탭 안내와 내 프로필 */
+/* 상단 메뉴: 왼쪽부터 서비스, 오른쪽 끝에 마이페이지와 설정 */
 .site-header {
   position: sticky;
   top: 0;
@@ -23,13 +23,7 @@ body { background: var(--canvas); }
   background: var(--nav-paper);
 }
 .site-header .brand { gap: 10px; font-size: 19px; }
-.site-header .brand span {
-  width: 36px;
-  height: 36px;
-  border-width: 1px;
-  border-radius: 12px 12px 12px 3px;
-}
-.site-header .brand span::before { width: 14px; height: 14px; }
+.site-header .brand span { font-size: 1.24em; line-height: 1; }
 .site-header #siteNav { order: 1; flex: 1; min-width: 0; display: flex; justify-content: flex-start; gap: 4px; padding: 0; overflow: visible; }
 .site-header #siteNav:empty { visibility: hidden; }
 #siteNav a {
@@ -63,7 +57,7 @@ body { background: var(--canvas); }
   line-height: 1;
 }
 .site-tools { order: 2; display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.site-tools .profile, .site-tools #tabGuide {
+.site-tools .profile {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -84,12 +78,12 @@ body > footer { text-align: left; background: transparent; }
 #app > .sectionhead:first-child, #app > .narrow > .sectionhead:first-child,
 .archive-page > .sectionhead:first-child {
   margin: 0 0 25px;
-  padding: 15px 0 17px;
+  padding: 6px 0 14px;
   border-bottom: 1px solid var(--frame);
 }
 #app > .sectionhead h2, #app > .narrow > .sectionhead h2, .archive-page > .sectionhead h2 {
-  font-family: 'Nanum Myeongjo', 'Batang', Georgia, serif;
-  font-size: clamp(30px, 4.9vw, 54px);
+  font-family: var(--title-font);
+  font-size: clamp(27px, 3.5vw, 42px);
   line-height: 1.14;
 }
 
@@ -141,7 +135,7 @@ body > footer { text-align: left; background: transparent; }
 .home-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .home-section-heading h2 {
   margin: 0;
-  font-family: 'Nanum Myeongjo', 'Batang', Georgia, serif;
+  font-family: var(--title-font);
   font-size: clamp(25px, 3vw, 40px);
   letter-spacing: -.06em;
   line-height: 1.2;
@@ -211,9 +205,8 @@ body > footer { text-align: left; background: transparent; }
 @media (max-width: 760px) {
   .site-header { flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 9px var(--site-gutter) 0; }
   .site-header .brand { gap: 6px; font-size: 16px; }
-  .site-header .brand span { width: 29px; height: 29px; }
   .site-tools { gap: 4px; }
-  .site-tools .profile, .site-tools #tabGuide { min-height: 30px; padding: 3px 8px; font-size: 12px; }
+  .site-tools .profile { min-height: 30px; padding: 3px 8px; font-size: 12px; }
   .site-header #siteNav { order: 3; flex: 1 0 100%; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
   .site-header #siteNav:empty { display: none; }
   #siteNav a { flex-direction: column; justify-content: center; gap: 1px; min-height: 46px; padding: 3px 1px; font-size: 11px; }

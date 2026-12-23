@@ -5,7 +5,7 @@
 .intro-actions[data-count="1"] { grid-template-columns: 1fr; }
 .intro-actions[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
-/* 맨 처음 인트로 영상(film.js). 화면을 꽉 채우고, 끝나면 옅어지며 문지기가 나온다. */
+/* 문지기 대화 뒤 인트로 영상 */
 dialog.intro:focus { outline: none; }
 .intro[data-phase="film"] :is(.intro-heading, .intro-guard, .intro-dialogue) { visibility: hidden; animation: none; }
 .intro[data-phase="film"] .intro-exterior { animation: none; }
@@ -18,9 +18,7 @@ dialog.intro:focus { outline: none; }
   align-items: center;
   overflow: hidden;
   background: #4a0f14;
-  transition: opacity .7s ease;
 }
-.intro-film.leaving { opacity: 0; pointer-events: none; }
 .intro-film > :is(video, canvas) { grid-area: 1 / 1; display: block; width: 100%; height: 100%; object-fit: cover; }
 .intro-film > canvas { display: none; }
 .intro-film-tools {
@@ -49,10 +47,6 @@ dialog.intro:focus { outline: none; }
   }
 }
 
-/* 두 번째 질문에 답하면 화면이 밝아지며 20문항으로 넘어간다 */
-.intro[data-phase="arriving"] { pointer-events: none; animation: clip-out .65s ease both; }
-@keyframes clip-out { from { opacity: 1; filter: none; } to { opacity: 0; filter: brightness(1.7); } }
-
 /* 처음 안내: 메뉴를 가리고 화면 전체를 쓴다 */
 .gate-stage {
   position: fixed;
@@ -69,30 +63,56 @@ dialog.intro:focus { outline: none; }
 #app > .gate-stage { animation: none; }
 body:has(.gate-stage) { overflow: hidden; }
 .gate-stage .intro-dialogue { margin-bottom: max(5vh, 20px); flex-shrink: 0; }
+.gate-stage .intro-theme[hidden] { display: none; }
 .gate-stage .intro-theme { display: flex; gap: 8px; align-items: center; }
 #stageOut { min-height: 34px; padding: 3px 11px; font-size: 12px; background: var(--paper); }
 .gate-stage[data-mode="work"] { justify-content: safe center; padding: 66px 16px 24px; }
 /* 안내와 질문은 기다리지 않게 바로 나타난다 */
 .gate-stage :is(.intro-dialogue, .intro-guard, .intro-actions) { animation: none; }
 .gate-stage[data-mode="work"] .intro-guard { display: none; }
-/* 앞모습 클로즈업: 허리 아래는 화면 끝에서 자른다. 몸이 가운데 오도록 내민 손만큼 오른쪽으로 민다 */
-.guard-near {
-  display: none;
-  position: absolute;
-  z-index: -1;
-  left: 50%;
-  bottom: 0;
-  height: min(84dvh, 810px);
-  aspect-ratio: 690 / 430;
-  overflow: hidden;
-  translate: -41% 0;
-  transform-origin: 41% 100%;
-  filter: drop-shadow(0 10px 18px #11182466);
-  pointer-events: none;
+/* 참여 안내는 걷기나 확대 없이 문지기의 손이 오른쪽 대화상자를 향한다. */
+.gate-stage[data-mode="invite"] {
+  flex-direction: row;
+  justify-content: center;
+  align-items: center;
+  padding: 60px 3vw 24px;
 }
-.guard-near img { display: block; width: 100%; height: auto; }
-.gate-stage[data-mode="near"] .guard-near { display: block; }
-.gate-stage[data-mode="near"] .intro-guard { display: none; }
+.gate-stage[data-mode="invite"] .intro-guard {
+  position: static;
+  flex: 0 0 auto;
+  width: min(38vw, 53dvh, 460px);
+  height: auto;
+  animation: none;
+}
+.gate-stage[data-mode="invite"] .intro-dialogue {
+  width: min(50vw, 500px);
+  margin: 0;
+}
+.member-invite { position: relative; z-index: 2; display: grid; gap: 12px; justify-items: center; }
+.member-invite .intro-theme { position: static; width: 100%; }
+.member-invite #stageOut {
+  width: 100%; min-height: 48px; padding: 10px 12px;
+  background: var(--paper); color: var(--mint); font-size: 17px; font-weight: 800;
+  border: 2px solid var(--frame); border-radius: 14px; box-shadow: 0 4px 14px var(--shadow);
+}
+.member-invite #stageOut::after { content: ' ›'; margin-left: 6px; }
+.member-invite #stageOut:is(:hover, :focus-visible, :active) { background: var(--selection-edge); color: white; }
+.gate-stage[data-mode="invite"] .intro-choice {
+  background: var(--button-fill);
+  color: var(--button-text);
+}
+.gate-stage[data-mode="invite"] button.intro-choice:is(:hover, :focus-visible, :active) {
+  background: var(--selection-edge);
+  color: white;
+}
+.gate-stage[data-mode="invite"] .intro-choice span { color: inherit; }
+@media (max-width: 620px) {
+  .gate-stage[data-mode="invite"] .intro-guard { width: 34vw; }
+  .gate-stage[data-mode="invite"] .intro-dialogue { width: 60vw; }
+  .gate-stage[data-mode="invite"] .intro-speaker-row { flex-wrap: wrap; gap: 4px; }
+  .gate-stage[data-mode="invite"] .intro-step { margin: 0; }
+  .gate-stage[data-mode="invite"] .intro-line { font-size: 16px; word-break: keep-all; }
+}
 .stage-work { width: min(680px, 100%); position: relative; z-index: 2; }
 .stage-work .box { background: var(--paper); box-shadow: 0 12px 44px var(--shadow); }
 .stage-note:not(:empty) {
@@ -111,10 +131,6 @@ body:has(.gate-stage) { overflow: hidden; }
 .stage-work .test-nav button { min-width: 108px; background: var(--paper); }
 .stage-work .test-nav button.primary { background: var(--button-fill); color: var(--button-text); }
 .stage-work .test-nav button:disabled { opacity: .5; }
-.versus-choices { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: center; margin-top: 20px; }
-.versus-choices button { min-height: 108px; font-size: clamp(18px, 2.4vw, 23px); font-weight: 750; border-radius: 16px; }
-.versus-choices button[aria-pressed="true"] { background: var(--active); border-color: var(--focus); }
-.versus-choices span { color: var(--mint); font-weight: 800; }
 
 /* 새 소식 표시 */
 .new-badge {
@@ -162,8 +178,6 @@ body:has(.gate-stage) { overflow: hidden; }
 @media (max-width: 650px) {
   .intro-actions[data-count="3"] { grid-template-columns: 1fr; }
   .gate-stage .intro-guard { bottom: 210px; }
-  .guard-near { height: 66dvh; }
-  .versus-choices { gap: 7px; }
 }
 
 /* 구현점 2·3·4 화면 틀: 안에서 따로 스크롤한다 */
@@ -291,5 +305,114 @@ body:has(.gate-stage) { overflow: hidden; }
 /* 가입하고 처음 보는 결과 */
 .first-result { animation: result-open .7s cubic-bezier(.2, .8, .3, 1) backwards; }
 .first-result > img.role-emblem { animation: letter-rise .9s .15s cubic-bezier(.2, .8, .3, 1) backwards; }
-.first-result > .primary { width: 100%; margin-top: 10px; }
+
 @keyframes result-open { from { opacity: 0; translate: 0 30px; scale: .96; } }
+
+/* 애정촌 입주 신청서 */
+.gate-stage .stage-work:has(.welcome-profile) { width: min(100%, 540px); flex: none; }
+.stage-work .box.welcome-profile {
+  margin: 0 auto;
+  padding: clamp(24px, 4vw, 40px);
+  background: linear-gradient(155deg, #fff7f2, #fffdf9 56%, #fff6ef);
+  border: 1px solid #b87966;
+  border-radius: 24px 6px;
+  box-shadow: inset 0 0 0 5px #fff6ed, inset 0 0 0 6px #e8c6aa, 0 15px 50px #4a1a3352;
+  color: #4f2736;
+  text-align: left;
+  word-break: keep-all;
+}
+.petal-caption { display: flex; align-items: center; justify-content: space-between; font-size: 14px; color: #782646; }
+.petal-caption span { letter-spacing: .09em; font-weight: 800; }
+.petal-caption b { font-variant-numeric: tabular-nums; }
+.petal-track { display: flex; gap: 4px; margin: 16px 0 29px; }
+.petal-track span { flex: 1; height: 5px; border-radius: 8px; background: #ebd7d4; position: relative; }
+.petal-track .filled { background: var(--selection); }
+.petal-track svg {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translate(35%, -50%);
+  width: 26px;
+  fill: #cd507a;
+  filter: drop-shadow(0 1px 1px #fff);
+}
+.welcome-profile .profile-heading { text-align: center; margin-bottom: 23px; }
+.welcome-profile .profile-heading small { font-weight: 800; color: #962f5d; font-size: 14px; }
+.welcome-profile .profile-heading h2 { font-size: clamp(21px, 4.8vw, 27px); margin: 7px 0 6px; line-height: 1.45; color: #4f2736; outline: none; }
+.welcome-profile .profile-heading p { font-size: 14px; color: #78545c; margin: 0; }
+.welcome-profile .profile-control input, .profile-basics :is(input, select) {
+  background: #fffbf8;
+  border: 1px solid #c48b85;
+  border-radius: 10px;
+  color: #4f2736;
+  padding: 13px;
+  width: 100%;
+  font: inherit;
+}
+.welcome-profile .nickname-row { display: flex; gap: 8px; }
+.welcome-profile .nickname-row button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: none;
+  padding: 0 12px;
+  color: #832549;
+  background: #fce8ec;
+  border: 1px solid #dba4ac;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.welcome-profile .nickname-row button:hover { background: #f5d5df; }
+.welcome-profile .nickname-row button:active { color: white; background: var(--selection); }
+.welcome-profile .profile-control input { min-width: 0; text-align: center; min-height: 56px; font-size: 18px; }
+@media (max-width: 420px) {
+  .welcome-profile .nickname-row button { flex-direction: column; font-size: 12px; padding-inline: 10px; gap: 3px; }
+  .welcome-profile .profile-control input { font-size: 16px; padding-inline: 7px; }
+}
+.welcome-profile .profile-control input:focus, .profile-basics :is(input, select):focus {
+  outline: 2px solid var(--selection);
+  outline-offset: 2px;
+}
+.welcome-profile .chips { justify-content: center; gap: 11px 9px; margin: 0; }
+.welcome-profile .chips button {
+  background: #fff7f5;
+  color: #612844;
+  border: 1px solid #dba4ac;
+  border-radius: 18px;
+  padding: 8px 14px;
+  font-size: 15px;
+}
+.welcome-profile .chips[data-single="1"] button { flex: 1; border-radius: 10px; min-height: 48px; padding: 10px 6px; }
+.welcome-profile .scroll-picks .chips {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+  padding: 12px;
+  max-height: min(32dvh, 253px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #ad5d7c #f9e8e6;
+  border: 1px solid #dbaba4;
+  background: #f9ece9;
+  border-radius: 14px;
+}
+.welcome-profile .scroll-picks .chips button { min-height: 42px; padding-block: 7px; background: #fffdfb; }
+.welcome-profile .chips button:hover:not(:disabled) { background: #f5dae3; border-color: #b35972; }
+.welcome-profile .error { margin: 12px 0 0; }
+.welcome-profile .error:empty { display: none; }
+.welcome-profile .profile-actions { display: flex; gap: 12px; margin-top: 25px; }
+.welcome-profile .profile-actions button { border-radius: 10px; min-height: 48px; }
+.welcome-profile .profile-actions .primary { flex: 1; background: var(--selection); color: white; border-color: var(--selection-edge); }
+.welcome-profile .profile-actions .primary:disabled { background: #efdfdf; border-color: #e2c7c9; color: #836c74; opacity: 1; }
+@media (max-width: 480px), (max-height: 640px) {
+  .stage-work .box.welcome-profile { padding: 24px 20px; }
+  .welcome-profile .chips { gap: 10px 7px; }
+  .welcome-profile [data-chips="interests"] { gap: 8px 6px; }
+  .welcome-profile [data-chips="interests"] button { padding-inline: 9px; }
+  .welcome-profile .chips button { padding: 7px 11px; font-size: 14px; }
+  .welcome-profile .profile-heading { margin-bottom: 16px; }
+  .petal-track { margin-bottom: 20px; }
+  .welcome-profile .profile-actions { margin-top: 19px; }
+}

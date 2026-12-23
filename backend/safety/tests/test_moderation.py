@@ -172,3 +172,14 @@ def test_contact_kinds(text: str, kind: str) -> None:
 def test_dubeol_composition() -> None:
     assert moderation._dubeol("dkssudgktpdy") == "안녕하세요"
     assert moderation._dubeol("rkqt") == "값"
+
+
+@pytest.mark.django_db
+def test_profile_bio_allows_contacts_only_in_that_field() -> None:
+    for contact in ("010-1234-5678", "hello@example.org", "카톡 아이디 hello"):
+        assert moderate("PROFILE_BIO", "profile", contact) == "ALLOW"
+        with pytest.raises(ApiError):
+            moderate("POST", "post", contact)
+    for blocked in ("https://example.org", "시발 010-1234-5678"):
+        with pytest.raises(ApiError):
+            moderate("PROFILE_BIO", "profile", blocked)

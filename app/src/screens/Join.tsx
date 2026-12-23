@@ -10,6 +10,9 @@ type Step = { label: string; route?: Route; wait?: string };
 
 /** 서버가 알려 준 부족한 항목 하나를 할 일로 바꾼다. */
 export function stepFor(code: string): Step {
+  if (code === 'TRAIT_EXTRA') {
+    return { label: '흡연·음주 외 내 특성 한 가지 더 선택하기', route: { name: 'traits' } };
+  }
   if (code.startsWith('TRAIT_')) {
     return { label: '흡연·음주 알려 주기', route: { name: 'traits' } };
   }
@@ -21,6 +24,7 @@ export function stepFor(code: string): Step {
     SECOND_PHOTO: { label: '승인된 사진이 두 장 필요해요', route: { name: 'profile' } },
     PRIMARY_PHOTO: { label: '사진 올리기', route: { name: 'profile' } },
     PHOTO_REVIEW: { label: '사진 확인', wait: '운영자가 사진을 확인하고 있어요. 승인되면 참여할 수 있어요.' },
+    VALUES: { label: '가치관 테스트 완료하기', route: { name: 'valueTest' } },
     LOVE_LANGUAGE: { label: '사랑의 언어 테스트', route: { name: 'loveTest', perspective: 'RECEIVE' } },
   };
   return steps[code] ?? { label: code, wait: '이 항목이 더 필요해요.' };

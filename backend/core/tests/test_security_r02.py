@@ -15,6 +15,8 @@ OPENAPI = json.loads((Path(__file__).resolve().parents[3] / "docs" / "openapi.js
 PUBLIC = {
     ("GET", "/api/v1/health"),
     ("GET", "/api/v1/service-status"),
+    ("GET", "/api/v1/auth/profile-options"),
+    ("GET", "/api/v1/assessments/love-language/questions"),  # 가입 전 공개된 질문과 보기만
     ("POST", "/api/v1/auth/otp"),
     ("POST", "/api/v1/auth/verify"),
     ("POST", "/api/v1/auth/refresh"),
@@ -51,6 +53,17 @@ def test_every_other_route_needs_login(method: str, path: str) -> None:
 
 def test_public_list_is_still_in_the_api() -> None:
     assert PUBLIC <= set(operations())  # 목록이 오래되면 알 수 있게
+
+
+def test_guest_questions_and_options_contain_no_member_data() -> None:
+    client = Client()
+    questions = client.get("/api/v1/assessments/love-language/questions").json()
+    for question in questions:
+        assert set(question) == {"id", "code", "version", "body", "options", "category", "category_label"}
+        for option in question["options"]:
+            assert set(option) == {"index", "label"}
+    limits = client.get("/api/v1/auth/profile-options").json()
+    assert set(limits) == {"generations", "min_birth_year", "max_birth_year", "classes"}
 
 
 def test_bad_token_is_rejected() -> None:

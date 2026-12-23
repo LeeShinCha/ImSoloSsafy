@@ -15,6 +15,13 @@ export const esc = v =>
 export const head = (en, title, link = '', character) =>
   `<div class="sectionhead"><div><div class="eyebrow">${esc(en)}</div><h2>${character ? characterName(character) : esc(title)}</h2></div>${link}</div>`;
 
+// 목록에서 연 편집기는 기존 방문 기록으로 돌아간다. 주소로 바로 연 경우에만 목록으로 교체한다.
+export function returnFromEditor(fromJoin) {
+  const parent = fromJoin ? '#join' : '#me';
+  if (history.state?.editorParent === parent) history.back();
+  else location.replace(parent);
+}
+
 export const characterName = code => `<span data-character-name="${esc(code)}">${esc(charName(code))}</span>`;
 export const characterStory = (code, field) =>
   `<span data-character-story="${esc(code)}" data-story-field="${field}">${esc(describeCharacter(code)[field])}</span>`;

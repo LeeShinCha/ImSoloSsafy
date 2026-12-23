@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -7,7 +7,7 @@ from django.test import Client
 from django.utils import timezone
 
 from accounts.models import AppUser, Consent, MemberIdentity, OtpCode, RefreshToken, WithdrawnEmail
-from accounts.services import email_hash
+from accounts.services import email_hash, profile_options
 from core.config import set_config
 from core.errors import ApiError
 
@@ -18,7 +18,7 @@ SIGNUP = {
     "real_name": "김민준",
     "campus": "SEOUL",
     "class_group": "1",
-    "generation": 14,
+    "generation": 14 + (timezone.localdate().year - 2026) * 2 + int(timezone.localdate().month >= 7),
     "gender": "MALE",
     "birth_year": 2000,
     "terms_agreed": True,
@@ -107,7 +107,7 @@ def test_new_user_needs_signup_then_gets_tokens(roster: None) -> None:
         "김민준",
         "SEOUL",
         "1",
-        14,
+        SIGNUP["generation"],
     )
     kinds = set(Consent.objects.filter(user=user, withdrawn_at__isnull=True).values_list("kind", flat=True))
     assert kinds == {"TERMS", "PRIVACY", "COMMUNITY_POLICY"}
@@ -205,3 +205,40 @@ def test_withdraw_deletes_self_entered_identity(roster: None) -> None:
     tokens = login()
     Client(headers={"Authorization": f"Bearer {tokens['access']}"}).delete("/api/v1/me")
     assert not AppUser.objects.exists() and not MemberIdentity.objects.exists()
+
+
+def test_profile_options_change_on_korean_semester_boundary() -> None:
+    def at(date: str) -> list[int]:
+        return profile_options(datetime.fromisoformat(date + "+09:00"))["generations"]
+
+    assert at("2026-06-30T23:59") == [14, 15]
+    assert at("2026-07-01T00:00") == [15, 16]
+    assert at("2027-01-01T00:00") == [16, 17]
+
+
+def test_profile_limits_and_owner_edit(roster: None) -> None:
+    tokens = login()
+    client = Client(headers={"Authorization": f"Bearer {tokens['access']}"})
+    path = "/api/v1/me/basics"
+    initial = client.get(path).json()
+    assert set(initial) == {"real_name", "birth_year", "generation", "campus", "class_group"}
+    limits = profile_options()
+    for invalid in [
+        {"real_name": "가" * 11},
+        {"real_name": "    "},
+        {"generation": limits["generations"][0] - 1},
+        {"birth_year": limits["max_birth_year"] + 1},
+        {"campus": "GUMI", "class_group": "5"},
+    ]:
+        assert client.put(path, {**initial, **invalid}, content_type="application/json").status_code == 422
+    assert client.get(path).json() == initial
+    set_config("CAMPUS_CLASS_COUNTS", {"GUMI": 5})
+    changed = {
+        **initial,
+        "campus": "GUMI",
+        "class_group": "5",
+        "real_name": "별" * 10,
+        "birth_year": limits["max_birth_year"],
+    }
+    assert client.put(path, changed, content_type="application/json").status_code == 204
+    assert client.get(path).json() == changed

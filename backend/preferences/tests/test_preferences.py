@@ -11,7 +11,7 @@ from matching.models import RecomputeRequest
 from preferences.models import IdealPreference, MatchSettings
 from profiles.models import ProfileInterest, ProfilePhoto, SelfTrait, TraitFactor
 from safety import selectors as safety
-from tests_support.factories import client_for, ensure_traits, make_member, make_user
+from tests_support.factories import client_for, complete_matching_answers, ensure_traits, make_member, make_user
 
 pytestmark = pytest.mark.django_db
 TOP = ["VALUES", "INTERESTS", "IDEAL", "LIFESTYLE"]  # 2026-12-21: 4개, 사랑의 언어는 고르지 않는다
@@ -110,6 +110,8 @@ def test_new_user_is_test_only_and_checklist_shows_what_is_missing() -> None:
         "TRAIT_SMOKING",
         "TRAIT_DRINKING",
         "INTERESTS",
+        "TRAIT_EXTRA",
+        "VALUES",
         "LOVE_LANGUAGE",
     ]
 
@@ -126,6 +128,8 @@ def test_joining_is_blocked_until_everything_is_ready() -> None:
         assert not MatchSettings.objects.filter(user=user).exists()
         return list(r.json()["missing"])
 
+    assert missing() == ["TRAIT_EXTRA", "VALUES"]
+    complete_matching_answers(user)
     photo = ProfilePhoto.objects.filter(user=user)
     photo.update(review_status="PENDING")
     assert missing() == ["PHOTO_REVIEW"]
@@ -144,8 +148,26 @@ def test_joining_is_blocked_until_everything_is_ready() -> None:
     assert r.status_code == 200 and r.json()["opted_in_at"] is None
 
 
+def test_partial_values_do_not_allow_joining() -> None:
+    from assessments.models import ValueAnswer
+    from tests_support.factories import make_questions
+
+    _, questions = make_questions(values=2)
+    user = make_member(traits={"LIFE_PATTERN": "FLEX"})
+    MatchSettings.objects.filter(user=user).delete()
+    c = client_for(user)
+    body = {"mode": "MATCHING", "want_genders": ["FEMALE"]}
+    ValueAnswer.objects.create(user=user, question=questions[0], is_ok=False)
+    response = put(c, "match-settings", body)
+    assert response.status_code == 409 and response.json()["missing"] == ["VALUES"]
+    ValueAnswer.objects.create(user=user, question=questions[1], is_ok=True)
+    assert put(c, "match-settings", body).status_code == 200
+
+
 def test_save_normalizes_and_keeps_join_time() -> None:
-    c = client_for(make_member())
+    user = make_member()
+    complete_matching_answers(user)
+    c = client_for(user)
     body = {
         "mode": "MATCHING",
         "want_genders": ["FEMALE", "FEMALE"],

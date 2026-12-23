@@ -10,7 +10,7 @@ export function privacyHtml() {
     if (item && !list) out.push('<ul>');
     if (!item && list) out.push('</ul>');
     list = item;
-    const t = esc(b.text);
+    const t = esc(b.text.replace('내 프로필 > 동의 관리', '설정 > 동의 관리'));
     out.push(
       b.kind === 'h1' ? `<h2>${t}</h2>` : b.kind === 'h2' ? `<h3>${t}</h3>` : b.kind === 'h3' ? `<p><b>${t}</b></p>` : item ? `<li>${t}</li>` : `<p>${t}</p>`,
     );

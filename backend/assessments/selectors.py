@@ -196,6 +196,13 @@ def category_labels() -> dict[str, str]:
     return {str(k): str(v) for k, v in Question.Category.choices}
 
 
+def has_all_value_answers(user_id: UUID) -> bool:
+    """현재 공개 중인 가치관 문항은 매칭 참여 전에 모두 답해야 한다."""
+    questions = Question.objects.filter(kind=Question.Kind.VALUE, is_active=True)
+    answered = ValueAnswer.objects.filter(user_id=user_id).values("question_id")
+    return questions.exists() and not questions.exclude(id__in=answered).exists()
+
+
 def active_value_answers(user_id: UUID) -> dict[int, bool]:
     rows = ValueAnswer.objects.filter(user_id=user_id, question__is_active=True)
     return dict(rows.values_list("question_id", "is_ok"))

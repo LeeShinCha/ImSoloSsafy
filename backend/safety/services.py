@@ -127,6 +127,7 @@ class ModerationService:
             BannedWord.objects.values_list("word", "severity"),
             scores,
             get_config("MODERATION_THRESHOLDS", {}),
+            allow_profile_contact=content_type == "PROFILE_BIO",
         )
         if failed:  # 모델이 켜져 있는데 못 쓰면 통과시키지 않고 사람이 본다
             verdict.rule_hits.append({"code": "MODEL_ERROR", "decision": "REVIEW", "count": 1})

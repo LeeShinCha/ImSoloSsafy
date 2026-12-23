@@ -34,7 +34,7 @@ class MatchSettingsOut(MatchSettingsIn):
     opted_in_at: datetime | None
     missing: list[str] = Field(
         description="참여에 아직 필요한 것: ADULT, DATING_ADULT_CONSENT, WANT_GENDERS, PROFILE, PRIMARY_PHOTO, "
-        "PHOTO_REVIEW, TRAIT_<요인>, INTERESTS, LOVE_LANGUAGE"
+        "PHOTO_REVIEW, TRAIT_<요인>, TRAIT_EXTRA, INTERESTS, VALUES, LOVE_LANGUAGE"
     )
 
 

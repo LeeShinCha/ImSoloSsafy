@@ -338,6 +338,52 @@
         "title": "AreaOut",
         "type": "object"
       },
+      "BasicInfoIn": {
+        "properties": {
+          "birth_year": {
+            "title": "Birth Year",
+            "type": "integer"
+          },
+          "campus": {
+            "enum": [
+              "SEOUL",
+              "DAEJEON",
+              "GUMI",
+              "GWANGJU",
+              "BUSAN"
+            ],
+            "title": "Campus",
+            "type": "string"
+          },
+          "class_group": {
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Class Group",
+            "type": "string"
+          },
+          "generation": {
+            "maximum": 99,
+            "minimum": 1,
+            "title": "Generation",
+            "type": "integer"
+          },
+          "real_name": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Real Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "real_name",
+          "campus",
+          "class_group",
+          "generation",
+          "birth_year"
+        ],
+        "title": "BasicInfoIn",
+        "type": "object"
+      },
       "BlockIn": {
         "properties": {
           "user_id": {
@@ -4135,7 +4181,7 @@
             "type": "array"
           },
           "missing": {
-            "description": "참여에 아직 필요한 것: ADULT, DATING_ADULT_CONSENT, WANT_GENDERS, PROFILE, PRIMARY_PHOTO, PHOTO_REVIEW, TRAIT_<요인>, INTERESTS, LOVE_LANGUAGE",
+            "description": "참여에 아직 필요한 것: ADULT, DATING_ADULT_CONSENT, WANT_GENDERS, PROFILE, PRIMARY_PHOTO, PHOTO_REVIEW, TRAIT_<요인>, TRAIT_EXTRA, INTERESTS, VALUES, LOVE_LANGUAGE",
             "items": {
               "type": "string"
             },
@@ -6180,6 +6226,40 @@
         "title": "ProfileIn",
         "type": "object"
       },
+      "ProfileOptionsOut": {
+        "properties": {
+          "classes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Classes",
+            "type": "object"
+          },
+          "generations": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Generations",
+            "type": "array"
+          },
+          "max_birth_year": {
+            "title": "Max Birth Year",
+            "type": "integer"
+          },
+          "min_birth_year": {
+            "title": "Min Birth Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "generations",
+          "min_birth_year",
+          "max_birth_year",
+          "classes"
+        ],
+        "title": "ProfileOptionsOut",
+        "type": "object"
+      },
       "PublicCaseItemOut": {
         "properties": {
           "closed": {
@@ -7568,7 +7648,6 @@
         "type": "object"
       },
       "SignupIn": {
-        "description": "처음 가입할 때 본인이 입력 (C-01). 명단 대조·진위 확인은 하지 않는다. 반은 화면에 보이지 않는다.",
         "properties": {
           "birth_year": {
             "title": "Birth Year",
@@ -7629,8 +7708,8 @@
           "campus",
           "class_group",
           "generation",
-          "gender",
           "birth_year",
+          "gender",
           "terms_agreed",
           "privacy_agreed",
           "community_policy_agreed"
@@ -9052,6 +9131,28 @@
           }
         },
         "summary": "인증 코드 메일 요청",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/profile-options": {
+      "get": {
+        "operationId": "accounts_api_get_options",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileOptionsOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "프로필 입력 범위",
         "tags": [
           "auth"
         ]
@@ -13777,6 +13878,71 @@
           }
         ],
         "summary": "탈퇴 (모든 개인정보 즉시 삭제)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/me/basics": {
+      "get": {
+        "operationId": "accounts_api_get_basics",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BasicInfoIn"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "본인의 가입 기본 정보",
+        "tags": [
+          "auth"
+        ]
+      },
+      "put": {
+        "operationId": "accounts_api_put_basics",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BasicInfoIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "UserAuth": []
+          }
+        ],
+        "summary": "본인의 가입 기본 정보 수정",
         "tags": [
           "auth"
         ]

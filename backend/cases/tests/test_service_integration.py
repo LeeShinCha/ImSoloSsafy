@@ -24,7 +24,7 @@ from preferences import selectors as preferences
 from preferences import services as preferences_services
 from preferences.services import MatchSettingsInput, MatchSettingsService
 from safety import selectors as safety
-from tests_support.factories import client_for, make_member
+from tests_support.factories import client_for, complete_matching_answers, make_member
 
 V = consent_notice.COUPLE_NOTICE_VERSION
 JOIN = {"mode": "MATCHING", "want_genders": ["FEMALE"]}
@@ -88,6 +88,7 @@ def test_choosing_couple_leaves_matching_and_blocks_rejoining():
     # 솔로로 바꾸면 다시 참여할 수 있지만 저절로 켜지지는 않는다
     assert _choose(u, "SOLO") == "SOLO"
     assert _mode(u) == "TEST_ONLY"
+    complete_matching_answers(u)
     assert _join(u).status_code == 200 and _mode(u) == "MATCHING"
 
 
@@ -103,6 +104,8 @@ def test_other_choices_keep_matching(status):
 def test_linked_couple_cannot_rejoin_until_the_link_ends():
     a, b = make_member(), make_member()
     lid, code = _pending(a, b)
+    complete_matching_answers(a)
+    complete_matching_answers(b)
     assert _join(a).status_code == 200  # 확인 대기 중에는 아직 커플이 아니다
     couples.confirm(a.id, lid, code, V)
     for u in (a, b):
@@ -120,6 +123,7 @@ def test_confirm_and_rejoin_at_the_same_time_never_leave_a_couple_in_matching():
     """연결 확정과 매칭 참여 저장이 겹쳐도 '연결됐는데 추천에 나오는' 상태가 남지 않는다."""
     a, b = make_member(), make_member()
     lid, code = _pending(a, b)
+    complete_matching_answers(b)
     MatchSettingsService.leave(b.id)
     errors, barrier = [], threading.Barrier(2)
 

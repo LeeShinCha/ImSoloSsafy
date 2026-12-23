@@ -229,6 +229,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/profile-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 프로필 입력 범위 */
+        get: operations["accounts_api_get_options"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/refresh": {
         parameters: {
             query?: never;
@@ -1977,6 +1994,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/basics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 본인의 가입 기본 정보 */
+        get: operations["accounts_api_get_basics"];
+        /** 본인의 가입 기본 정보 수정 */
+        put: operations["accounts_api_put_basics"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/board/bookmarks": {
         parameters: {
             query?: never;
@@ -2936,6 +2971,22 @@ export interface components {
             assessable: boolean;
             /** Ground Idx */
             ground_idx: number[];
+        };
+        /** BasicInfoIn */
+        BasicInfoIn: {
+            /** Birth Year */
+            birth_year: number;
+            /**
+             * Campus
+             * @enum {string}
+             */
+            campus: "SEOUL" | "DAEJEON" | "GUMI" | "GWANGJU" | "BUSAN";
+            /** Class Group */
+            class_group: string;
+            /** Generation */
+            generation: number;
+            /** Real Name */
+            real_name: string;
         };
         /** BlockIn */
         BlockIn: {
@@ -4223,7 +4274,7 @@ export interface components {
             match_campuses?: string[];
             /**
              * Missing
-             * @description 참여에 아직 필요한 것: ADULT, DATING_ADULT_CONSENT, WANT_GENDERS, PROFILE, PRIMARY_PHOTO, PHOTO_REVIEW, TRAIT_<요인>, INTERESTS, LOVE_LANGUAGE
+             * @description 참여에 아직 필요한 것: ADULT, DATING_ADULT_CONSENT, WANT_GENDERS, PROFILE, PRIMARY_PHOTO, PHOTO_REVIEW, TRAIT_<요인>, TRAIT_EXTRA, INTERESTS, VALUES, LOVE_LANGUAGE
              */
             missing: string[];
             /**
@@ -4922,6 +4973,19 @@ export interface components {
              */
             sns_visibility: "HIDDEN" | "MATCHED_ONLY" | "RECOMMENDED" | "CARD_ONLY";
         };
+        /** ProfileOptionsOut */
+        ProfileOptionsOut: {
+            /** Classes */
+            classes: {
+                [key: string]: number;
+            };
+            /** Generations */
+            generations: number[];
+            /** Max Birth Year */
+            max_birth_year: number;
+            /** Min Birth Year */
+            min_birth_year: number;
+        };
         /** PublicCaseItemOut */
         PublicCaseItemOut: {
             /** Closed */
@@ -5405,10 +5469,7 @@ export interface components {
             /** Write Locked */
             write_locked: boolean;
         };
-        /**
-         * SignupIn
-         * @description 처음 가입할 때 본인이 입력 (C-01). 명단 대조·진위 확인은 하지 않는다. 반은 화면에 보이지 않는다.
-         */
+        /** SignupIn */
         SignupIn: {
             /** Birth Year */
             birth_year: number;
@@ -6107,6 +6168,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    accounts_api_get_options: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileOptionsOut"];
                 };
             };
         };
@@ -8972,6 +9053,57 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    accounts_api_get_basics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BasicInfoIn"];
+                };
+            };
+        };
+    };
+    accounts_api_put_basics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BasicInfoIn"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
             };
         };
     };

@@ -58,8 +58,11 @@ export async function refreshNews(couple = false) {
       couple ? { items: [] } : api.get('/recommendations?peek=true'),
       api.get('/matches'),
     ]);
-    mark('feed', hasNew('feed', feed.items.map(p => p.user_id)));
-    mark('matches', hasNew('matches', matches.map(m => m.match_id)));
+    const newFeed = hasNew('feed', feed.items.map(p => p.user_id));
+    const newMatches = hasNew('matches', matches.map(m => m.match_id));
+    mark('feed', newFeed || newMatches);
+    mark('feed', newFeed, '.matching-tabs');
+    mark('matches', newMatches, '.matching-tabs');
     if (document.querySelector('dialog[open]') || document.querySelector('.gate-stage')) return;
     const fresh = takeNew('popup', matches.map(m => m.match_id));
     const newest = matches.find(m => fresh.has(String(m.match_id)));
@@ -74,7 +77,7 @@ export async function refreshNews(couple = false) {
 export function showMatched(name, matchId) {
   markPopped(matchId);
   modal(`<div class="eyebrow">✧ Matched</div><h2>${esc(name)}님과 매칭됐어요!</h2>
-    <p>서로 관심을 보냈어요. 매칭 목록에서 상대 프로필을 보고, 원하면 연락 수단을 공유할 수 있어요.</p>
+    <p>서로 관심을 보냈어요.</p>
     <div class="flex"><a class="btn primary" href="#match/${matchId}">프로필 보러 가기</a><button type="button" id="later">나중에</button></div>`);
   document.querySelector('#later').onclick = closeModal;
 }

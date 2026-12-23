@@ -1,5 +1,5 @@
 import { clearDrafts } from './drafts.js';
-// 나는 쏠로싸피 웹. 인트로 → 유형 테스트 20문항 → 가입(결과 확인) → 처음 안내(밸런스 게임·상태 고르기) → 광장. 앱과 같은 서버 API를 쓴다.
+// 나는 쏠로싸피 웹. 인트로 → 유형 테스트 20문항 → 가입 → 프로필 → 결과 → 상태별 이동. 앱과 같은 서버 API를 쓴다.
 import './style.css';
 import './layout.css';
 import './flow.css';
@@ -9,25 +9,26 @@ import './lantern.css';
 import './palace-loading.css';
 import './motion.css';
 import './lovetest/lovetest.css';
-import { setTabGuide } from './guides.js';
+import './selection.css';
+import './village.css';
 import { api, setOnAuthLost, tokens } from './api.js';
 import { loginPage } from './auth.js';
 import { privacyPage } from './privacy.js';
-import { carryOver, claimedAnswers, claimGuest, dropGuest, dropStrangers, guestAnswers, leaveGuest, loginFirst, resultUnseen } from './guest.js';
-import { introSeen, playIntro } from './intro.js';
-import { forgetJourney, guestPage, journey, journeyDone, knownJourney, startPage, stopJoining } from './journey.js';
+import { claimedAnswers, claimGuest, dropGuest, dropStrangers, guestAnswers, joining, profilePending, leaveGuest, resultUnseen } from './guest.js';
+import { introSeen, playIntro, resetIntro } from './intro.js';
+import { forgetJourney, guestPage, journey, knownJourney, startPage, stopJoining } from './journey.js';
 import { mapPage } from './map.js';
 import { archivePage, balancePage, dailyPage, homePage, typePage } from './home.js';
 import { playPage } from './plays.js';
 import { lovetestPage } from './lovetests.js';
 import { leaveCommunity, showCommunity } from './community.js';
 import { refreshNews } from './news.js';
-import { compatPage, feedPage, feedTabs, matchesPage, matchPage, sentPage } from './people.js';
-import { dealbreakersPage, idealPage, joinPage, mePage, profilePage, top5Page, traitsPage } from './me.js';
+import { compatPage, feedPage, coupleMatchingPage, matchesPage, matchPage, sentPage } from './people.js';
+import { idealPage, joinPage, missingMatchSections, mePage, settingsPage, profilePage, top5Page, traitsPage } from './me.js';
 import { loveResultPage, loveTestPage, manualPage, testHubPage, valuesPage, valueStatsPage } from './tests.js';
-import { $, bindChips, closeModal, failed, head, loading } from './ui.js';
+import { $, bindChips, closeModal, failed, head, loading, returnFromEditor } from './ui.js';
 import { watchLoading } from './palace-loading.js';
-import { playScene, startMotion } from './motion.js';
+import { startMotion } from './motion.js';
 
 let app = $('#app');
 /** 화면을 옮길 때마다 새 영역을 쓴다. 이전 화면이 늦게 받은 내용은 떼어 낸 영역에만 그려져 새 화면을 덮지 않는다. */
@@ -37,14 +38,12 @@ function freshApp() {
   app = next;
 }
 const NAV = [
-  ['home', '광장', '⌂'],
+  ['home', '메인페이지', '⌂'],
   ['camp', '연애숙려캠프', '⚖'],
-  ['feed', '추천', '◇'],
-  ['matches', '매칭', '♡'],
+  ['feed', '매칭', '♡'],
+  ['friends', '싸개팅', '♧'],
   ['board', '익명게시판', '✎'],
 ];
-// 커플은 연애 추천 대신 친구 찾기(구현점 2)를 쓴다
-const COUPLE_NAV = NAV.map(n => (n[0] === 'feed' ? ['feed/friends', '친구 찾기', '◇'] : n));
 // 메뉴 강조: 하위 화면이 어느 메뉴에 속하는지
 const SECTION = {
   archive: 'home',
@@ -53,16 +52,17 @@ const SECTION = {
   balance: 'home',
   play: 'home',
   lovetest: 'home',
-  match: 'matches',
-  sent: 'matches',
-  report: 'matches',
+  matches: 'feed',
+  match: 'feed',
+  sent: 'feed',
+  report: 'feed',
   test: 'me',
   'love-test': 'me',
   'love-result': 'me',
   values: 'me',
   'value-stats': 'me',
   manual: 'me',
-  join: 'me',
+  join: 'feed',
   me: 'me',
 };
 
@@ -70,8 +70,9 @@ const signedOut = () => {
   leaveGuest();
   stopJoining();
   forgetJourney();
-  if (location.hash === '#login') render();
-  else location.hash = 'login';
+  resetIntro();
+  history.replaceState(null, '', '#home');
+  render();
 };
 setOnAuthLost(signedOut);
 const signOut = async () => {
@@ -90,7 +91,7 @@ const ROUTES = {
   test: () => testHubPage(app),
   'love-test': ([p]) => loveTestPage(app, p === 'GIVE' ? 'GIVE' : 'RECEIVE'),
   'love-result': () => loveResultPage(app),
-  values: () => valuesPage(app),
+  values: ([source]) => valuesPage(app, source === 'join'),
   'value-stats': () => valueStatsPage(app),
   manual: () => manualPage(app),
   archive: () => archivePage(app),
@@ -99,31 +100,36 @@ const ROUTES = {
   balance: () => balancePage(app),
   play: args => playPage(app, args),
   lovetest: ([id]) => lovetestPage(app, id),
+  settings: () => settingsPage(app, signedOut),
+  friends: () => showCommunity(app, head('Friends', '싸개팅'), 'friends'),
   feed: async ([sub]) => {
     const view = app;
     const couple = (await journey()).relation === 'COUPLE';
     if (view !== app) return undefined;
-    if (sub === 'friends') return showCommunity(view, feedTabs(sub, couple), 'friends');
-    if (couple) return location.replace('#feed/friends'); // 커플은 연애 추천에 참여하지 않는다
+    if (sub === 'friends') return location.replace('#friends');
+    if (couple) return coupleMatchingPage(view);
+    const settings = await api.get('/me/match-settings');
+    if (!view.isConnected) return;
+    if (settings.mode !== 'MATCHING' || missingMatchSections(settings).length) return joinPage(view, false, settings);
     return sub === 'map' ? mapPage(view) : feedPage(view);
   },
   matches: () => matchesPage(app),
   sent: () => sentPage(app),
   match: ([id]) => matchPage(app, id),
   report: ([id]) => compatPage(app, id),
-  join: () => joinPage(app),
-  me: async ([sub]) => {
+  join: ([step]) => joinPage(app, step === 'confirm'),
+  me: async ([sub, source]) => {
     const view = app;
     const couple = (await journey()).relation === 'COUPLE';
     if (view !== app) return undefined;
-    if (couple && ['ideal', 'top5', 'dealbreakers'].includes(sub)) return location.replace('#me'); // 커플은 이상형을 적지 않는다
+    if (sub === 'dealbreakers') return location.replace('#values');
+    if (couple && ['ideal', 'top5'].includes(sub)) return location.replace('#me'); // 커플은 이상형을 적지 않는다
     return ({
       profile: () => profilePage(app),
-      traits: () => traitsPage(app),
-      ideal: () => idealPage(app),
+      traits: () => traitsPage(app, source === 'join'),
+      ideal: () => idealPage(app, source === 'join'),
       top5: () => top5Page(app),
-      dealbreakers: () => dealbreakersPage(app),
-    })[sub]?.() ?? mePage(app, signedOut);
+    })[sub]?.() ?? mePage(app);
   },
 };
 
@@ -136,43 +142,56 @@ async function render() {
   if (view !== app) return; // 기다리는 사이 다른 메뉴로 옮겼다
   const [page, ...args] = (location.hash.slice(1) || 'home').split('/');
   const nav = $('#siteNav');
-  const profile = $('header .profile');
+  const tools = document.querySelectorAll('.site-tools a');
+  const hideTools = () => tools.forEach(link => { link.hidden = true; });
   if (page === 'privacy') {
-    setTabGuide();
     if (!tokens.get()) {
       nav.innerHTML = '';
-      profile.hidden = true;
+      hideTools();
     }
     privacyPage(app); // 로그인 전에도 볼 수 있다
     return;
   }
   if (!tokens.get()) {
-    setTabGuide();
     nav.innerHTML = '';
-    profile.hidden = true;
-    if (page !== 'login') {
-      if (loginFirst.get()) location.replace('#login'); // 방금 로그아웃한 탭에서는 20문답을 다시 권하지 않는다
-      else await guestPage(view);
+    hideTools();
+    // 로그인 주소가 이전 방문에서 남아 있어도 두 번의 대화와 영상을 먼저 진행한다.
+    const memberLogin = page === 'login' && args[0] === 'member';
+    const waiting = !memberLogin && Boolean(guestAnswers());
+    if (!introSeen() || (page === 'login' && !waiting && !memberLogin)) {
+      history.replaceState(null, '', '#home');
+      view.replaceChildren();
+      playIntro(render);
       return;
     }
-    await loginPage(app, async () => {
+    if (page !== 'login') {
+      await guestPage(view);
+      return;
+    }
+    await loginPage(view, async (signedUp, stage) => {
       clearDrafts({ keepGuest: true });
-      claimGuest();
+      if (signedUp || waiting) claimGuest();
+      else dropGuest();
+      resultUnseen.set(false);
+      joining.set(signedUp);
+      profilePending.set(signedUp);
       forgetJourney();
       try {
-        const j = await journey(true);
-        carryOver(j.test_done);
-        const next = journeyDone(j) && !claimedAnswers() ? 'home' : 'start';
-        if (location.hash === '#'+next) {
-          playScene();
-          render();
-        } else location.replace('#'+next);
+        if (signedUp && stage) {
+          // 가입 API는 반까지 받으면 완료된다. 같은 신청서 위에서 6~10번을 이어서 받는다.
+          history.replaceState(null, '', '#start');
+          view.querySelector('.login')?.remove();
+          await startPage(view, undefined, signOut, stage);
+          return;
+        }
+        // 이미 가입한 회원은 이전에 테스트나 프로필을 끝내지 않았어도 바로 입장한다.
+        const next = signedUp || claimedAnswers() ? 'start' : 'home';
+        location.replace('#' + next);
       } catch (e) { view.innerHTML = failed(e); }
     }, {
-      waiting: Boolean(guestAnswers()),
+      waiting,
       onTest: () => { // 처음부터 답하기, 또는 풀던 문항으로 돌아가기
         if (guestAnswers()) dropGuest();
-        loginFirst.set(false);
         location.hash = 'home';
       },
     });
@@ -184,8 +203,11 @@ async function render() {
   }
   dropStrangers();
   try {
-    if (page !== 'start' && (!journeyDone(await journey()) || claimedAnswers() || resultUnseen.get())) {
-      location.replace('#start'); // 가입한 뒤에는 처음 안내부터, 날이 바뀌면 오늘의 밸런스 게임부터
+    const state = await journey();
+    if (view !== app) return;
+    if (state.relation === 'COUPLE' && ['join', 'matches', 'sent'].includes(page)) return location.replace('#feed');
+    if (page !== 'start' && (joining.get() || claimedAnswers() || resultUnseen.get())) {
+      location.replace('#start'); // 신규 가입 안내를 끝낸 뒤 요청한 화면으로 이동
       return;
     }
   } catch (e) {
@@ -193,14 +215,18 @@ async function render() {
     return;
   }
   if (view !== app) return;
-  const active = page === 'start' ? undefined : SECTION[page] ?? page;
-  const couple = knownJourney()?.relation === 'COUPLE';
-  setTabGuide(active, couple);
-  nav.innerHTML = (couple ? COUPLE_NAV : NAV).map(([key, label, icon]) =>
+  const editingForJoin = (page === 'me' || page === 'values') && args.at(-1) === 'join';
+  const active = page === 'start' ? undefined : editingForJoin ? 'feed' : SECTION[page] ?? page;
+  nav.innerHTML = NAV.map(([key, label, icon]) =>
     `<a href="#${key}"${active === key.split('/')[0] ? ' class="on" aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${icon}</span><span>${label}</span></a>`,
   ).join('');
-  profile.hidden = false;
-  profile.classList.toggle('on', active === 'me');
+  tools.forEach(link => {
+    link.hidden = false;
+    const on = link.hash === '#' + active;
+    link.classList.toggle('on', on);
+    if (on) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  });
   try {
     await (ROUTES[page] ?? ROUTES.home)(args);
   } catch (e) {
@@ -213,7 +239,21 @@ $('#close').onclick = closeModal;
 watchLoading();
 startMotion(page => SECTION[page] ?? page);
 bindChips(document);
-addEventListener('hashchange', () => {
+const editorRoute = /^#(?:me\/(?:traits|ideal)|values)(?:\/join)?$/;
+document.addEventListener('click', e => {
+  if (!editorRoute.test(location.hash) || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+  const fromJoin = location.hash.endsWith('/join');
+  const link = e.target.closest('#app .sectionhead a');
+  if (link?.hash !== (fromJoin ? '#join' : '#me')) return;
+  e.preventDefault();
+  returnFromEditor(fromJoin);
+});
+addEventListener('hashchange', event => {
+  const hash = new URL(event.newURL).hash;
+  const parent = hash.endsWith('/join') ? '#join' : '#me';
+  if (editorRoute.test(hash) && new URL(event.oldURL).hash === parent && location.hash === hash) {
+    history.replaceState({ ...history.state, editorParent: parent }, '');
+  }
   render();
   scrollTo(0, 0);
 });
@@ -226,7 +266,6 @@ setInterval(() => {
   }
 }, 30000);
 // 같은 탭에서 입장을 마치면 다음에는 바로 웹을 표시하고, 하단 링크에서 다시 볼 수 있다.
-if (!introSeen()) playIntro();
 $('#replayIntro')?.addEventListener('click', e => {
   e.preventDefault();
   playIntro();

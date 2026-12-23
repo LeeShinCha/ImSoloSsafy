@@ -1,5 +1,5 @@
-// 추천 맵: 추천 목록을 게임 지도처럼 보여 준다. 좋아하는 데이트마다 길이 나 있고, 고른 길에는 그 데이트를 좋아하는
-// 추천인들이 서 있다. 추천 순서가 앞일수록 나와 가까이 선다. 좋아하는 데이트가 여럿이면 여러 곳에서 만난다.
+// 추천 맵: 추천 목록을 게임 지도처럼 보여 준다. 좋아하는 활동마다 길이 나 있고, 고른 길에는 그 데이트를 좋아하는
+// 추천인들이 서 있다. 추천 순서가 앞일수록 나와 가까이 선다. 좋아하는 활동가 여럿이면 여러 곳에서 만난다.
 // 목록 화면과 같은 API·같은 반응 처리(people.js)를 쓴다.
 import { themeImage } from './theme.js';
 import { artKey } from './avatars.js';
@@ -50,7 +50,7 @@ function sceneHtml(r) {
 const playerHtml = () =>
   `<div class="player" role="img" aria-label="나"><span class="npc-tag"><b>나</b></span><span class="npc-body">${themeImage(artKey(me.character), 'draggable="false"')}</span><span class="npc-shadow"></span></div>`;
 
-/** 갈림길: 데이트 취향마다 길과 표지판. 표지판에는 가장 잘 맞는 세 사람의 얼굴이 보인다. */
+/** 갈림길: 활동 취향마다 길과 표지판. 표지판에는 가장 잘 맞는 세 사람의 얼굴이 보인다. */
 function hubHtml() {
   const roads = SIGNS.map(([x, y], i) => {
     const end = `${x * 10} ${(y + 6) * 5.6}`;
@@ -60,12 +60,12 @@ function hubHtml() {
     const here = peopleIn(r);
     const taste = r.styles.some(s => me.styles.includes(s));
     return `<button type="button" class="map-sign" data-region="${i}" style="left:${SIGNS[i][0]}%;top:${SIGNS[i][1]}%;--accent:${r.accent}" ${here.length ? '' : 'disabled'}
-      aria-label="${esc(r.name)} (${esc(tastes(r))}) ${here.length}명${taste ? ', 나도 좋아하는 데이트' : ''}">${taste ? '<span class="map-mine">내 취향</span>' : ''}
+      aria-label="${esc(r.name)} (${esc(tastes(r))}) ${here.length}명${taste ? ', 나도 좋아하는 활동' : ''}">${taste ? '<span class="map-mine">내 취향</span>' : ''}
       <span class="map-sign-icon" aria-hidden="true">${r.icon}</span><b>${esc(r.name)}</b><small>${esc(tastes(r))}</small>
       <span class="map-faces">${here.slice(0, 3).map(face).join('')}<em>${here.length ? `${here.length}명` : '비어 있어요'}</em></span></button>`;
   }).join('');
   return `${sceneHtml(null)}<svg class="map-roads" viewBox="0 0 1000 560" preserveAspectRatio="none" aria-hidden="true">${roads}</svg>
-    <div class="map-title"><h3>인연의 갈림길</h3><p>함께하고 싶은 데이트를 골라 주세요</p></div>
+    <div class="map-title"><h3>인연의 갈림길</h3><p>함께하고 싶은 활동을 골라 주세요</p></div>
     <div class="map-signs">${signs}</div>`;
 }
 
@@ -117,7 +117,7 @@ function draw(app, entering = false) {
     <p class="muted map-help">${
       current
         ? '사람을 누르면 프로필을 보고 바로 관심을 보낼 수 있어요. 관심은 상대에게 알리지 않아요.'
-        : '좋아하는 데이트가 여러 개인 사람은 여러 길에서 만날 수 있어요.'
+        : '좋아하는 활동가 여러 개인 사람은 여러 길에서 만날 수 있어요.'
     }</p></div>`;
   const map = app.querySelector('.map-stage');
   const player = map.querySelector('.player');

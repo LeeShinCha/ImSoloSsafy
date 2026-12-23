@@ -3,17 +3,18 @@ import { api, ApiError } from './api.js';
 import { characterTags } from '../../app/src/content/characters.ts';
 import { DISCLAIMER, LOVE_TYPES } from '../../app/src/content/loveTypes.ts';
 import { CAMPUSES, DATE_STYLES, labelOf, RELIGIONS, REPORT_REASONS } from '../../app/src/labels.ts';
+import { themeArt, themeImage } from './theme.js';
 import { badge, showMatched, takeNew } from './news.js';
 import { art, artKey, busy, characterChip, characterName, chips, chosen, closeModal, confirmBox, dateOf, esc, failed, head, loading, modal, toast } from './ui.js';
 
 const EMPTY = {
-  NOT_JOINED: ['매칭에 참여해 보세요', '준비할 것을 하나씩 알려 드릴게요.', ['참여 준비하기', '#join']],
+  NOT_JOINED: ['매칭에 참여해 보세요', '테스트 결과와 이상형에 맞는 상대를 추천해요.', ['매칭 참여하기', '#join']],
   PAUSED: ['잠시 쉬는 중이에요', '다시 시작하면 추천을 받을 수 있어요.', ['설정 열기', '#me/ideal']],
-  NOT_READY: ['확인할 것이 남아 있어요', '필요한 항목을 채우면 다시 추천을 받을 수 있어요.', ['남은 항목 보기', '#join']],
+  NOT_READY: ['확인할 것이 남아 있어요', '프로필을 완성해 주세요.', ['남은 항목 보기', '#join']],
   PREPARING: ['추천을 준비하고 있어요', '10분쯤 뒤에 다시 확인해 주세요.'],
   NO_CANDIDATES: [
     '조건에 맞는 사람이 아직 없어요',
-    '이상형의 ‘제외’나 나이·캠퍼스 조건을 줄이면 더 많은 사람을 만날 수 있어요.',
+    '이상형이나 나이 조건을 조정해 보세요.',
     ['조건 보기', '#me/ideal'],
   ],
   ALL_SEEN: ['오늘 추천을 모두 봤어요', '새로운 사람이 참여하면 여기에 보여 드릴게요.'],
@@ -36,7 +37,7 @@ export function personHtml(p) {
     ${p.bio ? `<p class="written">${esc(p.bio)}</p>` : ''}${facts.length ? `<p>${esc(facts.join(' · '))}</p>` : ''}
     ${p.love_character ? `<p>${characterChip(p.love_character)} <small>${esc(characterTags(p.love_character))}</small></p>` : ''}
     ${p.interests.length ? `<p>취미: ${esc(p.interests.join(', '))}</p>` : ''}
-    ${p.date_styles.length ? `<p>좋아하는 데이트: ${esc(p.date_styles.map(s => labelOf(DATE_STYLES, s)).join(', '))}</p>` : ''}
+    ${p.date_styles.length ? `<p>좋아하는 활동: ${esc(p.date_styles.map(s => labelOf(DATE_STYLES, s)).join(', '))}</p>` : ''}
     ${p.hashtags.length ? `<p class="tags">${esc(p.hashtags.map(t => `#${t}`).join(' '))}</p>` : ''}
     ${p.sns_handle ? `<p>SNS: ${esc(p.sns_handle)}</p>` : ''}`;
 }
@@ -110,15 +111,29 @@ export function showPerson(p, onGone, act = null, likeLabel = '관심 보내기'
   }
 }
 
-/** 연애 추천과 친구 찾기(구현점 2, 친구 소개도 그 안에 있다). 커플은 친구 찾기만 쓴다. */
-export const feedTabs = (sub, couple) => {
-  if (couple) return head('Friends', '친구 찾기');
-  const tabs = [['', '나에게 잘 맞는 추천인'], ['friends', '친구 찾기']];
-  return `${head('Ideal match', '추천', '<a class="btn primary" href="#feed/map">🗺 맵에서 보기</a>')}
-  <nav class="sub-tabs" aria-label="추천 종류">${tabs
-    .map(([k, l]) => `<a href="#feed${k ? `/${k}` : ''}"${k === (sub ?? '') ? ' aria-current="page"' : ''}>${l}</a>`)
-    .join('')}</nav>`;
-};
+export function coupleMatchingPage(app) {
+  const destination = (path, title, hint, scene, guide, link) =>
+    `<a href="#${path}" class="village-destination ${path}" style="--scene:url('${themeArt(scene)}')">
+      ${themeImage('guide-' + guide)}
+      <div><h3>${title}</h3><p>${hint}</p><span>${link} <b aria-hidden="true">→</b></span></div>
+    </a>`;
+  app.innerHTML = `<section class="couple-matching">
+    <div class="couple-heading"><h2>매칭은 솔로 전용이에요</h2><p>커플도 함께 즐길 수 있는 곳을 소개할게요.</p></div>
+    <div class="village-destinations">
+      ${destination('friends', '싸개팅', '취미가 통하는 친구를 찾아봐요.', 'exterior', 'feed', '친구 찾기')}
+      ${destination('board', '익명게시판', '이름 없이 속마음을 나눠요.', 'interior', 'test', '게시판 보기')}
+    </div>
+  </section>`;
+}
+
+export function matchingTabs(active = 'feed') {
+  const tabs = [['feed', '맞춤 추천'], ['matches', '매칭 목록'], ['sent', '보낸 관심']];
+  const map = active === 'feed' ? '<a class="btn primary" href="#feed/map">추천 맵</a>' : '';
+  return `${head('Matching', '매칭', map)}
+    <nav class="sub-tabs matching-tabs" aria-label="매칭">
+      ${tabs.map(([id, title]) => `<a href="#${id}"${id === active ? ' aria-current="page"' : ''}>${title}</a>`).join('')}
+    </nav>`;
+}
 
 /** 추천 탭: 테스트 결과로 찾은 추천인 */
 export async function feedPage(app) {
@@ -145,8 +160,8 @@ export async function feedPage(app) {
       <div class="actions"><button type="button" data-act="more">자세히</button><button type="button" data-act="PASS">넘기기</button>
         <button type="button" data-act="LIKE" class="like">♡ 관심 보내기</button></div></article>`;
   const render = () => {
-    app.innerHTML = `${feedTabs()}
-      <p class="muted">관심은 상대에게 알리지 않아요. 서로 관심을 보내면 매칭되고, 매칭 목록에서 상대 프로필을 볼 수 있어요. 넘긴 사람은 다시 나오지 않아요.</p>
+    app.innerHTML = `${matchingTabs()}
+      <p class="muted">서로 관심을 보내면 매칭돼요. 넘긴 상대는 다시 표시되지 않아요.</p>
       ${cards.length ? `<div class="grid">${cards.map(card).join('')}</div>` : empty()}
       ${cursor ? '<div class="flex" style="margin-top:18px"><button type="button" id="more">더 보기</button></div>' : ''}
       <p class="muted">${esc(DISCLAIMER)}</p>`;
@@ -186,10 +201,10 @@ export async function matchesPage(app) {
     return;
   }
   const fresh = takeNew('matches', matches.map(m => m.match_id));
-  app.innerHTML = `${head('Matches', '매칭', '<a href="#sent">내가 보낸 관심</a>')}
+  app.innerHTML = `${matchingTabs('matches')}
     ${
       matches.length
-        ? `<p class="muted">이름을 누르면 상대 프로필과 연락 수단을 볼 수 있어요.</p><div class="grid">${matches
+        ? `<p class="muted">이름을 눌러 프로필과 연락처를 확인하세요.</p><div class="grid">${matches
             .map(
               m => `<a class="card" href="#match/${m.match_id}">${fresh.has(String(m.match_id)) ? badge : ''}${
                 m.partner.love_character ? `<img class="portrait role-emblem" src="${art(m.partner.love_character)}" alt="">` : ''
@@ -198,7 +213,7 @@ export async function matchesPage(app) {
               }</div></a>`,
             )
             .join('')}</div>`
-        : '<div class="box">아직 매칭이 없어요. 서로 관심을 보내면 여기에 보여요. <a class="btn" href="#feed">추천 보러 가기</a></div>'
+        : '<div class="box">아직 매칭이 없어요. <a class="btn" href="#feed">추천 보러 가기</a></div>'
     }`;
 }
 
@@ -212,8 +227,8 @@ export async function sentPage(app) {
     return;
   }
   const render = () => {
-    app.innerHTML = `<div class="narrow">${head('Hearts', '내가 보낸 관심', '<a href="#matches">매칭</a>')}
-      <p class="muted">매칭되기 전까지 거둘 수 있어요. 거둬도 상대에게 알리지 않아요.</p><p class="error"></p>
+    app.innerHTML = `<div class="narrow">${matchingTabs('sent')}
+      <p class="muted">매칭 전까지 조용히 취소할 수 있어요.</p><p class="error"></p>
       ${sent.length ? '' : '<div class="box">보낸 관심이 없어요.</div>'}
       ${sent
         .map(

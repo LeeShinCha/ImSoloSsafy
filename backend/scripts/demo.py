@@ -28,7 +28,7 @@ from psycopg import sql
 BACKEND = Path(__file__).resolve().parents[1]
 WEB = BACKEND.parent / "app" / "demo" / "dist"
 SITE = BACKEND.parent / "web" / "dist"  # 구현점 1 웹 화면 (/web/)
-ASSET_NAME = re.compile(r"[A-Za-z0-9_-]+\.(?:png|jpe?g|webp|gif|js|mp4)")
+ASSET_NAME = re.compile(r"[A-Za-z0-9_-]+\.(?:png|jpe?g|webp|gif|js|mp4|woff2)|(?:pretendard|gowun-batang)-license\.txt")
 PHOTOS = BACKEND / ".photos" / "demo"
 DEMO_DB = "solossafy_demo"
 LOCAL = {"localhost", "127.0.0.1", "::1"}
@@ -145,12 +145,22 @@ def seed() -> None:
 
 
 def add_demo_photos() -> None:
-    """기존 체험 DB의 사진 한 장짜리 가상 프로필을 보완한다."""
+    """체험 DB를 다른 작업 폴더에서 열 때 누락된 가상 사진을 복원하고 두 장씩 채운다."""
     from profiles import photos
     from profiles.models import ProfilePhoto
 
     for i, user in enumerate(members()):
-        if ProfilePhoto.objects.filter(user_id=user.id).count() != 1:
+        rows = list(ProfilePhoto.objects.filter(user_id=user.id))
+        for photo in rows:
+            key = photo.storage_key
+            # 초기 체험판은 대표 사진 키에 순번을 붙이지 않았다.
+            if key != f"fake/{user.id.hex}" and not key.startswith(f"fake/{user.id.hex}-"):
+                continue
+            if not photos.store().get(key) or not photos.store().get(photos.thumb_key(key)):
+                main, thumb = photos.process(portrait(COLORS[(i + photo.sort_order) % len(COLORS)]))
+                photos.store().put(key, main)
+                photos.store().put(photos.thumb_key(key), thumb)
+        if len(rows) != 1:
             continue
         key = f"fake/{user.id.hex}-second"
         main, thumb = photos.process(portrait(COLORS[(i + 1) % len(COLORS)]))
@@ -359,6 +369,8 @@ def demo_app(django_app: Start, port: int) -> Start:
             asset = root / "assets" / name
             if not ASSET_NAME.fullmatch(name) or not asset.is_file():
                 return send("404 Not Found", "text/plain", b"")
+            if name.endswith(".woff2"):
+                return send("200 OK", "font/woff2", asset.read_bytes())
             # Windows 설정에 따라 .js 종류를 잘못 알려 줄 수 있어 직접 정한다 (틀리면 브라우저가 실행하지 않는다)
             kind = (
                 "text/javascript"

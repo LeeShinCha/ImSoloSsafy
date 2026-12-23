@@ -258,6 +258,8 @@ def evaluate(
     banned: Iterable[tuple[str, str]] = (),
     labels: dict[str, float] | None = None,
     thresholds: dict[str, float] | None = None,
+    *,
+    allow_profile_contact: bool = False,
 ) -> Verdict:
     """규칙과 모델 점수로 결정한다. 검증 전 모델은 REVIEW까지만 올릴 수 있고 혼자 차단하지 못한다."""
     banned = list(banned)
@@ -278,6 +280,8 @@ def evaluate(
                 add(code, lowered)
     plain = unicodedata.normalize("NFKC", text).lower()
     kinds = contact_kinds(text)
+    if allow_profile_contact:
+        kinds -= {"PHONE", "EMAIL", "MESSENGER"}
     if kinds - {"BANK_ACCOUNT"}:
         add("CONTACT_INFO", SUGGEST_EDIT)
     if "BANK_ACCOUNT" in kinds:

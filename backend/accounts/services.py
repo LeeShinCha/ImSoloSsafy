@@ -7,6 +7,7 @@ import re
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import TypedDict
 from uuid import UUID
 
 from django.conf import settings
@@ -14,7 +15,6 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts.models import (
-    CAMPUSES,
     CONSENT_KINDS,
     SIGNUP_CONSENTS,
     AppUser,
@@ -68,15 +68,19 @@ class OtpInvalid(ApiError):
 
 
 @dataclass
-class SignupInput:
-    """처음 가입할 때 본인이 입력하는 값 (C-01). 실명·캠퍼스·반·기수는 member_identity에 둔다."""
+class BasicInfo:
+    """본인만 조회·수정할 수 있는 가입 기본 정보. real_name에는 닉네임도 허용한다."""
 
     real_name: str
     campus: str
     class_group: str
     generation: int
-    gender: str
     birth_year: int
+
+
+@dataclass
+class SignupInput(BasicInfo):
+    gender: str
     terms_agreed: bool
     privacy_agreed: bool
     community_policy_agreed: bool
@@ -86,6 +90,69 @@ class SignupInput:
 class LoginResult:
     tokens: TokenPair
     is_new_user: bool
+
+
+DEFAULT_CLASSES = {"SEOUL": 22, "DAEJEON": 6, "BUSAN": 4, "GUMI": 4, "GWANGJU": 4}
+
+
+class ProfileOptions(TypedDict):
+    generations: list[int]
+    max_birth_year: int
+    min_birth_year: int
+    classes: dict[str, int]
+
+
+def profile_options(now: datetime | None = None) -> ProfileOptions:
+    today = timezone.localdate(now)
+    first = 14 + (today.year - 2026) * 2 + int(today.month >= 7)
+    configured = get_config("CAMPUS_CLASS_COUNTS", {})
+    counts = DEFAULT_CLASSES.copy()
+    if isinstance(configured, dict):
+        for campus in counts:
+            size = configured.get(campus)
+            if type(size) is int and 1 <= size <= 99:
+                counts[campus] = size
+    return {
+        "generations": [first, first + 1],
+        "max_birth_year": min(today.year - int(get_config("ADULT_MIN_KOREAN_AGE_YEAR")), 2015),
+        "min_birth_year": 1950,
+        "classes": counts,
+    }
+
+
+def validate_basics(info: BasicInfo, now: datetime, previous: BasicInfo | None = None) -> None:
+    options = profile_options(now)
+    info.real_name = info.real_name.strip()
+    if not info.real_name or len(info.real_name) > 10:
+        raise ApiError("VALIDATION_ERROR", "이름이나 닉네임을 1~10자로 입력해 주세요", status=422)
+    if not options["min_birth_year"] <= info.birth_year <= options["max_birth_year"]:
+        raise ApiError("VALIDATION_ERROR", "출생연도를 확인해 주세요", status=422)
+    # 기수가 넘어간 기존 회원이 다른 항목만 수정할 때는 원래 소속을 유지한다.
+    if info.generation not in options["generations"] and (not previous or info.generation != previous.generation):
+        raise ApiError("VALIDATION_ERROR", "현재 활동 중인 기수를 선택해 주세요", status=422)
+    count = options["classes"].get(info.campus, 0)
+    if not previous or (previous.campus, previous.class_group) != (info.campus, info.class_group):
+        if info.class_group not in {str(i) for i in range(1, count + 1)}:
+            raise ApiError("VALIDATION_ERROR", "캠퍼스와 반을 확인해 주세요", status=422)
+
+
+def basic_info(user: AppUser) -> BasicInfo:
+    identity = user.identity
+    return BasicInfo(identity.real_name, identity.campus, identity.class_group, identity.generation, user.birth_year)
+
+
+@transaction.atomic
+def update_basics(user_id: UUID, info: BasicInfo) -> None:
+    user = AppUser.objects.select_for_update().select_related("identity").get(pk=user_id)
+    validate_basics(info, timezone.now(), basic_info(user))
+    identity = user.identity
+    identity.real_name = info.real_name
+    identity.generation = info.generation
+    identity.campus = info.campus
+    identity.class_group = info.class_group
+    identity.save(update_fields=["real_name", "generation", "campus", "class_group"])
+    user.birth_year = info.birth_year
+    user.save(update_fields=["birth_year"])
 
 
 class AuthService:
@@ -179,23 +246,14 @@ class AuthService:
             )
         if signup.gender not in AppUser.Gender.values:
             raise ApiError("VALIDATION_ERROR", "성별 값이 올바르지 않습니다", status=422)
-        if not 1950 <= signup.birth_year <= min(2015, now.year - 15):
-            raise ApiError("VALIDATION_ERROR", "출생연도가 올바르지 않습니다", status=422)
-        real_name = signup.real_name.strip()
-        class_group = signup.class_group.strip()
-        if not real_name or len(real_name) > 50 or not class_group or len(class_group) > 20:
-            raise ApiError("VALIDATION_ERROR", "이름·반을 확인해 주세요", status=422)
-        if signup.campus not in CAMPUSES:
-            raise ApiError("VALIDATION_ERROR", "캠퍼스 값이 올바르지 않습니다", status=422)
-        if not 1 <= signup.generation <= 99:
-            raise ApiError("VALIDATION_ERROR", "기수가 올바르지 않습니다", status=422)
+        validate_basics(signup, now)
         # 탈퇴 뒤 다시 가입하면 이전 신원 행이 이미 지워져 있다 (withdraw). 남아 있으면 이번 입력으로 바꾼다.
         identity, _ = MemberIdentity.objects.update_or_create(
             email=address,
             defaults={
-                "real_name": real_name,
+                "real_name": signup.real_name,
                 "campus": signup.campus,
-                "class_group": class_group,
+                "class_group": signup.class_group,
                 "generation": signup.generation,
             },
         )

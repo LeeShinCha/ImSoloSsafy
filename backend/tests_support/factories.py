@@ -110,6 +110,20 @@ def make_member(
     return user
 
 
+def complete_matching_answers(user: AppUser) -> None:
+    """매칭 참여를 새로 신청하는 테스트에 추가 특성과 가치관 답을 준비한다."""
+    from assessments.models import Question, ValueAnswer
+    from profiles.models import SelfTrait
+
+    SelfTrait.objects.get_or_create(user=user, factor_id="LIFE_PATTERN", defaults={"value_code": "FLEX"})
+    questions = list(Question.objects.filter(kind="VALUE", is_active=True))
+    if not questions:
+        questions = [
+            Question.objects.create(kind="VALUE", code="JOIN1", category="LIFESTYLE", body="가치", sort_order=1)
+        ]
+    ValueAnswer.objects.bulk_create([ValueAnswer(user=user, question=q, is_ok=False) for q in questions])
+
+
 def make_questions(love: int = 3, values: int = 5) -> tuple[list[Any], list[Any]]:
     """테스트용 문항 (시드 마이그레이션 데이터는 트랜잭션 테스트에서 지워질 수 있어 따로 만든다)."""
     from assessments.models import Question

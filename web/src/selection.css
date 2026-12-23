@@ -1,0 +1,61 @@
+/* 마우스를 올린 상태, 키보드 초점, 확정한 선택을 서로 다르게 표시한다. */
+:root { --selection: #85234f; --selection-edge: #601033; }
+#app :is(.chips, .levels, .answer-list, .choices, .tabs, .judge-switch) button,
+#app button[data-g] {
+  transition: box-shadow .12s;
+}
+#app :is(.chips, .levels, .answer-list, .choices, .tabs, .judge-switch) button:is([aria-pressed="true"], [aria-selected="true"], .active),
+#app button:is([data-g], [data-choice], [data-v])[aria-pressed="true"],
+#siteNav a[aria-current="page"], .site-header .profile.on, #app .sub-tabs a[aria-current="page"] {
+  background: var(--selection);
+  border-color: var(--selection-edge);
+  color: white;
+  font-weight: 750;
+  box-shadow: inset 0 0 0 1px var(--selection-edge);
+  opacity: 1;
+  text-shadow: none;
+}
+#siteNav a.on::before { background: #fff; }
+#app .levels button.exclude[aria-pressed="true"] { background: #69222d; }
+#app :is(.chips, .answer-list) button {
+  position: relative;
+  font-weight: 700;
+}
+#app :is(.chips, .answer-list) button[aria-pressed="true"]::before {
+  content: "✓";
+  font-weight: 900;
+  position: absolute;
+  top: -6px;
+  right: -5px;
+  width: 16px;
+  height: 16px;
+  line-height: 16px;
+  border-radius: 50%;
+  background: var(--selection-edge);
+  color: white;
+  text-align: center;
+  font-size: 12px;
+  box-shadow: 0 0 0 2px var(--paper);
+}
+#app .chips button { min-height: 38px; }
+#dialog .chips button[aria-pressed="true"] {
+  background: var(--selection);
+  border-color: var(--selection-edge);
+  color: white;
+}
+#app :is(.chips, .answer-list, .levels, .tabs) button:focus-visible,
+.intro button:focus-visible {
+  outline: 3px solid #254c82;
+  outline-offset: 3px;
+}
+#app input:is([type="checkbox"], [type="radio"]) { accent-color: var(--selection); }
+#app label.check:has(input:checked) { color: var(--selection-edge); font-weight: 700; }
+#app button[data-option][aria-pressed="true"], #app button[data-try][aria-pressed="true"] {
+  outline: 3px solid var(--selection);
+  outline-offset: 2px;
+}
+#app :is(.chips, .answer-list, .levels) button:active:not(:disabled),
+.intro button.intro-choice:active {
+  background: var(--selection-edge);
+  color: white;
+}

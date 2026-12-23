@@ -13,7 +13,7 @@ import {
   confirmAlert, CoupleConsent, coupleMsg, END_MATCHING_NOTE, END_WARNING, isDisabled, isGone, isNoticeError, useCoupleNotice, useGen,
 } from './coupleShared';
 import { fmtTime } from './dualShared';
-import { Lead, Note, p, Page, Pill, PressCard, TextLink } from './parts';
+import { Lead, Note, p, Page, Pill, PressCard, spaceKey, TextLink } from './parts';
 
 const STATE_LABEL: Record<string, string> = { PENDING: '확인 대기 중', ACTIVE: '연결됨', DECLINED: '거절됨', ENDED: '끝난 연결' };
 const stateLabel = (l: CoupleLink) => STATE_LABEL[l.state] ?? l.state;
@@ -22,7 +22,7 @@ const has = (l: CoupleLink, a: string) => l.allowed_actions.includes(a);
 
 function Tab({ label, selected, onPress, testID }: { label: string; selected: boolean; onPress: () => void; testID: string }) {
   return (
-    <Pressable accessibilityRole="tab" aria-selected={selected} testID={testID} onPress={onPress} style={[h.tab, selected && p.fillPrimary]}>
+    <Pressable accessibilityRole="tab" aria-selected={selected} testID={testID} onPress={onPress} {...spaceKey(onPress)} style={[h.tab, selected && p.fillPrimary]}>
       <Text style={[h.tabText, selected && p.onPrimary]}>{label}</Text>
     </Pressable>
   );

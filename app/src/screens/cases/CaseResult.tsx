@@ -9,7 +9,7 @@ import { Button, Card, color, ErrorText, Loading, s } from '../../community/ui/k
 import { errMsg } from '../../community/ui/useLoad';
 import { SafetyView } from './CaseSafety';
 import { AREA_LABEL, AREA_ORDER, isLegacyRubric, PERSONA_ROLE, personaLabel, responsibilityText, SELF_SCORE_TITLE, selfScoreText } from './labels';
-import { Mark, Meter, Note, p, Page, Pill, Quote, TextLink, Tile, wash } from './parts';
+import { Mark, Meter, Note, p, Page, Pill, Quote, spaceKey, TextLink, Tile, wash } from './parts';
 
 const BASIS: Record<string, string> = { STATED: '진술', INFERRED: '추정' };
 
@@ -37,7 +37,8 @@ function Claim({ basis, text, quote }: { basis: string; text: string; quote?: st
 function PersonaTab({ label, testID, a, selected, onPress }: { label: string; testID: string; a: Analysis; selected: boolean; onPress: () => void }) {
   const role = PERSONA_ROLE[a.persona_code];
   return (
-    <Pressable accessibilityRole="tab" aria-selected={selected} accessibilityLabel={label} testID={testID} onPress={onPress} style={[r.tab, selected && r.tabOn]}>
+    <Pressable accessibilityRole="tab" aria-selected={selected} accessibilityLabel={label} testID={testID} onPress={onPress} {...spaceKey(onPress)}
+      style={[r.tab, selected && r.tabOn]}>
       <Mark text={(role ?? a.display_name).slice(0, 1)} on={selected} />
       <View style={p.fill}>
         <Text style={r.tabName}>{a.display_name}</Text>
@@ -221,7 +222,7 @@ export function ResultView({ r: res, onCoaching, onPublish, judgesAbove = false 
         </Card>
       ) : null}
       {onPublish ? (
-        <Tile mark="투" title="이 사연 공개해서 투표 받기" text="이름을 뺀 요약만 올라가고, 운영팀 확인 뒤에 공개돼요" testID="go-publish" onPress={onPublish} />
+        <Tile mark="투" title="이 사연 공개해서 투표 받기" text="운영팀 확인 뒤 이름을 뺀 요약이 공개돼요. 투표한 사람에게는 AI 책임 비율도 보여요" testID="go-publish" onPress={onPublish} />
       ) : null}
     </View>
   );

@@ -7,7 +7,7 @@ import { useNav } from '../../community/Stack';
 import { Button, ErrorText, Field, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
 import { errMsg } from '../../community/ui/useLoad';
-import { ConsentCard, useConsents } from './Consent';
+import { ConsentCard, useConsents, useNoticeCheck } from './Consent';
 import { useDualEnabled } from './dualShared';
 import { routeFor } from './labels';
 import { Lead, MoreFields, Note, OptionRow, p, Page, Section } from './parts';
@@ -19,18 +19,18 @@ export function CaseWrite() {
   const [f, setF] = useState({ title: '', event: '', own_view: '', partner_view: '', background: '', question: '', relationship_period: '' });
   const [mode, setMode] = useState<'SOLO' | 'DUAL'>('SOLO');
   const dualEnabled = useDualEnabled();
-  const [agree, setAgree] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { busy, run } = useLock();
   const consents = useConsents();
   const st = consents.state('CASE_AI_PROCESSING');
+  const { checked, toggle, clear } = useNoticeCheck(st);
   const agreed = !!st?.agreed;
   const set = (k: 'title' | 'event') => (v: string) => setF(prev => ({ ...prev, [k]: v }));
-  const ok = !!(f.title.trim() && f.event.trim() && st && (agree || agreed) && !busy);
+  const ok = !!(f.title.trim() && f.event.trim() && st && (checked || agreed) && !busy);
 
   const submit = () => run(async () => {
     // 동의 기록은 사용자가 현재 고지문에 직접 체크한 경우에만 한다.
-    if (!st || (!agreed && !agree)) {
+    if (!st || (!agreed && !checked)) {
       return;
     }
     try {
@@ -56,11 +56,11 @@ export function CaseWrite() {
 
   const withdraw = async () => {
     if (await consents.withdraw('CASE_AI_PROCESSING')) {
-      setAgree(false); // 철회하면 이전 체크는 지운다
+      clear(); // 철회하면 이전 체크는 지운다
     }
   };
 
-  const missing = !f.title.trim() || !f.event.trim() ? '제목과 무슨 일이 있었는지 적어 주세요.' : st && !agree && !agreed ? 'AI 처리 동의가 필요해요.' : null;
+  const missing = !f.title.trim() || !f.event.trim() ? '제목과 무슨 일이 있었는지 적어 주세요.' : st && !checked && !agreed ? 'AI 처리 동의가 필요해요.' : null;
 
   return (
     <Page>
@@ -90,7 +90,7 @@ export function CaseWrite() {
       <Field label="무슨 일이 있었나요" value={f.event} onChangeText={set('event')} multiline maxLength={LIMITS.event} testID="f-event"
         accessibilityLabel="사연 내용" hint={count(f.event, LIMITS.event)} placeholder="언제, 누가, 무엇을 했는지 순서대로 적어 주세요" style={[s.input, s.multi, p.tall]} />
       <MoreFields values={f} onChange={(k, v) => setF(prev => ({ ...prev, [k]: v }))} />
-      {st ? <ConsentCard st={st} checked={agree} onToggle={() => setAgree(v => !v)} onWithdraw={withdraw} testPrefix="consent-ai" /> : null}
+      {st ? <ConsentCard st={st} checked={checked} onToggle={toggle} onWithdraw={withdraw} testPrefix="consent-ai" /> : null}
       <View style={p.gap8}>
         <ErrorText message={error ?? consents.error} />
         {missing ? <Text style={[p.small, p.center]} testID="submit-hint">{missing}</Text> : null}

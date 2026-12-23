@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
+import { ApiError } from '../../api/client';
 import { dualApi, consentApi, DualStatementInput, LIMITS } from '../../api/cases';
 import { useNav } from '../../community/Stack';
 import { Button, Card, ErrorText, Field, Loading, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
 import { getFeatureName } from './branding';
-import { ConsentCard, useConsents } from './Consent';
+import { ConsentCard, useConsents, useNoticeCheck } from './Consent';
 import { dualMsg, DualSteps, isDenied, isEnded, useDualStatus } from './dualShared';
 import { Lead, MoreFields, Note, p, Page } from './parts';
 
@@ -17,17 +18,17 @@ export function CaseDualWrite({ params }: { params: { caseId: number } }) {
   const caseId = params.caseId;
   const st0 = useDualStatus(caseId);
   const [f, setF] = useState({ event: '', own_view: '', partner_view: '', background: '', question: '' });
-  const [agree, setAgree] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { busy, run } = useLock();
   const consents = useConsents();
   const st = consents.state('CASE_AI_PROCESSING');
+  const { checked, toggle, clear } = useNoticeCheck(st);
   const agreed = !!st?.agreed;
   const canSubmit = st0.data?.me.can_submit ?? false;
-  const ok = !!(f.event.trim() && st && (agree || agreed) && canSubmit && !busy);
+  const ok = !!(f.event.trim() && st && (checked || agreed) && canSubmit && !busy);
 
   const submit = () => run(async () => {
-    if (!st || (!agreed && !agree) || !canSubmit) return;
+    if (!st || (!agreed && !checked) || !canSubmit) return;
     try {
       if (!agreed) await consentApi.grant('CASE_AI_PROCESSING', st.current_version);
       const body: DualStatementInput = { event: f.event };
@@ -36,13 +37,15 @@ export function CaseDualWrite({ params }: { params: { caseId: number } }) {
       nav.replace('CaseDualStatus', { caseId });
     } catch (e) {
       setError(dualMsg(e));
-      if (isEnded(e) || isDenied(e)) { setF({ event: '', own_view: '', partner_view: '', background: '', question: '' }); st0.reload(); }
-      else if (consents) consents.reload();
+      // 동의가 없다는 403 은 접근 거부가 아니다: 쓴 글은 두고 고지문을 다시 받는다
+      const needConsent = e instanceof ApiError && e.code === 'CONSENT_REQUIRED';
+      if (!needConsent && (isEnded(e) || isDenied(e))) { setF({ event: '', own_view: '', partner_view: '', background: '', question: '' }); st0.reload(); }
+      else consents.reload();
     }
   });
-  const withdraw = async () => { if (await consents.withdraw('CASE_AI_PROCESSING')) setAgree(false); };
+  const withdraw = async () => { if (await consents.withdraw('CASE_AI_PROCESSING')) clear(); };
 
-  const missing = !canSubmit ? null : !f.event.trim() ? '무슨 일이 있었는지 적어 주세요.' : st && !agree && !agreed ? 'AI 처리 동의가 필요해요.' : null;
+  const missing = !canSubmit ? null : !f.event.trim() ? '무슨 일이 있었는지 적어 주세요.' : st && !checked && !agreed ? 'AI 처리 동의가 필요해요.' : null;
 
   return (
     <Page>
@@ -68,7 +71,7 @@ export function CaseDualWrite({ params }: { params: { caseId: number } }) {
       <Field label="무슨 일이 있었나요" value={f.event} onChangeText={v => setF(prev => ({ ...prev, event: v }))} multiline maxLength={LIMITS.event} testID="f-event"
         accessibilityLabel="내 입장" hint={`${f.event.length}/${LIMITS.event}자`} placeholder="언제, 누가, 무엇을 했는지 순서대로 적어 주세요" style={[s.input, s.multi, p.tall]} />
       <MoreFields values={f} onChange={(k, v) => setF(prev => ({ ...prev, [k]: v }))} />
-      {st ? <ConsentCard st={st} checked={agree} onToggle={() => setAgree(v => !v)} onWithdraw={withdraw} testPrefix="consent-ai" /> : null}
+      {st ? <ConsentCard st={st} checked={checked} onToggle={toggle} onWithdraw={withdraw} testPrefix="consent-ai" /> : null}
       <View style={p.gap8}>
         <ErrorText message={error ?? consents.error} />
         {missing ? <Text style={[p.small, p.center]} testID="submit-hint">{missing}</Text> : null}

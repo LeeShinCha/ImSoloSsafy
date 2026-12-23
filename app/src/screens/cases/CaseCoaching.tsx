@@ -1,12 +1,11 @@
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 
-import { ApiError } from '../../api/client';
 import { casesApi, Coaching, Plan } from '../../api/cases';
-import { useNav } from '../../community/Stack';
 import { Button, Card, ErrorText, Loading, s } from '../../community/ui/kit';
 import { usePolling } from '../../community/ui/poll';
 import { errMsg, useLoad } from '../../community/ui/useLoad';
+import { useSafetyExit } from './CaseSafety';
 import { Lead, Meter, Note, OptionRow, p, Page, Pill, TextLink } from './parts';
 
 const STATUS_TEXT: Record<string, string> = {
@@ -18,20 +17,18 @@ const STATUS_TEXT: Record<string, string> = {
 
 export function CaseCoaching({ params }: { params: { caseId: number } }) {
   const id = params.caseId;
-  const nav = useNav();
   const [err, setErr] = useState<string | null>(null);
-  // 안전 전환된 사연이면 코칭·체크리스트를 모두 비우고 안전 화면으로 간다
+  // 안전 때문에 막힌 사연이면 코칭·체크리스트를 모두 비우고(null) 안내 화면으로 간다
+  const exit = useSafetyExit(id);
   const fetchCoaching = useCallback(async () => {
     try {
       return await casesApi.coaching(id);
     } catch (e) {
-      if (e instanceof ApiError && e.code === 'CASE_SAFETY_LOCKED') {
-        nav.replace('CaseSafety', { caseId: id });
-      }
+      if (exit(e)) return null;
       throw e;
     }
-  }, [id, nav]);
-  const { data, setData, error, loading, reload } = useLoad<Coaching>(fetchCoaching, [fetchCoaching]);
+  }, [id, exit]);
+  const { data, setData, error, loading, reload } = useLoad<Coaching | null>(fetchCoaching, [fetchCoaching]);
 
   const { timedOut, restart } = usePolling(
     useCallback(async () => setData(await fetchCoaching()), [fetchCoaching, setData]),
@@ -44,12 +41,8 @@ export function CaseCoaching({ params }: { params: { caseId: number } }) {
       setData(d => d && { ...d, plans: d.plans.map(x => (x.id === next.id ? next : x)) });
       setErr(null);
     } catch (e) {
-      if (e instanceof ApiError && e.code === 'CASE_SAFETY_LOCKED') {
-        setData(null);
-        nav.replace('CaseSafety', { caseId: id });
-        return;
-      }
-      setErr(errMsg(e));
+      if (exit(e)) setData(null);
+      else setErr(errMsg(e));
     }
   };
 

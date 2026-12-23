@@ -2,7 +2,7 @@
  * 사연 화면 배치: 접기, 고지문, 단계 표시, 코칭 체크, 웹의 판정단과 겹치지 않는 결과, 색 규칙
  * @format
  */
-import { Text } from 'react-native';
+import { Platform, Text } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 
 import { tokens } from '../../src/api/tokens';
@@ -12,6 +12,7 @@ import { CaseQuestions } from '../../src/screens/cases/CaseQuestions';
 import { ResultView } from '../../src/screens/cases/CaseResult';
 import { CaseWrite } from '../../src/screens/cases/CaseWrite';
 import { ConsentCard } from '../../src/screens/cases/Consent';
+import { OptionRow } from '../../src/screens/cases/parts';
 
 declare const __dirname: string;
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
@@ -94,6 +95,28 @@ test('고지문: 동의 전에는 전문이 펼쳐져 있고, 동의한 뒤에�
   expect(has(after, 'c-withdraw')).toBe(true); // 접혀 있어도 철회는 바로 누를 수 있다
   await act(async () => { after.root.findAll(n => n.props.label === '고지문 보기' && n.props.onPress)[0].props.onPress(); });
   for (const line of NOTICE_BODY) expect(texts(after)).toContain(line);
+});
+
+test("고지문: 서버가 '해당 없음' 이라고 준 항목도 이름과 함께 보인다", async () => {
+  const none = { ...NOTICE, country: '해당 없음', transfer_time_method: '해당 없음' };
+  const tree = await render(<ConsentCard st={{ ...consent(false), notice: none }} checked={false} onToggle={() => {}} testPrefix="c" />);
+  expect(texts(tree)).toContain('이전 국가|해당 없음|이전 시기·방법|해당 없음');
+  const filled = await render(<ConsentCard st={consent(false)} checked={false} onToggle={() => {}} testPrefix="c" />);
+  expect(texts(filled)).toContain('이전 국가|미국|'); // 서버 문장에 이름이 있으면 두 번 쓰지 않는다
+});
+
+test('고르기: 웹에서는 Space 로도 한 번 눌리고, 앱에는 키 처리를 붙이지 않는다', async () => {
+  const onPress = jest.fn();
+  const row = <OptionRow role="checkbox" label="동의" selected={false} onPress={onPress} testID="o" />;
+  expect(host(await render(row), 'o').onKeyDown).toBeUndefined();
+  const os = jest.replaceProperty(Platform, 'OS', 'web' as any);
+  const { onKeyDown } = host(await render(row), 'o');
+  os.restore();
+  const key = (nativeEvent: object) => { const preventDefault = jest.fn(); onKeyDown({ nativeEvent, preventDefault }); return preventDefault.mock.calls.length; };
+  expect(key({ key: ' ' })).toBe(1);
+  expect(key({ key: ' ', repeat: true })).toBe(1); // 누르고 있어도 다시 바뀌지 않는다
+  expect(key({ key: 'Enter' })).toBe(0); // Enter 는 react-native-web 이 이미 눌러 준다
+  expect(onPress).toHaveBeenCalledTimes(1);
 });
 
 test('추가 질문: 지금 단계와 질문 번호를 알려 준다', async () => {

@@ -7,7 +7,8 @@ import { useNav } from '../../community/Stack';
 import { Button, Card, ErrorText, Field, Loading, s } from '../../community/ui/kit';
 import { useLock } from '../../community/ui/useLock';
 import { errMsg } from '../../community/ui/useLoad';
-import { ConsentCard, useConsents } from './Consent';
+import { useSafetyExit } from './CaseSafety';
+import { ConsentCard, useConsents, useNoticeCheck } from './Consent';
 import { Lead, Note, p, Page, Section, Steps, TextLink } from './parts';
 
 const STATUS_TEXT: Record<string, string> = {
@@ -24,7 +25,6 @@ const STEP_AT: Record<string, number> = { DRAFT: 2, PENDING: 3, PUBLISHED: 4 };
 export function CasePublish({ params }: { params: { caseId: number } }) {
   const nav = useNav();
   const caseId = params.caseId;
-  const [agree, setAgree] = useState(false);
   const [pc, setPc] = useState<PublicMine | null>(null);
   const [text, setText] = useState('');
   const [problems, setProblems] = useState<string[]>([]);
@@ -32,14 +32,17 @@ export function CasePublish({ params }: { params: { caseId: number } }) {
   const { busy, run } = useLock();
   const consents = useConsents();
   const st = consents.state('CASE_PUBLIC');
+  const { checked, toggle, clear } = useNoticeCheck(st);
   const agreed = !!st?.agreed;
 
-  // 안전 전환된 사연: 요약·초안을 모두 지우고 안전 화면으로 간다
-  const toSafety = () => {
+  // 안전 때문에 막힌 사연: 요약·초안을 모두 지우고 안내 화면으로 간다
+  const exit = useSafetyExit(caseId);
+  const leaveIfUnsafe = (e: unknown) => {
+    if (!exit(e)) return false;
     setPc(null);
     setText('');
     setProblems([]);
-    nav.replace('CaseSafety', { caseId });
+    return true;
   };
 
   // 이미 만든 초안·신청이 있으면 이어서 고친다
@@ -49,22 +52,18 @@ export function CasePublish({ params }: { params: { caseId: number } }) {
       .then(mine => { if (alive) { setPc(mine); setText(mine.summary); } })
       .catch(e => {
         if (!alive || (e instanceof ApiError && e.status === 404)) return;
-        if (e instanceof ApiError && e.code === 'CASE_SAFETY_LOCKED') toSafety();
-        else setProblems([errMsg(e)]);
+        if (!leaveIfUnsafe(e)) setProblems([errMsg(e)]);
       })
       .finally(() => alive && setLoaded(true));
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [caseId]);
 
-  const reloadMine = () => publicApi.mine(caseId).then(x => { setPc(x); setText(x.summary); }).catch(() => {});
+  const reloadMine = () => publicApi.mine(caseId).then(x => { setPc(x); setText(x.summary); }).catch(leaveIfUnsafe);
 
   const fail = (e: unknown) => {
+    if (leaveIfUnsafe(e)) return;
     if (e instanceof ApiError) {
-      if (e.code === 'CASE_SAFETY_LOCKED') {
-        toSafety();
-        return;
-      }
       if ((e.body as unknown as { public_case_id?: number }).public_case_id && !pc) {
         reloadMine(); // 초안은 서버에 남아 있다: 불러와서 이어서 고친다
       }
@@ -101,7 +100,7 @@ export function CasePublish({ params }: { params: { caseId: number } }) {
 
   const start = () => guarded(async () => {
     // 동의 기록은 현재 고지문에 직접 체크한 경우에만 (철회 뒤에는 다시 체크해야 한다)
-    if (!st || (!agreed && !agree)) return;
+    if (!st || (!agreed && !checked)) return;
     if (!agreed) {
       await consentApi.grant('CASE_PUBLIC', st.current_version);
       await consents.reload();
@@ -110,7 +109,7 @@ export function CasePublish({ params }: { params: { caseId: number } }) {
   });
   const save = () => guarded(async () => take(await publicApi.edit(pc!.id, text)));
   const submit = () => guarded(async () => {
-    if (!st || (!agreed && !agree)) return; // 철회 뒤에는 고지문에 다시 체크해야 제출할 수 있다
+    if (!st || (!agreed && !checked)) return; // 철회 뒤에는 고지문에 다시 체크해야 제출할 수 있다
     if (!agreed) {
       await consentApi.grant('CASE_PUBLIC', st.current_version);
       await consents.reload();
@@ -130,13 +129,13 @@ export function CasePublish({ params }: { params: { caseId: number } }) {
   });
   const withdrawConsent = () => guarded(async () => {
     await consentApi.withdraw('CASE_PUBLIC');
-    setAgree(false);
+    clear();
     await consents.reload();
     await reloadMine();
   });
 
   const consentBox = st ? (
-    <ConsentCard st={st} checked={agree} onToggle={() => setAgree(v => !v)} testPrefix="consent-public" />
+    <ConsentCard st={st} checked={checked} onToggle={toggle} testPrefix="consent-public" />
   ) : null;
 
   if (!pc && !loaded) return <Loading />;
@@ -144,18 +143,18 @@ export function CasePublish({ params }: { params: { caseId: number } }) {
     return (
       <Page>
         <Steps labels={STEPS} current={1} />
-        <Lead title="이름을 뺀 요약만 공개돼요" />
+        <Lead title="이름을 뺀 요약이 공개돼요" />
         <Note>
           <Text style={s.body}>
             AI가 사연을 날짜·장소·반·캠퍼스·이름을 뺀 짧은 글로 요약해요. 요약을 확인하고 고친 뒤 제출하면 운영팀이 검토하고, 승인되면 다른
-            교육생이 “누가 더 책임이 있다고 보나요?”에 투표해요.
+            교육생이 “누가 더 책임이 있다고 보나요?”에 투표해요. 투표한 사람에게는 AI 책임 비율도 보여요.
           </Text>
           <Text style={p.strong}>이름은 표시되지 않지만 사건 내용으로 알아볼 수 있어요. 제출 전에 요약을 다시 확인해 주세요.</Text>
         </Note>
         {consentBox}
         {problems.map((x, i) => <ErrorText key={i} message={x} />)}
         <ErrorText message={consents.error} />
-        <Button title={busy ? '만드는 중…' : '공개용 요약 만들기'} disabled={!(agree || agreed) || busy || !loaded || !st}
+        <Button title={busy ? '만드는 중…' : '공개용 요약 만들기'} disabled={!(checked || agreed) || busy || !loaded || !st}
           testID="publish-start" onPress={start} />
       </Page>
     );
@@ -198,12 +197,12 @@ export function CasePublish({ params }: { params: { caseId: number } }) {
       ) : null}
       {pc.status === 'DRAFT' && !agreed ? consentBox : null}
       {pc.status === 'DRAFT' ? (
-        <Button title="이 요약으로 공개 신청" disabled={busy || changed || pc.content_version === 0 || !(agree || agreed)} testID="summary-submit" onPress={submit} />
+        <Button title="이 요약으로 공개 신청" disabled={busy || changed || pc.content_version === 0 || !(checked || agreed)} testID="summary-submit" onPress={submit} />
       ) : null}
       {again ? (
         <>
           {!agreed ? consentBox : null}
-          <Button title="요약 다시 만들기" testID="publish-again" disabled={busy || !(agree || agreed)} onPress={start} />
+          <Button title="요약 다시 만들기" testID="publish-again" disabled={busy || !(checked || agreed)} onPress={start} />
         </>
       ) : null}
       <ErrorText message={consents.error} />

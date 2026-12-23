@@ -6,10 +6,9 @@ import { Card, color, s } from '../../community/ui/kit';
 import { errMsg } from '../../community/ui/useLoad';
 import { OptionRow, p, TextLink } from './parts';
 
-/** 고지문 한 줄. 서버 문장이 "이름: 내용" 꼴이면 이름을 굵게 따로 세워 표처럼 읽히게 한다. 내용이 없는 줄(해당 없음)은 그리지 않는다. */
+/** 고지문 한 줄. 서버 문장이 "이름: 내용" 꼴이면 이름을 굵게 따로 세워 표처럼 읽히게 한다. label 은 문장에 이름이 없을 수 있는 줄의 이름. */
 function NoticeLine({ label, children, testID }: { label?: string; children: string; testID?: string }) {
-  if (children === '해당 없음') return null;
-  const split = label ? null : children.match(/^([^:]{1,20}): ([\s\S]+)$/);
+  const split = label && !children.startsWith(`${label}: `) ? null : children.match(/^([^:]{1,20}): ([\s\S]+)$/);
   const name = label ?? split?.[1];
   return (
     <View testID={testID} style={n.line}>
@@ -31,8 +30,8 @@ export function NoticeText({ st }: { st: ConsentState }) {
       {t.safety_alert ? <NoticeLine testID={`notice-safety-alert-${st.kind}`}>{t.safety_alert}</NoticeLine> : null}
       {t.participation_record ? <NoticeLine testID={`notice-participation-${st.kind}`}>{t.participation_record}</NoticeLine> : null}
       <NoticeLine label="받는 곳">{t.recipient}</NoticeLine>
-      <NoticeLine>{t.country}</NoticeLine>
-      <NoticeLine>{t.transfer_time_method}</NoticeLine>
+      <NoticeLine label="이전 국가">{t.country}</NoticeLine>
+      <NoticeLine label="이전 시기·방법">{t.transfer_time_method}</NoticeLine>
       <NoticeLine>{t.period}</NoticeLine>
       <NoticeLine>{t.retention}</NoticeLine>
       <NoticeLine>{t.refusal}</NoticeLine>
@@ -110,6 +109,13 @@ export function useConsents() {
     }
   }, [reload]);
   return { list, error, reload, withdraw, state: (k: ConsentKind) => stateOf(list, k) };
+}
+
+/** 고지문 체크. 체크할 때 본 버전을 기억해서, 고지문이 바뀌면 저절로 풀린 것으로 본다. */
+export function useNoticeCheck(st: ConsentState | null) {
+  const [version, setVersion] = useState<string | null>(null);
+  const checked = !!st && version === st.current_version;
+  return { checked, toggle: () => setVersion(checked || !st ? null : st.current_version), clear: () => setVersion(null) };
 }
 
 const n = StyleSheet.create({

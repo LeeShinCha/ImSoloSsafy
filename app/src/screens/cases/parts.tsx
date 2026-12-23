@@ -1,7 +1,7 @@
 // 서비스 3 화면이 함께 쓰는 배치 조각. 웹은 묶을 때 정해진 색 코드만 궁궐 색으로 바꾸므로 색은 kit 의 color 와 wash 만 쓴다.
 // 웹에서는 role="button" 의 min-height 가 0 으로 덮이고 accessibilityState 가 무시된다: 누르는 높이 44 는 padding + lineHeight 로, 상태는 aria-* 로 준다.
 import { ReactNode, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyDownEvent, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { LIMITS } from '../../api/cases';
 import { color, s } from '../../community/ui/kit';
@@ -134,12 +134,21 @@ function Fold({ title, summary, open, onToggle, testID, children }: {
   );
 }
 
+/** 웹은 Space 로 button 만 눌러 준다: 고르기·탭도 Space 로 눌리게 한다. 앱에는 아무것도 더하지 않는다. */
+export const spaceKey = (onPress: () => void) => Platform.OS === 'web' ? {
+  onKeyDown: (e: KeyDownEvent) => {
+    if (e.nativeEvent.key !== ' ') return;
+    e.preventDefault(); // 페이지가 아래로 내려가지 않게
+    if (!e.nativeEvent.repeat) onPress();
+  },
+} : null;
+
 /** 한 줄 전체를 누르는 고르기. */
 export function OptionRow({ label, selected, onPress, testID, role }: {
   label: string; selected: boolean; onPress: () => void; testID?: string; role: 'radio' | 'checkbox';
 }) {
   return (
-    <Pressable accessibilityRole={role} aria-checked={selected} testID={testID} onPress={onPress} style={[p.option, selected && p.optionOn]}>
+    <Pressable accessibilityRole={role} aria-checked={selected} testID={testID} onPress={onPress} {...spaceKey(onPress)} style={[p.option, selected && p.optionOn]}>
       <View aria-hidden style={[p.box, role === 'radio' && p.round, selected && p.fillPrimary]}>
         {selected ? <Text style={p.check}>✓</Text> : null}
       </View>

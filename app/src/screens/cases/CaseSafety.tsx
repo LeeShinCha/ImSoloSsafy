@@ -1,10 +1,27 @@
+import { useCallback, useEffect, useRef } from 'react';
 import { Text } from 'react-native';
 
-import { casesApi, Safety, UNCERTAIN_FALLBACK } from '../../api/cases';
+import { ApiError } from '../../api/client';
+import { casesApi, isSafetyBlock, Safety, UNCERTAIN_FALLBACK } from '../../api/cases';
 import { Button, Card, ErrorText, Loading, s } from '../../community/ui/kit';
 import { useLoad } from '../../community/ui/useLoad';
 import { useNav } from '../../community/Stack';
 import { Lead, p, Page } from './parts';
+
+/** 안전 때문에 막힌 오류면 안내 화면으로 보내고 true 를 준다 (부른 화면은 받아 둔 글을 비운다). 안전 전환은 CaseSafety,
+ *  확인을 못 마쳤거나 다시 확인하는 중이면 CaseQuestions 가 안내하고 기다린다. 이미 떠난 화면에 늦게 온 오류로는 옮기지 않는다. */
+export function useSafetyExit(caseId: number) {
+  const nav = useNav();
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  return useCallback((e: unknown) => {
+    if (!(e instanceof ApiError)) return false;
+    const locked = e.code === 'CASE_SAFETY_LOCKED';
+    if (!locked && e.code !== 'CASE_NOT_READY' && !isSafetyBlock(e.code)) return false;
+    if (alive.current) nav.replace(locked ? 'CaseSafety' : 'CaseQuestions', { caseId });
+    return true;
+  }, [nav, caseId]);
+}
 
 /** 안전 안내: 서버가 내려 준 문구와 연락처를 그대로 보여 준다. 사연 본문은 보여 주지 않는다. */
 export function SafetyView({ safety, title = '먼저 안전이 중요해요' }: { safety: Safety; title?: string }) {

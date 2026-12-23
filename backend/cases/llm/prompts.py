@@ -287,7 +287,8 @@ _SCHEMA: dict[str, type[BaseModel]] = {
 }
 
 # max_tokens 는 thinking 토큰까지 포함한다. VERDICT 는 SCORED(근거+9개 영역)가 3000 에서, 이어 6000 에서도 잘려 9000 (dev20 실측 2026-12-22, r2)
-_MAX_TOKENS = {g.INTAKE_EXTRACT: 3000, g.QUESTION: 1400, g.SAFETY_CHECK: 1500, g.ANALYZE: 4000, g.VERDICT: 9000, g.COACHING: 2500, g.PUBLIC_SUMMARY: 2500, g.COMPARE: 2000}
+# INTAKE_EXTRACT 는 제3자가 여럿 얽힌 긴 사연에서 생각만 길어져 3000 을 늘 넘었다 (780자·4명 사연 2900~4700, 두 사람 최대 길이 사연도 4200) → 9000 (실측 2026-12-23)
+_MAX_TOKENS = {g.INTAKE_EXTRACT: 9000, g.QUESTION: 1400, g.SAFETY_CHECK: 1500, g.ANALYZE: 4000, g.VERDICT: 9000, g.COACHING: 2500, g.PUBLIC_SUMMARY: 2500, g.COMPARE: 2000}
 
 
 @dataclass(frozen=True)

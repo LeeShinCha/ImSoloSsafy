@@ -116,6 +116,20 @@ def test_labels_outside_headcount_and_duplicates_are_dropped():
     assert c.row["others"][1]["percent"] > c.row["others"][0]["percent"]
 
 
+@pytest.mark.parametrize("label", ["C", " c ", "C(B의 친구)", "C(B의 직장 동료)", "〈C〉", "C: B의 친구"])
+def test_label_with_relationship_keeps_the_share(label):
+    """이름표에 관계를 붙여 와도 그 사람 몫이 사라지거나 길이 때문에 판정이 실패하지 않는다."""
+    r = vr.check(gout([third(label)], party_a=rp(0, 0, (0,), beh=()), party_b=rp(3, 40, (1,))), GSRC, 3).row
+    assert (r["responsibility_a"], r["responsibility_b"], r["responsibility_others"]) == (15, 65, 20)
+    assert [(o["label"], o["percent"]) for o in r["others"]] == [("C", 20)]
+
+
+@pytest.mark.parametrize("label", ["B의 친구 C", "CD", "친구", "", "이름표를 쓰지 않고 길게 쓴 말"])
+def test_label_that_is_not_a_leading_label_is_not_guessed(label):
+    r = vr.check(gout([third(label)]), GSRC, 3).row
+    assert r["result"] == "SCORED" and r["others"] == [] and r["responsibility_others"] == 0
+
+
 @pytest.mark.parametrize("idx", [(), (7,), (3,)])
 def test_contribution_without_stated_ground_becomes_zero(idx):
     grounds = [gd(QA), gd(QB), gd(QT, "S:background"), gd(QT, "S:background", basis="INFERRED")]

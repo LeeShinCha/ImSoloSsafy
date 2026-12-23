@@ -869,7 +869,7 @@ def test_s2_prompts_wording():
     assert "사용자가 모른다고 답한 주제는 다시 묻지 않습니다" in question_p and "final_check" in question_p
     assert "질문 수를 채우려 하지 않습니다" in question_p
     assert SPECS[g.VERDICT].max_tokens == 9000
-    assert SPECS[g.QUESTION].max_tokens == 1400 and SPECS[g.INTAKE_EXTRACT].max_tokens == 3000
+    assert SPECS[g.QUESTION].max_tokens == 1400 and SPECS[g.INTAKE_EXTRACT].max_tokens == 9000
 
 
 def test_s2_question_payload_is_slim_and_lists_unresolved_required(user, api, fg):

@@ -6,6 +6,7 @@ DB CHECK 와 맞춘 부분: topic 7종(case_turn), 위험 7종(case_safety_flag)
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field, model_validator
@@ -35,14 +36,22 @@ class Event(BaseModel):
     when_hint: str | None = Field(default=None, max_length=60)
 
 
+INTAKE_LIST_MAX = 12
+
+
+def _first(limit: int):
+    """모델 API 는 목록 길이 상한을 강제하지 않는다. 긴 사연에서 13~15개를 냈다고 답 전체를 버리지 않고 앞의 것만 받는다 (원문은 뒤 단계에도 그대로 간다)."""
+    return BeforeValidator(lambda v: v[:limit] if isinstance(v, list) else v)
+
+
 class IntakeExtraction(BaseModel):
     """INTAKE_EXTRACT: 진술이 말하는 것의 구조화. case_extraction.body 에 저장."""
 
-    events: list[Event] = Field(max_length=12)
+    events: Annotated[list[Event], _first(INTAKE_LIST_MAX), Field(max_length=INTAKE_LIST_MAX)]
     a_view: str = Field(max_length=300)  # 글쓴이(A)의 입장
     b_view_reported: str = Field(max_length=300)  # A 가 전한 B 의 입장 (B 의 직접 진술이 아님)
-    stated_facts: list[Str300] = Field(max_length=12)  # 글쓴이가 직접 겪었다고 말한 사실
-    guesses: list[Str300] = Field(max_length=12)  # 추정·해석·짐작
+    stated_facts: Annotated[list[Str300], _first(INTAKE_LIST_MAX), Field(max_length=INTAKE_LIST_MAX)]  # 글쓴이가 직접 겪었다고 말한 사실
+    guesses: Annotated[list[Str300], _first(INTAKE_LIST_MAX), Field(max_length=INTAKE_LIST_MAX)]  # 추정·해석·짐작
     missing_topics: list[Topic] = Field(max_length=7)  # 필수 주제만 (판정 가능 여부·책임 방향을 바꿀 수 있는 것), 중요한 순. 보통 0~3개. 필드 이름은 호환 때문에 그대로
 
 
@@ -170,10 +179,22 @@ def _clip(limit: int):
     return BeforeValidator(lambda v: v[: limit - 1] + "…" if isinstance(v, str) and len(v) > limit else v)
 
 
+LABEL_MAX = 10
+_LABEL = re.compile(r"[^A-Z가-힣]*([C-J])(?![A-Z0-9가-힣])")
+
+
+def _only_label(v):
+    """'C(B의 친구)'처럼 이름표에 관계를 붙여 오면 맨 앞 이름표만 남긴다. 그대로 두면 서버가 모르는 이름표로 보고 그 사람 몫을 빼거나 길이로 판정 전체를 실패시킨다."""
+    if not isinstance(v, str):
+        return v
+    m = _LABEL.match(v.upper())
+    return m[1] if m else v[:LABEL_MAX]
+
+
 class OtherAssessment(BaseModel):
     """3명 이상 사연의 제3자 한 사람. 이름표·근거 번호는 서버(verdict_rules)가 걸러 낸다. 몫(%)은 서버가 계산한다."""
 
-    label: str = Field(max_length=10)  # C ~ J
+    label: Annotated[str, BeforeValidator(_only_label), Field(max_length=LABEL_MAX)]  # C ~ J
     who: Annotated[str, _clip(WHO_MAX), Field(max_length=WHO_MAX)]  # A·B 와의 관계 (예: 'B의 친구')
     contribution: int = Field(ge=0, le=4)
     contribution_ground_idx: list[int] = Field(default_factory=list, max_length=4)

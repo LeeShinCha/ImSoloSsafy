@@ -186,6 +186,12 @@ cd backend
   공개 AI 결과는 투표한 사람에게만, 한계 문구는 서버 고정. 투표 결과는 정수 비율만·5표 단위 스냅샷(마감되면 전체). 비식별 규칙(날짜·장소·반·캠퍼스): 모델 요약은 가리고 작성자 글은 422.
   U4 잔존 탐지의 NAME 은 전송을 막지 않고 [이름] 으로 가림(흔한 낱말 제외).
 
+### 공개 사연 검수 화면 (관리자 사이트, 2026-12-23)
+- 위치: 관리자 사이트 → 구현점 3 → Public cases (`cases/admin.py`). 처음 열면 검수 대기만 오래된 것부터 보인다. 목록에는 요약 글과 작성자가 없고, 상세에서 요약을 읽고 하나씩 승인하거나 반려한다.
+- 검수자 준비: ① 관리자 계정에 `cases.view_publiccase`·`cases.change_publiccase` 권한만 준다. ② 그 계정의 이메일을 역할이 MODERATOR 나 ADMIN 인 회원의 이메일과 같게 둔다(`public_case.reviewed_by` 는 회원이어야 한다). 맞는 회원이 없으면 버튼이 꺼진다.
+- 본인이 쓴 사연은 승인도 반려도 할 수 없다. 작성 중(DRAFT)이거나 거둔(WITHDRAWN) 글은 보이지 않는다.
+- 상세를 연 것과 승인·반려는 감사 로그에 남는다(`VIEW_`·`APPROVE_`·`REJECT_PUBLIC_CASE`). 실제로 누른 관리자는 감사 로그의 `actor_id` 로 확인한다.
+
 ### DUAL 공개 스위치 (`CASES_DUAL_ENABLED`)
 
 - 합쳐도 사용자에게 DUAL(둘이 함께)이 열리지 않도록 서버 스위치를 둔다. **기본 꺼짐.** `django.conf.settings.CASES_DUAL_ENABLED` 가 정의돼 있으면 그 값, 없으면 환경변수 `CASES_DUAL_ENABLED`(`1/true/yes/on` 이 켬)를 읽는다.

@@ -1,5 +1,12 @@
 # 체험판 전용 이미지 (운영 이미지는 backend/Dockerfile). 저장소 맨 위에서 빌드한다: 마이그레이션이 sql/ 을 읽고,
 # 체험 화면(web/dist, app/demo/dist)과 가상 회원(dummy-data)이 같이 있어야 해서다.
+#
+# 비밀번호로 잠근 체험판이다: 가상 회원 20명, 가짜 AI, 메일 없음. 잠금은 backend/scripts/demo_hosting.py.
+# Railway 화면에서 정하는 것 (새 서비스는 설정 파일 toml을 쓸 수 없다):
+#   서비스 하나 + PostgreSQL 16 + 볼륨 /data, 도메인, 헬스 체크 /healthz. Root Directory는 비워 둔다.
+#   변수: RAILWAY_DOCKERFILE_PATH=infra/railway/demo.Dockerfile, PORT=8080,
+#         DATABASE_URL=${{Postgres.DATABASE_URL}}, DEMO_PASSWORD(8자 이상)
+#   서명 키는 처음 켤 때 볼륨에 만들어지므로 넣지 않는다. CDN 캐시는 끈 채로 둔다.
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy \
     PATH="/srv/backend/.venv/bin:$PATH" DEMO_HOSTED=1

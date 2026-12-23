@@ -155,7 +155,7 @@ def password_gate(app: Start, domain: str, password: str, key: str) -> Start:
             return [b""]
         if path == "/unlock" and method == "POST":
             size = env.get("CONTENT_LENGTH") or ""
-            raw = env["wsgi.input"].read(min(int(size), 1000)) if size.isdecimal() else b""
+            raw = env["wsgi.input"].read(min(int(size), 1000)) if size.isdecimal() and len(size) < 10 else b""
             typed = parse_qs(raw.decode("utf-8", "replace")).get("password", [""])[0].strip()
             # 맨 뒤 값만 Railway 프록시가 붙인 접속 IP다. 앞쪽은 보내는 사람이 지어낼 수 있다
             ip = env.get("HTTP_X_FORWARDED_FOR", "").split(",")[-1].strip() or env.get("REMOTE_ADDR", "")

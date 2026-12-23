@@ -2,7 +2,9 @@
 
 import io
 import time
+from email.message import Message
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlencode
 
@@ -129,10 +131,23 @@ def test_guessing_is_limited(monkeypatch: pytest.MonkeyPatch) -> None:
     assert b.unlock(PASSWORD, HTTP_X_FORWARDED_FOR="9.9.9.9")[0] == 303
 
 
-@pytest.mark.parametrize("env", [{"CONTENT_LENGTH": ""}, {"CONTENT_LENGTH": "-1"}, {"CONTENT_LENGTH": "²"}])
+@pytest.mark.parametrize(
+    "env", [{"CONTENT_LENGTH": ""}, {"CONTENT_LENGTH": "-1"}, {"CONTENT_LENGTH": "²"}, {"CONTENT_LENGTH": "9" * 5000}]
+)
 def test_broken_unlock_request(env: dict[str, str]) -> None:
     b = Browser()
     assert b.call("/unlock", "POST", b"\xff=%ff&password", **env)[0] == 403
+
+
+def test_headers_with_underscore_are_dropped() -> None:
+    handler = demo.Quiet.__new__(demo.Quiet)
+    handler.headers = Message()
+    handler.headers["X-Forwarded-For"] = "9.9.9.9"
+    handler.headers["X_Forwarded_For"] = "1.1.1.1"
+    handler.server = SimpleNamespace(base_environ={})  # type: ignore[assignment]
+    handler.request_version, handler.command, handler.path = "HTTP/1.1", "GET", "/"
+    handler.client_address = ("127.0.0.1", 1)
+    assert handler.get_environ()["HTTP_X_FORWARDED_FOR"] == "9.9.9.9"
 
 
 def test_real_demo_app_behind_the_gate() -> None:

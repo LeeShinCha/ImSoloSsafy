@@ -22,6 +22,7 @@ from pathlib import Path
 from socketserver import ThreadingMixIn
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
+from wsgiref.handlers import BaseHandler
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 import environ
@@ -82,7 +83,8 @@ def prepare_env(reset: bool) -> None:
                 )
     except psycopg.Error as exc:
         sys.exit(
-            f"데모 DB를 준비하지 못했어요. PostgreSQL이 켜져 있는지, 다른 체험 창이 열려 있는지 확인해 주세요.\n{exc}"
+            f"데모 DB를 준비하지 못했어요. PostgreSQL이 켜져 있는지, 다른 체험 창이 열려 있는지 확인해 주세요."
+            f"\n{type(exc).__name__ if HOSTED else exc}"  # 올린 체험판의 로그에는 DB 주소 조각도 남기지 않는다
         )
     if not os.environ.get("OPENAI_API_KEY"):
         os.environ.setdefault("MODERATION_AI", "local")
@@ -402,6 +404,11 @@ class Server(ThreadingMixIn, WSGIServer):
 class Quiet(WSGIRequestHandler):
     timeout = 60 if HOSTED else None  # 인터넷에서는 말 없이 붙어만 있는 연결을 끊는다
 
+    def get_environ(self) -> dict[str, Any]:
+        for name in [n for n in self.headers if "_" in n]:  # X_Forwarded_For로 접속 IP를 지어내지 못하게 한다
+            del self.headers[name]
+        return super().get_environ()
+
     def log_message(self, format: str, *args: Any) -> None:
         pass
 
@@ -462,6 +469,7 @@ def main() -> None:
         inside = demo_app(django_app, args.port, domain)
         server.set_app(password_gate(inside, domain, read_password(), os.environ["DJANGO_SECRET_KEY"]))
         del os.environ["DEMO_PASSWORD"]  # 워커에는 넘기지 않는다
+        BaseHandler.os_environ = {}  # wsgiref가 복사해 둔 환경 변수(비밀번호·DB 주소)도 요청 정보에 넣지 않는다
     else:
         server.set_app(demo_app(django_app, args.port))
     worker = subprocess.Popen([sys.executable, "manage.py", "run_worker"])

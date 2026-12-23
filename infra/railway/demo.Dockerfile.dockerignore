@@ -1,0 +1,7 @@
+**/.env
+**/.venv
+**/.photos
+**/__pycache__
+backend/media
+backend/staticfiles/*
+!backend/staticfiles/.gitkeep

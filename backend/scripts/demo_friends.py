@@ -7,7 +7,15 @@ from django.utils import timezone
 
 from common.models import Block
 from friends import gatherings, intros
-from friends.models import FriendIntro, FriendPair, FriendProfile, FriendProfileActivity, Gathering
+from friends.models import (
+    Activity,
+    FriendIntro,
+    FriendIntroRevision,
+    FriendPair,
+    FriendProfile,
+    FriendProfileActivity,
+    Gathering,
+)
 from friends.selectors import user_can_use
 
 PROFILES = (
@@ -116,6 +124,55 @@ INTRODUCTIONS = (
         "운동",
     ),
 )
+INTRO_DETAILS = (
+    (
+        "영화 끝나고 카페에서 한 시간 더 얘기하는 친구",
+        "조용한 카페에서 이런저런 얘기하는 걸 좋아하면 잘 맞을 듯해요.",
+        "독립영화",
+    ),
+    ("동네 산책하다가 카메라 꺼내는 친구 소개해요", "목적지 없이 걸어도 재밌는 분이면 둘이 잘 다닐 것 같아요.", "사진"),
+    (
+        "스터디 단톡에서 제일 먼저 뭐 먹을지 물어보는 친구",
+        "같이 공부하다 밥 한 끼 먹는 정도부터 편했으면 좋겠대요.",
+        "스터디",
+    ),
+    (
+        "전시회에서 설명 다 읽다가 저까지 팬 만든 친구",
+        "주말에 전시나 작은 공연 같이 보러 갈 분을 만나고 싶대요.",
+        "공연",
+    ),
+    (
+        "러닝 처음 해도 옆에서 같이 뛰어주는 친구예요",
+        "기록 욕심 없이 뛰고 나서 브런치 먹는 거 좋아하면 딱이에요.",
+        "브런치",
+    ),
+    ("카페에서 책 읽다 꼭 한 문장씩 공유하는 친구", "각자 책 읽다가 가끔 감상 나누는 걸 좋아한다면 잘 맞아요.", "카페"),
+    (
+        "기차 놓치고도 여행 잘 끝내는 친구 소개합니다",
+        "당일치기 기차 여행 좋아하는 분이면 얘기 잘 통할 거예요.",
+        "당일치기",
+    ),
+    (
+        "보드게임 룰 설명 제일 잘하는 제 친구 어때요",
+        "처음 해 보는 게임도 웃으면서 같이 배울 분이면 좋겠대요.",
+        "협력게임",
+    ),
+    ("쿠키 구우면 혼자 못 먹어서 꼭 나눠주는 친구", "새로 생긴 디저트집 같이 돌아다닐 사람을 만나고 싶대요.", "베이킹"),
+    ("자전거 타고 강변 한 바퀴 돌 친구를 소개해요", "빠르게 달리는 것보다 쉬엄쉬엄 타는 분이면 잘 맞아요.", "강변산책"),
+    ("책방 들어갔다가 두 시간 뒤에 나오는 제 친구요", "작은 서점이나 만화 취향 얘기로 친해질 분이면 좋아요.", "만화"),
+    (
+        "코노 가면 첫 곡 양보하는 친구 소개해도 될까요",
+        "노래 실력 상관없이 서로 플레이리스트 구경할 분이 좋대요.",
+        "코인노래방",
+    ),
+    ("약속 10분 전에 와서 메뉴판 보고 있는 친구", "팝업이나 카페 먼저 한 번 가 보자는 정도가 편하대요.", "팝업"),
+    ("힘든 얘기 있어도 끝까지 듣고 같이 걸어주는 친구", "산책하거나 영화 보고 가볍게 얘기하는 걸 좋아해요.", "산책"),
+    (
+        "배드민턴 지고도 셔틀콕 주워 오는 친구 있어요",
+        "운동 끝나고 밥 먹는 재미까지 아는 분이면 잘 맞을 거예요.",
+        "배드민턴",
+    ),
+)
 GATHERINGS = (
     ("MOVIE", "금요일 저녁 영화 보고 감상 나누기", "가볍게 한 편 보고 근처 카페에서 얘기해요.", 4),
     ("CULTURE", "토요일 전시 동아리 첫 모임", "한 달에 한 번 같이 전시를 볼 친구를 모아요.", 5),
@@ -130,6 +187,101 @@ GATHERINGS = (
     ("TRAVEL", "주말 근교 당일치기 계획 정하기", "거리와 예산을 먼저 정하고 목적지를 고르려고 해요.", 6),
     ("ETC", "처음 만나는 사람끼리 카드 게임", "룰이 쉬운 게임 두 개 가져갈게요.", 6),
 )
+
+
+def intro_examples():
+    for (personality, hobbies, reason, tag), (title, good_match, interest) in zip(
+        INTRODUCTIONS, INTRO_DETAILS, strict=True
+    ):
+        yield {
+            "title": title,
+            "personality": personality,
+            "hobbies": hobbies,
+            "reason": reason,
+            "good_match": good_match,
+            "hashtags": [tag, interest],
+        }
+
+
+def profile_options(index, campus):
+    return {
+        "area": REGIONS[campus],
+        "time_slots": [TIMES[index % len(TIMES)], TIMES[(index + 1) % len(TIMES)]],
+        "meet_mode": ("BOTH", "OFFLINE", "ONLINE")[index % 3],
+        "group_size": "SMALL" if index % 2 else "ONE",
+    }
+
+
+def intro_samples():
+    regions = list(REGIONS.values())
+    now = timezone.now()
+    return [
+        {
+            "id": -(index + 1),
+            "subject_id": "",
+            "purpose": "DATING",
+            "relationship": "FRIEND",
+            "status": "PUBLISHED",
+            "area": regions[index % len(regions)],
+            "published": {
+                **content,
+                "rev_no": 1,
+                "state": "APPROVED",
+                "created_at": (now - timedelta(hours=index + 1)).isoformat(),
+            },
+            "revisions": None,
+        }
+        for index, content in enumerate(intro_examples())
+    ]
+
+
+def finder_samples():
+    labels = dict(Activity.objects.values_list("code", "label"))
+    campuses = list(REGIONS)
+    names = (
+        "엔딩크레딧",
+        "골목산책러",
+        "문제한개만",
+        "느린러너",
+        "라테한잔",
+        "작은극장",
+        "주말기차",
+        "코노단골",
+        "셔틀콕초보",
+        "면접메모장",
+        "상영후토크",
+        "보드게임설명서",
+        "점심산책",
+        "사이드프로젝트",
+        "필름한롤",
+        "2인메뉴",
+        "신곡연습중",
+        "드라마몰아보기",
+        "가볍게한바퀴",
+        "디저트두개",
+        "협력게임팟",
+        "영화한편",
+        "동네책방",
+        "운동후저녁",
+    )
+    samples = []
+    for index, ((codes, bio), name) in enumerate(zip(PROFILES, names, strict=True)):
+        campus = campuses[index % len(campuses)]
+        samples.append(
+            {
+                "user_id": f"example-{index + 1}",
+                "display_name": name,
+                "bio": bio,
+                "activities": [{"code": code, "label": labels.get(code, code)} for code in codes.split()],
+                "campus": campus,
+                **profile_options(index, campus),
+                "life_pattern": None,
+                "tags": [],
+                "common_interests": [],
+                "reasons": [],
+            }
+        )
+    return samples
 
 
 def seed_friend_demo(users) -> None:
@@ -156,10 +308,7 @@ def seed_friend_demo(users) -> None:
         defaults = {
             "display_name": "",
             "bio": bio,
-            "area": REGIONS[user.identity.campus],
-            "time_slots": [TIMES[index % len(TIMES)], TIMES[(index + 1) % len(TIMES)]],
-            "meet_mode": ("BOTH", "OFFLINE", "ONLINE")[index % 3],
-            "group_size": "SMALL" if index % 2 else "ONE",
+            **profile_options(index, user.identity.campus),
             "is_open": True,
             "opened_at": now - timedelta(minutes=index * 8),
         }
@@ -184,20 +333,24 @@ def seed_friend_demo(users) -> None:
         for target in (targets + targets)[i : i + 6]:
             connect(viewer, target)
 
-    for i, (personality, hobbies, reason, tag) in enumerate(INTRODUCTIONS):
+    for i, content in enumerate(intro_examples()):
         y = i + 4
         author, subject = ids[(y + 9) % len(ids)], ids[y]
-        if FriendIntro.objects.filter(author_id=author, subject_id=subject).exists():
+        existing = FriendIntro.objects.filter(author_id=author, subject_id=subject).first()
+        if existing is not None:
+            # 이미 만들어진 시연 DB에도 기존 예문의 문장과 일치할 때만 새 예문을 반영한다.
+            FriendIntroRevision.objects.filter(
+                intro=existing,
+                rev_no=1,
+                title__isnull=True,
+                state="APPROVED",
+                personality=content["personality"],
+                reason=content["reason"],
+            ).update(title=content["title"], good_match=content["good_match"], hashtags=content["hashtags"])
             continue
         if not user_can_use(author) or not user_can_use(subject) or not connect(author, subject):
             continue
-        written = intros.create(
-            author,
-            subject,
-            "DATING",
-            "FRIEND",
-            {"personality": personality, "hobbies": hobbies, "reason": reason, "hashtags": [tag, "소개팅"]},
-        )
+        written = intros.create(author, subject, "DATING", "FRIEND", content)
         intros.decide(subject, written.id, 1, "approve")
 
     for i, (activity, title, description, capacity) in enumerate(GATHERINGS):

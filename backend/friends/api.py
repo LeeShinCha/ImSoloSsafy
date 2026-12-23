@@ -359,6 +359,7 @@ def agree_reveal(request, user_id: UUID):
 # T2-07 친구 소개
 # =====================================================================
 class IntroContentIn(Schema):
+    title: str | None = None
     personality: str
     hobbies: str | None = None
     reason: str
@@ -373,6 +374,7 @@ class IntroCreateIn(IntroContentIn):
 
 class RevisionOut(Schema):
     rev_no: int
+    title: str | None = None
     personality: str
     hobbies: str | None
     reason: str
@@ -389,6 +391,7 @@ class IntroOut(Schema):
     purpose: str
     relationship: str
     status: str
+    area: str | None = None
     published: RevisionOut | None
     revisions: list[RevisionOut] | None
 

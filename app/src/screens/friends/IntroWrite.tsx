@@ -17,6 +17,7 @@ export function IntroWrite({ params }: { params: Params }) {
   const editing = params.introId != null;
   const [purpose, setPurpose] = useState(params.purpose ?? 'FRIEND');
   const [relationship, setRelationship] = useState('FRIEND');
+  const [title, setTitle] = useState(init.title ?? '');
   const [personality, setPersonality] = useState(init.personality ?? '');
   const [hobbies, setHobbies] = useState(init.hobbies ?? '');
   const [reason, setReason] = useState(init.reason ?? '');
@@ -25,7 +26,7 @@ export function IntroWrite({ params }: { params: Params }) {
   const [err, setErr] = useState<string | null>(null);
 
   const content = () => ({
-    personality, reason,
+    title: title.trim() || null, personality, reason,
     hobbies: hobbies || null, good_match: goodMatch || null,
     hashtags: hashtags.split(/[\s,]+/).filter(Boolean),
   });
@@ -55,11 +56,13 @@ export function IntroWrite({ params }: { params: Params }) {
           </View>
         </>
       )}
+      <Field label="소개글 제목" value={title} onChangeText={setTitle} maxLength={70}
+        placeholder="예: 영화 보고 감상 얘기하는 걸 좋아하는 친구" />
       <Field label="성격" value={personality} onChangeText={setPersonality} maxLength={200} multiline />
       <Field label="취미 (선택)" value={hobbies} onChangeText={setHobbies} maxLength={150} />
       <Field label="추천하는 이유" value={reason} onChangeText={setReason} maxLength={200} multiline />
       <Field label="이런 사람과 잘 맞아요 (선택)" value={goodMatch} onChangeText={setGoodMatch} maxLength={150} />
-      <Field label="해시태그 (선택, 5개까지)" placeholder="#보드게임 #야식" value={hashtags} onChangeText={setHashtags}
+      <Field label="관심사 태그 (선택, 5개까지)" placeholder="#보드게임 #야식" value={hashtags} onChangeText={setHashtags}
         hint="전화번호·카톡 아이디 같은 연락처는 쓸 수 없어요" />
       <ErrorText message={err} />
       <Button title={editing ? '고친 소개 보내기' : '소개 보내기'} disabled={!personality.trim() || !reason.trim()} onPress={submit} testID="intro-submit" />

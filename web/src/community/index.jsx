@@ -16,6 +16,22 @@ setOnAuthLost(authLost);
 const myFriendProfile = friendsApi.me;
 friendsApi.me = () => myFriendProfile().catch(e => (e?.status === 404 ? friendsApi.saveMe({}) : Promise.reject(e)));
 
+async function demoSamples(path) {
+  try {
+    const response = await fetch(path);
+    if (response.ok && response.headers.get('Content-Type')?.includes('application/json')) {
+      const samples = await response.json();
+      if (Array.isArray(samples)) return samples;
+    }
+  } catch {
+    // 운영 서버에는 시연 경로가 없다.
+  }
+  return [];
+}
+
+friendsApi.demoIntros = () => demoSamples('/demo/friend-intro-samples');
+friendsApi.demoFriends = () => demoSamples('/demo/finder-samples');
+
 const SECTIONS = {
   friends: entry => <FriendsSection entry={entry} onExit={entry ? () => { location.hash = 'ssagaeting'; } : undefined} />,
   cases: () => <CasesSection />,

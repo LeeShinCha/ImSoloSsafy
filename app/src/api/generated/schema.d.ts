@@ -4053,6 +4053,8 @@ export interface components {
             personality: string;
             /** Reason */
             reason: string;
+            /** Title */
+            title?: string | null;
         };
         /** IntroCreateIn */
         IntroCreateIn: {
@@ -4073,9 +4075,13 @@ export interface components {
             reason: string;
             /** Relationship */
             relationship: string;
+            /** Title */
+            title?: string | null;
         };
         /** IntroOut */
         IntroOut: {
+            /** Area */
+            area?: string | null;
             /** Id */
             id: number;
             published: components["schemas"]["RevisionOut"] | null;
@@ -5362,6 +5368,8 @@ export interface components {
             rev_no: number;
             /** State */
             state: string;
+            /** Title */
+            title?: string | null;
         };
         /** Room */
         Room: {

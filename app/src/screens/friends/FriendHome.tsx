@@ -1,5 +1,5 @@
 // 친구 탭: 추천(검색) · 내 친구 · 받은 신청 · 지금 친구 구함 · 친구 소개
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, FlatList, ScrollView, Text, View } from 'react-native';
 
@@ -7,7 +7,7 @@ import { friendsApi } from '../../api/friends';
 import type { S } from '../../api/http';
 import { useNav } from '../../community/Stack';
 import { Button, Card, Chip, Empty, ErrorText, Loading, s } from '../../community/ui/kit';
-import { act, useLoad } from '../../community/ui/useLoad';
+import { act, errMsg, useLoad } from '../../community/ui/useLoad';
 import { CAMPUSES, label, MEET_MODES, PURPOSES, RELATIONSHIPS, TIME_SLOTS, toggle } from './labels';
 
 type Tab = 'search' | 'friends' | 'inbox' | 'gatherings' | 'intros';
@@ -57,7 +57,8 @@ function SearchTab() {
   const [campuses, setCampuses] = useState<string[]>([]);
   const [mode, setMode] = useState<string | undefined>();
   const [sort, setSort] = useState<SearchSort>('recommended');
-  const query = { activities, time_slots: slots, campuses, meet_mode: mode, sort };
+  const query = useMemo(() => ({ activities, time_slots: slots, campuses, meet_mode: mode, sort }),
+    [activities, slots, campuses, mode, sort]);
   const hasFilters = activities.length > 0 || slots.length > 0 || campuses.length > 0 || !!mode;
   const filters = (
     <>
@@ -104,58 +105,104 @@ function SearchTab() {
         : '최근 공개한 친구 프로필부터 보여줘요.'}</Text>
     </>
   );
-  return <SearchResults key={JSON.stringify(query)} query={query} filters={filters} />;
+  return <SearchResults query={query} filters={filters} />;
 }
 
 function SearchResults({ query, filters }: { query: FriendQuery; filters: ReactNode }) {
   const nav = useNav();
-  const res = useLoad(() => friendsApi.search(query), []);
-  const [more, setMore] = useState<S['FriendCard'][]>([]);
-  const [err, setErr] = useState<string | null>(null);
-  const loadingMore = useRef(false);
+  const [loaded, setLoaded] = useState<{ query: FriendQuery; result: S['SearchOut']; samples: S['FriendCard'][] } | null>(null);
+  const [failure, setFailure] = useState<{ query: FriendQuery; message: string } | null>(null);
+  const loadingMore = useRef<FriendQuery | null>(null);
 
-  if (res.data?.participation_required) {
+  const participationRequired = loaded?.result.participation_required ?? false;
+  useEffect(() => {
+    if (participationRequired) return;
+    let active = true;
+    async function load() {
+      try {
+        const result = await friendsApi.search(query);
+        const samples = result.participation_required ? await friendsApi.demoFriends() : [];
+        if (active) setLoaded({ query, result, samples });
+      } catch (cause) {
+        if (active) setFailure({ query, message: errMsg(cause) });
+      }
+    }
+    load();
+    return () => {
+      active = false;
+      if (loadingMore.current === query) loadingMore.current = null;
+    };
+  }, [participationRequired, query]);
+
+  const current = loaded?.query === query ? loaded.result : null;
+  const error = failure?.query === query ? failure.message : null;
+  const loading = !participationRequired && !current && !error;
+  const samples = loaded?.samples ?? [];
+  const preview = samples.length > 0;
+  const participationNotice = participationRequired && (
+    <Card>
+      <Text style={s.h2}>{preview ? '예시 친구 목록' : '친구 찾기에 참여하면 목록을 볼 수 있어요'}</Text>
+      <Text style={s.sub}>{preview ? '예시 프로필로 조건을 골라볼 수 있어요. 친구 신청은 참여한 뒤 할 수 있어요.' : '내 친구 프로필은 익명 이름으로 공개돼요.'}</Text>
+      <Button title="내 친구 프로필 만들기" onPress={() => nav.push('FriendProfileEdit')} />
+    </Card>
+  );
+  if (participationNotice && !preview) {
     return (
       <View style={s.pad}>
-        <Text style={s.h2}>친구 찾기에 참여하면 목록을 볼 수 있어요</Text>
-        <Text style={s.sub}>내 친구 프로필은 익명 이름으로 공개돼요.</Text>
-        <Button title="내 친구 프로필 만들기" onPress={() => nav.push('FriendProfileEdit')} />
+        {participationNotice}
       </View>
     );
   }
-  const items = [...(res.data?.items ?? []), ...more];
+  const items = preview ? filterExamples(samples, query) : current?.items ?? [];
   return (
     <FlatList
       data={items}
       keyExtractor={c => c.user_id}
       contentContainerStyle={s.pad}
-      ListHeaderComponent={<>{filters}<ErrorText message={res.error ?? err} />{res.loading && <Loading />}</>}
-      renderItem={({ item }) => <FriendCardView c={item} onPress={() => nav.push('FriendDetail', { userId: item.user_id })} />}
-      ListEmptyComponent={res.loading ? undefined : (
+      ListHeaderComponent={<>{participationNotice}{filters}<ErrorText message={error} />{loading && <Loading />}</>}
+      renderItem={({ item }) => <FriendCardView c={item} onPress={preview ? undefined : () => nav.push('FriendDetail', { userId: item.user_id })} />}
+      ListEmptyComponent={loading ? undefined : (
         <View>
           <Empty text="조건에 맞는 친구가 없어요" />
-          {(res.data?.relax ?? []).map(r => (
+          {(current?.relax ?? []).map(r => (
             <Text key={r.remove} style={s.sub}>‘{FILTER_NAMES[r.remove] ?? r.remove}’ 조건을 빼면 {r.result_count}명이 있어요</Text>
           ))}
         </View>
       )}
       onEndReached={async () => {
-        const data = res.data;
-        if (!data?.next_cursor || loadingMore.current) return;
-        loadingMore.current = true;
+        if (!current?.next_cursor || loadingMore.current === query) return;
+        loadingMore.current = query;
         try {
-          const cursor = data.next_cursor;
-          await act(async () => {
-            const page = await friendsApi.search({ ...query, cursor });
-            setMore(current => [...current, ...page.items]);
-            res.setData({ ...data, next_cursor: page.next_cursor });
-          }, setErr);
+          const page = await friendsApi.search({ ...query, cursor: current.next_cursor });
+          setLoaded(previous => previous?.query === query
+            ? { ...previous, result: { ...page, items: [...previous.result.items, ...page.items] } }
+            : previous);
+          setFailure(previous => previous?.query === query ? null : previous);
+        } catch (cause) {
+          if (loadingMore.current === query) setFailure({ query, message: errMsg(cause) });
         } finally {
-          loadingMore.current = false;
+          if (loadingMore.current === query) loadingMore.current = null;
         }
       }}
     />
   );
+}
+
+function filterExamples(samples: S['FriendCard'][], query: FriendQuery) {
+  const { activities = [], campuses = [], time_slots = [], meet_mode, sort } = query;
+  const matches = samples.flatMap(card => {
+    const interests = card.activities.filter(a => activities.includes(a.code)).length;
+    const times = card.time_slots.filter(t => time_slots.includes(t)).length;
+    const region = campuses.includes(card.campus ?? '');
+    const mode = !!meet_mode && [meet_mode, 'BOTH'].includes(card.meet_mode ?? '');
+    if ((activities.length && !interests) || (time_slots.length && !times) ||
+        (campuses.length && !region) || (meet_mode && !mode)) return [];
+    return [{ ...card, matching_choices: sort === 'recommended' ? interests + times + Number(region) + Number(mode) : null }];
+  });
+  // 예시는 최신 글부터 전달된다. 추천 점수가 같으면 같은 순서를 유지한다.
+  return sort === 'recommended'
+    ? matches.sort((a, b) => (b.matching_choices ?? 0) - (a.matching_choices ?? 0))
+    : matches;
 }
 
 function FriendsTab({ introduce = false }: { introduce?: boolean }) {
@@ -236,10 +283,16 @@ export function FriendIntroFeed({ showCompose = false }: { showCompose?: boolean
   const nav = useNav();
   const [purpose, setPurpose] = useState<string | undefined>();
   const [err, setErr] = useState<string | null>(null);
-  const { data, error, loading } = useLoad(() => friendsApi.intros(purpose), [purpose]);
+  const { data, error, loading } = useLoad(async () => {
+    const posts = await friendsApi.intros(purpose);
+    const samples = showCompose && posts.length === 0 && (!purpose || purpose === 'DATING')
+      ? await friendsApi.demoIntros()
+      : [];
+    return { posts: samples.length ? samples : posts, preview: samples.length > 0 };
+  }, [purpose, showCompose]);
   return (
     <FlatList
-      data={data ?? []}
+      data={(data?.posts ?? []).filter(i => !purpose || i.purpose === purpose)}
       keyExtractor={i => String(i.id)}
       contentContainerStyle={s.pad}
       ListHeaderComponent={
@@ -253,6 +306,7 @@ export function FriendIntroFeed({ showCompose = false }: { showCompose?: boolean
           <View style={s.wrap}>
             {PURPOSES.map(([c, l]) => <Chip key={c} label={l} selected={purpose === c} onPress={() => setPurpose(purpose === c ? undefined : c)} />)}
           </View>
+          {data?.preview && (!purpose || purpose === 'DATING') && <Text style={s.sub}>예시 소개글</Text>}
           <ErrorText message={error ?? err} />
           {loading && <Loading />}
         </View>
@@ -261,17 +315,23 @@ export function FriendIntroFeed({ showCompose = false }: { showCompose?: boolean
         const rev = i.published;
         return (
           <Card testID={`intro-${i.id}`}>
-            <Text style={s.sub}>{label(PURPOSES, i.purpose)} 소개 · 작성자와 {label(RELATIONSHIPS, i.relationship)}</Text>
+            <Text style={s.h2}>{rev?.title ?? '친구 소개'}</Text>
+            <View style={s.wrap}>
+              <Chip label={`${label(PURPOSES, i.purpose)} 소개`} />
+              {i.area ? <Chip label={i.area} /> : null}
+              <Text style={s.sub}>작성자와 {label(RELATIONSHIPS, i.relationship)}</Text>
+            </View>
             {rev ? (
               <>
+                <Text style={s.body}>{rev.reason}</Text>
                 <Text style={s.body}>성격: {rev.personality}</Text>
                 {rev.hobbies ? <Text style={s.body}>취미: {rev.hobbies}</Text> : null}
-                <Text style={s.body}>추천 이유: {rev.reason}</Text>
-                {rev.hashtags?.length ? <Text style={s.sub}>{rev.hashtags.map(h => `#${h}`).join(' ')}</Text> : null}
+                {rev.good_match ? <Text style={s.body}>잘 맞을 사람: {rev.good_match}</Text> : null}
+                {rev.hashtags?.length ? <View style={s.wrap}>{rev.hashtags.map(h => <Chip key={h} label={`#${h}`} />)}</View> : null}
               </>
             ) : null}
-            <Button title="연결 요청" kind="ghost"
-              onPress={() => act(() => friendsApi.connect(i.id), setErr, () => Alert.alert('연결을 요청했어요', '소개된 사람이 수락하면 친구가 돼요.'))} />
+            {!data?.preview && <View style={s.row}><Button title="연결 요청" kind="ghost"
+              onPress={() => act(() => friendsApi.connect(i.id), setErr, () => Alert.alert('연결을 요청했어요', '소개된 사람이 수락하면 친구가 돼요.'))} /></View>}
           </Card>
         );
       }}

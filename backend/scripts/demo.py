@@ -367,12 +367,17 @@ def demo_app(django_app: Start, port: int) -> Start:
         if not path.startswith("/demo/"):
             return django_app(env, start)  # type: ignore[no-any-return]
         try:
-            viewers = members()[:VIEWERS]
+            if path in ("/demo/friend-intro-samples", "/demo/finder-samples") and method == "GET":
+                from scripts.demo_friends import finder_samples, intro_samples
+
+                data = intro_samples() if path == "/demo/friend-intro-samples" else finder_samples()
+                return send("200 OK", "application/json", json.dumps(data, ensure_ascii=False).encode())
             if path == "/demo/board-samples" and method == "GET":
                 from scripts.demo_balance import samples
 
                 data = samples()
                 return send("200 OK", "application/json", json.dumps(data, ensure_ascii=False).encode())
+            viewers = members()[:VIEWERS]
             if path == "/demo/members" and method == "GET":
                 genders = {"MALE": "남", "FEMALE": "여"}
                 names = [

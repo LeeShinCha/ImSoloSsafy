@@ -147,6 +147,7 @@ class FriendIntroRevision(models.Model):
     pk = models.CompositePrimaryKey("intro", "rev_no")
     intro = models.ForeignKey(FriendIntro, on_delete=models.DO_NOTHING, related_name="revisions")
     rev_no = models.IntegerField()
+    title = models.CharField(max_length=70, null=True)
     personality = models.CharField(max_length=200)
     hobbies = models.CharField(max_length=150, null=True)
     reason = models.CharField(max_length=200)

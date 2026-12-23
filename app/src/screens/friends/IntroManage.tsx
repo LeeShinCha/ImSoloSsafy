@@ -24,6 +24,7 @@ const REV_STATE: Record<string, string> = {
 function RevisionView({ r }: { r: Rev }) {
   return (
     <View style={{ gap: 2 }}>
+      {r.title ? <Text style={s.h2}>{r.title}</Text> : null}
       <Text style={s.body}>성격: {r.personality}</Text>
       {r.hobbies ? <Text style={s.body}>취미: {r.hobbies}</Text> : null}
       <Text style={s.body}>추천 이유: {r.reason}</Text>
@@ -105,7 +106,7 @@ function AuthorIntro({ i, onDone, setErr }: { i: S['IntroOut']; onDone: () => vo
       {open && (
         <View style={s.row}>
           <Button title="고쳐 쓰기" kind="ghost" testID={`revise-${i.id}`}
-            onPress={() => nav.push('IntroWrite', { introId: i.id, initial: { ...(latest ?? i.published), purpose: i.purpose } })} />
+            onPress={() => nav.push('IntroWrite', { introId: i.id, initial: latest ?? i.published })} />
           <Button title="철회" kind="ghost" onPress={confirmWithdraw} testID={`withdraw-${i.id}`} />
         </View>
       )}

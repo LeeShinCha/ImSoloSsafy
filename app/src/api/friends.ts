@@ -2,6 +2,8 @@
 import { call, S } from './http';
 
 export const friendsApi = {
+  demoIntros: async (): Promise<S['IntroOut'][]> => [],
+  demoFriends: async (): Promise<S['FriendCard'][]> => [],
   activities: () => call<S['ActivityOut'][]>('GET', '/activities'),
   tags: (activity?: string) => call<S['TagOut'][]>('GET', '/activity-tags', undefined, { activity }),
   proposeTag: (activity: string, name: string) => call<S['TagOut']>('POST', '/activity-tags', { activity, name }),

@@ -1,7 +1,6 @@
-// 문지기의 말. 답을 고르면 다음으로 넘어간다. 첫 인트로는 한 글자씩, 가입 뒤 안내와 질문은 한 번에 나온다.
+// 테스트 앞의 안내 글. 답을 고르면 다음으로 넘어간다. 한 글자씩 나오게 하거나 한 번에 보여 줄 수 있다.
 export const talkHtml = `<div class="intro-dialogue">
   <div class="intro-speaker-row">
-    <span class="intro-speaker">문지기</span>
     <button type="button" class="intro-skip">대사 바로 보기</button>
   </div>
   <h1 class="intro-step"></h1>

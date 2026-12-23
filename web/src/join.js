@@ -1,8 +1,8 @@
 import { GENDERS } from '../../app/src/labels.ts';
 import { ApiError, api } from './api.js';
+import { palace, petalProgress } from './application.js';
 import { journey } from './journey.js';
 import { photoSection } from './me.js';
-import { themeImage } from './theme.js';
 import { busy, chips, chosen, confirmBox, esc, failed, loading, toast } from './ui.js';
 
 const STEPS = ['who', 'profile', 'photos', 'traits', 'interests', 'finish'];
@@ -21,12 +21,8 @@ const stepFor = code => {
   return { WANT_GENDERS: 'who', PROFILE: 'profile', INTERESTS: 'interests' }[code] ?? 'finish';
 };
 
-const setupFrame = (content, complete = false) => `<section class="match-setup" aria-label="매칭 준비">
-  <div class="journey-art" aria-hidden="true">
-    ${themeImage('interior', 'class="journey-palace"')}${complete ? themeImage('guard-card', 'class="journey-guide"') : ''}
-  </div>
-  <div class="journey-side"><div class="journey-content">${content}</div></div>
-</section>`;
+// 입주 신청서와 같은 종이에 이어서 쓴다
+const setupFrame = content => `<section class="match-setup" aria-label="매칭 준비">${palace}<div class="paper">${content}</div></section>`;
 
 const go = step => { location.hash = `join/${step}`; };
 const requireChoice = (value, message) => {
@@ -140,7 +136,7 @@ async function stepContent(step, settings) {
 }
 
 function showGate(app, title, note, href, label) {
-  app.innerHTML = setupFrame(`<h1>${title}</h1><p>${note}</p><a class="btn primary" href="${href}">${label}</a>`, true);
+  app.innerHTML = setupFrame(`<div class="paper-heading"><h1>${title}</h1><p>${note}</p></div><div class="paper-actions"><a class="btn primary" href="${href}">${label}</a></div>`);
 }
 
 async function nextMissing(settings) {
@@ -184,19 +180,18 @@ export async function joinPage(app, requested) {
   if (!app.isConnected) return;
 
   app.innerHTML = setupFrame(`
-    <div class="join-progress"><span>매칭 준비</span><span>${index + 1} / ${STEPS.length}</span></div>
-    <progress aria-label="매칭 준비 진행 단계" value="${index + 1}" max="${STEPS.length}"></progress>
-    <h1 tabindex="-1">${content.title}</h1><p class="join-note">${content.note}</p>
+    ${petalProgress('매칭 준비', index + 1, STEPS.length)}
+    <div class="paper-heading"><h1 tabindex="-1">${content.title}</h1><p>${content.note}</p></div>
     <form class="join-form" data-incomplete>
       ${content.html}
       <p class="error" role="status"></p>
-      <div class="join-actions">
+      <div class="paper-actions">
         <a class="btn" href="${index ? `#join/${STEPS[index - 1]}` : '#start/relation'}">이전 단계</a>
         <button class="primary" type="submit">${!done ? '저장하고 다음' : missing.length ? '준비 이어하기' : settings.mode === 'MATCHING' ? '추천 보러 가기' : '매칭 참여 시작'}</button>
       </div>
       <button class="join-later" type="button">나중에 이어하기</button>
       <p class="join-reminder">저장한 내용은 마이페이지에서 이어서 할 수 있어요.</p>
-    </form>`, done && !missing.length);
+    </form>`);
   app.querySelector('h1').focus({ preventScroll: true });
   const form = app.querySelector('form');
   form.querySelector('.join-later').onclick = () => {

@@ -19,7 +19,7 @@ function enterWith(kind) {
   const { frames, duration, gap } = ENTER[kind];
   const enter = () => {
     const items = [...(document.querySelector('#app')?.children ?? [])];
-    // 로딩 화면과 문지기 안내는 자기 움직임이 따로 있다
+    // 로딩 화면과 처음 안내는 자기 움직임이 따로 있다
     if (!items.length || items.some(el => el.matches('.loading, .gate-stage'))) return;
     waiting?.disconnect();
     waiting = undefined;

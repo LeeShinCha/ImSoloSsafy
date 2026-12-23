@@ -99,7 +99,7 @@ CREATE TABLE otp_code (                       -- 이메일 원문 저장 안 함
   id            BIGSERIAL PRIMARY KEY,
   email_hash    CHAR(64)     NOT NULL,          -- email_digest(email)
   code_hash     CHAR(64)     NOT NULL,
-  expires_at    TIMESTAMPTZ  NOT NULL,          -- 발급 + 5분
+  expires_at    TIMESTAMPTZ  NOT NULL,          -- 발급 + 5분 (새 회원이 맞는 코드를 확인하면 발급 + 30분: 가입 정보를 적는 시간)
   attempts      SMALLINT     NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 5), -- 5회 초과 시 무효
   consumed_at   TIMESTAMPTZ,
   created_at    TIMESTAMPTZ  NOT NULL DEFAULT now()  -- 24시간 지나면 purge_otp()로 삭제 (하루 10회 한도 계산에만 필요)

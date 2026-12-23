@@ -14,4 +14,8 @@ const artByLabel = new Map(sheets.flatMap((labels, index) => {
   return labels.map((label, quadrant) => [label, { file, position: positions[quadrant] }]);
 }));
 
+// 보기가 바뀐 문항은 내용이 맞는 그림을 다시 쓴다.
+artByLabel.set('하루 중 짧게 자주 연락하기', artByLabel.get('연락 잘 되는 연인'));
+artByLabel.set('하루에 한 번 길게 연락하기', artByLabel.get('주말에 길게 통화하기'));
+
 export const choiceArt = label => artByLabel.get(label);

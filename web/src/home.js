@@ -227,7 +227,7 @@ export async function dailyPage(app, number) {
   if (Number(number) > 1) boxes[Number(number) - 1]?.scrollIntoView({ block: 'center' });
 }
 
-/** 오늘의 밸런스 게임 3개. 처음 들어올 때 고른 답과 모두의 선택을 보고, 다시 고를 수 있다. */
+/** 오늘의 밸런스 게임 3개. 고르면 모두의 선택을 보여 주고, 다시 고를 수 있다. */
 export async function balancePage(app) {
   let games;
   try {
@@ -238,7 +238,7 @@ export async function balancePage(app) {
   }
   const render = () => {
     app.innerHTML = `<div class="narrow">${head('오늘의 밸런스 게임', ['#play', '연애 테스트'])}
-      <p class="muted">오늘 처음 들어올 때 고른 답이에요. 마음이 바뀌면 다시 골라도 돼요.</p>${
+      <p class="muted">더 마음이 가는 쪽을 골라 주세요. 마음이 바뀌면 다시 골라도 돼요.</p>${
         games.length
           ? games
               .map((g, i) => `<div class="box question game" data-game="${i}"><small>${i + 1} / ${games.length}</small><h2>${esc(g.body)}</h2>${optionButtons(g)}<p class="error"></p></div>`)

@@ -206,6 +206,7 @@ DEFAULT_FROM_EMAIL = env.str("DEFAULT_FROM_EMAIL", default="나는 쏠로싸피 
 # OTP (ADR-004, T-06)
 OTP_PEPPER = env.str("OTP_PEPPER", default="dev-otp-pepper" if DEBUG else environ.Env.NOTSET)
 OTP_TTL_SECONDS = 5 * 60
+OTP_SIGNUP_TTL_SECONDS = 30 * 60  # 코드를 확인한 새 회원이 20문답과 입주 신청서를 쓰는 시간 (발급부터)
 OTP_MAX_ATTEMPTS = 5
 OTP_RESEND_INTERVAL_SECONDS = 60
 OTP_DAILY_LIMIT = 10

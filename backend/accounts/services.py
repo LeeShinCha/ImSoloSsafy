@@ -127,7 +127,8 @@ class AuthService:
     def verify_otp(email: str, code: str, signup: SignupInput | None = None) -> LoginResult:
         """코드가 맞으면 토큰을 준다. 처음이면 signup(실명·캠퍼스·반·기수·성별·출생연도·필수 동의)으로 계정을 만든다.
 
-        처음인데 signup이 없으면 409 SIGNUP_REQUIRED를 주고 코드는 쓰지 않은 채로 둔다.
+        처음인데 signup이 없으면 409 SIGNUP_REQUIRED를 주고 코드는 쓰지 않은 채로 둔다. 맞는 코드를 확인한 뒤이므로
+        가입 정보를 적는 동안 만료되지 않게 발급부터 OTP_SIGNUP_TTL_SECONDS까지 늘린다.
         """
         address = normalize_email(email)
         e_hash = email_hash(address)
@@ -161,15 +162,19 @@ class AuthService:
                     raise OtpInvalid
                 if signups_locked(now):
                     raise ApiError("SIGNUP_CLOSED", "서비스 종료를 앞두고 새 가입을 받지 않아요", status=423)
-                if signup is None:
-                    raise ApiError("SIGNUP_REQUIRED", "처음 오셨네요. 가입 정보를 입력해 주세요", status=409)
-                user = AuthService._create_user(address, signup, now)
+                if signup is not None:
+                    user = AuthService._create_user(address, signup, now)
             elif user.status != AppUser.Status.ACTIVE:
                 raise ApiError("ACCOUNT_SUSPENDED", "이용이 제한된 계정입니다", status=403)
-            OtpCode.objects.filter(pk=otp.pk).update(consumed_at=now)
-            user.last_login_at = now
-            user.save(update_fields=["last_login_at"])
-            return LoginResult(issue_pair(user), is_new)
+            if user is not None:
+                OtpCode.objects.filter(pk=otp.pk).update(consumed_at=now)
+                user.last_login_at = now
+                user.save(update_fields=["last_login_at"])
+                return LoginResult(issue_pair(user), is_new)
+            expires_at = otp.created_at + timedelta(seconds=settings.OTP_SIGNUP_TTL_SECONDS)
+            OtpCode.objects.filter(pk=otp.pk, consumed_at__isnull=True).update(expires_at=expires_at)
+        # 늘린 시간을 커밋한 뒤에 오류를 낸다
+        raise ApiError("SIGNUP_REQUIRED", "처음 오셨네요. 가입 정보를 입력해 주세요", status=409)
 
     @staticmethod
     def _create_user(address: str, signup: SignupInput, now: datetime) -> AppUser:

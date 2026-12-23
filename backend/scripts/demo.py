@@ -32,7 +32,7 @@ from psycopg import sql
 BACKEND = Path(__file__).resolve().parents[1]
 WEB = BACKEND.parent / "app" / "demo" / "dist"
 SITE = BACKEND.parent / "web" / "dist"  # 구현점 1 웹 화면 (/web/)
-ASSET_NAME = re.compile(r"[A-Za-z0-9_-]+\.(?:png|jpe?g|webp|gif|js|mp4)")
+ASSET_NAME = re.compile(r"[A-Za-z0-9_-]+\.(?:png|jpe?g|webp|gif|js|mp4|woff2)")
 PHOTOS = BACKEND / ".photos" / "demo"
 DEMO_DB = "solossafy_demo"
 LOCAL = {"localhost", "127.0.0.1", "::1"}
@@ -377,7 +377,7 @@ def demo_app(django_app: Start, port: int, domain: str = "") -> Start:
             if not ASSET_NAME.fullmatch(name) or not asset.is_file():
                 return send("404 Not Found", "text/plain", b"")
             # Windows 설정에 따라 .js 종류를 잘못 알려 줄 수 있어 직접 정한다 (틀리면 브라우저가 실행하지 않는다)
-            kind = {".js": "text/javascript", ".webp": "image/webp"}.get(asset.suffix)
+            kind = {".js": "text/javascript", ".webp": "image/webp", ".woff2": "font/woff2"}.get(asset.suffix)
             if kind is None:
                 kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
             return send("200 OK", kind, asset.read_bytes())

@@ -105,10 +105,12 @@ def prepare_env(reset: bool) -> None:
 
 
 def members() -> list[Any]:
+    """가상 회원. 예전 체험 DB에 자동 생성 회원이 남아 있어도 dummy-data 회원이 앞에 온다 (로그인 버튼은 앞의 10명)."""
     from accounts.models import AppUser
+    from scripts.seed_dummy_users import EMAILS
 
     users = AppUser.objects.filter(email__endswith="@fake.example").select_related("identity")
-    return list(users.order_by("identity_id"))
+    return sorted(users.order_by("identity_id"), key=lambda user: user.email not in EMAILS)
 
 
 def portrait(color: str, number: int = 1) -> bytes:
@@ -136,9 +138,13 @@ def add_dummy_members() -> None:
 
 def finish_recommendations() -> None:
     """기다리는 추천을 바로 계산한다. 운영은 cron이 5분마다 하지만 체험에는 cron이 없다."""
+    from django.db import transaction
+
     from matching.services import MatchingService
 
-    with RECOMPUTE_LOCK:  # 화면이 추천을 한꺼번에 여러 번 부르므로, 먼저 온 요청의 계산이 끝난 뒤에 읽게 한다
+    # 화면이 추천을 한꺼번에 여러 번 부르므로, 먼저 온 요청의 계산이 끝난 뒤에 읽게 한다.
+    # 계산이 실패하면 꺼낸 요청도 되돌려서 다음에 다시 계산한다.
+    with RECOMPUTE_LOCK, transaction.atomic():
         MatchingService.recompute_batch(MatchingService.take_requests())
 
 

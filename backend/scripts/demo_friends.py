@@ -325,7 +325,7 @@ def seed_friend_demo(users) -> None:
             for code in activities:
                 FriendProfileActivity.objects.get_or_create(user_id=user.id, activity_id=code)
 
-    if len(ids) < len(PROFILES):
+    if len(ids) < 20:  # 아래 연결·소개글·모집 글에 필요한 인원 (dummy-data 회원 수)
         return
 
     # 시연 계정마다 실제로 소개글을 쓸 수 있는 가상 친구를 여럿 연결한다.
@@ -355,7 +355,7 @@ def seed_friend_demo(users) -> None:
         intros.decide(subject, written.id, 1, "approve")
 
     for i, (activity, title, description, capacity) in enumerate(GATHERINGS):
-        host = users[10 + i]
+        host = users[10 + i % (len(users) - 10)]
         current = Gathering.objects.filter(host_id=host.id, status="OPEN", start_at__gt=now)
         if current.filter(title=title).exists() or current.count() >= gatherings.ACTIVE_LIMIT:
             continue

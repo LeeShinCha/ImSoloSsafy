@@ -5,7 +5,7 @@
 .intro-actions[data-count="1"] { grid-template-columns: 1fr; }
 .intro-actions[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
-/* 맨 처음 인트로 영상. 원본 비율로 재생하고 그 뒤는 같은 장면을 흐리게 채운다. */
+/* 화면 비율이 달라도 원본 영상의 가장자리와 자막을 모두 보여 준다. */
 dialog.intro:focus { outline: none; }
 .intro-film {
   position: fixed;
@@ -15,13 +15,11 @@ dialog.intro:focus { outline: none; }
   grid-template: 100% / 100%;
   align-items: center;
   overflow: hidden;
-  background: #4a0f14;
+  background: #080808;
   transition: opacity .7s ease;
 }
 .intro-film.leaving { opacity: 0; pointer-events: none; }
-.intro-film > :is(video, canvas) { grid-area: 1 / 1; display: block; width: 100%; height: 100%; object-fit: cover; }
-.intro-film > video { object-fit: contain; }
-.intro-film > canvas { filter: blur(26px); transform: scale(1.12); }
+.intro-film > video { grid-area: 1 / 1; display: block; width: 100%; height: 100%; object-fit: contain; }
 .intro-film-tools {
   position: absolute;
   right: max(16px, env(safe-area-inset-right));

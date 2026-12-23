@@ -1,5 +1,7 @@
 """T3-04: SafetyGate 1차 규칙 (개인정보 마스킹 + 위험 7종). 한국어 예문 표."""
 
+import re
+
 import pytest
 
 from cases import safety_gate
@@ -586,5 +588,39 @@ def test_phone_masking_time_stays_bounded_on_long_input(unit):
 
     text = ("010" + unit * 10000)[:10000]
     start = time.perf_counter()
-    safety_gate._PHONE.sub("[전화번호]", text)
+    for pattern in (safety_gate._PHONE, safety_gate._PHONE_WIDE):
+        safety_gate._mask_phones(text, pattern)
     assert time.perf_counter() - start < 0.5
+
+
+@pytest.mark.parametrize("numbers", [
+    "010.... 010-1234-5678",  # 앞 010 이 뒤 번호를 반만 먹으면 끝 네 자리가 남는다 (PR #24 검수 3)
+    "010 010 1234 5678",
+    "010    1234    5678    010    9999    8888",
+    "010-1234-5678    010    9999    8888",
+    "010    1234    5678    010-9999-8888",
+    "+82    10    1234    5678    010 9999 8888",
+])
+def test_overlapping_phone_candidates_leave_no_digit(numbers):
+    masked, _ = safety_gate.mask_pii(f"번호가 {numbers} 이라고요")
+    assert not re.search(r"\d", masked), masked
+    assert safety_gate.mask_pii(masked) == (masked, [])
+
+
+def test_wide_gaps_do_not_apply_to_82_without_plus():
+    assert safety_gate.mask_pii("82    10    2025    2026") == ("82    10    2025    2026", [])
+
+
+@pytest.mark.parametrize("text, hidden", [  # 넓은 간격 규칙이 뒤 계좌의 앞부분만 가져가면 끝자리가 남는다
+    ("010.... 1234-5678-9012", "9012"),
+    ("010 010 1234 5678-123456", "123456"),
+    ("031/010    1234....1234", "....1234"),
+    ("110-010    1234    5678", "110"),
+])
+def test_phone_rules_do_not_leave_the_tail_of_an_account(text, hidden):
+    assert hidden not in safety_gate.mask_pii(f"계좌 {text} 예요")[0]
+
+
+def test_repeated_stray_prefixes_are_masked_in_one_pass():  # 두 번 가려 달라지면 전송 경계가 사연을 막는다
+    masked = safety_gate.mask_pii("번호 010 +82   01012345678 예요")[0]
+    assert masked == "번호 [전화번호] 예요" and safety_gate.mask_pii(masked)[0] == masked

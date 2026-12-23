@@ -375,7 +375,9 @@ def item(text, *ev):
 def check(**kw):
     from cases.llm.schemas import CompareOut
 
-    return validate_compare(CompareOut(**kw), A_ST, B_ST, (A_ST, B_ST))
+    out = CompareOut(**kw)
+    d = out.model_dump()
+    return validate_compare(out, A_ST, B_ST, (A_ST, B_ST), g.Unmasked({"a": A_ST, "b": B_ST}, d, d, d))
 
 
 def test_evidence_must_cover_both_speakers_for_agree_and_differ():
@@ -760,3 +762,15 @@ def test_a_number_that_appears_only_after_squeezing_spaces_is_not_stored(a, b, a
     result, body = q("SELECT result, body FROM case_comparison WHERE case_id=%s", [cid])[0]
     body = json.loads(body) if isinstance(body, str) else body
     assert result == "DONE" and body == {"agree": ["약속 시간에 늦었다는 점은 같아요"], "differ": [], "unknown": [OWN_WORDS]}
+
+
+def test_a_copy_is_checked_before_the_output_is_masked(a, b, api, fg):  # PR #24 검수 4
+    event = "지난 주말 김태쿵가 먼저 사과하고 나서 김바다한테도 사과했어요"
+    copied = "지난 주말 [이름] 먼저 사과하고 나서 김바다한테 연락했는지는 기억이 달라요"
+    fg.push(g.COMPARE, {"held": False, "agree": [], "differ": [item(copied, "A:event", "B:event")], "unknown": []})
+    cid = make_case(api, a, event=event)
+    assert redeem(api, b, invite(api, a, cid)).status_code == 200
+    go(api, a, b, cid)
+    sent = fg.calls_for(g.COMPARE)[0].user_payload["a"]["event"]
+    assert sent == "지난 주말 [이름] 먼저 사과하고 나서 김바다한테도 사과했어요" and copied.startswith(sent[:27])
+    assert q("SELECT result FROM case_comparison WHERE case_id=%s", [cid])[0][0] == "HELD"

@@ -786,14 +786,14 @@ NAMED = {"title": "약속 문제", "event": "어제 김민수가 1시간 늦게 
 NAMED_ANSWER = "그날 저녁에 김민수한테 화를 냈어요"
 
 
-def judge(api, user, fg, quote_of, ref="S:event"):
+def judge(api, user, fg, quote_of, ref="S:event", story=NAMED, basis="STATED"):
     """ref 의 인용을 quote_of(모델이 받은 payload) 로 만든 판정까지 실제 단계를 돌린다. (사연 id, 결과, 저장된 인용, 받은 payload)."""
     fg.capture = True
     fg.push(g.INTAKE_EXTRACT, intake(["CONTEXT"])).push(g.QUESTION, question("CONTEXT")).push(g.QUESTION, DONE)
     other = "S:own_view"
     for _ in range(2):  # 교정 호출에도 같은 답
-        fg.push(g.VERDICT, echo(lambda p: verdict((ref, other), quotes={ref: quote_of(p)})))
-    cid = submit(api, user, **NAMED)
+        fg.push(g.VERDICT, echo(lambda p: verdict((ref, other), quotes={ref: quote_of(p)}, basis=basis)))
+    cid = submit(api, user, **story)
     answer(api, user, cid, 1, NAMED_ANSWER)
     result, grounds = q("SELECT result, grounds FROM case_verdict WHERE case_id=%s", [cid])[0]
     grounds = json.loads(grounds) if isinstance(grounds, str) else grounds
@@ -831,3 +831,42 @@ def test_a_quote_of_an_aliased_name_is_still_accepted(user, api, fg):
 def test_an_invented_quote_with_a_name_is_still_rejected(user, api, fg, invented):
     cid, result, quotes, calls = judge(api, user, fg, lambda p: invented)
     assert result == "DEFERRED" and len(calls) == 2 and not quotes
+
+
+# 방향이 뒤바뀐 인용: 가명을 되돌리고 가리면 원문을 가린 글과 같아진다 (PR #24 검수 1)
+ANGRY = {**NAMED, "event": "어제 김민수한테 먼저 화를 냈어요. 김민수의 표정이 굳었어요."}
+TWO = {**NAMED, "event": "어제 김태쿵한테 먼저 화를 냈어요. 김민수의 표정이 굳었고 김바다랑 저는 돌아왔어요."}
+
+
+def alias_of(p):
+    return ALIAS.search(p["statement"]["event"]).group(0)
+
+
+@pytest.mark.parametrize("story, invented", [
+    (ANGRY, lambda p: f"어제 {alias_of(p)}가 먼저 화를 냈어요"),  # 화를 낸 사람이 뒤바뀜
+    (ANGRY, lambda p: f"어제 {alias_of(p)} 먼저 화를 냈어요"),  # '[이름]' 자리에 가명
+    (ANGRY, lambda p: "[이름]의 표정이 굳었어요"),  # 가명 자리에 '[이름]'
+    (ANGRY, lambda p: f"{alias_of(p)[1:]}의 표정이 굳었어요."),  # 가명 중간에서 끊김
+    (ANGRY, lambda p: f"먼저 화를 냈어요. {alias_of(p)[:-1]}"),
+    (TWO, lambda p: f"어제 [이름]가 먼저 화를 냈어요"),
+    (TWO, lambda p: f"어제 {alias_of(p)}한테 먼저 화를 냈어요"),  # 다른 사람의 가명을 '[이름]' 자리에
+    (TWO, lambda p: f"{alias_of(p)}의 표정이 굳었고 {alias_of(p)}랑 저는 돌아왔어요"),
+    (TWO, lambda p: "[이름]의 표정이 굳었고 [이름] 저는 돌아왔어요"),
+])
+def test_a_quote_the_model_never_saw_is_rejected(user, api, fg, story, invented):
+    cid, result, quotes, calls = judge(api, user, fg, invented, story=story)
+    assert result == "DEFERRED" and len(calls) == 2 and not quotes
+
+
+@pytest.mark.parametrize("story, seen", [
+    (ANGRY, lambda p: p["statement"]["event"]),  # '[이름]' 과 가명이 섞인 글 그대로
+    (TWO, lambda p: p["statement"]["event"]),
+])
+def test_a_quote_mixing_placeholders_and_aliases_as_sent_is_accepted(user, api, fg, story, seen):
+    cid, result, quotes, calls = judge(api, user, fg, seen, story=story)
+    assert result == "SCORED" and len(calls) == 1 and "[이름]" in quotes[0]
+
+
+def test_an_unseen_quote_of_an_inferred_ground_is_emptied(user, api, fg):
+    cid, result, quotes, calls = judge(api, user, fg, lambda p: f"어제 {alias_of(p)}가 먼저 화를 냈어요", story=ANGRY, basis="INFERRED")
+    assert quotes == [None]

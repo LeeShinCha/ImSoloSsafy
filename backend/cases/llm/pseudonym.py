@@ -12,6 +12,7 @@ import itertools
 import re
 import unicodedata
 
+from cases.safety_gate import _compose_jamo
 from cases.llm.gateway import LLMBlocked
 from cases.llm.given_names import GIVEN_NAMES
 from cases.llm.residual import _NAME, _NOT_NAME_END, _SURNAMES, COMMON_WORDS, _is_common, strings_of
@@ -102,6 +103,12 @@ def _is_common_dict(m: re.Match) -> bool:
 _ABBREVIATIONS = frozenset("sns dm pc ok tv pt mt ot cctv mbti ktx srt atm vip pdf app lol ott".split())
 _LATIN_WORD = re.compile(r"[A-Za-z]{2,}")
 _HANGUL_RUN = re.compile(r"[가-힣]+")
+_JAMO_GAP = re.compile(r"(?<=[ㄱ-ㅣ])[\s.,·_-]+(?=[ㄱ-ㅣ])")  # 'ㅂ ㅏ ㄷ ㅏ' 처럼 낱자 사이를 띄운 것
+
+
+def _readings(text: str) -> set[str]:
+    """글을 읽을 수 있는 꼴들: 그대로, 풀어 쓴 자모를 합친 것, 낱자 사이를 붙여 합친 것, 반각 자모를 푼 것. 'ㅋㅋ·ㅠㅠ' 는 그대로 남는다."""
+    return {text, _compose_jamo(text), _compose_jamo(_JAMO_GAP.sub("", text)), unicodedata.normalize("NFKC", text)}
 
 
 def _may_hold_other_script_name(text: str) -> bool:
@@ -121,12 +128,13 @@ def model_words(user_texts: list[str]):
         text = unicodedata.normalize("NFC", text)
         if _may_hold_other_script_name(text):
             return None
-        runs = _HANGUL_RUN.findall(text)
-        hangul, at = "".join(runs), 0
-        for run in runs:
-            starts.add(hangul[at : at + 2])
-            at += len(run)
-        joined.append(hangul)
+        for reading in _readings(text):
+            runs = _HANGUL_RUN.findall(reading)
+            hangul, at = "".join(runs), 0
+            for run in runs:
+                starts.add(hangul[at : at + 2])
+                at += len(run)
+            joined.append(hangul)
 
     def keep(m: re.Match) -> bool:
         word = m.group("word")

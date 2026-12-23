@@ -205,6 +205,24 @@ def _self_ground_idx(pa, valid: set[int], repetition_confirmed: bool) -> list[in
     return sorted(idx)
 
 
+def drop_unseen_quotes(res, original: dict[str, str]) -> VerdictOut:
+    """모델이 받은 글의 그 칸에도, 가명을 되돌린 인용이 저장 원문의 그 칸에도 없는 인용은 비운다 (STATED 는 check 가 BAD_QUOTE 로 본다).
+    check 는 출력 가림 뒤의 글을 보는데, 가리면 뒤바뀐 인용('〈렌〉가 화를 냈어요')도 원문을 가린 글과 같아질 수 있다.
+    res: LLMResult. res.unmasked 가 없거나 근거 수가 어긋나면 모두 비운다."""
+    out, seen = res.data, res.unmasked
+    literal = seen.literal["grounds"] if seen else []
+    revealed = seen.revealed["grounds"] if seen else []
+    sent = sources(seen.sent["statement"], seen.sent["turns"]) if seen else {}
+    aligned = len(out.grounds) == len(literal) == len(revealed)
+    grounds = []
+    for i, gd in enumerate(out.grounds):
+        found = aligned and any(
+            q and q in src.get(gd.ref, "")
+            for q, src in ((norm(literal[i].get("quote")), sent), (norm(revealed[i].get("quote")), original)))
+        grounds.append(gd if found else gd.model_copy(update={"quote": None}))
+    return out.model_copy(update={"grounds": grounds})
+
+
 def check(out: VerdictOut, src: dict[str, str]) -> Checked:
     grounds, bad = [], False
     for gd in out.grounds:
@@ -286,30 +304,42 @@ def _copies(text: str, sources: dict[str, str]) -> bool:
     return any(t[i:i + COMPARE_COPY_LEN] in src for i in range(0, max(0, len(t) - COMPARE_COPY_LEN + 1)) for src in sources.values())
 
 
-def validate_compare(out, a: dict, b: dict, masked: tuple[dict, dict]) -> dict:
+def validate_compare(out, a: dict, b: dict, masked: tuple[dict, dict], unmasked) -> dict:
     """모델의 CompareOut 을 화자별로 검증해 저장할 모양으로 돌려준다: {"result": "DONE"|"HELD", "body": {"agree": [문장], "differ": [...], "unknown": [...]}, "dropped": n}.
     dropped = 검증에 실패해 버린 항목 수 (내용 없음, 로그용).
-    masked: a·b 를 전송 경계와 같은 방식으로 가린 사본. 모델은 가린 글을 받으므로 복사 검사는 원문과 이 사본 둘 다에 한다 (가명이 없는 호출도)."""
+    masked: a·b 를 전송 경계와 같은 방식으로 가린 사본. 모델은 가린 글을 받으므로 복사 검사는 원문과 이 사본 둘 다에 한다 (가명이 없는 호출도).
+    unmasked: LLMResult.unmasked. 출력 가림이 베낀 구간을 끊을 수 있어 가리기 전 문장도 모델이 받은 글과 대조한다. 없으면 항목을 모두 버린다."""
     src = compare_sources(a, b)
     sent = compare_sources(*masked)
+    wire = compare_sources(unmasked.sent["a"], unmasked.sent["b"]) if unmasked else {}
     dropped = 0
 
-    def keep(items, need_both: bool) -> list[str]:
+    def copied_before_masking(section: str, i: int, count: int) -> bool:
+        if not unmasked:
+            return True
+        literal, tight, revealed = (v[section] for v in (unmasked.literal, unmasked.tight, unmasked.revealed))
+        if not len(literal) == len(tight) == len(revealed) == count:
+            return True
+        return _copies(literal[i]["text"], wire) or _copies(tight[i]["text"], wire) or _copies(revealed[i]["text"], src)
+
+    def keep(section: str, need_both: bool) -> list[str]:
         nonlocal dropped
         kept = []
-        for it in items:
+        items = getattr(out, section)
+        for i, it in enumerate(items):
             refs = list(dict.fromkeys(it.evidence))
             speakers = {r[0] for r in refs}
             ok = bool(refs) and all(COMPARE_REF_RE.match(r) and r in src for r in refs)
             ok = ok and (speakers == {"A", "B"} if need_both else bool(speakers))
             text = norm(it.text)  # 공백을 정리하면 번호 같은 식별 신호가 새로 생길 수 있어 저장할 글로 다시 본다
+            ok = ok and not copied_before_masking(section, i, len(items))
             if ok and not (_copies(text, src) or _copies(text, sent) or residual.find_residual(text)):
                 kept.append(text)
             else:
                 dropped += 1
         return list(dict.fromkeys(kept))
 
-    agree, differ, unknown = keep(out.agree, True), keep(out.differ, True), keep(out.unknown, False)
+    agree, differ, unknown = keep("agree", True), keep("differ", True), keep("unknown", False)
     if out.held or not (agree or differ):
         return {"result": "HELD", "body": {"agree": [], "differ": [], "unknown": []}, "dropped": dropped}
     return {"result": "DONE", "body": {"agree": agree, "differ": differ, "unknown": unknown}, "dropped": dropped}

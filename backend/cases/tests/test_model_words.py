@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
+import pickle
 import re
 import unicodedata
 
@@ -163,3 +165,26 @@ def test_summary_minimum_length_is_checked_after_names_are_blanked(user, api, fg
     if code == 422:
         assert r.json()["code"] == "PUBLIC_SUMMARY_UNSAFE" and "LENGTH" in r.content.decode()
         assert q("SELECT count(*) FROM public_case WHERE case_id=%s", [cid])[0][0] == 0
+
+
+@pytest.mark.parametrize("event, name", [
+    ("남친 이름은 김ㅂㅏㄷㅏ야. 어제도 약속에 늦었어.", "김바다가"),  # 풀어 쓴 자모 (PR #24 검수 2)
+    ("남친 이름은 ㅌㅐㅋㅜㅇ이야", "김태쿵는"),
+    ("남친은 김ㅂ ㅏ ㄷ ㅏ야", "김바다가"),
+    ("남친은 바ㄷㅏ야", "김바다가"),
+    ("남친은 ﾲￂﾧￂ 라고 해", "김바다가"),  # 반각 자모
+])
+def test_names_written_in_jamo_are_still_masked(user, fake, event, name):
+    assert ask(user, fake, f"{name} 늦었나요?", event) == "[이름] 늦었나요?"
+
+
+def test_unmasked_texts_stay_out_of_repr_and_serialization(user, fake):
+    case = make_case(user, "남친은 태쿵이에요")
+    fake.push(g.VERDICT, {"result": "DEFERRED", "grounds": [], "limits": "뚜밥 이야기만으로는 판단을 미뤄요"})
+    res = send_boundary.call_llm(g.VERDICT, case.id, gateway=fake)
+    assert res.unmasked and "태쿵" not in repr(res) + repr(res.unmasked) and repr(res.unmasked) == "Unmasked()"
+    for dump in (pickle.dumps, dataclasses.asdict):
+        with pytest.raises(TypeError):
+            dump(res)
+    fake.push(g.QUESTION, {"done": True})
+    assert send_boundary.call_llm(g.QUESTION, case.id, gateway=fake).unmasked is None  # 판정·비교에만 단다

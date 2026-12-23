@@ -1,6 +1,6 @@
 import { GENDERS } from '../../app/src/labels.ts';
 import { ApiError, api } from './api.js';
-import { palace, petalProgress } from './application.js';
+import { backLabel, bookRecord, nextLabel, palace, petalProgress } from './application.js';
 import { journey } from './journey.js';
 import { photoSection } from './me.js';
 import { busy, chips, chosen, confirmBox, esc, failed, loading, toast } from './ui.js';
@@ -21,8 +21,14 @@ const stepFor = code => {
   return { WANT_GENDERS: 'who', PROFILE: 'profile', INTERESTS: 'interests' }[code] ?? 'finish';
 };
 
-// 입주 신청서와 같은 종이에 이어서 쓴다
-const setupFrame = content => `<section class="match-setup" aria-label="매칭 준비">${palace}<div class="paper">${content}</div></section>`;
+// 입주 신청서와 같은 책에 이어서 쓴다. 왼쪽에는 무엇까지 마쳤는지 보인다.
+const RECORD = [['만나고 싶은 사람', 'who'], ['한 줄 소개', 'profile'], ['프로필 사진', 'photos'], ['생활 습관', 'traits'], ['취미', 'interests']];
+const setupFrame = (content, settings) => {
+  const left = new Set(settings.missing.map(stepFor));
+  const waiting = settings.missing.includes('PHOTO_REVIEW') ? 'photos' : ''; // 올린 사진을 운영자가 확인하는 중
+  const rows = RECORD.map(([label, step]) => [label, step === waiting ? '확인 중' : left.has(step) ? '' : '완료']);
+  return `<section class="match-setup" aria-label="매칭 준비">${palace}<div class="book">${bookRecord('입주 기록', '매칭 준비', rows)}<div class="paper">${content}</div></div></section>`;
+};
 
 const go = step => { location.hash = `join/${step}`; };
 const requireChoice = (value, message) => {
@@ -135,8 +141,8 @@ async function stepContent(step, settings) {
   };
 }
 
-function showGate(app, title, note, href, label) {
-  app.innerHTML = setupFrame(`<div class="paper-heading"><h1>${title}</h1><p>${note}</p></div><div class="paper-actions"><a class="btn primary" href="${href}">${label}</a></div>`);
+function showGate(app, settings, title, note, href, label) {
+  app.innerHTML = setupFrame(`<div class="paper-heading"><h1>${title}</h1><p>${note}</p></div><div class="paper-actions"><a class="btn primary" href="${href}">${label}</a></div>`, settings);
 }
 
 async function nextMissing(settings) {
@@ -149,13 +155,13 @@ export async function joinPage(app, requested) {
   const [relationship, settings] = await Promise.all([journey(), api.get('/me/match-settings')]);
   if (!app.isConnected) return;
   if (relationship.relation === 'COUPLE') {
-    return showGate(app, '매칭 준비', '커플로 이용 중이에요. 연애 추천에 참여하려면 현재 상태를 먼저 바꿔 주세요.', '#start/relation', '현재 상태 다시 고르기');
+    return showGate(app, settings, '매칭 준비', '커플로 이용 중이에요. 연애 추천에 참여하려면 현재 상태를 먼저 바꿔 주세요.', '#start/relation', '현재 상태 다시 고르기');
   }
   if (settings.missing.includes('ADULT')) {
-    return showGate(app, '매칭 준비', '연애 매칭은 연 나이 19세부터 참여할 수 있어요. 광장에서 테스트와 이야기를 둘러볼 수 있어요.', '#home', '광장으로');
+    return showGate(app, settings, '매칭 준비', '연애 매칭은 연 나이 19세부터 참여할 수 있어요. 광장에서 테스트와 이야기를 둘러볼 수 있어요.', '#home', '광장으로');
   }
   if (settings.mode === 'MATCHING' && !settings.missing.length && !requested) {
-    return showGate(app, '이미 매칭에 참여하고 있어요', '마이페이지에서 소개와 사진을 언제든 바꿀 수 있어요.', '#me/profile', '매칭 프로필 편집');
+    return showGate(app, settings, '이미 매칭에 참여하고 있어요', '마이페이지에서 소개와 사진을 언제든 바꿀 수 있어요.', '#me/profile', '매칭 프로필 편집');
   }
 
   const step = STEPS.includes(requested) ? requested : await nextMissing(settings);
@@ -171,7 +177,7 @@ export async function joinPage(app, requested) {
           ? '대표 사진을 포함해 두 장이 승인되면 참여할 수 있어요. 저장한 내용은 그대로 남아요.'
           : missing.length
             ? '아직 저장할 내용이 있어요. 이어서 준비해 볼까요?'
-            : '참여하면 추천 카드에 실명, 나이, 승인된 대표 사진과 공개 프로필이 보여요. 마이페이지에서 언제든 참여를 끌 수 있어요.',
+            : '참여하면 추천 카드에 이름, 나이, 승인된 대표 사진과 공개 프로필이 보여요. 마이페이지에서 언제든 참여를 끌 수 있어요.',
         html: !missing.length && consentNeeded
           ? '<label class="check"><input type="checkbox" name="consent" required> 성인이며 내 프로필을 다른 참여자에게 보여 주고 추천받는 데 동의해요.</label>'
           : '',
@@ -186,12 +192,12 @@ export async function joinPage(app, requested) {
       ${content.html}
       <p class="error" role="status"></p>
       <div class="paper-actions">
-        <a class="btn" href="${index ? `#join/${STEPS[index - 1]}` : '#start/relation'}">이전 단계</a>
-        <button class="primary" type="submit">${!done ? '저장하고 다음' : missing.length ? '준비 이어하기' : settings.mode === 'MATCHING' ? '추천 보러 가기' : '매칭 참여 시작'}</button>
+        <a class="btn" href="${index ? `#join/${STEPS[index - 1]}` : '#start/relation'}">${backLabel('이전')}</a>
+        <button class="primary" type="submit">${nextLabel(!done ? '저장하고 다음' : missing.length ? '준비 이어하기' : settings.mode === 'MATCHING' ? '추천 보러 가기' : '매칭 참여 시작')}</button>
       </div>
       <button class="join-later" type="button">나중에 이어하기</button>
       <p class="join-reminder">저장한 내용은 마이페이지에서 이어서 할 수 있어요.</p>
-    </form>`);
+    </form>`, settings);
   app.querySelector('h1').focus({ preventScroll: true });
   const form = app.querySelector('form');
   form.querySelector('.join-later').onclick = () => {

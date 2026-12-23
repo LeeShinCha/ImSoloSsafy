@@ -147,7 +147,7 @@ export async function entryPage(app, { onExpired, onLeave }) {
   };
   const apply = () => {
     const { values = {}, step = 0 } = paperDraft.get() ?? {};
-    runApplication(openPaper(app, '나가기', onLeave), {
+    runApplication(openPaper(app, onLeave), {
       values,
       step,
       onSave: (v, n) => paperDraft.set({ values: v, step: n }),
@@ -184,7 +184,7 @@ export async function startPage(app, sub, onSignedOut) {
       return;
     }
     const again = !joining.get(); // 마이페이지에서 다시 고르러 왔다
-    runApplication(openPaper(app, '로그아웃', onSignedOut), {
+    runApplication(openPaper(app, onSignedOut), {
       relationOnly: true,
       onExit: again ? () => go('me') : undefined,
       onPick: settle,

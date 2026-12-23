@@ -53,6 +53,7 @@ export function startMotion(sectionOf = page => page) {
     const button = event.target.closest?.('button, .btn');
     if (!button || button.closest('.community-panel')) return; // 구현점 2·3·4 화면은 건드리지 않는다
     if (button.matches('.primary') || button.closest('.chips, .levels, .tabs')) {
+      if (button.closest('.paper-list')) return; // 폭을 다 쓰는 줄은 커지면 목록 밖으로 잘린다
       button.animate?.([{ scale: .94 }, { scale: 1.05 }, { scale: 1 }], { duration: 190, easing: 'ease-out' });
     }
   });

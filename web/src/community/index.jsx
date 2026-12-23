@@ -35,10 +35,8 @@ friendsApi.demoFriends = () => demoSamples('/demo/finder-samples');
 
 const SECTIONS = {
   friends: entry => (
-    <DocumentScroll.Provider value={['finder', 'profile'].includes(entry)}>
-      <FriendsSection entry={entry}
-        onExit={entry ? () => { location.hash = entry === 'profile' ? 'me' : 'ssagaeting'; } : undefined} />
-    </DocumentScroll.Provider>
+    <FriendsSection entry={entry}
+      onExit={entry ? () => { location.hash = entry === 'profile' ? 'me' : 'ssagaeting'; } : undefined} />
   ),
   cases: () => <CasesSection />,
   board: entry => <BoardSection postId={entry} postsOnly />,
@@ -48,7 +46,8 @@ let root;
 export function mount(element, name, entry) {
   unmount();
   root = createRoot(element);
-  root.render(SECTIONS[name](entry));
+  // 목록과 글은 칸 안에서 따로 스크롤하지 않고 페이지와 함께 움직인다. 대화 화면만 칸 안에서 스크롤한다(flow.css)
+  root.render(<DocumentScroll.Provider value={entry !== 'blind'}>{SECTIONS[name](entry)}</DocumentScroll.Provider>);
 }
 export function unmount() {
   root?.unmount();

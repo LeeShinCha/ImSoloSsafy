@@ -1,7 +1,7 @@
 // 앱 화면이 쓰는 'react-native' 대신 쓴다.
 //  - Alert: react-native-web에서는 아무 일도 하지 않아서 웹의 창으로 띄운다.
 //  - Image: 게시글 사진은 로그인 토큰을 함께 보내야 열린다.
-import { Fragment, createContext, createElement, forwardRef, isValidElement, useContext, useEffect, useRef, useState } from 'react';
+import { Fragment, createContext, createElement, forwardRef, isValidElement, useContext, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { FlatList as WebFlatList, Image as WebImage, ScrollView as WebScrollView, View } from 'react-native-web';
 
 export * from 'react-native-web';
@@ -12,8 +12,14 @@ export const DocumentScroll = createContext(false);
 
 export const ScrollView = forwardRef(function ScrollView(props, ref) {
   const page = useContext(DocumentScroll);
+  const box = useRef(null);
+  // 화면 전체가 스크롤되므로 scrollTo의 y는 이 묶음의 위쪽에서부터 센다
+  useImperativeHandle(page && !props.horizontal ? ref : null, () => ({
+    scrollTo: ({ y = 0, animated = true } = {}) =>
+      window.scrollTo({ top: box.current.getBoundingClientRect().top + window.scrollY + y - 72, behavior: animated ? 'smooth' : 'instant' }),
+  }), []);
   if (!page || props.horizontal) return createElement(WebScrollView, { ...props, ref });
-  return createElement(View, { style: [props.style, props.contentContainerStyle], ref }, props.children);
+  return createElement(View, { style: [props.style, props.contentContainerStyle], ref: box }, props.children);
 });
 
 const listSlot = component => component && (isValidElement(component) ? component : createElement(component));

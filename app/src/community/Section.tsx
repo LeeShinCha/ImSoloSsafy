@@ -30,7 +30,7 @@ import { GatheringCreate, GatheringDetail } from '../screens/friends/Gathering';
 import { IntroManage } from '../screens/friends/IntroManage';
 import { IntroWrite } from '../screens/friends/IntroWrite';
 import { Stack } from './Stack';
-import { Chip, s } from './ui/kit';
+import { Tabs } from './ui/kit';
 
 const SCREENS = {
   // 구현점 2 — 친구
@@ -88,15 +88,14 @@ export function BoardSection({ postId, postsOnly }: { postId?: number; postsOnly
   return <Stack key="board" initial={initial} screens={SCREENS} titles={TITLES} />;
 }
 
+const PARTS = [['mine', '내 사연'], ['vote', '사연 투표']] as const;
+
 /** 사연: 내 사연 / 사연 투표 두 갈래. */
 export function CasesSection() {
   const [part, setPart] = useState<'mine' | 'vote'>('mine');
   return (
     <View style={{ flex: 1 }}>
-      <View style={[s.row, { justifyContent: 'center', padding: 8, gap: 16 }]}>
-        <Chip label="내 사연" selected={part === 'mine'} onPress={() => setPart('mine')} testID="tab-mine" />
-        <Chip label="사연 투표" selected={part === 'vote'} onPress={() => setPart('vote')} testID="tab-vote" />
-      </View>
+      <Tabs items={PARTS} value={part} onChange={setPart} />
       <View style={{ flex: 1 }}>
         <Stack key={part} initial={{ name: part === 'mine' ? 'CaseHome' : 'PublicFeed' }} screens={SCREENS} titles={TITLES} />
       </View>

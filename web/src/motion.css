@@ -1,20 +1,7 @@
-/* 장면 전환과 단추 움직임. motion.js와 같이 쓴다.
-   움직임을 줄인 설정에서는 layout.css의 공통 규칙이 animation·transition을 모두 끄고, motion.js도 멈춘다. */
-
-/* 단추와 카드: 짧게 눌리고 바로 돌아온다 */
-button:active:not(:disabled), .btn:active { transform: translateY(2px) scale(.975); }
-a.card:active, .activity-entry:active, .pair-card:active { scale: .985; }
-.answer-list button { transition: translate .16s, border-color .16s, background-color .16s, transform .12s; }
-@media (hover: hover) { .answer-list button:hover:not(:disabled) { translate: 5px 0; } }
-
-/* 테스트 문항: 다음은 오른쪽에서, 이전은 왼쪽에서 */
-.enter-first { --from: 0 16px; }
-.enter-next { --from: 26px 0; }
-.enter-back { --from: -26px 0; }
-:is(.enter-first, .enter-next, .enter-back) > :is(h2, img, picture, video, .question-art, .play-scene, .versus-choices),
-:is(.enter-first, .enter-next, .enter-back) .answer-list > * { animation: question-in .32s ease-out backwards; }
-:is(.enter-first, .enter-next, .enter-back) .answer-list > :nth-child(1) { animation-delay: .06s; }
-:is(.enter-first, .enter-next, .enter-back) .answer-list > :nth-child(2) { animation-delay: .11s; }
-:is(.enter-first, .enter-next, .enter-back) .answer-list > :nth-child(3) { animation-delay: .16s; }
-:is(.enter-first, .enter-next, .enter-back) .answer-list > :nth-child(n + 4) { animation-delay: .2s; }
+/* 테스트 문항: 다음은 오른쪽에서, 이전은 왼쪽에서. motion.js와 같이 쓴다.
+   움직임을 줄인 설정에서는 style.css의 공통 규칙이 animation·transition을 끄고, motion.js도 멈춘다. */
+.enter-first { --from: 0 10px; }
+.enter-next { --from: 20px 0; }
+.enter-back { --from: -20px 0; }
+:is(.enter-first, .enter-next, .enter-back) > :is(h2, img, picture, video, .question-art, .play-scene, .versus-choices, .answer-list) { animation: question-in .22s ease-out backwards; }
 @keyframes question-in { from { opacity: 0; translate: var(--from); } }

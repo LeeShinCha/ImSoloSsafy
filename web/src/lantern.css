@@ -1,9 +1,0 @@
-/* 청사초롱. 불이 꺼진 초롱은 부모가 --lit: 0 으로 정한다. */
-.lantern { display: block; overflow: visible; }
-.lantern-cord { fill: none; stroke: #a8763f; stroke-width: 1.2; stroke-linecap: round; }
-.lantern-top { fill: #c93f5f; }
-.lantern-bottom { fill: #45609f; }
-.lantern-glow { fill: #ffe9b0; opacity: calc(.82 * var(--lit, 1)); transition: opacity .3s ease; }
-.lantern-rib { fill: none; stroke: #fff2d6; stroke-opacity: .45; stroke-width: .7; }
-.lantern-gold { fill: #c79445; }
-.lantern-tassel { fill: #c93f5f; }

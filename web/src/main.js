@@ -5,10 +5,11 @@ import './layout.css';
 import './board.css';
 import './ssagaeting.css';
 import './flow.css';
+import './start.css';
 import './map.css';
 import './plays.css';
-import './lantern.css';
-import './palace-loading.css';
+import './people.css';
+import './loading.css';
 import './motion.css';
 import './lovetest/lovetest.css';
 import { api, setOnAuthLost, tokens } from './api.js';
@@ -28,8 +29,7 @@ import { refreshNews } from './news.js';
 import { compatPage, feedPage, feedTabs, matchesPage, matchPage, sentPage } from './people.js';
 import { dealbreakersPage, idealPage, joinPage, mePage, profilePage, top5Page, traitsPage } from './me.js';
 import { loveResultPage, loveTestPage, manualPage, testHubPage, valuesPage, valueStatsPage } from './tests.js';
-import { $, bindChips, closeModal, failed, head, loading } from './ui.js';
-import { watchLoading } from './palace-loading.js';
+import { $, bindChips, closeModal, failed, flower, head, icon, loading } from './ui.js';
 import { playScene, startMotion } from './motion.js';
 
 let app = $('#app');
@@ -39,12 +39,14 @@ function freshApp() {
   app.replaceWith(next);
   app = next;
 }
+// [주소, 이름, 아이콘, 폰 아래 메뉴에서 쓰는 짧은 이름]
 const NAV = [
-  ['home', '광장'],
-  ['camp', '연애숙려캠프'],
-  ['ssagaeting', '싸개팅'],
-  ['matches', '매칭'],
-  ['board', '게시판'],
+  ['home', '광장', 'plaza'],
+  ['feed', '추천', 'people'],
+  ['ssagaeting', '싸개팅', 'table'],
+  ['matches', '매칭', 'match'],
+  ['board', '게시판', 'board'],
+  ['camp', '연애숙려캠프', 'camp', '캠프'],
 ];
 // 메뉴 강조: 하위 화면이 어느 메뉴에 속하는지
 const SECTION = {
@@ -86,24 +88,23 @@ const ROUTES = {
   home: () => homePage(app),
   start: ([sub]) => startPage(app, sub, signOut),
   // 구현점 3·4: 팀원 화면을 그대로 띄운다. 투표는 동의·비식별·작성자 확인·운영자 검수를 거친 사연만 나온다 (F3-07)
-  camp: () => showCommunity(app, head('세상에 나쁜 인간은 없다', '연애숙려캠프'), 'cases'),
+  camp: () => showCommunity(app, head('연애숙려캠프'), 'cases'),
   board: ([sub, intent]) => {
     if (sub === 'history') return dailyHistoryPage(app);
     if (sub === 'comments') return dailyCommentsPage(app);
     if (sub === 'posts') {
       const postId = /^\d+$/.test(intent ?? '') ? Number(intent) : undefined;
-      const back = postId ? '<a href="#board/posts">게시글 목록</a>' : '<a href="#board">익명게시판으로</a>';
-      return showCommunity(app, head('익명게시판', '게시글', back), 'board', postId);
+      const back = postId ? ['#board/posts', '게시글 목록'] : ['#board', '게시판으로'];
+      return showCommunity(app, head(postId ? '게시글' : '익명 게시판', back), 'board', postId);
     }
     if (sub === 'ssagaeting') return location.replace(`#ssagaeting${intent ? '/' + intent : ''}`);
     return dailyBoardPage(app);
   },
   ssagaeting: ([sub]) => {
-    if (sub === 'friends') return showCommunity(app, '', 'friends', 'finder');
+    if (sub === 'friends') return showCommunity(app, head('친구 찾기', ['#ssagaeting', '싸개팅으로 돌아가기']), 'friends', 'finder');
     const titles = { blind: '5대5 블라인드 소개팅', intro: '친구 소개하기' };
     if (Object.hasOwn(titles, sub)) {
-      const back = '<a href="#ssagaeting">싸개팅으로 돌아가기</a>';
-      return showCommunity(app, head('싸개팅', titles[sub], back), 'friends', sub);
+      return showCommunity(app, head(titles[sub], ['#ssagaeting', '싸개팅으로 돌아가기']), 'friends', sub);
     }
     return ssagaetingPage(app);
   },
@@ -125,7 +126,7 @@ const ROUTES = {
     if (view !== app) return undefined;
     if (sub === 'friends') return showCommunity(view, feedTabs(sub, couple), 'friends', 'finder');
     if (couple) return location.replace('#feed/friends'); // 커플은 연애 추천에 참여하지 않는다
-    return sub === 'map' ? mapPage(view) : feedPage(view);
+    return sub === 'map' ? mapPage(view) : feedPage(view, sub);
   },
   matches: () => matchesPage(app),
   sent: () => sentPage(app),
@@ -139,7 +140,7 @@ const ROUTES = {
     if (couple && ['ideal', 'top5', 'dealbreakers'].includes(sub)) return location.replace('#me'); // 커플은 이상형을 적지 않는다
     return ({
       profile: () => profilePage(app),
-      friends: () => showCommunity(app, head('', '친구 프로필', '<a href="#me">마이페이지로</a>'), 'friends', 'profile'),
+      friends: () => showCommunity(app, head('친구 프로필', ['#me', '내 프로필']), 'friends', 'profile'),
       traits: () => traitsPage(app),
       ideal: () => idealPage(app),
       top5: () => top5Page(app),
@@ -213,8 +214,8 @@ async function render() {
   }
   if (view !== app) return;
   const active = SECTION[page] ?? page;
-  nav.innerHTML = NAV.map(([key, label]) =>
-    `<a href="#${key}"${active === key ? ' class="on" aria-current="page"' : ''}><span>${label}</span></a>`,
+  nav.innerHTML = NAV.map(([key, label, mark, short = label]) =>
+    `<a href="#${key}"${active === key ? ' class="on" aria-current="page"' : ''} aria-label="${label}">${icon(mark)}<span class="full">${label}</span><span class="short">${short}</span></a>`,
   ).join('');
   profile.hidden = false;
   profile.classList.toggle('on', active === 'me');
@@ -227,7 +228,10 @@ async function render() {
 }
 
 $('#close').onclick = closeModal;
-watchLoading();
+$('#close').innerHTML = icon('close');
+$('.site-header .brand').insertAdjacentHTML('afterbegin', flower());
+$('.site-header .profile').insertAdjacentHTML('afterbegin', icon('me'));
+$('body > footer').firstChild.textContent = ''; // 이름은 위쪽 줄에 이미 있다
 startMotion(page => SECTION[page] ?? page);
 bindChips(document);
 addEventListener('hashchange', () => {

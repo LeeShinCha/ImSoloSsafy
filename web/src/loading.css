@@ -1,0 +1,19 @@
+.loading {
+  --hold: .18s;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  padding: 32px 20px;
+  color: var(--muted);
+  font-size: 15px;
+  text-align: center;
+  animation: loading-in .25s var(--hold) backwards;
+}
+#app > .loading { min-height: 56vh; }
+.loading p { margin: 0; }
+.loading .flower { width: 40px; height: 40px; color: var(--love); }
+.loading .flower path { animation: petal-light 1.25s calc(var(--i) * .13s) ease-in-out infinite; }
+.loading .loading-slow { font-size: 14px; animation: loading-in .3s 6s backwards; }
+@keyframes loading-in { from { opacity: 0; } }
+@keyframes petal-light { 0%, 60%, 100% { opacity: .22; } 25% { opacity: 1; } }

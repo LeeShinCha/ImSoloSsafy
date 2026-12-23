@@ -5,7 +5,6 @@ const PATIENCE = 6000; // 이만큼 멈춰 있으면 기다리지 않고 다음 
 const FADE = 700; // flow.css의 .intro-film과 같은 값
 
 export const filmHtml = () => `<div class="intro-film">
-  <canvas width="32" height="18" aria-hidden="true"></canvas>
   <video src="assets/blossom-film.mp4" poster="${themeArt('film')}" playsinline preload="auto" aria-label="인트로 영상"></video>
   <div class="intro-film-tools">
     <button type="button" class="intro-sound">소리 끄기</button>
@@ -29,7 +28,6 @@ export function playFilm(root, done) {
     if (over) return;
     over = true;
     clearTimeout(timer);
-    clearInterval(glow);
     video.pause();
     film.classList.add('leaving');
     const delay = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : FADE;
@@ -40,14 +38,6 @@ export function playFilm(root, done) {
     clearTimeout(timer);
     if (!over) timer = setTimeout(() => (document.hidden ? watch() : end()), PATIENCE);
   };
-  // 세로 화면의 위아래 빈 곳은 지금 장면의 색을 번지게 해서 채운다
-  const back = film.querySelector('canvas');
-  const glow = setInterval(() => {
-    if (video.readyState > 1 && getComputedStyle(back).display !== 'none') {
-      back.getContext('2d')?.drawImage(video, 0, 0, back.width, back.height);
-    }
-  }, 120);
-
   video.addEventListener('timeupdate', watch);
   video.addEventListener('ended', end);
   video.addEventListener('error', end);

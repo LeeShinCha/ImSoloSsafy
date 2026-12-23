@@ -3,6 +3,7 @@
     python scripts/demo.py            이어서 체험
     python scripts/demo.py --reset    가상 회원부터 새로 만들기
 개발 DB와 따로 solossafy_demo DB만 쓴다. 로그인 없이 들어가는 주소(/demo/session)는 이 파일에만 있고 서버 코드에는 없다.
+내 컴퓨터에서만 열린다. 인터넷에 올릴 때는 DEMO_HOSTED=1로 켜고 접속 비밀번호로 잠근다 (scripts/demo_hosting.py).
 """
 
 import argparse
@@ -11,6 +12,7 @@ import json
 import mimetypes
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -33,6 +35,7 @@ ASSET_NAME = re.compile(r"[A-Za-z0-9_-]+\.(?:png|jpe?g|webp|gif|js|mp4)")
 PHOTOS = BACKEND / ".photos" / "demo"
 DEMO_DB = "solossafy_demo"
 LOCAL = {"localhost", "127.0.0.1", "::1"}
+HOSTED = os.environ.get("DEMO_HOSTED") == "1"
 VIEWERS = 10  # 위쪽에서 바꿔 가며 쓰는 회원 (남, 여)
 # 추천 맵의 길마다 사람이 서 있도록 좋아하는 데이트를 섞는다. 한 명은 적지 않은 사람(안개 골목)
 DATES = [
@@ -56,10 +59,18 @@ RECOMPUTE_LOCK = threading.Lock()
 
 def prepare_env(reset: bool) -> None:
     """DB 주소를 데모 DB로 바꾸고, 바깥으로 나가는 기능(메일·푸시·저장소)을 끈다."""
-    environ.Env.read_env(BACKEND / ".env", overwrite=False)
+    hosted: dict[str, str] = {}
+    if HOSTED:
+        from scripts.demo_hosting import hosted_env
+
+        if reset:
+            sys.exit("인터넷에 올린 체험판의 DB는 여기서 지우지 않아요.")
+        hosted = hosted_env()
+    else:
+        environ.Env.read_env(BACKEND / ".env", overwrite=False)
     raw = os.environ.get("DATABASE_URL", "postgres://solossafy:solossafy@localhost:5432/solossafy")
     url = urlsplit(raw)
-    if url.hostname not in LOCAL:
+    if not HOSTED and url.hostname not in LOCAL:
         sys.exit("체험은 내 컴퓨터의 PostgreSQL에서만 실행할 수 있어요. backend/.env의 DATABASE_URL을 확인해 주세요.")
     try:
         with psycopg.connect(url._replace(path="/postgres", query="").geturl(), autocommit=True) as conn:
@@ -88,6 +99,7 @@ def prepare_env(reset: bool) -> None:
         R2_BUCKET="",
         PHOTO_LOCAL_DIR=str(PHOTOS),
     )
+    os.environ.update(hosted)
 
 
 def members() -> list[Any]:
@@ -288,9 +300,9 @@ SECURITY_HEADERS = [
 ]
 
 
-def demo_app(django_app: Start, port: int) -> Start:
+def demo_app(django_app: Start, port: int, domain: str = "") -> Start:
     """체험 화면과 가상 회원 로그인만 여기서 처리하고 나머지는 Django로 보낸다."""
-    hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    hosts = {domain} if domain else {f"127.0.0.1:{port}", f"localhost:{port}"}
     files = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8")}
 
     def app(env: dict[str, Any], start: Start) -> Iterable[bytes]:
@@ -388,6 +400,8 @@ class Server(ThreadingMixIn, WSGIServer):
 
 
 class Quiet(WSGIRequestHandler):
+    timeout = 60 if HOSTED else None  # 인터넷에서는 말 없이 붙어만 있는 연결을 끊는다
+
     def log_message(self, format: str, *args: Any) -> None:
         pass
 
@@ -398,16 +412,19 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8027)
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
+    if HOSTED:
+        args.no_browser, args.port = True, int(os.environ["PORT"])
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit())  # Railway가 끌 때 워커도 같이 끈다
     if not (WEB / "app.js").is_file():
         sys.exit("체험 화면 파일(app/demo/dist)이 없어요. app/demo/README.md를 보고 만들어 주세요.")
     try:
-        server = make_server("127.0.0.1", args.port, lambda e, s: [], Server, Quiet)
+        server = make_server("0.0.0.0" if HOSTED else "127.0.0.1", args.port, lambda e, s: [], Server, Quiet)
     except OSError:
         sys.exit(f"이미 체험이 켜져 있거나 다른 프로그램이 {args.port}번 포트를 쓰고 있어요.")
 
     print("체험 준비 중이에요. 처음에는 1분쯤 걸려요.", flush=True)
-    prepare_env(args.reset)
     sys.path.insert(0, str(BACKEND))
+    prepare_env(args.reset)
     os.chdir(BACKEND)
     import django
 
@@ -430,14 +447,26 @@ def main() -> None:
         )
     from scripts.demo_community import seed_community
 
-    seed_community(members())
+    if not HOSTED or len(members()) >= 20:  # 올려 둔 체험판에서 누가 가상 회원을 탈퇴시켜도 다시 켜지게 한다
+        seed_community(members())
     add_sample_cases()
     MatchingService.recompute_all()
     from django.contrib.staticfiles.handlers import StaticFilesHandler
 
     connections.close_all()
-    server.set_app(demo_app(StaticFilesHandler(get_wsgi_application()), args.port))
+    django_app = StaticFilesHandler(get_wsgi_application())
+    if HOSTED:
+        from scripts.demo_hosting import password_gate, read_password
+
+        domain = os.environ["RAILWAY_PUBLIC_DOMAIN"].strip()
+        inside = demo_app(django_app, args.port, domain)
+        server.set_app(password_gate(inside, domain, read_password(), os.environ["DJANGO_SECRET_KEY"]))
+        del os.environ["DEMO_PASSWORD"]  # 워커에는 넘기지 않는다
+    else:
+        server.set_app(demo_app(django_app, args.port))
     worker = subprocess.Popen([sys.executable, "manage.py", "run_worker"])
+    if HOSTED:  # 워커가 죽으면 서버도 끝내서 Railway가 둘 다 다시 켜게 한다
+        threading.Thread(target=lambda: worker.wait() and os._exit(1), daemon=True).start()
     address = f"http://127.0.0.1:{args.port}/"
     site = f"{address}web/"
     if not args.no_browser:

@@ -1,0 +1,13 @@
+# 비밀번호로 잠근 체험판 (운영 서비스가 아니다). 가상 회원 20명, 가짜 AI, 메일 없음. 잠금은 backend/scripts/demo_hosting.py.
+# 서비스 하나 + PostgreSQL 16 + 볼륨(/data). Root Directory는 비워 두고(저장소 맨 위), main 자동 배포는 끈다.
+# 넣을 변수: DATABASE_URL=${{Postgres.DATABASE_URL}}, DEMO_PASSWORD(8자 이상). 도메인을 먼저 만든다.
+# 서명 키는 처음 켤 때 볼륨에 만들어지므로 넣지 않는다.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "infra/railway/demo.Dockerfile"
+
+[deploy]
+healthcheckPath = "/healthz"
+healthcheckTimeout = 300
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5

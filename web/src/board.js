@@ -1,5 +1,6 @@
 import { api } from './api.js';
 import { choiceArt } from './board-art.js';
+import { readSticker, stickers, withSticker } from '../../app/src/screens/board/stickers.ts';
 import { $, esc, failed, head, icon, loading } from './ui.js';
 
 const BASE = '/board/daily-balance';
@@ -52,7 +53,14 @@ const popularCommentsPreview = () => `<div class="popular-comments-preview">
 
 const commentForm = `<form class="comment-form" data-comment-form>
   <label for="dailyCommentBody">익명 댓글 쓰기</label>
-  <textarea id="dailyCommentBody" name="comment" maxlength="1000" rows="2" required placeholder="왜 이 보기를 골랐나요?"></textarea>
+  <textarea id="dailyCommentBody" name="comment" maxlength="1000" rows="2" placeholder="왜 이 보기를 골랐나요?"></textarea>
+  <fieldset class="sticker-picker" aria-label="멍냥콘">
+    <button type="button" data-sticker-toggle aria-expanded="false" aria-controls="dailyStickers">
+      <img src="${stickers[0].source}" alt="" width="30" height="30">멍냥콘
+    </button>
+    <button type="button" data-sticker-remove aria-label="멍냥콘 빼기" hidden></button>
+    <div id="dailyStickers" hidden></div>
+  </fieldset>
   <p class="muted" role="status" data-comment-feedback></p>
   <button class="primary" type="submit">등록</button>
 </form><div data-comment-list></div>`;
@@ -61,6 +69,50 @@ const moreLink = (href, label) =>
   `<a class="side-link" href="${href}">${label}</a>`;
 
 const getComments = (day, top = false) => api.get(`${COMMENTS}?day=${encodeURIComponent(day)}&top=${top}`);
+
+function commentBody(body) {
+  const { text, sticker } = readSticker(body);
+  const image = sticker ? `<img class="comment-sticker" src="${sticker.source}" alt="멍냥콘 ${sticker.name}" loading="lazy">` : '';
+  return (text ? `<span>${esc(text)}</span>` : '') + image;
+}
+
+function setupStickerPicker(form) {
+  const picker = $('.sticker-picker', form);
+  const toggle = $('[data-sticker-toggle]', picker);
+  const remove = $('[data-sticker-remove]', picker);
+  const grid = $('#dailyStickers', picker);
+  let selected;
+
+  function show(open) {
+    toggle.setAttribute('aria-expanded', String(open));
+    grid.hidden = !open;
+    grid.innerHTML = open ? stickers.map((item, index) =>
+      `<button type="button" data-sticker="${index}" aria-pressed="${item === selected}">
+        <img src="${item.source}" alt="멍냥콘 ${item.name}">
+      </button>`).join('') : '';
+  }
+  function select(item) {
+    selected = item;
+    remove.hidden = !item;
+    remove.innerHTML = item ? `<img src="${item.source}" alt="${item.name}" width="68" height="68">빼기` : '';
+    show(false);
+  }
+  toggle.onclick = () => {
+    show(grid.hidden);
+    if (!grid.hidden) picker.scrollIntoView({ block: 'nearest' });
+  };
+  remove.onclick = () => { select(undefined); toggle.focus(); };
+  grid.onclick = event => {
+    const button = event.target.closest('[data-sticker]');
+    if (!button) return;
+    select(stickers[Number(button.dataset.sticker)]);
+    toggle.focus();
+  };
+  return {
+    body: () => withSticker(form.elements.comment.value.trim(), selected),
+    clear: () => select(undefined),
+  };
+}
 
 /** 왼쪽 답을 고른 사람은 왼쪽, 오른쪽 답을 고른 사람은 오른쪽에서 말한다. */
 function commentList(rows, game, { interactive = false } = {}) {
@@ -77,7 +129,7 @@ function commentList(rows, game, { interactive = false } = {}) {
         ${place}${choice ? `<span class="duel-choice">${choice.idx}번</span>` : ''}
         <span>익명 ${row.alias_no}${choice ? ` · ${esc(choice.label)}` : ''}</span>
       </div>
-      <p>${esc(row.body)}</p>
+      <p>${commentBody(row.body)}</p>
       ${recommendation}
     </li>`;
   }).join('')}</ul>`;
@@ -211,27 +263,35 @@ export async function dailyCommentsPage(app) {
     renderRows(rows);
 
     const form = $('[data-comment-form]', panel);
+    const picker = setupStickerPicker(form);
     form.addEventListener('submit', async event => {
       event.preventDefault();
       const text = form.elements.comment;
       const button = $('button[type="submit"]', form);
-      const body = text.value.trim();
+      const body = picker.body();
       if (button.disabled) return;
       if (!body) {
-        feedback.textContent = '댓글을 입력해 주세요.';
+        feedback.textContent = '댓글을 입력하거나 멍냥콘을 골라 주세요.';
+        return;
+      }
+      if ([...body].length > 1000) {
+        feedback.textContent = '멍냥콘을 포함해 1000자까지 쓸 수 있어요.';
         return;
       }
       button.disabled = true;
+      $('.sticker-picker', form).disabled = true;
       text.readOnly = true;
       feedback.textContent = '댓글을 확인하고 있어요.';
       try {
         renderRows(await api.post(COMMENTS, { day: game.day, body }));
         text.value = '';
+        picker.clear();
         feedback.textContent = '댓글을 등록했어요.';
       } catch (error) {
         feedback.textContent = error.message;
       } finally {
         button.disabled = false;
+        $('.sticker-picker', form).disabled = false;
         text.readOnly = false;
         if (form.isConnected) text.focus();
       }

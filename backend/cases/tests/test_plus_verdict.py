@@ -7,9 +7,9 @@ import pytest
 
 from cases import verdict_rules as vr
 from cases.llm import gateway as g
-from cases.llm import prompts
+from cases.llm import ledger, prompts
 from cases.llm import schemas as s
-from cases.llm.send_boundary import call_llm
+from cases.llm.send_boundary import call_llm, estimate_tokens
 from cases.tests._llm_util import PERSONA, case, fake, make_case, user  # noqa: F401  (fixtures)
 from cases.tests.test_pipeline import fg, intake, q, status, submit, verdict  # noqa: F401  (fixtures)
 from cases.tests.test_public import approve, consent, mod, publish, submit_pc, vote  # noqa: F401  (fixtures)
@@ -241,6 +241,24 @@ def test_group_calls_get_notes_except_safety(user, fake):
     # g2: 기여 0 인 A·B 의 역할 근거와 제3자 말의 인용을 비우지 않게 한다 (비우면 서버가 보류하거나 제3자 몫을 0 으로 내린다)
     assert "party_a·party_b 는 contribution 이 0 이어도" in calls[g.VERDICT].system and "제3자의 말과 행동도 진술된 사실" in calls[g.VERDICT].system
     assert calls[g.QUESTION].system.endswith("quote 만 원문 그대로 둡니다.\n- 제3자의 직접 진술도 없습니다. A 가 전한 말과 행동으로만 다루고, 속마음·의도·됨됨이를 단정하지 않습니다.\n")
+
+
+def test_group_verdict_alone_has_a_higher_output_cap():
+    for purpose, spec in prompts.SPECS.items():
+        for headcount in (3, 10):
+            assert prompts.spec_for(spec, headcount).max_tokens == (13000 if purpose == g.VERDICT else spec.max_tokens), purpose
+    assert prompts.spec_for(prompts.SPECS[g.VERDICT], 2).max_tokens == prompts.SPECS[g.VERDICT].max_tokens == 9000
+
+
+@pytest.mark.parametrize("headcount,cap", [(2, 9000), (3, 13000)])
+def test_verdict_call_sends_and_reserves_the_whole_cap(user, fake, monkeypatch, headcount, cap):
+    seen = []
+    reserve = ledger.reserve
+    monkeypatch.setattr(ledger, "reserve", lambda case_id, est, *a, **kw: (seen.append(est), reserve(case_id, est, *a, **kw))[1])
+    call_llm(g.VERDICT, make_case(user, headcount=headcount, token_budget=200000).id, gateway=fake)
+    sent = fake.calls[-1]
+    assert sent.max_tokens == cap
+    assert seen == [estimate_tokens(sent.system, sent.user_payload, cap, 1.0)]  # 출력 상한 전액
 
 
 def test_group_labels():

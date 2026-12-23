@@ -264,12 +264,13 @@ def group_note(purpose: str, headcount: int) -> str:
 
 
 def spec_for(spec: PromptSpec, headcount: int) -> PromptSpec:
-    """이 인원의 호출이 쓰는 (시스템·스키마·버전). 2명이면 받은 것 그대로."""
+    """이 인원의 호출이 쓰는 (시스템·스키마·출력 상한·버전). 2명이면 받은 것 그대로."""
     note = group_note(spec.purpose, headcount)
     if not note:
         return spec
     schema = s.VerdictGroupOut if spec.purpose == g.VERDICT else spec.schema
-    return replace(spec, system=spec.system + note, schema=schema, version=GROUP_PROMPT_VERSION)
+    max_tokens = GROUP_VERDICT_MAX_TOKENS if spec.purpose == g.VERDICT else spec.max_tokens
+    return replace(spec, system=spec.system + note, schema=schema, max_tokens=max_tokens, version=GROUP_PROMPT_VERSION)
 
 
 # 양측 진술의 참여자별 안전 검사: 위험 분류 지침은 SAFETY_CHECK 와 같고, 입력이 한 사람의 진술 하나뿐이라는 공통 규칙만 다르다
@@ -289,6 +290,8 @@ _SCHEMA: dict[str, type[BaseModel]] = {
 # max_tokens 는 thinking 토큰까지 포함한다. VERDICT 는 SCORED(근거+9개 영역)가 3000 에서, 이어 6000 에서도 잘려 9000 (dev20 실측 2026-12-22, r2)
 # INTAKE_EXTRACT 는 제3자가 여럿 얽힌 긴 사연에서 생각만 길어져 3000 을 늘 넘었다 (780자·4명 사연 2900~4700, 두 사람 최대 길이 사연도 4200) → 9000 (실측 2026-12-23)
 _MAX_TOKENS = {g.INTAKE_EXTRACT: 9000, g.QUESTION: 1400, g.SAFETY_CHECK: 1500, g.ANALYZE: 4000, g.VERDICT: 9000, g.COACHING: 2500, g.PUBLIC_SUMMARY: 2500, g.COMPARE: 2000}
+# 3명 이상 판정의 출력 상한: 18번 중 5번이 9000 을 넘었다 (최대 10,625). 60초 응답 제한 안에 들어오는 값 (실측 2026-12-23)
+GROUP_VERDICT_MAX_TOKENS = 13000
 
 
 @dataclass(frozen=True)

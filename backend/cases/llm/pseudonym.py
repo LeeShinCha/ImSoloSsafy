@@ -136,9 +136,10 @@ def _may_hold_other_script_name(text: str) -> bool:
 def model_words(user_texts: list[str]):
     """residual 의 keep 함수: 사용자가 쓴 글로는 알 수 없는 '성+2자+는/가' 는 AI 가 지어 쓴 말로 보고 가리지 않는다. 예외를 못 쓰는 사연은 None.
     AI 가 성과 이름을 합쳐 쓸 수 있어, 낱말 전체뿐 아니라 뒤 2자가 사용자 글의 어떤 한글 낱말 첫머리에도 없어야 한다.
-    한계: '남친태쿵이가' 처럼 앞말에 붙여 쓴 사전 밖 이름은 못 본다. 사용자 글로 정규식을 만들지 않는다."""
+    줄여 쓴 '김소란데요'(김소라 + ㄴ데요)도 '김소라' 로 보도록 초성·중성·종성으로 풀어(NFD) 견준다: 끝에 받침이 더 붙은 것까지 같은 말이다.
+    한계: '남친태쿵이가' 처럼 앞말에 붙여 쓴 사전 밖 이름, 모음을 바꿔 쓴 이름('소랴')은 못 본다. 사용자 글로 정규식을 만들지 않는다."""
     joined: list[str] = []
-    starts: set[str] = set()  # 낱말 첫머리부터 한글이 아닌 글자를 건너뛰며 읽은 2자
+    starts = [""]  # 낱말 첫머리부터 한글이 아닌 글자를 건너뛰며 읽은 2자
     for text in user_texts:
         text = unicodedata.normalize("NFC", text)
         if _may_hold_other_script_name(text) or _may_spell_in_jamo(text):
@@ -146,18 +147,20 @@ def model_words(user_texts: list[str]):
         runs = _HANGUL_RUN.findall(text)
         hangul, at = "".join(runs), 0
         for run in runs:
-            starts.add(hangul[at : at + 2])
+            starts.append(hangul[at : at + 2])
             at += len(run)
         joined.append(hangul)
+    whole, heads = (unicodedata.normalize("NFD", "\n".join(x)) for x in (joined, starts))
 
     def keep(m: re.Match) -> bool:
         word = m.group("word")
         given = word[1:]
+        spelled = unicodedata.normalize("NFD", word)
         return (
             m.group(0)[len(word) :] in ("는", "가")
             and given not in GIVEN_NAMES
-            and given not in starts
-            and not any(word in t for t in joined)
+            and "\n" + unicodedata.normalize("NFD", given) not in heads
+            and spelled not in whole
         )
 
     return keep

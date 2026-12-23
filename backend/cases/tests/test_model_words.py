@@ -202,6 +202,23 @@ def test_jamo_that_cannot_be_read_turns_the_exception_off(user, fake, event, nam
     assert ask(user, fake, f"{name} 늦었나요?", event) == "[이름] 늦었나요?"
 
 
+@pytest.mark.parametrize("name", ["김소라", "김단비", "김바다", "이혜리"])
+@pytest.mark.parametrize("written", ["{}ㄴ데요", "{}ㄴ 어제", "{}ㄹ 또", "{}ㄴ가 하는"])
+@pytest.mark.parametrize("josa", ["가", "는"])
+def test_contracted_names_are_still_masked(user, fake, name, written, josa):  # PR #24 5차 검수: '김소란데요' 를 AI 가 '김소라가' 로 풀어 쓴다
+    def join(text):  # 앞 글자에 받침을 붙인다: 라 + ㄴ → 란
+        return re.sub("(.)([ㄴㄹ])", lambda m: chr(ord(m[1]) + {"ㄴ": 4, "ㄹ": 8}[m[2]]), text)
+
+    for event in (join(written.format(name)), join(f"성은 {name[0]}이고 이름이 " + written.format(name[1:]))):
+        case = make_case(user, f"남친 전 여친 {event} 연락해서 싸웠어요")
+        fake.push(g.QUESTION, {"done": False, "topic": "CONTEXT", "question": f"{name}{josa} 먼저 연락했나요?", "reason": "필요"})
+        saved = send_boundary.call_llm(g.QUESTION, case.id, gateway=fake).data.question
+        assert saved == "[이름] 먼저 연락했나요?", event
+        add_turn(case.id, 1, "잘 모르겠어요", question_text=f"{name}{josa} 먼저 연락했나요?")
+        send_boundary.call_llm(g.SAFETY_CHECK, case.id, gateway=fake)  # 이미 저장된 질문도 다음 전송에서 가린다
+        assert fake.calls[-1].user_payload["turns"][0]["question"] == saved
+
+
 @pytest.mark.parametrize("event", ["늦었어 ㅋㅋ", "ㅇㅋ 알겠대 ㅠㅠ", "ㅋㅋㅠㅠ 또 늦었어", "ㅎㅎ ㅜㅜ 늦었어", "하 ㅡㅡ 늦었어", "늦었어ㅋㅋ그래서 화냄", "했어ㅋ근데 또"])
 def test_emoticon_jamo_keeps_the_exception(event):
     assert pseudonym.model_words([event]) is not None

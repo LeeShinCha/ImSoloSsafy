@@ -416,7 +416,7 @@ export const p = StyleSheet.create({
   sectionTitle: { fontSize: 17, fontWeight: '700', color: color.text, lineHeight: 24, flexShrink: 1 },
   split: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16, rowGap: 12 },
   splitText: { flexGrow: 999, flexShrink: 1, flexBasis: 290, minWidth: 0, gap: 6 },
-  splitAct: { flexGrow: 1, flexShrink: 1, flexBasis: 220, minWidth: 0, gap: 6 },
+  splitAct: { flexGrow: 1, flexShrink: 1, flexBasis: 260, minWidth: 0, gap: 6 },
   btn: { width: '100%', maxWidth: 440, alignSelf: 'center' },
   btnWide: { maxWidth: '100%' },
   btnText: { lineHeight: 22, textAlign: 'center' },

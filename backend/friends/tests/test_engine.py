@@ -15,22 +15,70 @@ pytestmark = pytest.mark.django_db
 def golden(make_user):
     lol, console, coding = tag("GAME", "롤"), tag("GAME", "콘솔"), tag("STUDY", "코딩테스트")
     me = make_user(campus="SEOUL", class_group="1")
-    profile(me, activities=["GAME", "STUDY"], tags=[lol, coding], time_slots=["WEEKDAY_EVENING", "WEEKEND_DAY"],
-            area="역삼", meet_mode="BOTH", life_pattern="NIGHT", want_activities=["GAME"])
+    profile(
+        me,
+        activities=["GAME", "STUDY"],
+        tags=[lol, coding],
+        time_slots=["WEEKDAY_EVENING", "WEEKEND_DAY"],
+        area="역삼",
+        meet_mode="BOTH",
+        life_pattern="NIGHT",
+        want_activities=["GAME"],
+    )
     specs = [
         # (이름, 캠퍼스, 반, 프로필)
-        ("same_everything", "SEOUL", "2", dict(activities=["GAME", "STUDY"], tags=[lol, coding],
-                                               time_slots=["WEEKDAY_EVENING", "WEEKEND_DAY"], area="역삼",
-                                               meet_mode="BOTH", life_pattern="NIGHT")),
-        ("console_gamer", "SEOUL", "3", dict(activities=["GAME"], tags=[console], time_slots=["WEEKDAY_EVENING"],
-                                             area="선릉", meet_mode="ONLINE", life_pattern="FLEX")),
+        (
+            "same_everything",
+            "SEOUL",
+            "2",
+            dict(
+                activities=["GAME", "STUDY"],
+                tags=[lol, coding],
+                time_slots=["WEEKDAY_EVENING", "WEEKEND_DAY"],
+                area="역삼",
+                meet_mode="BOTH",
+                life_pattern="NIGHT",
+            ),
+        ),
+        (
+            "console_gamer",
+            "SEOUL",
+            "3",
+            dict(
+                activities=["GAME"],
+                tags=[console],
+                time_slots=["WEEKDAY_EVENING"],
+                area="선릉",
+                meet_mode="ONLINE",
+                life_pattern="FLEX",
+            ),
+        ),
         ("empty", "DAEJEON", "1", dict()),
-        ("walker_far", "GWANGJU", "1", dict(activities=["WALK"], time_slots=["WEEKDAY_LUNCH"], area="광산",
-                                            meet_mode="OFFLINE", life_pattern="MORNING", want_activities=["WALK"])),
-        ("hidden_campus", "SEOUL", "4", dict(activities=["STUDY"], tags=[coding], hide_campus=True,
-                                             meet_mode="OFFLINE", life_pattern="NIGHT")),
-        ("online_only", "BUSAN", "1", dict(activities=["GAME", "MOVIE"], meet_mode="ONLINE",
-                                           time_slots=["WEEKEND_DAY", "WEEKEND_EVENING"])),
+        (
+            "walker_far",
+            "GWANGJU",
+            "1",
+            dict(
+                activities=["WALK"],
+                time_slots=["WEEKDAY_LUNCH"],
+                area="광산",
+                meet_mode="OFFLINE",
+                life_pattern="MORNING",
+                want_activities=["WALK"],
+            ),
+        ),
+        (
+            "hidden_campus",
+            "SEOUL",
+            "4",
+            dict(activities=["STUDY"], tags=[coding], hide_campus=True, meet_mode="OFFLINE", life_pattern="NIGHT"),
+        ),
+        (
+            "online_only",
+            "BUSAN",
+            "1",
+            dict(activities=["GAME", "MOVIE"], meet_mode="ONLINE", time_slots=["WEEKEND_DAY", "WEEKEND_EVENING"]),
+        ),
         ("same_area_diff_campus", "DAEJEON", "2", dict(activities=["CAFE"], area="역삼", life_pattern="MORNING")),
     ]
     users = {}
@@ -67,28 +115,38 @@ def test_known_values(golden):
     # → 친구 유형 (0.5 + 1) / 2 = 0.75 → (0.40 + 0.25*0.75 + 0.15 + 0.10 + 0.10) / 1.0 = 0.9375
     assert engine.score(m, vecs[str(users["same_everything"].id)]) == Decimal("0.9375")
     # 같은 카테고리라도 태그가 다르면 관심사 점수가 낮다 (롤 vs 콘솔)
-    assert engine.score(m, vecs[str(users["console_gamer"].id)]) < engine.score(m, vecs[str(users["same_everything"].id)])
+    assert engine.score(m, vecs[str(users["console_gamer"].id)]) < engine.score(
+        m, vecs[str(users["same_everything"].id)]
+    )
 
 
 def _sql_search(viewer, **kw):
     with connection.cursor() as cur:
         cur.execute(
             "SELECT user_id FROM friend_search(%s, %s::VARCHAR[], %s::VARCHAR[], %s, %s::VARCHAR[])",
-            [str(viewer.id), kw.get("activities", []), kw.get("campuses", []), kw.get("meet_mode"),
-             kw.get("time_slots", [])],
+            [
+                str(viewer.id),
+                kw.get("activities", []),
+                kw.get("campuses", []),
+                kw.get("meet_mode"),
+                kw.get("time_slots", []),
+            ],
         )
         return [str(r[0]) for r in cur.fetchall()]
 
 
-@pytest.mark.parametrize("filters", [
-    {},
-    {"activities": ["GAME"]},
-    {"activities": ["GAME", "WALK"]},
-    {"campuses": ["SEOUL"]},
-    {"meet_mode": "ONLINE"},
-    {"time_slots": ["WEEKEND_DAY"]},
-    {"activities": ["STUDY"], "campuses": ["SEOUL"]},
-])
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {},
+        {"activities": ["GAME"]},
+        {"activities": ["GAME", "WALK"]},
+        {"campuses": ["SEOUL"]},
+        {"meet_mode": "ONLINE"},
+        {"time_slots": ["WEEKEND_DAY"]},
+        {"activities": ["STUDY"], "campuses": ["SEOUL"]},
+    ],
+)
 def test_search_order_matches_sql(golden, filters):
     me, _ = golden
     py = [r[2] for r in search.ranked(me.id, **{k: v for k, v in filters.items()})]
@@ -133,3 +191,35 @@ def test_not_participating_returns_empty_with_hint(make_user, api):
     profile(u, open=False)
     r = api(u).get("/friends/search").json()
     assert r == {"items": [], "next_cursor": None, "participation_required": True, "relax": []}
+
+
+def test_friend_search_can_sort_and_combine_filters(golden, api):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from friends.models import FriendProfile
+
+    me, users = golden
+    newest = users["console_gamer"]
+    FriendProfile.objects.filter(user_id=newest.id).update(opened_at=timezone.now() + timedelta(seconds=1))
+    client = api(me)
+    path = "/friends/search"
+    recommended = client.get(path, data={"sort": "recommended", "limit": 2}).json()
+    assert recommended["items"][0]["user_id"] == str(users["same_everything"].id)
+    assert recommended["items"][0]["matching_choices"] > recommended["items"][1]["matching_choices"]
+    latest = client.get(path, data={"sort": "latest", "limit": 1}).json()
+    assert latest["items"][0]["user_id"] == str(newest.id)
+    page_two = client.get(path, data={"sort": "latest", "limit": 1, "cursor": latest["next_cursor"]}).json()
+    assert page_two["items"][0]["user_id"] == str(users["same_everything"].id)
+    narrowed = client.get(
+        path,
+        data={
+            "sort": "recommended",
+            "activities": "GAME",
+            "campuses": "SEOUL",
+            "time_slots": "WEEKDAY_EVENING",
+            "meet_mode": "ONLINE",
+        },
+    ).json()
+    assert {row["user_id"] for row in narrowed["items"]} == {str(users["same_everything"].id), str(newest.id)}

@@ -9,7 +9,7 @@
     linear-gradient(0deg, #282226b3, transparent 55%);
 }
 body { background: var(--canvas); }
-/* 상단 메뉴: 왼쪽부터 서비스, 오른쪽 끝에 탭 안내와 내 프로필 */
+/* 상단 메뉴: 왼쪽에 서비스 이름, 오른쪽에 마이페이지 */
 .site-header {
   position: sticky;
   top: 0;
@@ -22,14 +22,7 @@ body { background: var(--canvas); }
   border-bottom: 1px solid var(--frame);
   background: var(--nav-paper);
 }
-.site-header .brand { gap: 10px; font-size: 19px; }
-.site-header .brand span {
-  width: 36px;
-  height: 36px;
-  border-width: 1px;
-  border-radius: 12px 12px 12px 3px;
-}
-.site-header .brand span::before { width: 14px; height: 14px; }
+.site-header .brand { font-size: 19px; }
 .site-header #siteNav { order: 1; flex: 1; min-width: 0; display: flex; justify-content: flex-start; gap: 4px; padding: 0; overflow: visible; }
 .site-header #siteNav:empty { visibility: hidden; }
 #siteNav a {
@@ -54,16 +47,8 @@ body { background: var(--canvas); }
   animation: nav-marker .3s ease-out both;
 }
 @keyframes nav-marker { from { transform: scaleX(.2); } }
-.nav-icon {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  font-size: 17px;
-  font-family: system-ui, sans-serif;
-  line-height: 1;
-}
 .site-tools { order: 2; display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.site-tools .profile, .site-tools #tabGuide {
+.site-tools .profile {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -213,7 +198,7 @@ body > footer { text-align: left; background: transparent; }
   .site-header .brand { gap: 6px; font-size: 16px; }
   .site-header .brand span { width: 29px; height: 29px; }
   .site-tools { gap: 4px; }
-  .site-tools .profile, .site-tools #tabGuide { min-height: 30px; padding: 3px 8px; font-size: 12px; }
+  .site-tools .profile { min-height: 30px; padding: 3px 8px; font-size: 12px; }
   .site-header #siteNav { order: 3; flex: 1 0 100%; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
   .site-header #siteNav:empty { display: none; }
   #siteNav a { flex-direction: column; justify-content: center; gap: 1px; min-height: 46px; padding: 3px 1px; font-size: 11px; }

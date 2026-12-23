@@ -43,6 +43,8 @@ class FriendProfile(models.Model):
     user = models.OneToOneField(AppUser, primary_key=True, on_delete=models.DO_NOTHING, related_name="friend_profile")
     display_name = models.CharField(max_length=20, unique=True)  # 트리거가 채움. 직접 쓰지 않는다
     bio = models.CharField(max_length=200, null=True)
+    listing_title = models.CharField(max_length=70, null=True)
+    listing_body = models.CharField(max_length=1000, null=True)
     want_activities = ArrayField(models.CharField(max_length=20), default=list)
     time_slots = ArrayField(models.CharField(max_length=20), default=list)
     area = models.CharField(max_length=30, null=True)
@@ -147,6 +149,7 @@ class FriendIntroRevision(models.Model):
     pk = models.CompositePrimaryKey("intro", "rev_no")
     intro = models.ForeignKey(FriendIntro, on_delete=models.DO_NOTHING, related_name="revisions")
     rev_no = models.IntegerField()
+    title = models.CharField(max_length=70, null=True)
     personality = models.CharField(max_length=200)
     hobbies = models.CharField(max_length=150, null=True)
     reason = models.CharField(max_length=200)

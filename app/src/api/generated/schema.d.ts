@@ -486,6 +486,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/board/daily-balance/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daily Comment List */
+        get: operations["board_api_daily_comment_list"];
+        put?: never;
+        /** Daily Comment Create */
+        post: operations["board_api_daily_comment_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/board/daily-balance/comments/{comment_id}/recommend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Daily Comment Recommend */
+        put: operations["board_api_daily_comment_recommend"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/board/daily-balance/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daily History */
+        get: operations["board_api_daily_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/board/mutes": {
         parameters: {
             query?: never;
@@ -1467,6 +1519,23 @@ export interface paths {
         put?: never;
         /** Regenerate Alias */
         post: operations["friends_api_regenerate_alias"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/friends/me/listing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Listing */
+        put: operations["friends_api_put_listing"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3577,6 +3646,57 @@ export interface components {
             /** Limits */
             limits: string;
         };
+        /** DailyCommentIn */
+        DailyCommentIn: {
+            /** Body */
+            body: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+        };
+        /** DailyCommentOut */
+        DailyCommentOut: {
+            /** Alias No */
+            alias_no: number;
+            /** Body */
+            body: string;
+            /** Id */
+            id: number;
+            /** Is Mine */
+            is_mine: boolean;
+            /** Option */
+            option: number;
+            /** Recommend Count */
+            recommend_count: number;
+            /** Recommend Rank */
+            recommend_rank: number;
+            /** Recommended */
+            recommended: boolean;
+        };
+        /** DailyCommentRecommendIn */
+        DailyCommentRecommendIn: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** On */
+            on: boolean;
+        };
+        /** DailyHistoryOut */
+        DailyHistoryOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Options */
+            options: components["schemas"]["PollOptionOut"][];
+            /** Total */
+            total: number;
+        };
         /** DailyPollOut */
         DailyPollOut: {
             /** Closed */
@@ -3786,6 +3906,10 @@ export interface components {
             group_size: string | null;
             /** Life Pattern */
             life_pattern: string | null;
+            /** Listing Body */
+            listing_body?: string | null;
+            /** Matching Choices */
+            matching_choices?: number | null;
             /** Meet Mode */
             meet_mode: string | null;
             /** Reasons */
@@ -3794,6 +3918,8 @@ export interface components {
             tags: string[];
             /** Time Slots */
             time_slots: string[];
+            /** Title */
+            title?: string | null;
             /** User Id */
             user_id: string;
         };
@@ -3815,6 +3941,10 @@ export interface components {
             group_size: string | null;
             /** Life Pattern */
             life_pattern: string | null;
+            /** Listing Body */
+            listing_body?: string | null;
+            /** Matching Choices */
+            matching_choices?: number | null;
             /** Meet Mode */
             meet_mode: string | null;
             /** Reasons */
@@ -3824,8 +3954,33 @@ export interface components {
             tags: string[];
             /** Time Slots */
             time_slots: string[];
+            /** Title */
+            title?: string | null;
             /** User Id */
             user_id: string;
+        };
+        /** FriendListingIn */
+        FriendListingIn: {
+            /**
+             * Ack Reveal Notice
+             * @default false
+             */
+            ack_reveal_notice: boolean;
+            /** Activities */
+            activities: string[];
+            /** Area */
+            area?: string | null;
+            /** Body */
+            body: string;
+            /** Meet Mode */
+            meet_mode?: ("ONLINE" | "OFFLINE" | "BOTH") | null;
+            /**
+             * Time Slots
+             * @default []
+             */
+            time_slots: string[];
+            /** Title */
+            title: string;
         };
         /** FriendMessageOut */
         FriendMessageOut: {
@@ -4014,6 +4169,8 @@ export interface components {
             personality: string;
             /** Reason */
             reason: string;
+            /** Title */
+            title?: string | null;
         };
         /** IntroCreateIn */
         IntroCreateIn: {
@@ -4034,9 +4191,13 @@ export interface components {
             reason: string;
             /** Relationship */
             relationship: string;
+            /** Title */
+            title?: string | null;
         };
         /** IntroOut */
         IntroOut: {
+            /** Area */
+            area?: string | null;
             /** Id */
             id: number;
             published: components["schemas"]["RevisionOut"] | null;
@@ -4395,6 +4556,10 @@ export interface components {
             is_open: boolean;
             /** Life Pattern */
             life_pattern: string | null;
+            /** Listing Body */
+            listing_body?: string | null;
+            /** Listing Title */
+            listing_title?: string | null;
             /** Meet Mode */
             meet_mode: string | null;
             /** Tag Ids */
@@ -5382,6 +5547,8 @@ export interface components {
             rev_no: number;
             /** State */
             state: string;
+            /** Title */
+            title?: string | null;
         };
         /** Room */
         Room: {
@@ -6695,6 +6862,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DailyPollOut"];
+                };
+            };
+        };
+    };
+    board_api_daily_comment_list: {
+        parameters: {
+            query: {
+                day: string;
+                top?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyCommentOut"][];
+                };
+            };
+        };
+    };
+    board_api_daily_comment_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DailyCommentIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyCommentOut"][];
+                };
+            };
+        };
+    };
+    board_api_daily_comment_recommend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                comment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DailyCommentRecommendIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyCommentOut"][];
+                };
+            };
+        };
+    };
+    board_api_daily_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyHistoryOut"][];
                 };
             };
         };
@@ -8213,6 +8473,30 @@ export interface operations {
             };
         };
     };
+    friends_api_put_listing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FriendListingIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyFriendProfileOut"];
+                };
+            };
+        };
+    };
     friends_api_set_participation: {
         parameters: {
             query?: never;
@@ -8339,6 +8623,7 @@ export interface operations {
                 time_slots?: string | null;
                 cursor?: string | null;
                 limit?: number;
+                sort?: ("recommended" | "latest") | null;
             };
             header?: never;
             path?: never;

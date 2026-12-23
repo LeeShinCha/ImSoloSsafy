@@ -20,6 +20,7 @@ PUBLIC = {
     ("POST", "/api/v1/auth/refresh"),
     ("POST", "/api/v1/auth/logout"),
     ("GET", "/api/v1/photos/{token}"),  # 서명 주소: 열 때마다 서명·만료·권한을 확인한다
+    ("GET", "/api/v1/assessments/love-language/questions"),  # 비회원 연애 테스트의 공용 문항만 제공한다
 }
 
 

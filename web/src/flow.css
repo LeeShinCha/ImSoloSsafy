@@ -5,10 +5,8 @@
 .intro-actions[data-count="1"] { grid-template-columns: 1fr; }
 .intro-actions[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
-/* 맨 처음 인트로 영상(film.js). 화면을 꽉 채우고, 끝나면 옅어지며 문지기가 나온다. */
+/* 화면 비율이 달라도 원본 영상의 가장자리와 자막을 모두 보여 준다. */
 dialog.intro:focus { outline: none; }
-.intro[data-phase="film"] :is(.intro-heading, .intro-guard, .intro-dialogue) { visibility: hidden; animation: none; }
-.intro[data-phase="film"] .intro-exterior { animation: none; }
 .intro-film {
   position: fixed;
   inset: 0;
@@ -17,12 +15,11 @@ dialog.intro:focus { outline: none; }
   grid-template: 100% / 100%;
   align-items: center;
   overflow: hidden;
-  background: #4a0f14;
+  background: #080808;
   transition: opacity .7s ease;
 }
 .intro-film.leaving { opacity: 0; pointer-events: none; }
-.intro-film > :is(video, canvas) { grid-area: 1 / 1; display: block; width: 100%; height: 100%; object-fit: cover; }
-.intro-film > canvas { display: none; }
+.intro-film > video { grid-area: 1 / 1; display: block; width: 100%; height: 100%; object-fit: contain; }
 .intro-film-tools {
   position: absolute;
   right: max(16px, env(safe-area-inset-right));
@@ -38,21 +35,6 @@ dialog.intro:focus { outline: none; }
   font-size: 14px;
 }
 .intro .intro-film-tools button:hover { background: #3a1b22d9; }
-/* 세로 화면: 로고가 잘리지 않게 가운데를 4:3으로 보여 주고, 위아래는 같은 장면의 색으로 채운다 */
-@media (max-aspect-ratio: 1/1) {
-  .intro-film > canvas { display: block; filter: blur(28px); transform: scale(1.2); }
-  .intro-film > video {
-    height: auto;
-    aspect-ratio: 4 / 3;
-    -webkit-mask-image: linear-gradient(transparent, #000 9%, #000 91%, transparent);
-    mask-image: linear-gradient(transparent, #000 9%, #000 91%, transparent);
-  }
-}
-
-/* 두 번째 질문에 답하면 화면이 밝아지며 20문항으로 넘어간다 */
-.intro[data-phase="arriving"] { pointer-events: none; animation: clip-out .65s ease both; }
-@keyframes clip-out { from { opacity: 1; filter: none; } to { opacity: 0; filter: brightness(1.7); } }
-
 /* 처음 안내: 메뉴를 가리고 화면 전체를 쓴다 */
 .gate-stage {
   position: fixed;
@@ -179,6 +161,8 @@ body:has(.gate-stage) { overflow: hidden; }
   background: var(--paper);
   box-shadow: 0 3px 15px var(--site-shadow);
 }
+.community-panel--page-scroll:not(:has([data-testid="chat-input"])) { height: auto; overflow: visible; }
+.community-list-end { block-size: 1px; }
 .community-panel > p { padding: 20px; }
 .community-panel *, [aria-modal="true"] * { font-family: inherit !important; }
 .community-panel :is(input:not([type="checkbox"]), textarea) { background-color: var(--canvas); }

@@ -14,7 +14,7 @@ from friends.selectors import listable_profiles, user_can_use
 
 PURPOSES = ("FRIEND", "HOBBY", "DATING")
 RELATIONSHIPS = ("FRIEND", "CLASSMATE", "STUDY", "OTHER")
-LIMITS = {"personality": 200, "hobbies": 150, "reason": 200, "good_match": 150}
+LIMITS = {"title": 70, "personality": 200, "hobbies": 150, "reason": 200, "good_match": 150}
 HASHTAG_MAX, HASHTAG_LEN = 5, 15
 
 
@@ -138,7 +138,7 @@ def withdraw(author_id, intro_id) -> FriendIntro:
 
 # ---------- 조회 ----------
 def _rev_dict(r: FriendIntroRevision, with_note: bool) -> dict:
-    d = {"rev_no": r.rev_no, "personality": r.personality, "hobbies": r.hobbies, "reason": r.reason,
+    d = {"rev_no": r.rev_no, "title": r.title, "personality": r.personality, "hobbies": r.hobbies, "reason": r.reason,
          "good_match": r.good_match, "hashtags": r.hashtags, "state": r.state, "created_at": r.created_at}
     if with_note:
         d["change_note"] = r.change_note
@@ -149,11 +149,17 @@ def view(viewer_id, intro_id) -> dict:
     intro = _intro(intro_id)
     vid = str(viewer_id)
     is_author, is_subject = vid == str(intro.author_id), vid == str(intro.subject_id)
+    area = None
     if not (is_author or is_subject):
-        if intro.status != "PUBLISHED" or not listable_profiles(viewer_id).filter(user_id=intro.subject_id).exists():
+        if intro.status != "PUBLISHED":
             raise ApiError("INTRO_NOT_FOUND", status=404)
+        visible_profile = listable_profiles(viewer_id).filter(user_id=intro.subject_id).values("area").first()
+        if visible_profile is None:
+            raise ApiError("INTRO_NOT_FOUND", status=404)
+        area = visible_profile["area"]
     out = {"id": intro.id, "subject_id": str(intro.subject_id), "purpose": intro.purpose,
-           "relationship": intro.relationship, "status": intro.status, "published": None, "revisions": None}
+           "relationship": intro.relationship, "status": intro.status, "published": None, "revisions": None,
+           "area": area}
     if intro.published_revision:
         pub = intro.revisions.get(rev_no=intro.published_revision)
         out["published"] = _rev_dict(pub, with_note=False)

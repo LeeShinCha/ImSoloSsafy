@@ -7,6 +7,7 @@ import { setOnAuthLost } from '../../../app/src/api/client';
 import { tokens as appTokens } from '../../../app/src/api/tokens';
 import { BoardSection, CasesSection, FriendsSection } from '../../../app/src/community/Section';
 import { authLost, tokens } from '../api.js';
+import { DocumentScroll } from './react-native.js';
 
 appTokens.use({ get: async () => tokens.get(), set: async pair => tokens.set(pair), clear: async () => tokens.clear() });
 setOnAuthLost(authLost);
@@ -16,17 +17,38 @@ setOnAuthLost(authLost);
 const myFriendProfile = friendsApi.me;
 friendsApi.me = () => myFriendProfile().catch(e => (e?.status === 404 ? friendsApi.saveMe({}) : Promise.reject(e)));
 
+async function demoSamples(path) {
+  try {
+    const response = await fetch(path);
+    if (response.ok && response.headers.get('Content-Type')?.includes('application/json')) {
+      const samples = await response.json();
+      if (Array.isArray(samples)) return samples;
+    }
+  } catch {
+    // 운영 서버에는 시연 경로가 없다.
+  }
+  return [];
+}
+
+friendsApi.demoIntros = () => demoSamples('/demo/friend-intro-samples');
+friendsApi.demoFriends = () => demoSamples('/demo/finder-samples');
+
 const SECTIONS = {
-  friends: () => <FriendsSection />,
+  friends: entry => (
+    <DocumentScroll.Provider value={['finder', 'profile'].includes(entry)}>
+      <FriendsSection entry={entry}
+        onExit={entry ? () => { location.hash = entry === 'profile' ? 'me' : 'ssagaeting'; } : undefined} />
+    </DocumentScroll.Provider>
+  ),
   cases: () => <CasesSection />,
-  board: () => <BoardSection />,
+  board: entry => <BoardSection postId={entry} postsOnly />,
 };
 
 let root;
-export function mount(element, name) {
+export function mount(element, name, entry) {
   unmount();
   root = createRoot(element);
-  root.render(SECTIONS[name]());
+  root.render(SECTIONS[name](entry));
 }
 export function unmount() {
   root?.unmount();

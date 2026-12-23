@@ -2,6 +2,8 @@ import { clearDrafts } from './drafts.js';
 // 나는 쏠로싸피 웹. 인트로 → 유형 테스트 20문항 → 가입(결과 확인) → 처음 안내(밸런스 게임·상태 고르기) → 광장. 앱과 같은 서버 API를 쓴다.
 import './style.css';
 import './layout.css';
+import './board.css';
+import './ssagaeting.css';
 import './flow.css';
 import './map.css';
 import './plays.css';
@@ -9,9 +11,10 @@ import './lantern.css';
 import './palace-loading.css';
 import './motion.css';
 import './lovetest/lovetest.css';
-import { setTabGuide } from './guides.js';
 import { api, setOnAuthLost, tokens } from './api.js';
 import { loginPage } from './auth.js';
+import { dailyBoardPage, dailyCommentsPage, dailyHistoryPage } from './board.js';
+import { ssagaetingPage } from './ssagaeting.js';
 import { privacyPage } from './privacy.js';
 import { carryOver, claimedAnswers, claimGuest, dropGuest, dropStrangers, guestAnswers, leaveGuest, loginFirst, resultUnseen } from './guest.js';
 import { introSeen, playIntro } from './intro.js';
@@ -37,14 +40,12 @@ function freshApp() {
   app = next;
 }
 const NAV = [
-  ['home', '광장', '⌂'],
-  ['camp', '연애숙려캠프', '⚖'],
-  ['feed', '추천', '◇'],
-  ['matches', '매칭', '♡'],
-  ['board', '익명게시판', '✎'],
+  ['home', '광장'],
+  ['camp', '연애숙려캠프'],
+  ['ssagaeting', '싸개팅'],
+  ['matches', '매칭'],
+  ['board', '게시판'],
 ];
-// 커플은 연애 추천 대신 친구 찾기(구현점 2)를 쓴다
-const COUPLE_NAV = NAV.map(n => (n[0] === 'feed' ? ['feed/friends', '친구 찾기', '◇'] : n));
 // 메뉴 강조: 하위 화면이 어느 메뉴에 속하는지
 const SECTION = {
   archive: 'home',
@@ -86,7 +87,26 @@ const ROUTES = {
   start: ([sub]) => startPage(app, sub, signOut),
   // 구현점 3·4: 팀원 화면을 그대로 띄운다. 투표는 동의·비식별·작성자 확인·운영자 검수를 거친 사연만 나온다 (F3-07)
   camp: () => showCommunity(app, head('세상에 나쁜 인간은 없다', '연애숙려캠프'), 'cases'),
-  board: () => showCommunity(app, head('익명으로 나누는 이야기', '익명게시판'), 'board'),
+  board: ([sub, intent]) => {
+    if (sub === 'history') return dailyHistoryPage(app);
+    if (sub === 'comments') return dailyCommentsPage(app);
+    if (sub === 'posts') {
+      const postId = /^\d+$/.test(intent ?? '') ? Number(intent) : undefined;
+      const back = postId ? '<a href="#board/posts">게시글 목록</a>' : '<a href="#board">익명게시판으로</a>';
+      return showCommunity(app, head('익명게시판', '게시글', back), 'board', postId);
+    }
+    if (sub === 'ssagaeting') return location.replace(`#ssagaeting${intent ? '/' + intent : ''}`);
+    return dailyBoardPage(app);
+  },
+  ssagaeting: ([sub]) => {
+    if (sub === 'friends') return showCommunity(app, '', 'friends', 'finder');
+    const titles = { blind: '5대5 블라인드 소개팅', intro: '친구 소개하기' };
+    if (Object.hasOwn(titles, sub)) {
+      const back = '<a href="#ssagaeting">싸개팅으로 돌아가기</a>';
+      return showCommunity(app, head('싸개팅', titles[sub], back), 'friends', sub);
+    }
+    return ssagaetingPage(app);
+  },
   test: () => testHubPage(app),
   'love-test': ([p]) => loveTestPage(app, p === 'GIVE' ? 'GIVE' : 'RECEIVE'),
   'love-result': () => loveResultPage(app),
@@ -103,7 +123,7 @@ const ROUTES = {
     const view = app;
     const couple = (await journey()).relation === 'COUPLE';
     if (view !== app) return undefined;
-    if (sub === 'friends') return showCommunity(view, feedTabs(sub, couple), 'friends');
+    if (sub === 'friends') return showCommunity(view, feedTabs(sub, couple), 'friends', 'finder');
     if (couple) return location.replace('#feed/friends'); // 커플은 연애 추천에 참여하지 않는다
     return sub === 'map' ? mapPage(view) : feedPage(view);
   },
@@ -119,6 +139,7 @@ const ROUTES = {
     if (couple && ['ideal', 'top5', 'dealbreakers'].includes(sub)) return location.replace('#me'); // 커플은 이상형을 적지 않는다
     return ({
       profile: () => profilePage(app),
+      friends: () => showCommunity(app, head('', '친구 프로필', '<a href="#me">마이페이지로</a>'), 'friends', 'profile'),
       traits: () => traitsPage(app),
       ideal: () => idealPage(app),
       top5: () => top5Page(app),
@@ -138,7 +159,6 @@ async function render() {
   const nav = $('#siteNav');
   const profile = $('header .profile');
   if (page === 'privacy') {
-    setTabGuide();
     if (!tokens.get()) {
       nav.innerHTML = '';
       profile.hidden = true;
@@ -147,7 +167,6 @@ async function render() {
     return;
   }
   if (!tokens.get()) {
-    setTabGuide();
     nav.innerHTML = '';
     profile.hidden = true;
     if (page !== 'login') {
@@ -193,11 +212,9 @@ async function render() {
     return;
   }
   if (view !== app) return;
-  const active = page === 'start' ? undefined : SECTION[page] ?? page;
-  const couple = knownJourney()?.relation === 'COUPLE';
-  setTabGuide(active, couple);
-  nav.innerHTML = (couple ? COUPLE_NAV : NAV).map(([key, label, icon]) =>
-    `<a href="#${key}"${active === key.split('/')[0] ? ' class="on" aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${icon}</span><span>${label}</span></a>`,
+  const active = SECTION[page] ?? page;
+  nav.innerHTML = NAV.map(([key, label]) =>
+    `<a href="#${key}"${active === key ? ' class="on" aria-current="page"' : ''}><span>${label}</span></a>`,
   ).join('');
   profile.hidden = false;
   profile.classList.toggle('on', active === 'me');
@@ -226,8 +243,9 @@ setInterval(() => {
   }
 }, 30000);
 // 같은 탭에서 입장을 마치면 다음에는 바로 웹을 표시하고, 하단 링크에서 다시 볼 수 있다.
-if (!introSeen()) playIntro();
+const openedBoardDetails = /^#board\/(comments|posts)(?:\/|$)/.test(location.hash);
+if (!introSeen() && !(openedBoardDetails && tokens.get())) playIntro();
 $('#replayIntro')?.addEventListener('click', e => {
   e.preventDefault();
-  playIntro();
+  playIntro({ replay: true });
 });

@@ -2,18 +2,21 @@
 import { call, S } from './http';
 
 export const friendsApi = {
+  demoIntros: async (): Promise<S['IntroOut'][]> => [],
+  demoFriends: async (): Promise<S['FriendCard'][]> => [],
   activities: () => call<S['ActivityOut'][]>('GET', '/activities'),
   tags: (activity?: string) => call<S['TagOut'][]>('GET', '/activity-tags', undefined, { activity }),
   proposeTag: (activity: string, name: string) => call<S['TagOut']>('POST', '/activity-tags', { activity, name }),
 
   me: () => call<S['MyFriendProfileOut']>('GET', '/friends/me'),
   saveMe: (body: S['MyProfileIn']) => call<S['MyFriendProfileOut']>('PUT', '/friends/me', body),
+  publishListing: (body: S['FriendListingIn']) => call<S['MyFriendProfileOut']>('PUT', '/friends/me/listing', body),
   rerollAlias: () => call<S['AliasOut']>('POST', '/friends/me/alias'),
   participate: (open: boolean, ack = false) =>
     call<S['MyFriendProfileOut']>('POST', '/friends/me/participation', { open, ack_reveal_notice: ack }),
   visibility: (body: S['VisibilityIn']) => call<S['MyFriendProfileOut']>('POST', '/friends/me/visibility', body),
 
-  search: (q: { activities?: string[]; campuses?: string[]; meet_mode?: string; time_slots?: string[]; cursor?: string }) =>
+  search: (q: { activities?: string[]; campuses?: string[]; meet_mode?: string; time_slots?: string[]; sort?: 'recommended' | 'latest'; cursor?: string }) =>
     call<S['SearchOut']>('GET', '/friends/search', undefined, q),
   friends: () => call<S['FriendCard'][]>('GET', '/friends'),
   detail: (userId: string) => call<S['FriendDetailOut']>('GET', `/friends/${userId}`),

@@ -105,7 +105,7 @@ def prepare_env(reset: bool) -> None:
 
 
 def members() -> list[Any]:
-    """가상 회원. 예전 체험 DB에 자동 생성 회원이 남아 있어도 dummy-data 회원이 앞에 온다 (로그인 버튼은 앞의 10명)."""
+    """가상 회원. 예전 체험 DB에 자동 생성 회원이 남아 있어도 dummy-data 회원이 앞에 온다 (로그인 버튼은 viewers)."""
     from accounts.models import AppUser
     from scripts.seed_dummy_users import EMAILS
 
@@ -113,12 +113,12 @@ def members() -> list[Any]:
     return sorted(users.order_by("identity_id"), key=lambda user: user.email not in EMAILS)
 
 
-def viewers() -> dict[int, Any]:
-    """로그인 버튼으로 들어갈 수 있는 회원 (번호 → 회원). 누가 탈퇴해도 뒤 회원으로 채우거나 번호를 당기지 않는다."""
-    from scripts.seed_dummy_users import EMAILS
-
-    fixed = {email: i for i, email in enumerate(EMAILS[:VIEWERS])}
-    return {fixed[user.email]: user for user in members() if user.email in fixed}
+def viewers() -> list[Any]:
+    """로그인 버튼의 회원. 남녀 5명씩이고, 탈퇴한 자리는 같은 성별의 다음 회원이 채운다 (5대5 시연에 필요)."""
+    users = members()
+    men = [user for user in users if user.gender == "MALE"][: VIEWERS // 2]
+    women = [user for user in users if user.gender == "FEMALE"][: VIEWERS // 2]
+    return [user for user in users if user in men + women]
 
 
 def portrait(color: str, number: int = 1) -> bytes:
@@ -398,7 +398,8 @@ def demo_app(django_app: Start, port: int, domain: str = "") -> Start:
             if path == "/demo/members" and method == "GET":
                 genders = {"MALE": "남", "FEMALE": "여"}
                 names = [
-                    {"who": i, "label": f"{u.identity.real_name} ({genders[u.gender]})"} for i, u in viewers().items()
+                    {"who": i, "label": f"{u.identity.real_name} ({genders[u.gender]})"}
+                    for i, u in enumerate(viewers())
                 ]
                 return send("200 OK", "application/json", json.dumps(names).encode())
             if path == "/demo/code" and method == "POST":  # 메일 대신 방금 만든 인증 코드를 알려 준다
@@ -414,7 +415,7 @@ def demo_app(django_app: Start, port: int, domain: str = "") -> Start:
                     return send("404 Not Found", "text/plain", b"")
                 return send("200 OK", "application/json", json.dumps({"code": found[0]}).encode())
             who = parse_qs(env.get("QUERY_STRING", "")).get("who", ["0"])[0]
-            user = {str(i): u for i, u in viewers().items()}.get(who)
+            user = {str(i): u for i, u in enumerate(viewers())}.get(who)
             if path == "/demo/session" and method == "POST" and user:
                 pair = issue_pair(user)
                 body = json.dumps({"access": pair.access, "refresh": pair.refresh})

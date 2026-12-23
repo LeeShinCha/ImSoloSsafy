@@ -24,9 +24,10 @@ from scripts.demo import (
     demo_app,
     finish_recommendations,
     members,
+    viewers,
 )
 from scripts.demo_friends import GATHERINGS, intro_examples
-from tests_support.factories import make_member
+from tests_support.factories import client_for, make_member
 
 pytestmark = pytest.mark.django_db
 
@@ -175,7 +176,7 @@ def test_sample_cases_skip_a_member_who_already_used_them(settings: Any, tmp_pat
         assert cur.fetchone() == (int(used == "consent"),)  # 회원이 직접 한 동의는 남는다
 
 
-def test_only_the_first_ten_dummy_members_can_log_in(
+def test_login_buttons_keep_five_men_and_five_women(
     settings: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     settings.PHOTO_BUCKET, settings.PHOTO_LOCAL_DIR = "", str(tmp_path)
@@ -201,10 +202,18 @@ def test_only_the_first_ten_dummy_members_can_log_in(
         return status[0][:3], json.loads(out or b"null")
 
     first = members()
-    AppUser.objects.filter(id=first[3].id).delete()  # 탈퇴한 자리는 비워 두고 다른 번호는 그대로다
-    assert [m["who"] for m in call("/demo/members", "GET")[1]] == [0, 1, 2, 4, 5, 6, 7, 8, 9]
-    assert call("/demo/session", query="who=9")[1]["access"] == str(first[9].id)
-    assert call("/demo/session", query="who=3")[0] == call("/demo/session", query="who=10")[0] == "404"
+    assert [user.gender for user in first[:4]] == ["MALE", "FEMALE", "FEMALE", "MALE"]
+    AppUser.objects.filter(id__in=[first[0].id, first[1].id]).delete()  # 남녀 한 명씩 탈퇴
+    buttons = call("/demo/members", "GET")[1]
+    assert [m["who"] for m in buttons] == list(range(10))
+    assert sum("(남)" in m["label"] for m in buttons) == 5
+    assert call("/demo/session", query="who=0")[1]["access"] == str(first[2].id)
+    assert call("/demo/session", query="who=10")[0] == "404"
+
+    with connection.cursor() as cur:
+        cur.executemany("INSERT INTO relationship_choice VALUES (%s, 'SOLO')", [(user.id,) for user in members()])
+    rooms = [client_for(user).post("/api/v1/blind/join").json() for user in viewers()]
+    assert [room["state"] for room in rooms][-1] == "active"  # 누가 탈퇴해도 5대5 방이 열린다
 
     def code(email: str) -> str:
         with TestCase.captureOnCommitCallbacks(execute=True):
@@ -214,7 +223,7 @@ def test_only_the_first_ten_dummy_members_can_log_in(
     assert code(first[10].email) == code(first[10].email.upper()) == "404"
     assert code("new@example.com") == "200"
 
-    AppUser.objects.filter(id__in=[user.id for user in first[:10]]).delete()
+    AppUser.objects.filter(id__in=[user.id for user in members()]).delete()
     assert call("/demo/members", "GET") == ("200", [])  # 버튼이 하나도 없어도 화면은 체험 서버인 줄 안다
     assert code("another@example.com") == "200"
 

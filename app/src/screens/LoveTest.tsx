@@ -61,6 +61,7 @@ export function LoveTest({ perspective }: { perspective: Perspective }) {
       {perspective === 'GIVE' && <Hint>내가 상대에게 해 주고 싶은 쪽을 골라 주세요.</Hint>}
       {(question.options ?? []).map(o => (
         <Chip
+          big
           key={o.index}
           role="radio"
           label={o.label}

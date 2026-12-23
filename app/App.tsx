@@ -136,7 +136,7 @@ function Main({ onSignedOut }: { onSignedOut: () => void }) {
                 accessibilityLabel={label}
                 accessibilityState={{ selected: tab === key }}
                 onPress={() => setTab(key)}
-                style={styles.tab}
+                style={[styles.tab, tab === key && styles.tabHere]}
               >
                 <Text style={[styles.tabText, tab === key && styles.tabOn]}>
                   {label}
@@ -163,7 +163,11 @@ const styles = StyleSheet.create({
     minHeight: 56,
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: -1,
+    borderTopWidth: 2.5,
+    borderColor: 'transparent',
   },
-  tabText: { fontSize: 13, color: color.sub },
-  tabOn: { color: color.primary, fontWeight: '700' },
+  tabHere: { borderColor: color.like },
+  tabText: { fontSize: 14, fontWeight: '500', letterSpacing: -0.4, color: color.sub },
+  tabOn: { color: color.ink, fontWeight: '800' },
 });

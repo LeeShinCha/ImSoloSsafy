@@ -33,8 +33,8 @@ export function CharacterBook({ onBack, onOpen }: { onBack: () => void; onOpen: 
             style={styles.cell}
           >
             <CharacterArt code={code} size={140} />
-            <Text style={styles.tags}>{characterTags(code)}</Text>
             <Text style={styles.name}>{CHARACTERS[code].name}</Text>
+            <Text style={styles.tags}>{characterTags(code)}</Text>
           </Pressable>
         ))}
       </View>
@@ -63,7 +63,7 @@ export function CharacterDetail({
 
 const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between' },
-  cell: { width: 140, gap: 4, paddingBottom: 8 },
-  tags: { color: color.sub, fontSize: 12 },
-  name: { color: color.ink, fontSize: 15, fontWeight: '600' },
+  cell: { width: 148, alignItems: 'center', gap: 2, paddingBottom: 12 },
+  tags: { color: color.sub, fontSize: 13 },
+  name: { marginTop: 8, color: color.ink, fontSize: 16, fontWeight: '700', textAlign: 'center' },
 });

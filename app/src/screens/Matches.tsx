@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { api, unwrap } from '../api/client';
+import { api, photoSource, unwrap } from '../api/client';
 import { useNav } from '../nav';
 import { useAction, useLoad } from '../ui/hooks';
 import {
@@ -11,14 +12,16 @@ import {
   ConfirmButton,
   ErrorText,
   Field,
+  Go,
   Hint,
-  LinkRow,
+  List,
   Loading,
   Screen,
   Title,
 } from '../ui/kit';
 import { Person } from '../ui/Person';
 import { ReportBlock } from '../ui/ReportBlock';
+import { color } from '../ui/theme';
 
 const loadMatches = () => unwrap(api.GET('/api/v1/matches'));
 const loadSent = () => unwrap(api.GET('/api/v1/reactions/sent'));
@@ -26,6 +29,32 @@ const dateOf = (iso: string) => {
   const d = new Date(iso);
   return `${d.getMonth() + 1}월 ${d.getDate()}일`;
 };
+
+const loadMatch = (matchId: number) =>
+  unwrap(api.GET('/api/v1/matches/{match_id}', { params: { path: { match_id: matchId } } }));
+
+/** 매칭 한 줄: 얼굴, 이름, 매칭된 날. 사진을 못 받으면 이름 첫 글자를 보여 준다. */
+function MatchRow({ matchId, name, when, onPress }: { matchId: number; name: string; when: string; onPress: () => void }) {
+  const load = useCallback(() => loadMatch(matchId).catch(() => null), [matchId]);
+  const photo = useLoad(load).data?.partner?.photos?.[0];
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${name}, ${when}`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+    >
+      <View style={styles.face}>
+        {photo ? <Image source={photoSource(photo.url)} style={styles.photo} /> : <Text style={styles.initial}>{name.slice(0, 1)}</Text>}
+      </View>
+      <View style={styles.words}>
+        <Text style={styles.name}>{name}</Text>
+        <Text style={styles.when}>{when}에 매칭</Text>
+      </View>
+      <Go />
+    </Pressable>
+  );
+}
 
 export function Matches() {
   const nav = useNav();
@@ -36,15 +65,17 @@ export function Matches() {
   return (
     <Screen title="매칭">
       {data.length === 0 && <Body>아직 매칭이 없어요. 서로 관심을 보내면 여기에 보여요.</Body>}
-      {data.length > 0 && <Hint>이름을 누르면 상대 프로필과 연락 수단을 볼 수 있어요.</Hint>}
-      {data.map(m => (
-        <LinkRow
-          key={m.match_id}
-          label={m.partner.name}
-          value={dateOf(m.created_at)}
-          onPress={() => nav.push({ name: 'match', matchId: m.match_id })}
-        />
-      ))}
+      <List>
+        {data.map(m => (
+          <MatchRow
+            key={m.match_id}
+            matchId={m.match_id}
+            name={m.partner.name}
+            when={dateOf(m.created_at)}
+            onPress={() => nav.push({ name: 'match', matchId: m.match_id })}
+          />
+        ))}
+      </List>
       <Button label="내가 보낸 관심" tone="plain" onPress={() => nav.push({ name: 'sentLikes' })} />
     </Screen>
   );
@@ -85,10 +116,7 @@ export function SentLikes() {
 
 export function MatchDetail({ matchId }: { matchId: number }) {
   const nav = useNav();
-  const load = useCallback(
-    () => unwrap(api.GET('/api/v1/matches/{match_id}', { params: { path: { match_id: matchId } } })),
-    [matchId],
-  );
+  const load = useCallback(() => loadMatch(matchId), [matchId]);
   const { data, error, reload, setData } = useLoad(load);
   const action = useAction();
   const [note, setNote] = useState('');
@@ -170,3 +198,14 @@ export function MatchDetail({ matchId }: { matchId: number }) {
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  row: { minHeight: 88, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  pressed: { opacity: 0.55 },
+  face: { width: 64, height: 64, borderRadius: 32, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: color.petal },
+  photo: { width: 64, height: 64 },
+  initial: { fontSize: 24, fontWeight: '800', color: color.ink },
+  words: { flex: 1, minWidth: 0 },
+  name: { fontSize: 18, lineHeight: 26, fontWeight: '700', letterSpacing: -0.4, color: color.ink },
+  when: { fontSize: 14, lineHeight: 20, color: color.sub },
+});

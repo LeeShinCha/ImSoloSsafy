@@ -9,7 +9,7 @@ import {
   Group,
   Hint,
   MultiChoice,
-  Row,
+  Halves,
 } from '../ui/kit';
 
 export type Settings = Schemas['MatchSettingsOut'];
@@ -88,7 +88,7 @@ export function SettingsFields({
         />
       </Group>
       <Group label="나이" hint="비워 두면 상관없음이에요.">
-        <Row>
+        <Halves>
           <Field
             label="최소"
             value={f.ageMin}
@@ -101,7 +101,7 @@ export function SettingsFields({
             onChangeText={t => f.setAgeMax(digits(t))}
             keyboardType="number-pad"
           />
-        </Row>
+        </Halves>
       </Group>
       <Group label="캠퍼스" hint="고르지 않으면 모든 캠퍼스에서 추천해요.">
         <MultiChoice

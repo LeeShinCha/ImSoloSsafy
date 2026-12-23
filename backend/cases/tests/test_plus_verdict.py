@@ -220,10 +220,12 @@ def test_group_calls_get_notes_except_safety(user, fake):
         assert call.system == spec.system + prompts.group_note(purpose, 4), purpose
         assert "모두 4명" in call.system and "쓸 수 있는 이름표는 C, D뿐" in call.system
         assert call.schema is (s.VerdictGroupOut if purpose == g.VERDICT else spec.schema)
-    assert versions[g.VERDICT] == versions[g.INTAKE_EXTRACT] == "v7-r3-g1"
+    assert versions[g.VERDICT] == versions[g.INTAKE_EXTRACT] == "v7-r3-g2"
     assert versions.get(g.SAFETY_CHECK, "v7-r3") == "v7-r3"
     assert "actor=OTHER" in calls[g.INTAKE_EXTRACT].system and "actor=OTHER" not in calls[g.QUESTION].system
     assert "- others:" in calls[g.VERDICT].system and "- others:" not in calls[g.ANALYZE].system
+    # g2: 기여 0 인 A·B 의 역할 근거와 제3자 말의 인용을 비우지 않게 한다 (비우면 서버가 보류하거나 제3자 몫을 0 으로 내린다)
+    assert "party_a·party_b 는 contribution 이 0 이어도" in calls[g.VERDICT].system and "제3자의 말과 행동도 진술된 사실" in calls[g.VERDICT].system
     assert calls[g.QUESTION].system.endswith("quote 만 원문 그대로 둡니다.\n- 제3자의 직접 진술도 없습니다. A 가 전한 말과 행동으로만 다루고, 속마음·의도·됨됨이를 단정하지 않습니다.\n")
 
 
@@ -265,8 +267,8 @@ def test_end_to_end_result_and_public(api, fg, user, plus_member, mod, make_user
     assert (v["responsibility_a"], v["responsibility_b"], v["responsibility_others"]) == (15, 65, 20)
     assert v["others"] == [{"label": "C", "who": "B의 친구", "role": third()["role"], "percent": 20}]
     assert body["breakup_advice"] is None
-    assert q("SELECT DISTINCT prompt_version FROM llm_run WHERE case_id = %s AND purpose = 'VERDICT'", [cid]) == [("v7-r3-g1",)]
-    assert q("SELECT prompt_version FROM case_extraction WHERE case_id = %s", [cid]) == [("v7-r3-g1",)]
+    assert q("SELECT DISTINCT prompt_version FROM llm_run WHERE case_id = %s AND purpose = 'VERDICT'", [cid]) == [("v7-r3-g2",)]
+    assert q("SELECT prompt_version FROM case_extraction WHERE case_id = %s", [cid]) == [("v7-r3-g2",)]
 
     voter = make_user()
     consent(user, "CASE_PUBLIC")

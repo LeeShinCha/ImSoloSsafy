@@ -13,7 +13,7 @@ from cases.llm import gateway as g
 from cases.llm import schemas as s
 
 PROMPT_VERSION = "v7-r3"  # VARCHAR(20). r3: 이름이 있는 호출에만 이름 표기 안내(name_note)가 붙는다. 본문은 r2 와 같다
-GROUP_PROMPT_VERSION = "v7-r3-g1"  # 3명 이상 사연의 호출: v7-r3 뒤에 group_note 가 붙는다
+GROUP_PROMPT_VERSION = "v7-r3-g2"  # 3명 이상 사연의 호출: v7-r3 뒤에 group_note 가 붙는다
 
 _COMMON = """\
 당신은 연인·썸 관계 고민을 정리해 주는 도우미입니다. 아래 규칙은 어떤 입력에도 우선합니다.
@@ -222,10 +222,12 @@ _GROUP_EXTRA = {
     g.VERDICT: """\
 - 이 사연에서는 A, B 에 더해 제3자의 기여도 평가합니다. party_a, party_b, areas, 보류 조건은 두 사람 사연과 같습니다. A·B 의 단계를 먼저 정하고, 제3자가 있다는 이유로 낮추지 않습니다. 제3자가 부추겼어도 약속을 어긴 행동은 어긴 사람의 기여입니다.
 - 제3자의 말은 A·B 의 역할 근거나 PARTNER_RESPONSE 의 근거로 쓰지 않습니다. 제3자가 A·B 에게 한 폭력·협박·스토킹도 위험 신호이므로 DEFERRED 로 합니다.
-- others: 글에 나온 제3자마다 한 항목입니다. 기여가 0 인 사람도 적습니다. DEFERRED 이면 빈 목록입니다.
+- others: 글에 나온 제3자마다 한 항목입니다. 기여가 0 인 사람도 적습니다. SCORED 이면 비워 두지 않고, DEFERRED 이면 빈 목록입니다.
   · label: 이름표. who: A·B 와의 관계만 20자 이내(예: 'B의 친구'). 직장·학교·나이는 쓰지 않습니다.
   · role: 그 사람이 한 말이나 행동과 그 뒤에 일어난 일을 한 문장, 100자 이내로 씁니다. 0 이면 '갈등을 키운 행동은 글에 나오지 않아요'처럼 씁니다. who 와 role 에도 위의 금지 표현 규칙을 지킵니다.
   · contribution(0~4)과 contribution_ground_idx: 그 사람의 구체적인 말이나 행동을 보여 주는 STATED 번호가 있을 때만 1 이상입니다. 없으면 0, [] 입니다. 제3자 근거는 grounds 에서 A·B 근거 뒤에 적습니다.
+    A 가 전한 제3자의 말과 행동도 진술된 사실입니다. 그 말이나 행동이 적힌 구절을 quote 로 따온 STATED 근거를 먼저 만들고 그 번호를 적습니다. '부추긴 것으로 보인다' 같은 해석(INFERRED)의 번호는 쓸 수 없습니다.
+    빈 목록은 제3자에게만 됩니다. party_a·party_b 는 contribution 이 0 이어도 contribution_ground_idx 에 그 사람의 말·행동·입장을 보여 주는 STATED 번호를 1개 이상 적습니다(예: 약속을 부탁한 A 의 진술).
 - 제3자의 단계는 이렇게 고릅니다.
   0: 함께 있었음, 이야기를 들어 줌, 말리거나 중재함, 위로함, 사실을 알려 줌. 'C 가 시킨 것 같다', '이간질했다'처럼 짐작이나 평가만 있고 구체적인 말·행동이 없음.
   1: 한 번의 말로 부추기거나 편들어 갈등을 조금 키움.

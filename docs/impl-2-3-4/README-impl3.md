@@ -290,6 +290,6 @@ r1 과 같고 아래만 다르다.
 - 스위치 `CASES_PLUS_ENABLED`: **기본 꺼짐**(DUAL·커플과 다르다). 체험·발표 때만 `1` 로 켠다. 꺼져 있으면 3명 이상 접수·결제만 막고 상태 조회·결제 취소는 된다.
 - API: `GET /cases/config`(`plus_enabled`), `GET /cases/plus`, `POST /cases/plus/checkout`·`/cancel`, `POST /cases` 의 `headcount`(기본 2). 거절된 접수는 하루 한도를 쓰지 않는다. 3명 이상은 SOLO 만.
 - DB(U16, 마이그레이션 0015): `relation_case.headcount`, `case_verdict.responsibility_others`·`others`(A + B + others = 100), `case_plus_membership`. 제3자 몫이 있는 판정이 남아 있으면 0015 를 되돌릴 수 없다.
-- 모델 호출: 2명 사연의 프롬프트·스키마·버전은 그대로다. 3명 이상이면 전송 경계가 DB 의 인원 수를 읽어 안전 검사를 뺀 목적에 `prompts.group_note` 를 덧붙이고, 버전은 `v7-r3-g1`, 판정은 `VerdictGroupOut`(근거 상한 12, `others`)을 쓴다. 판정 기준 버전 `r2-g1`.
+- 모델 호출: 2명 사연의 프롬프트·스키마·버전은 그대로다. 3명 이상이면 전송 경계가 DB 의 인원 수를 읽어 안전 검사를 뺀 목적에 `prompts.group_note` 를 덧붙이고, 버전은 `v7-r3-g2`, 판정은 `VerdictGroupOut`(근거 상한 12, `others`)을 쓴다. 판정 기준 버전 `r2-g1`.
 - 계산(`verdict_rules.people_split`): A·B 의 단계 a, b 와 제3자 중 가장 높은 단계 t. t = 0 이면 두 사람 계산 그대로. 아니면 w = t(a = b = 0 이면 t+1), 제3자 합 = 100·w/(a+b+2+w) 를 10 단위로(중간이면 내림), 나머지를 A·B 가 (단계+1) 비율로 5 단위(중간이면 내림), 제3자 개인은 합을 단계에 비례해 1% 단위 최대 나머지(동률은 이름표 순).
 - 제3자 처리: 유효한 STATED 근거가 없는 기여는 0, 인원 밖·중복 이름표는 버린다. 제3자만 쓰는 틀린 인용은 빼고 번호를 다시 매긴다. `who`·`role` 의 낙인 표현·식별 정보는 고정 문구로 바꾼다. 공개 응답에는 제3자 몫의 합만 나간다.

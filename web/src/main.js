@@ -2,6 +2,8 @@ import { clearDrafts } from './drafts.js';
 // 나는 쏠로싸피 웹. 인트로 → 유형 테스트 20문항 → 가입 → 프로필 → 결과 → 상태별 이동. 앱과 같은 서버 API를 쓴다.
 import './style.css';
 import './layout.css';
+import './board.css';
+import './ssagaeting.css';
 import './flow.css';
 import './map.css';
 import './plays.css';
@@ -13,6 +15,8 @@ import './selection.css';
 import './village.css';
 import { api, setOnAuthLost, tokens } from './api.js';
 import { loginPage } from './auth.js';
+import { dailyBoardPage, dailyCommentsPage, dailyHistoryPage } from './board.js';
+import { ssagaetingPage } from './ssagaeting.js';
 import { privacyPage } from './privacy.js';
 import { claimedAnswers, claimGuest, dropGuest, dropStrangers, guestAnswers, joining, profilePending, leaveGuest, resultUnseen } from './guest.js';
 import { introSeen, playIntro, resetIntro } from './intro.js';
@@ -42,7 +46,7 @@ const NAV = [
   ['camp', '연애숙려캠프', '⚖'],
   ['feed', '매칭', '♡'],
   ['friends', '싸개팅', '♧'],
-  ['board', '익명게시판', '✎'],
+  ['board', '게시판', '✎'],
 ];
 // 메뉴 강조: 하위 화면이 어느 메뉴에 속하는지
 const SECTION = {
@@ -56,6 +60,7 @@ const SECTION = {
   match: 'feed',
   sent: 'feed',
   report: 'feed',
+  ssagaeting: 'friends',
   test: 'me',
   'love-test': 'me',
   'love-result': 'me',
@@ -82,12 +87,32 @@ const signOut = async () => {
   signedOut();
 };
 
+// 싸개팅. 메뉴 주소는 #friends이고, 화면 안의 링크는 #ssagaeting/… 을 쓴다
+const ssagaeting = ([sub]) => {
+  if (sub === 'friends') return showCommunity(app, '', 'friends', 'finder');
+  const titles = { blind: '5대5 블라인드 소개팅', intro: '친구 소개하기' };
+  if (Object.hasOwn(titles, sub)) {
+    const back = '<a href="#ssagaeting">싸개팅으로 돌아가기</a>';
+    return showCommunity(app, head('싸개팅', titles[sub], back), 'friends', sub);
+  }
+  return ssagaetingPage(app);
+};
+
 const ROUTES = {
   home: () => homePage(app),
   start: ([sub]) => startPage(app, sub, signOut),
   // 구현점 3·4: 팀원 화면을 그대로 띄운다. 투표는 동의·비식별·작성자 확인·운영자 검수를 거친 사연만 나온다 (F3-07)
   camp: () => showCommunity(app, head('세상에 나쁜 인간은 없다', '연애숙려캠프'), 'cases'),
-  board: () => showCommunity(app, head('익명으로 나누는 이야기', '익명게시판'), 'board'),
+  board: ([sub, intent]) => {
+    if (sub === 'history') return dailyHistoryPage(app);
+    if (sub === 'comments') return dailyCommentsPage(app);
+    if (sub === 'posts') {
+      const postId = /^\d+$/.test(intent ?? '') ? Number(intent) : undefined;
+      const back = postId ? '<a href="#board/posts">게시글 목록</a>' : '<a href="#board">익명게시판으로</a>';
+      return showCommunity(app, head('익명게시판', '게시글', back), 'board', postId);
+    }
+    return dailyBoardPage(app);
+  },
   test: () => testHubPage(app),
   'love-test': ([p]) => loveTestPage(app, p === 'GIVE' ? 'GIVE' : 'RECEIVE'),
   'love-result': () => loveResultPage(app),
@@ -101,7 +126,8 @@ const ROUTES = {
   play: args => playPage(app, args),
   lovetest: ([id]) => lovetestPage(app, id),
   settings: () => settingsPage(app, signedOut),
-  friends: () => showCommunity(app, head('Friends', '싸개팅'), 'friends'),
+  friends: ssagaeting,
+  ssagaeting,
   feed: async ([sub]) => {
     const view = app;
     const couple = (await journey()).relation === 'COUPLE';

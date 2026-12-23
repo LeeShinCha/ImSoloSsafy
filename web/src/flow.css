@@ -5,7 +5,7 @@
 .intro-actions[data-count="1"] { grid-template-columns: 1fr; }
 .intro-actions[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
-/* 문지기 대화 뒤 인트로 영상 */
+/* 맨 처음 인트로 영상(film.js). 끝나면 옅어지며 문지기가 나온다. */
 dialog.intro:focus { outline: none; }
 .intro[data-phase="film"] :is(.intro-heading, .intro-guard, .intro-dialogue) { visibility: hidden; animation: none; }
 .intro[data-phase="film"] .intro-exterior { animation: none; }
@@ -17,10 +17,28 @@ dialog.intro:focus { outline: none; }
   grid-template: 100% / 100%;
   align-items: center;
   overflow: hidden;
-  background: #4a0f14;
+  background: #140a0d;
+  transition: opacity .7s ease;
 }
-.intro-film > :is(video, canvas) { grid-area: 1 / 1; display: block; width: 100%; height: 100%; object-fit: cover; }
-.intro-film > canvas { display: none; }
+.intro-film.leaving { opacity: 0; pointer-events: none; }
+.intro-film > video { grid-area: 1 / 1; display: block; width: 100%; height: 100%; object-fit: cover; }
+/* 저절로 틀 수 없을 때 첫 장면 가운데에 나오는 재생 버튼 */
+.intro .intro-film-play {
+  position: relative;
+  z-index: 1;
+  grid-area: 1 / 1;
+  place-self: center;
+  max-width: calc(100% - 40px);
+  padding: 16px 30px;
+  border: 1px solid #ffe7c9;
+  border-radius: 999px;
+  background: #1a1018d9;
+  color: #fff4df;
+  font-size: 19px;
+  font-weight: 700;
+}
+.intro .intro-film-play:hover { background: #3a1b22; }
+.intro-film :is(.intro-film-play, .intro-sound)[hidden] { display: none; }
 .intro-film-tools {
   position: absolute;
   right: max(16px, env(safe-area-inset-right));
@@ -36,16 +54,8 @@ dialog.intro:focus { outline: none; }
   font-size: 14px;
 }
 .intro .intro-film-tools button:hover { background: #3a1b22d9; }
-/* 세로 화면: 로고가 잘리지 않게 가운데를 4:3으로 보여 주고, 위아래는 같은 장면의 색으로 채운다 */
-@media (max-aspect-ratio: 1/1) {
-  .intro-film > canvas { display: block; filter: blur(28px); transform: scale(1.2); }
-  .intro-film > video {
-    height: auto;
-    aspect-ratio: 4 / 3;
-    -webkit-mask-image: linear-gradient(transparent, #000 9%, #000 91%, transparent);
-    mask-image: linear-gradient(transparent, #000 9%, #000 91%, transparent);
-  }
-}
+/* 세로로 긴 화면: 꽉 채우면 문지기와 로고가 잘리므로 영상을 자르지 않고 그대로 다 보여 준다 */
+@media (max-aspect-ratio: 4/3) { .intro-film > video { object-fit: contain; } }
 
 /* 처음 안내: 메뉴를 가리고 화면 전체를 쓴다 */
 .gate-stage {
@@ -193,6 +203,8 @@ body:has(.gate-stage) { overflow: hidden; }
   background: var(--paper);
   box-shadow: 0 3px 15px var(--site-shadow);
 }
+.community-panel--page-scroll:not(:has([data-testid="chat-input"])) { height: auto; overflow: visible; }
+.community-list-end { block-size: 1px; }
 .community-panel > p { padding: 20px; }
 .community-panel *, [aria-modal="true"] * { font-family: inherit !important; }
 .community-panel :is(input:not([type="checkbox"]), textarea) { background-color: var(--canvas); }

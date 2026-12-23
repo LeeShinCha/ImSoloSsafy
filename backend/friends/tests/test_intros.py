@@ -34,7 +34,7 @@ def test_only_friends_can_write(make_user, api):
 
 def test_contact_info_not_allowed(trio, api):
     a, s, _ = trio
-    r = _create(api, a, s, reason="연락은 010-1234-5678 로")
+    r = _create(api, a, s, title="연락은 010-1234-5678 로")
     assert r.status_code == 422 and r.json()["code"] == "MODERATION_BLOCKED"
     assert "PERSONAL_INFO" in r.json()["reason_codes"]
 
@@ -51,14 +51,16 @@ def test_private_until_approved_then_published(trio, api):
     feed = api(reader).get("/intros").json()
     assert [i["id"] for i in feed] == [iid]
     assert feed[0]["published"]["personality"] == BODY["personality"] and feed[0]["revisions"] is None
+    assert feed[0]["published"]["title"] is None  # 제목 없이 쓰던 기존 클라이언트
 
 
 def test_revision_keeps_old_version_until_reapproved(trio, api):
     a, s, reader = trio
-    iid = _create(api, a, s).json()["id"]
+    iid = _create(api, a, s, title="책방을 좋아하는 친구").json()["id"]
     api(s).post(f"/intros/{iid}/revisions/1/approve")
-    api(a).patch(f"/intros/{iid}", {**BODY, "personality": "새 설명"})
+    api(a).patch(f"/intros/{iid}", {**BODY, "title": "새 제목", "personality": "새 설명"})
     v = api(reader).get(f"/intros/{iid}").json()
+    assert v["published"]["title"] == "책방을 좋아하는 친구"
     assert v["published"]["personality"] == BODY["personality"]  # 승인 전까지 기존 공개 유지
     r = api(s).post(f"/intros/{iid}/revisions/2/request-changes", {"note": "취미를 빼 주세요"})
     assert r.status_code == 200
@@ -66,9 +68,11 @@ def test_revision_keeps_old_version_until_reapproved(trio, api):
     assert mine["revisions"][0]["change_note"] == "취미를 빼 주세요"  # 메모는 작성자에게만
     assert "change_note" not in api(s).get(f"/intros/{iid}").json()["revisions"][0] or \
         api(s).get(f"/intros/{iid}").json()["revisions"][0]["change_note"] is None
-    api(a).patch(f"/intros/{iid}", {**BODY, "personality": "고친 설명", "hobbies": None})
+    api(a).patch(f"/intros/{iid}", {**BODY, "title": "고친 제목", "personality": "고친 설명", "hobbies": None})
     api(s).post(f"/intros/{iid}/revisions/3/approve")
-    assert api(reader).get(f"/intros/{iid}").json()["published"]["personality"] == "고친 설명"
+    published = api(reader).get(f"/intros/{iid}").json()["published"]
+    assert published["personality"] == "고친 설명"
+    assert published["title"] == "고친 제목"
 
 
 def test_reject_first_version_never_published(trio, api):

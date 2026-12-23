@@ -10,26 +10,9 @@ from board import daily
 from board import services as board
 from board.models import Comment, Poll, Post
 from common import moderation
-from friends import intros
-from friends.models import ActivityTag, FriendIntro, FriendPair, FriendProfile, FriendProfileActivity
+from friends.models import ActivityTag
+from scripts.demo_friends import seed_friend_demo
 
-INTRODUCTIONS = [
-    (
-        4,
-        1,
-        "말수는 적어도 팀원들 저녁은 꼭 챙겨요.",
-        "산책과 필름 사진",
-        "시험 전날에도 친구의 모의 면접을 도와줬어요.",
-    ),
-    (
-        5,
-        2,
-        "처음 만난 사람 이야기도 끝까지 잘 들어줘요.",
-        "드립 커피와 기타",
-        "친구가 좋아하는 원두까지 기억하는 사람이에요.",
-    ),
-    (6, 3, "주말마다 동네의 새로운 곳을 발견해요.", "자전거와 빵집 투어", "같이 걸으면 평범한 골목도 여행지가 돼요."),
-]
 POSTS = [
     (
         "FREE",
@@ -63,31 +46,7 @@ def seed_community(users: list[Any]) -> None:
     ids = [u.id for u in users]
     assert all(u.email.endswith("@fake.example") for u in users)
     ActivityTag.objects.get_or_create(activity_id="CAFE", name="핸드드립 모임", defaults={"proposed_by_id": ids[0]})
-    for uid in ids[:10]:
-        profile, created = FriendProfile.objects.get_or_create(
-            user_id=uid, defaults={"display_name": "", "is_open": True, "opened_at": timezone.now()}
-        )
-        if created:
-            FriendProfileActivity.objects.create(user=profile, activity_id="CAFE")
-    for author, subject, personality, hobbies, reason in INTRODUCTIONS:
-        a, b = ids[author], ids[subject]
-        if FriendIntro.objects.filter(author_id=a, subject_id=b).exists():
-            continue
-        first, second = sorted([a, b])
-        FriendPair.objects.get_or_create(user_a_id=first, user_b_id=second)
-        intro = intros.create(
-            a,
-            b,
-            "DATING",
-            "STUDY",
-            {
-                "personality": personality,
-                "hobbies": hobbies,
-                "reason": reason,
-                "hashtags": ["스터디", "주말"],
-            },
-        )
-        intros.decide(b, intro.id, 1, "approve")
+    seed_friend_demo(users)
 
     # 준비한 예문은 로컬에서만 검수한다. 실제 사용자 글에는 앱에 설정한 모델을 사용한다.
     from common.local_moderation import LocalClassifier
@@ -113,13 +72,18 @@ def seed_community(users: list[Any]) -> None:
                 for j, voter in enumerate(ids[1:10]):
                     if board.poll_view(voter, post)["my_vote"] is None:
                         board.vote(voter, post.id, 1 if j < 4 else 2)
+        # 화면에서 전환할 수 없는 가상 회원도 투표와 추천 시연에 참여한다.
         with connection.cursor() as cur:
             cur.executemany(
                 "INSERT INTO daily_balance_vote VALUES (%s,%s,%s) ON CONFLICT DO NOTHING",
-                [(timezone.localdate(), voter, 1 if i < 4 else 2) for i, voter in enumerate(ids[1:10])],
+                [(timezone.localdate(), voter, 1 if i % 9 < 4 else 2) for i, voter in enumerate(ids[1:])],
             )
     finally:
         moderation.set_classifier(None)
+
+    from scripts.demo_balance import seed_comments
+
+    seed_comments(ids[1:])
 
 
 def prepare_operator() -> str:

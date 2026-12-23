@@ -150,6 +150,46 @@ def set_participation(user_id, open_: bool, ack_reveal_notice: bool) -> FriendPr
 
 
 @transaction.atomic
+def publish_listing(user_id, data: dict) -> FriendProfile:
+    _require_can_use(user_id)
+    title, body = data["title"].strip(), data["body"].strip()
+    area = (data.get("area") or "").strip()
+    for field, value in (("title", title), ("body", body)):
+        if not value:
+            raise ApiError("VALIDATION_ERROR", "제목과 내용을 입력해 주세요", status=422, field=field)
+    check_text("FRIEND_BIO", f"listing:{user_id}", f"{title}\n{body}\n{area}", forbid_contact=True)
+    activities = set(data["activities"])
+    slots = sorted(set(data["time_slots"]))
+    _validate_codes(activities, Activity.objects.values_list("code", flat=True), "activities")
+    _validate_codes(slots, TIME_SLOTS, "time_slots")
+    changes = {
+        "listing_title": title,
+        "listing_body": body,
+        "area": area or None,
+        "time_slots": slots,
+        "meet_mode": data.get("meet_mode"),
+    }
+    with db_errors():
+        profile, _ = FriendProfile.objects.select_for_update().get_or_create(
+            user_id=user_id, defaults={"display_name": ""}
+        )
+        if not profile.is_open:
+            profile = set_participation(user_id, True, data["ack_reveal_notice"])
+        current_activities = set(profile.activities.values_list("activity_id", flat=True))
+        if current_activities != activities or any(getattr(profile, field) != value for field, value in changes.items()):
+            for field, value in changes.items():
+                setattr(profile, field, value)
+            profile.opened_at = timezone.now()
+            profile.save(update_fields=[*changes, "opened_at", "updated_at"])
+            profile.activities.exclude(activity_id__in=activities).delete()
+            FriendProfileActivity.objects.bulk_create(
+                [FriendProfileActivity(user_id=user_id, activity_id=code) for code in activities - current_activities]
+            )
+            profile.tags.exclude(tag__activity_id__in=activities).delete()
+    return profile
+
+
+@transaction.atomic
 def reduce_visibility(user_id, data: dict) -> FriendProfile:
     """공개 줄이기 전용 (종료 D-7 쓰기 잠금 중에도 허용할 동작). 넓히는 값은 받지 않는다."""
     p = FriendProfile.objects.select_for_update().filter(user_id=user_id).first()

@@ -8,7 +8,7 @@ from django.http import HttpResponse
 from ninja import File, Router, Schema, Status
 from ninja.files import UploadedFile
 
-from board import daily, images
+from board import daily, daily_comments, images
 from board import services as svc
 from board.models import Board, Poll, Post
 
@@ -56,6 +56,17 @@ class DailyPollOut(PollOut):
     day: date
 
 
+class DailyHistoryOut(Schema):
+    day: date
+    total: int
+    options: list[PollOptionOut]
+
+
+@router.get("/board/daily-balance/history", response=list[DailyHistoryOut])
+def daily_history(request):
+    return daily.history()
+
+
 class DailyVoteIn(Schema):
     day: date
     option: int
@@ -69,6 +80,42 @@ def daily_game(request):
 @router.post("/board/daily-balance", response=DailyPollOut)
 def daily_vote(request, body: DailyVoteIn):
     return daily.today_poll(request.auth.id, body.day, body.option)
+
+
+class DailyCommentIn(Schema):
+    day: date
+    body: str
+
+
+class DailyCommentOut(Schema):
+    id: int
+    alias_no: int
+    option: int
+    body: str
+    is_mine: bool
+    recommend_count: int
+    recommended: bool
+    recommend_rank: int
+
+
+class DailyCommentRecommendIn(Schema):
+    day: date
+    on: bool
+
+
+@router.get("/board/daily-balance/comments", response=list[DailyCommentOut])
+def daily_comment_list(request, day: date, top: bool = False):
+    return daily_comments.list_comments(request.auth.id, day, top=top)
+
+
+@router.post("/board/daily-balance/comments", response={201: list[DailyCommentOut]})
+def daily_comment_create(request, body: DailyCommentIn):
+    return Status(201, daily_comments.create_comment(request.auth.id, body.day, body.body))
+
+
+@router.put("/board/daily-balance/comments/{comment_id}/recommend", response=list[DailyCommentOut])
+def daily_comment_recommend(request, comment_id: int, body: DailyCommentRecommendIn):
+    return daily_comments.recommend(request.auth.id, body.day, comment_id, body.on)
 
 
 class ModerationOut(Schema):

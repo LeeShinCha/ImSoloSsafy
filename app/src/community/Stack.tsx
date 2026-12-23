@@ -23,10 +23,13 @@ export function useNav(): Nav {
   return nav;
 }
 
-export function Stack({ initial, screens, titles }: { initial: Route; screens: ScreenMap; titles?: Record<string, string> }) {
+export function Stack({ initial, screens, titles, onExit }: { initial: Route; screens: ScreenMap; titles?: Record<string, string>; onExit?: () => void }) {
   const [routes, setRoutes] = useState<Route[]>([initial]);
   const push = useCallback((name: string, params?: Record<string, unknown>) => setRoutes(r => [...r, { name, params }]), []);
-  const pop = useCallback(() => setRoutes(r => (r.length > 1 ? r.slice(0, -1) : r)), []);
+  const pop = useCallback(() => {
+    if (routes.length === 1) onExit?.();
+    else setRoutes(r => r.length > 1 ? r.slice(0, -1) : r);
+  }, [routes.length, onExit]);
   const replace = useCallback(
     (name: string, params?: Record<string, unknown>) => setRoutes(r => [...r.slice(0, -1), { name, params }]),
     [],

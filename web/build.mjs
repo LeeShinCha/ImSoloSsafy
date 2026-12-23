@@ -26,15 +26,10 @@ const communityScreens = {
   name: 'community-screens',
   setup(b) {
     b.onResolve({ filter: /^\.\.?\/(\.\.\/)?config$/ }, a => (a.importer.replaceAll('\\','/').includes('/app/src/') ? { path: web('config.js') } : undefined));
-    // 웹에서는 싸개팅 메뉴만 따로 구성하고, 각 탭의 본문과 이동은 팀원 구현을 그대로 쓴다.
-    b.onResolve({ filter: /\/screens\/friends\/FriendHome$/ }, a =>
-      a.importer.endsWith('Section.tsx') ? { path: web('FriendHome.jsx') } : undefined);
     // AI 결과 화면(구현점 3)은 그대로 두고, 그 위에 판정단 말풍선을 얹은 화면으로 바꿔 끼운다
     b.onResolve({ filter: /\/screens\/cases\/CaseResult$/ }, a => (a.importer.endsWith('Section.tsx') ? { path: web('CaseResultWithJudge.jsx') } : undefined));
     b.onLoad({ filter: /[\\/]app[\\/]src[\\/](community|screens[\\/](friends|cases|board))[\\/].*\.tsx?$/ }, a => ({
       contents: readFileSync(a.path, 'utf8').replace(/#[0-9A-Fa-f]{3,8}\b/g, color => THEME[color] ?? color)
-        .replace(/function (SearchTab|IntrosTab|FriendsTab|InboxTab|GatheringsTab)\(\)/g,
-          (match, name) => a.path.endsWith('FriendHome.tsx') ? `export function ${name}()` : match)
         .replace("title: { fontSize: 17", "title: { color: 'var(--ink)', fontSize: 17"), // 뒤로 옆 제목: 어두운 테마에서도 보이게
       loader: a.path.endsWith('x') ? 'tsx' : 'ts',
     }));

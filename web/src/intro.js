@@ -1,5 +1,5 @@
-// 첫 화면: 문지기와 두 가지를 이야기하고 영상을 본 뒤 20문답 안내로 넘어간다.
-import { filmHtml, filmWanted, playFilm } from './film.js';
+// 첫 화면: 인트로 영상을 보고 문지기와 두 가지를 이야기한 뒤 20문답 안내로 넘어간다.
+import { filmHtml, playFilm } from './film.js';
 import { guardHtml, talker, talkHtml } from './talk.js';
 import { themeImage } from './theme.js';
 
@@ -35,13 +35,13 @@ export function playIntro(onFinish) {
   const dialog = document.createElement('dialog');
   dialog.className = 'intro';
   dialog.tabIndex = -1;
-  dialog.dataset.phase = 'dialogue';
+  dialog.dataset.phase = 'film';
   dialog.setAttribute('aria-labelledby', 'introTitle');
   dialog.innerHTML = `<div class="intro-landscape" aria-hidden="true">
       ${themeImage('exterior', 'class="intro-exterior" fetchpriority="high"')}
     </div>
     <div class="intro-heading"><span class="intro-crest" aria-hidden="true">🌸</span><h1 id="introTitle">나는 쏠로싸피</h1></div>
-    ${guardHtml()}${talkHtml}`;
+    ${guardHtml()}${talkHtml}${filmHtml()}`;
   document.body.append(dialog);
   const talk = talker(dialog);
   const answers = [];
@@ -68,12 +68,7 @@ export function playIntro(onFinish) {
       next();
       return;
     }
-    if (!filmWanted()) return finish();
-    talk.panel.inert = true;
-    dialog.dataset.phase = 'film';
-    dialog.insertAdjacentHTML('beforeend', filmHtml());
-    dialog.focus({ preventScroll: true });
-    skipFilm = playFilm(dialog, finish);
+    finish();
   };
 
   // 영상이 나오는 동안 Esc는 건너뛰기다
@@ -106,5 +101,10 @@ export function playIntro(onFinish) {
     { once: true },
   );
   dialog.showModal();
-  next(440);
+  dialog.focus({ preventScroll: true }); // 버튼에 테두리가 켜진 채로 영상이 시작되지 않게
+  skipFilm = playFilm(dialog, () => {
+    if (dialog.dataset.phase !== 'film') return;
+    dialog.dataset.phase = 'dialogue';
+    next(440);
+  });
 }

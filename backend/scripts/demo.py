@@ -138,7 +138,7 @@ def add_dummy_members() -> None:
 
 def add_community() -> None:
     """친구·모집 글·게시글 예시. 회원이 탈퇴해 모자라거나 차단·제재로 넣을 수 없으면 건너뛰어서, 체험은 켜지게 한다."""
-    from common.errors import ApiError
+    from core.errors import ApiError
     from scripts.demo_community import seed_community
 
     users = members()

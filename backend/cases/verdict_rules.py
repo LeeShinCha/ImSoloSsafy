@@ -286,10 +286,12 @@ def _copies(text: str, sources: dict[str, str]) -> bool:
     return any(t[i:i + COMPARE_COPY_LEN] in src for i in range(0, max(0, len(t) - COMPARE_COPY_LEN + 1)) for src in sources.values())
 
 
-def validate_compare(out, a: dict, b: dict) -> dict:
+def validate_compare(out, a: dict, b: dict, masked: tuple[dict, dict]) -> dict:
     """모델의 CompareOut 을 화자별로 검증해 저장할 모양으로 돌려준다: {"result": "DONE"|"HELD", "body": {"agree": [문장], "differ": [...], "unknown": [...]}, "dropped": n}.
-    dropped = 검증에 실패해 버린 항목 수 (내용 없음, 로그용)."""
+    dropped = 검증에 실패해 버린 항목 수 (내용 없음, 로그용).
+    masked: a·b 를 전송 경계와 같은 방식으로 가린 사본. 모델은 가린 글을 받으므로 복사 검사는 원문과 이 사본 둘 다에 한다 (가명이 없는 호출도)."""
     src = compare_sources(a, b)
+    sent = compare_sources(*masked)
     dropped = 0
 
     def keep(items, need_both: bool) -> list[str]:
@@ -300,7 +302,7 @@ def validate_compare(out, a: dict, b: dict) -> dict:
             speakers = {r[0] for r in refs}
             ok = bool(refs) and all(COMPARE_REF_RE.match(r) and r in src for r in refs)
             ok = ok and (speakers == {"A", "B"} if need_both else bool(speakers))
-            if ok and not _copies(it.text, src):
+            if ok and not (_copies(it.text, src) or _copies(it.text, sent)):
                 kept.append(norm(it.text))
             else:
                 dropped += 1

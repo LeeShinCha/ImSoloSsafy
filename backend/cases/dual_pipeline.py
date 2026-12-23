@@ -244,8 +244,9 @@ def step_compare(case_id: int, payload: dict, token=None) -> None:
     if st != OK:
         return
     a, b = inputs.dual_statements(case_id)
-    checked = verdict_rules.validate_compare(res.data, a, b)  # 화자별 근거 검증 (A:/B:). 의미 있는 비교가 없으면 HELD
-    checked = verdict_rules.finish_compare(checked, a, b, res.aliases, (masked_copy(a), masked_copy(b)))  # 저장 전에 이름을 '아무개' 로
+    masked = (masked_copy(a), masked_copy(b))  # 모델이 받은 꼴 ('[이름]')
+    checked = verdict_rules.validate_compare(res.data, a, b, masked)  # 화자별 근거 검증 (A:/B:). 의미 있는 비교가 없으면 HELD
+    checked = verdict_rules.finish_compare(checked, a, b, res.aliases, masked)  # 저장 전에 이름을 '아무개' 로
     if checked["dropped"]:
         log.info("dual compare dropped items case=%s n=%s", case_id, checked["dropped"])
     with db_errors():

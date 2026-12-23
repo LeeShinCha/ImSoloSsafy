@@ -206,10 +206,17 @@ def test_only_the_first_ten_dummy_members_can_log_in(
     assert call("/demo/session", query="who=9")[1]["access"] == str(first[9].id)
     assert call("/demo/session", query="who=3")[0] == call("/demo/session", query="who=10")[0] == "404"
 
-    for email, status in ((first[10].email, "404"), (first[10].email.upper(), "404"), ("new@example.com", "200")):
+    def code(email: str) -> str:
         with TestCase.captureOnCommitCallbacks(execute=True):
             Client().post("/api/v1/auth/otp", {"email": email}, content_type="application/json")
-        assert call("/demo/code", body={"email": email})[0] == status, email
+        return call("/demo/code", body={"email": email})[0]
+
+    assert code(first[10].email) == code(first[10].email.upper()) == "404"
+    assert code("new@example.com") == "200"
+
+    AppUser.objects.filter(id__in=[user.id for user in first[:10]]).delete()
+    assert call("/demo/members", "GET") == ("200", [])  # 버튼이 하나도 없어도 화면은 체험 서버인 줄 안다
+    assert code("another@example.com") == "200"
 
 
 def test_demo_photos_survive_deleting_the_original(settings: Any, tmp_path: Path) -> None:

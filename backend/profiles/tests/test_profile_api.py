@@ -82,11 +82,11 @@ def test_create_and_update_profile(interests: list[Interest]) -> None:
 
 
 def test_response_never_contains_email_or_class() -> None:
-    user = make_user(class_group="77")
+    user = make_user(class_group="비밀반")
     body = put(client_for(user), {"bio": "안녕하세요"}).json()
     assert all(set(photo) == {"id", "url", "thumb_url", "is_primary", "review_status"} for photo in body.pop("photos"))
     text = str(body)
-    assert user.email not in text and "class_group" not in text and "email" not in text and "77" not in text
+    assert user.email not in text and "class_group" not in text and "email" not in text and "비밀반" not in text
 
 
 def test_religion_needs_consent_and_is_erased_on_withdrawal() -> None:

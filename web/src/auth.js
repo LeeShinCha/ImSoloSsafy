@@ -12,12 +12,12 @@ const lead = waiting =>
     : '<h1>오늘은 누가<br>와 있을까요?</h1>';
 
 export async function loginPage(app, done, { waiting = false, onTest } = {}) {
-  let demo = [];
+  let demo = null; // 체험 서버가 아니면 null. 가상 회원이 모두 탈퇴한 체험 서버는 빈 목록이다
   try {
     const r = await fetch('/demo/members');
-    demo = r.ok ? await r.json() : [];
+    demo = r.ok ? await r.json() : null;
   } catch {
-    demo = [];
+    demo = null;
   }
   if (!app.isConnected) return; // 기다리는 사이 화면이 바뀌었으면 떼어 낸 화면에 그리지 않는다
   const finish = pair => {
@@ -31,7 +31,7 @@ export async function loginPage(app, done, { waiting = false, onTest } = {}) {
         : '처음 오셨나요? <button type="button" id="entryTest">20문답부터 해 보기</button>'
     }</p>
     ${
-      demo.length
+      demo?.length
         ? `<details><summary>체험용 가상 회원으로 들어가기</summary><div class="demo-bar">${demo
             .map(m => `<button type="button" data-who="${esc(m.who)}">${esc(m.label)}</button>`)
             .join('')}</div><small>체험 서버에서만 보이는 버튼이에요.</small><p class="error"></p></details>`
@@ -75,7 +75,7 @@ export async function loginPage(app, done, { waiting = false, onTest } = {}) {
       const email = f.email.value.trim();
       if (step === 1) {
         await api.post('/auth/otp', { email }, { auth: false });
-        $('#demoCode').textContent = demo.length ? await demoCode(email) : '';
+        $('#demoCode').textContent = demo ? await demoCode(email) : '';
         show(2);
         return;
       }

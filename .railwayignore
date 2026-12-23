@@ -1,0 +1,14 @@
+# railway up 으로 올릴 때 빼는 것. 반드시 깨끗한 worktree에서만 올린다 (원래 폴더에는 개인 파일이 있을 수 있다).
+.git
+.env
+.env.*
+**/.env
+**/.env.*
+**/.venv
+**/.photos
+**/node_modules
+**/__pycache__
+**/.*_cache
+**/.import_linter_cache
+backend/media
+.claude

@@ -1,8 +1,9 @@
-"""로컬 체험: 가상 회원 24명을 넣은 서버와 앱 화면을 브라우저로 연다. 저장소 맨 위의 Start-Demo.cmd가 부른다.
+"""로컬 체험: dummy-data의 가상 회원을 넣은 서버와 앱 화면을 브라우저로 연다. 저장소 맨 위의 Start-Demo.cmd가 부른다.
 
     python scripts/demo.py            이어서 체험
     python scripts/demo.py --reset    가상 회원부터 새로 만들기
 개발 DB와 따로 solossafy_demo DB만 쓴다. 로그인 없이 들어가는 주소(/demo/session)는 이 파일에만 있고 서버 코드에는 없다.
+내 컴퓨터에서만 열린다. 인터넷에 올릴 때는 DEMO_HOSTED=1로 켜고 접속 비밀번호로 잠근다 (scripts/demo_hosting.py).
 """
 
 import argparse
@@ -11,14 +12,17 @@ import json
 import mimetypes
 import os
 import re
+import signal
 import subprocess
 import sys
+import threading
 import webbrowser
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from socketserver import ThreadingMixIn
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
+from wsgiref.handlers import BaseHandler
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 import environ
@@ -32,13 +36,8 @@ ASSET_NAME = re.compile(r"[A-Za-z0-9_-]+\.(?:png|jpe?g|webp|gif|js|mp4)")
 PHOTOS = BACKEND / ".photos" / "demo"
 DEMO_DB = "solossafy_demo"
 LOCAL = {"localhost", "127.0.0.1", "::1"}
-COUNT = 24
+HOSTED = os.environ.get("DEMO_HOSTED") == "1"
 VIEWERS = 10  # 위쪽에서 바꿔 가며 쓰는 회원 (남, 여)
-FAMILY = "김이박최정강조윤장임한오"
-GIVEN = {
-    "MALE": ["도윤", "서준", "하준", "시우", "지호", "준서", "건우", "우진", "현우", "선우", "연우", "민재"],
-    "FEMALE": ["서연", "하은", "지우", "수아", "지아", "채원", "다은", "예린", "소율", "유나", "가은", "나윤"],
-}
 # 추천 맵의 길마다 사람이 서 있도록 좋아하는 데이트를 섞는다. 한 명은 적지 않은 사람(안개 골목)
 DATES = [
     ["CAFE", "WALK"],
@@ -54,17 +53,25 @@ DATES = [
     ["GAME", "CAFE", "MOVIE"],
 ]
 TAGS = [["다정함", "산책러"], ["영화광"], ["집순이", "보드게임"], ["여행계획"], ["스터디메이트"]]
-BIOS = ["주말에는 카페에서 책을 읽어요.", "산책하면서 이야기하는 걸 좋아해요.", "맛집 지도를 만들고 있어요."]
 COLORS = ["#7aa6d8", "#d89a7a", "#8fbf8a", "#b494ac", "#d8c27a", "#7abfb8"]
 Start = Callable[..., Any]
+RECOMPUTE_LOCK = threading.Lock()
 
 
 def prepare_env(reset: bool) -> None:
     """DB 주소를 데모 DB로 바꾸고, 바깥으로 나가는 기능(메일·푸시·저장소)을 끈다."""
-    environ.Env.read_env(BACKEND / ".env", overwrite=False)
+    hosted: dict[str, str] = {}
+    if HOSTED:
+        from scripts.demo_hosting import hosted_env
+
+        if reset:
+            sys.exit("인터넷에 올린 체험판의 DB는 여기서 지우지 않아요.")
+        hosted = hosted_env()
+    else:
+        environ.Env.read_env(BACKEND / ".env", overwrite=False)
     raw = os.environ.get("DATABASE_URL", "postgres://solossafy:solossafy@localhost:5432/solossafy")
     url = urlsplit(raw)
-    if url.hostname not in LOCAL:
+    if not HOSTED and url.hostname not in LOCAL:
         sys.exit("체험은 내 컴퓨터의 PostgreSQL에서만 실행할 수 있어요. backend/.env의 DATABASE_URL을 확인해 주세요.")
     try:
         with psycopg.connect(url._replace(path="/postgres", query="").geturl(), autocommit=True) as conn:
@@ -76,7 +83,8 @@ def prepare_env(reset: bool) -> None:
                 )
     except psycopg.Error as exc:
         sys.exit(
-            f"데모 DB를 준비하지 못했어요. PostgreSQL이 켜져 있는지, 다른 체험 창이 열려 있는지 확인해 주세요.\n{exc}"
+            f"데모 DB를 준비하지 못했어요. PostgreSQL이 켜져 있는지, 다른 체험 창이 열려 있는지 확인해 주세요."
+            f"\n{type(exc).__name__ if HOSTED else exc}"  # 올린 체험판의 로그에는 DB 주소 조각도 남기지 않는다
         )
     if not os.environ.get("OPENAI_API_KEY"):
         os.environ.setdefault("MODERATION_AI", "local")
@@ -93,13 +101,24 @@ def prepare_env(reset: bool) -> None:
         R2_BUCKET="",
         PHOTO_LOCAL_DIR=str(PHOTOS),
     )
+    os.environ.update(hosted)
 
 
 def members() -> list[Any]:
+    """가상 회원. 예전 체험 DB에 자동 생성 회원이 남아 있어도 dummy-data 회원이 앞에 온다 (로그인 버튼은 viewers)."""
     from accounts.models import AppUser
+    from scripts.seed_dummy_users import EMAILS
 
     users = AppUser.objects.filter(email__endswith="@fake.example").select_related("identity")
-    return list(users.order_by("identity_id"))
+    return sorted(users.order_by("identity_id"), key=lambda user: user.email not in EMAILS)
+
+
+def viewers() -> list[Any]:
+    """로그인 버튼의 회원. 남녀 5명씩이고, 탈퇴한 자리는 같은 성별의 다음 회원이 채운다 (5대5 시연에 필요)."""
+    users = members()
+    men = [user for user in users if user.gender == "MALE"][: VIEWERS // 2]
+    women = [user for user in users if user.gender == "FEMALE"][: VIEWERS // 2]
+    return [user for user in users if user in men + women]
 
 
 def portrait(color: str, number: int = 1) -> bytes:
@@ -116,32 +135,39 @@ def portrait(color: str, number: int = 1) -> bytes:
     return out.getvalue()
 
 
-def seed() -> None:
-    """가상 회원을 만들고 이름·소개·사진을 채운다. 남녀를 번갈아 두고 서로 추천되도록 희망 조건을 넓게 잡는다."""
+def add_dummy_members() -> None:
+    """dummy-data의 가상 인물 20명(사진·소개·취향)을 넣는다. 예전에 만든 체험 DB에도 없으면 넣는다."""
+    from accounts.models import AppUser
+    from scripts.seed_dummy_users import EMAILS, load_people, seed
+
+    if not AppUser.objects.filter(email__in=EMAILS).exists():
+        seed(load_people())
+
+
+def add_community() -> None:
+    """친구·모집 글·게시글 예시. 회원이 탈퇴해 모자라거나 차단·제재로 넣을 수 없으면 건너뛰어서, 체험은 켜지게 한다."""
+    from core.errors import ApiError
+    from scripts.demo_community import seed_community
+
+    users = members()
+    if len(users) < 20:
+        return
+    try:
+        seed_community(users)  # 한 번에 넣거나 모두 되돌린다
+    except ApiError as e:
+        print(f"친구·게시글 예시를 새로 넣지 못해 그대로 켭니다 ({e.code}).", flush=True)
+
+
+def finish_recommendations() -> None:
+    """기다리는 추천을 바로 계산한다. 운영은 cron이 5분마다 하지만 체험에는 cron이 없다."""
     from django.db import transaction
 
-    from accounts.models import AppUser, MemberIdentity
-    from preferences.models import MatchSettings
-    from profiles import photos
-    from profiles.models import Profile, ProfilePhoto
+    from matching.services import MatchingService
 
-    with transaction.atomic():
-        for i, user in enumerate(members()):
-            gender = "FEMALE" if i % 2 else "MALE"
-            given = GIVEN[gender]
-            MemberIdentity.objects.filter(id=user.identity_id).update(
-                real_name=FAMILY[i % len(FAMILY)] + given[i // 2 % len(given)], class_group=str(i % 12 + 1)
-            )
-            AppUser.objects.filter(id=user.id).update(gender=gender)
-            MatchSettings.objects.filter(user_id=user.id).update(
-                want_genders=["MALE" if i % 2 else "FEMALE"], match_campuses=[]
-            )
-            Profile.objects.filter(user_id=user.id).update(bio=BIOS[i % len(BIOS)])
-            for photo in ProfilePhoto.objects.filter(user_id=user.id):
-                main, thumb = photos.process(portrait(COLORS[(i + photo.sort_order) % len(COLORS)]))
-                photos.store().put(photo.storage_key, main)
-                photos.store().put(photos.thumb_key(photo.storage_key), thumb)
-        pair_up(*members()[:2])
+    # 화면이 추천을 한꺼번에 여러 번 부르므로, 먼저 온 요청의 계산이 끝난 뒤에 읽게 한다.
+    # 계산이 실패하면 꺼낸 요청도 되돌려서 다음에 다시 계산한다.
+    with RECOMPUTE_LOCK, transaction.atomic():
+        MatchingService.recompute_batch(MatchingService.take_requests())
 
 
 def add_demo_photos() -> None:
@@ -152,7 +178,7 @@ def add_demo_photos() -> None:
     for i, user in enumerate(members()):
         if ProfilePhoto.objects.filter(user_id=user.id).count() != 1:
             continue
-        key = f"fake/{user.id.hex}-second"
+        key = photos.new_key()
         main, thumb = photos.process(portrait(COLORS[(i + 1) % len(COLORS)]))
         photos.store().put(key, main)
         photos.store().put(photos.thumb_key(key), thumb)
@@ -168,7 +194,7 @@ def add_demo_photos() -> None:
 
 
 def add_tastes() -> None:
-    """좋아하는 데이트·해시태그·MBTI·키를 채운다. 예전에 만든 체험 DB도 켤 때 한 번 채워진다."""
+    """예전에 만든 체험 DB의 가상 회원에게 좋아하는 데이트·해시태그·MBTI·키를 한 번 채운다."""
     from profiles.models import Profile
 
     ids = [user.id for user in members()]
@@ -244,10 +270,17 @@ def add_sample_cases() -> None:
 
     limits = "글쓴이의 이야기만 듣고 정리한 참고 의견이에요. 법적 판단이 아니에요."
     with transaction.atomic(), connection.cursor() as cur:
-        cur.execute("SELECT 1 FROM relation_case LIMIT 1")
-        if cur.fetchone():
-            return
         users = [user.id for user in members()[:2]]
+        # 이미 AI 사연을 써 본 회원(사연·동의·접수 기록)과 이용이 막힌 회원은 건너뛴다.
+        # DB가 접수를 막으면 체험이 켜지지 않는다.
+        cur.execute(
+            "SELECT id FROM app_user u WHERE id = ANY(%s) AND user_can_use(id, 'CASE') "
+            "AND NOT EXISTS (SELECT 1 FROM relation_case WHERE author_id = u.id) "
+            "AND NOT EXISTS (SELECT 1 FROM consent WHERE user_id = u.id AND kind = %s AND withdrawn_at IS NULL) "
+            "AND NOT EXISTS (SELECT 1 FROM case_daily_count WHERE user_id = u.id)",
+            [users, AI_CONSENT],
+        )
+        users = [row[0] for row in cur.fetchall()]
         for uid in users:  # 접수에는 AI 처리 동의가 있어야 한다. 넣고 나면 지워서 체험에서 직접 동의해 볼 수 있게 한다
             cur.execute("INSERT INTO consent (user_id, kind, version) VALUES (%s, %s, 'sample')", [uid, AI_CONSENT])
         for uid in users:
@@ -287,26 +320,9 @@ def add_sample_cases() -> None:
                     [cid],
                 )
         cur.execute("DELETE FROM consent WHERE kind = %s AND version = 'sample'", [AI_CONSENT])
-        cur.execute("DELETE FROM case_daily_count")  # 예시가 하루 접수 한도를 쓰지 않게
-
-
-def pair_up(a: Any, b: Any) -> None:
-    """두 체험 회원이 서로의 추천 맨 앞에 나오게 취향을 맞춘다 (매칭까지 바로 보여 주려고)."""
-    from assessments.constants import LOVE_AXES
-    from assessments.models import LoveLanguageResult, ValueAnswer
-    from preferences.models import IdealPreference
-    from profiles.models import ProfileInterest
-
-    love = LoveLanguageResult.objects.filter(user_id=a.id).values(*LOVE_AXES, "primary_types")[0]
-    LoveLanguageResult.objects.filter(user_id=b.id).update(**love)
-    answers = ValueAnswer.objects.filter(user_id=a.id).order_by("question_id").values_list("question_id", "is_ok")
-    for i, (question_id, is_ok) in enumerate(answers):
-        same = i > 1  # 두 문항만 다르게
-        ValueAnswer.objects.filter(user_id=b.id, question_id=question_id).update(is_ok=is_ok if same else not is_ok)
-    ProfileInterest.objects.filter(user_id=b.id).delete()
-    ids = ProfileInterest.objects.filter(user_id=a.id).values_list("interest_id", flat=True)
-    ProfileInterest.objects.bulk_create([ProfileInterest(user_id=b.id, interest_id=i) for i in list(ids)])
-    IdealPreference.objects.filter(user_id__in=[a.id, b.id]).delete()  # 원하는 특성은 직접 골라 보게 비워 둔다
+        cur.execute(
+            "DELETE FROM case_daily_count WHERE user_id = ANY(%s)", [users]
+        )  # 예시가 하루 접수 한도를 쓰지 않게
 
 
 # R-02: 체험 화면(앱·웹)은 이 서버에서 온 스크립트만 실행한다. 글을 화면에 넣다가 XSS가 생겨도
@@ -323,9 +339,9 @@ SECURITY_HEADERS = [
 ]
 
 
-def demo_app(django_app: Start, port: int) -> Start:
+def demo_app(django_app: Start, port: int, domain: str = "") -> Start:
     """체험 화면과 가상 회원 로그인만 여기서 처리하고 나머지는 Django로 보낸다."""
-    hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    hosts = {domain} if domain else {f"127.0.0.1:{port}", f"localhost:{port}"}
     files = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8")}
 
     def app(env: dict[str, Any], start: Start) -> Iterable[bytes]:
@@ -364,6 +380,8 @@ def demo_app(django_app: Start, port: int) -> Start:
             if kind is None:
                 kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
             return send("200 OK", kind, asset.read_bytes())
+        if path == "/api/v1/recommendations" and method == "GET":
+            finish_recommendations()
         if not path.startswith("/demo/"):
             return django_app(env, start)  # type: ignore[no-any-return]
         try:
@@ -377,11 +395,11 @@ def demo_app(django_app: Start, port: int) -> Start:
 
                 data = samples()
                 return send("200 OK", "application/json", json.dumps(data, ensure_ascii=False).encode())
-            viewers = members()[:VIEWERS]
             if path == "/demo/members" and method == "GET":
                 genders = {"MALE": "남", "FEMALE": "여"}
                 names = [
-                    {"who": i, "label": f"{u.identity.real_name} ({genders[u.gender]})"} for i, u in enumerate(viewers)
+                    {"who": i, "label": f"{u.identity.real_name} ({genders[u.gender]})"}
+                    for i, u in enumerate(viewers())
                 ]
                 return send("200 OK", "application/json", json.dumps(names).encode())
             if path == "/demo/code" and method == "POST":  # 메일 대신 방금 만든 인증 코드를 알려 준다
@@ -389,14 +407,17 @@ def demo_app(django_app: Start, port: int) -> Start:
 
                 size = min(int(env.get("CONTENT_LENGTH") or 0), 1000)
                 to = str(json.loads(env["wsgi.input"].read(size) or b"{}").get("email", "")).strip().lower()
+                if to.endswith("@fake.example"):  # 가상 회원은 로그인 버튼으로만 들어간다
+                    return send("404 Not Found", "text/plain", b"")
                 sent = [m for m in getattr(mail, "outbox", []) if [t.lower() for t in m.to] == [to]]
                 found = re.search(r"\b\d{6}\b", sent[-1].body) if sent else None
                 if not found:
                     return send("404 Not Found", "text/plain", b"")
                 return send("200 OK", "application/json", json.dumps({"code": found[0]}).encode())
             who = parse_qs(env.get("QUERY_STRING", "")).get("who", ["0"])[0]
-            if path == "/demo/session" and method == "POST" and who in {str(i) for i in range(len(viewers))}:
-                pair = issue_pair(viewers[int(who)])
+            user = {str(i): u for i, u in enumerate(viewers())}.get(who)
+            if path == "/demo/session" and method == "POST" and user:
+                pair = issue_pair(user)
                 body = json.dumps({"access": pair.access, "refresh": pair.refresh})
                 return send("200 OK", "application/json", body.encode())
             return send("404 Not Found", "text/plain", b"")
@@ -421,6 +442,13 @@ class Server(ThreadingMixIn, WSGIServer):
 
 
 class Quiet(WSGIRequestHandler):
+    timeout = 60 if HOSTED else None  # 인터넷에서는 말 없이 붙어만 있는 연결을 끊는다
+
+    def get_environ(self) -> dict[str, Any]:
+        for name in [n for n in self.headers if "_" in n]:  # X_Forwarded_For로 접속 IP를 지어내지 못하게 한다
+            del self.headers[name]
+        return super().get_environ()
+
     def log_message(self, format: str, *args: Any) -> None:
         pass
 
@@ -431,16 +459,19 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8027)
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
+    if HOSTED:
+        args.no_browser, args.port = True, int(os.environ["PORT"])
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit())  # Railway가 끌 때 워커도 같이 끈다
     if not (WEB / "app.js").is_file():
         sys.exit("체험 화면 파일(app/demo/dist)이 없어요. app/demo/README.md를 보고 만들어 주세요.")
     try:
-        server = make_server("127.0.0.1", args.port, lambda e, s: [], Server, Quiet)
+        server = make_server("0.0.0.0" if HOSTED else "127.0.0.1", args.port, lambda e, s: [], Server, Quiet)
     except OSError:
         sys.exit(f"이미 체험이 켜져 있거나 다른 프로그램이 {args.port}번 포트를 쓰고 있어요.")
 
     print("체험 준비 중이에요. 처음에는 1분쯤 걸려요.", flush=True)
-    prepare_env(args.reset)
     sys.path.insert(0, str(BACKEND))
+    prepare_env(args.reset)
     os.chdir(BACKEND)
     import django
 
@@ -451,13 +482,9 @@ def main() -> None:
     from matching.services import MatchingService
 
     call_command("migrate", interactive=False, verbosity=0)
-    if not members():
-        subprocess.run(
-            [sys.executable, "scripts/seed_fake_users.py", str(COUNT)], check=True, stdout=subprocess.DEVNULL
-        )
-        seed()
-    else:
-        add_demo_photos()
+    add_demo_photos()
+    add_tastes()
+    add_dummy_members()
     from django.db import connection, connections
 
     with connection.cursor() as cur:
@@ -465,17 +492,26 @@ def main() -> None:
             "INSERT INTO relationship_choice VALUES (%s, 'SOLO') ON CONFLICT DO NOTHING",
             [(user.id,) for user in members()],
         )
-    from scripts.demo_community import seed_community
-
-    seed_community(members())
-    add_tastes()
+    add_community()
     add_sample_cases()
     MatchingService.recompute_all()
     from django.contrib.staticfiles.handlers import StaticFilesHandler
 
     connections.close_all()
-    server.set_app(demo_app(StaticFilesHandler(get_wsgi_application()), args.port))
+    django_app = StaticFilesHandler(get_wsgi_application())
+    if HOSTED:
+        from scripts.demo_hosting import password_gate, read_password
+
+        domain = os.environ["RAILWAY_PUBLIC_DOMAIN"].strip()
+        inside = demo_app(django_app, args.port, domain)
+        server.set_app(password_gate(inside, domain, read_password(), os.environ["DJANGO_SECRET_KEY"]))
+        del os.environ["DEMO_PASSWORD"]  # 워커에는 넘기지 않는다
+        BaseHandler.os_environ = {}  # wsgiref가 복사해 둔 환경 변수(비밀번호·DB 주소)도 요청 정보에 넣지 않는다
+    else:
+        server.set_app(demo_app(django_app, args.port))
     worker = subprocess.Popen([sys.executable, "manage.py", "run_worker"])
+    if HOSTED:  # 워커가 죽으면 서버도 끝내서 Railway가 둘 다 다시 켜게 한다
+        threading.Thread(target=lambda: worker.wait() and os._exit(1), daemon=True).start()
     address = f"http://127.0.0.1:{args.port}/"
     site = f"{address}web/"
     if not args.no_browser:

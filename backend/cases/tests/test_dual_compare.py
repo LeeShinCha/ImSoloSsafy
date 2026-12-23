@@ -748,3 +748,15 @@ def test_only_a_copied_sentence_becomes_hold(a, b, api, fg):
     cid, result, body, _ = compare_with_copy(api, a, b, fg, 24, only_copy=True)
     assert result == "HELD" and body == {"agree": [], "differ": [], "unknown": []}
     assert status(cid) == "DEFERRED"
+
+
+def test_a_number_that_appears_only_after_squeezing_spaces_is_not_stored(a, b, api, fg):
+    spaced = "연락처는 02    1234    5678 이라고 해요"  # 가림은 지나고, 공백을 정리하면 번호가 된다
+    fg.push(g.COMPARE, {"held": False, "agree": [item("약속 시간에 늦었다는 점은 같아요", "A:event", "B:event")],
+                        "differ": [item(spaced, "A:event", "B:event")], "unknown": [item(OWN_WORDS, "A:event")]})
+    cid, _ = joined(api, a, b)
+    go(api, a, b, cid)
+    assert fg.counts[g.COMPARE] == 1
+    result, body = q("SELECT result, body FROM case_comparison WHERE case_id=%s", [cid])[0]
+    body = json.loads(body) if isinstance(body, str) else body
+    assert result == "DONE" and body == {"agree": ["약속 시간에 늦었다는 점은 같아요"], "differ": [], "unknown": [OWN_WORDS]}

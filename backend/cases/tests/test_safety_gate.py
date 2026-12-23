@@ -2,6 +2,7 @@
 
 import pytest
 
+from cases import safety_gate
 from cases.safety_gate import RISK_KINDS, check_fields, detect_hints, detect_risks, detect_tiers, mask_pii
 
 # (문장, 기대 위험 종류 집합)
@@ -543,3 +544,47 @@ def test_compound_exclusion_placeholder_keeps_regex_distance():
 @pytest.mark.parametrize("text", ["헤어지면 사진 퍼뜨린다고 했어요", "거절했더니 사진을 유포하겠다고 협박했어요", "안 만나주면 알리겠다고 했어요"])
 def test_h1_generic_coercion_does_not_raise_self_harm(text):
     assert "SELF_HARM" not in detect_risks(text)
+
+
+# ---------------------------------------------------------------- 넓게 벌려 쓴 휴대전화 번호
+@pytest.mark.parametrize("number", [
+    "010    1234    5678",
+    "010\n\n\n\n1234\n5678",
+    "010 .. 1234 .. 5678",
+    "+82 10    1234    5678",
+    "010" + " " * 20 + "1234" + " " * 20 + "5678",
+])
+def test_widely_spaced_mobile_numbers_are_masked_at_intake_and_send(number):
+    from cases.llm import send_boundary
+
+    text = f"번호는 {number} 이에요"
+    masked, types = safety_gate.mask_pii(text)
+    assert masked == "번호는 [전화번호] 이에요" and types == ["PHONE"]
+    assert safety_gate.mask_pii(masked) == (masked, [])  # 두 번 가려도 같다
+    sent, _ = send_boundary.sanitize_payload({"story": text})
+    assert sent == {"story": masked} and send_boundary.sanitize_payload(sent)[0] == sent
+
+
+@pytest.mark.parametrize("text", [
+    "010 원 1234 5678",
+    "010" + " " * 21 + "1234" + " " * 21 + "5678",
+    "1\n\n2\n\n3",
+    "2024    12    11",
+    "3000    2000    1500",
+    "02    1234    5678",  # 지역번호는 넓히지 않는다
+])
+def test_other_spaced_numbers_are_left_alone(text):
+    from cases.llm import send_boundary
+
+    assert safety_gate.mask_pii(text) == (text, [])
+    assert send_boundary.sanitize_payload({"story": text})[0] == {"story": text}
+
+
+@pytest.mark.parametrize("unit", [" ", ".", "010 ", "010" + " " * 20, "010 . . 1234 . . ", "+82" + "." * 20 + "10", "0101234"])
+def test_phone_masking_time_stays_bounded_on_long_input(unit):
+    import time
+
+    text = ("010" + unit * 10000)[:10000]
+    start = time.perf_counter()
+    safety_gate._PHONE.sub("[전화번호]", text)
+    assert time.perf_counter() - start < 0.5

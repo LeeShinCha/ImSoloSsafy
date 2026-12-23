@@ -302,8 +302,9 @@ def validate_compare(out, a: dict, b: dict, masked: tuple[dict, dict]) -> dict:
             speakers = {r[0] for r in refs}
             ok = bool(refs) and all(COMPARE_REF_RE.match(r) and r in src for r in refs)
             ok = ok and (speakers == {"A", "B"} if need_both else bool(speakers))
-            if ok and not (_copies(it.text, src) or _copies(it.text, sent)):
-                kept.append(norm(it.text))
+            text = norm(it.text)  # 공백을 정리하면 번호 같은 식별 신호가 새로 생길 수 있어 저장할 글로 다시 본다
+            if ok and not (_copies(text, src) or _copies(text, sent) or residual.find_residual(text)):
+                kept.append(text)
             else:
                 dropped += 1
         return list(dict.fromkeys(kept))
